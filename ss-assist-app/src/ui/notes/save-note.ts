@@ -66,9 +66,10 @@ export type SaveNoteResult = { message: string; warning: string | null } & (
   // SchemeServe does not have the change. file is null when the save stopped before it had the whole table.
   | { state: "not-saved"; file: NotesFile | null }
   // Assist cannot tell if SchemeServe has the change, or will have it.
-  | { state: "unknown"; file: NotesFile }
+  // sent are all the notes of the table that Assist sent, so the caller can compare them with a later load.
+  | { state: "unknown"; file: NotesFile; sent: Note[] }
   // The table is not the one that Assist sent.
-  | { state: "differs"; differences: TableDifference[]; file: NotesFile }
+  | { state: "differs"; differences: TableDifference[]; file: NotesFile; sent: Note[] }
 );
 
 // opened is the note that the editor showed when it opened: noteOf of the notes of loadNotes, or null. note is the new
@@ -176,7 +177,8 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (!sameNotes(current === null ? [] : [current], opened === null ? [] : [opened])) {
     return { state: "conflict", current, message: SAVE_NOTE_TEXT.conflict, warning: before.found.warning };
   }
-  const built = notesTable(putNote(before.notes, note, items));
+  const sent = putNote(before.notes, note, items);
+  const built = notesTable(sent);
   if (!built.ok) return stop(lines(...built.issues.map(noteIssueText)), before.found.warning);
   const { table } = built;
   const file: NotesFile = { name: notesFileName(schemeId), bytes: new TextEncoder().encode(notesCsv(table)), type: "text/csv" };
@@ -187,7 +189,7 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   // A refusal and its reason come first in each message that is not only on the refusal.
   const refusal = answer.kind === "refused" ? `${SAVE_NOTE_TEXT.refusedOnly} ${answer.reason}`.trim() : "";
   const back = await findLookup(api, schemeId);
-  if (!back.ok) return { state: "unknown", message: lines(refusal, SAVE_NOTE_TEXT.readBackFailed, back.message), file, warning: before.found.warning };
+  if (!back.ok) return { state: "unknown", message: lines(refusal, SAVE_NOTE_TEXT.readBackFailed, back.message), file, sent, warning: before.found.warning };
   const { warning } = back;
   const differences = back.record === null ? null : tableDifferences(table, back.record);
   if (back.record !== null && differences?.length === 0) {
@@ -204,7 +206,7 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
     if (record === null && answer.status === 403) return { state: "not-saved", message: SAVE_NOTE_TEXT.notMaster, file, warning };
     return { state: "not-saved", message: `${SAVE_NOTE_TEXT.refused} ${answer.reason}`.trim(), file, warning };
   }
-  if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, warning };
+  if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, sent, warning };
   // The lookup is gone when back.record is null, so each row is missing.
   const found = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
   // The message names the first differences only, so those of the saved row come first.
@@ -212,5 +214,5 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person.
   const more = all.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(all.length - DIFFERENCE_LINES) : "";
-  return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...all.slice(0, DIFFERENCE_LINES).map(differenceText), more), differences: all, file, warning };
+  return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...all.slice(0, DIFFERENCE_LINES).map(differenceText), more), differences: all, file, sent, warning };
 }

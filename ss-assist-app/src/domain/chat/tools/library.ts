@@ -5,7 +5,7 @@ import { parseRatingRead, type RatingBody, type RatingItemBody, type RatingRead 
 import { insurerLabel, type InsurerNames } from "../../rules/insurer-label";
 import { counted, cutPage, groupsOf, PAGE_CHARS, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
-import type { ChatReads, ChatTool, CountedRecords, LookupRows, OpenScheme, ReadResult, ToolFailure, ToolResult } from "../tool";
+import { NOTES_LOOKUP, type ChatReads, type ChatTool, type CountedRecords, type LookupRows, type OpenScheme, type ReadResult, type ToolFailure, type ToolResult } from "../tool";
 import { safeRatingItem, WITHHELD_NOTE } from "../withheld";
 import { madeUpTable } from "./made-up-rows";
 import { endsSession, failed, failureText, FROM_SCHEMA, idSchema, needsScheme, NO_VERSION, numberArgs, onOpenScheme, pastEnd, readLine, refused } from "./common";
@@ -249,6 +249,7 @@ async function hiddenLookup(lookupId: number, { environment, scheme }: { environ
 }
 
 function lookupNotRead(lookupId: number, failure: ToolFailure): ToolResult {
+  if (failure.kind === NOTES_LOOKUP) return refused("This lookup holds the notes of a scheme. The notes of a scheme are not an ordinary lookup, so this tool does not give its rows.", `Did not read lookup ${lookupId}, because it holds notes`);
   if (failure.kind === "http" && (failure.status === 404 || failure.status === 403)) {
     return refused("SchemeServe gives no lookup with this id to this person. Use read_lookups with no argument to find the id.", `Found no lookup ${lookupId}`);
   }

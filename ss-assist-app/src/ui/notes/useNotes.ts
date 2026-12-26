@@ -52,6 +52,8 @@ export type Notes = {
   close: () => void;
   leave: () => void;
   stay: () => void;
+  // The save starts, so the question of a close has no meaning now.
+  saving: () => void;
   // The result is null when another load, a save, or another scheme replaced this load.
   reload: () => Promise<LoadedNotes | null>;
   saved: (schemeId: number, notes: readonly Note[], warning: string | null) => void;
@@ -169,11 +171,15 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     asks: wanted !== null,
     hold,
     close: useCallback(() => change(null), [change]),
-    leave: useCallback(() => show(now.current.wanted?.next ?? null), [show]),
+    leave: useCallback(() => {
+      // The result of a save that runs needs the editor.
+      if (hold.current?.state() !== "busy") show(now.current.wanted?.next ?? null);
+    }, [show]),
     stay: useCallback(() => {
       setWanted(null);
       hold.current?.focus();
     }, []),
+    saving: useCallback(() => setWanted(null), []),
     reload,
     saved,
   };

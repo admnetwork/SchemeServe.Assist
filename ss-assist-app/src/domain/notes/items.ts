@@ -10,6 +10,8 @@ import { shown } from "./table";
 export type SchemeItems = {
   readonly schemeId: number;
   readonly set: QuestionSet | null;
+  // True when set is the Published set. The Saved set can then have a page or a question that set does not have.
+  readonly isPublished?: boolean;
   readonly ruleIds: readonly number[] | null;
   readonly endorsementIds: readonly number[] | null;
 };
@@ -39,7 +41,8 @@ function ownerOf({ item }: Note, items: SchemeItems): { id: string } | "gone" | 
   const ids = idsOf(item, items);
   if (ids === null) return "not-checked";
   const id = ownerId(item.id, ids.flatMap((known) => (known === null ? [] : [String(known)])));
-  return id === undefined ? "gone" : { id };
+  if (id !== undefined) return { id };
+  return items.isPublished && (item.kind === "page" || item.kind === "question") ? "not-checked" : "gone";
 }
 
 function ownerId(noteId: string, ids: readonly string[]): string | undefined {

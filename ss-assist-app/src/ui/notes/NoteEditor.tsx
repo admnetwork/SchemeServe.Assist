@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { noteOf, noteState, shortItemName, type SchemeItems } from "../../domain/notes/items";
-import { NOTE_LIMIT, savedAtText, type Note } from "../../domain/notes/note";
+import { foldKey, itemKey, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { downloadFile } from "../bundle/download";
 import { numberText } from "../case/find-format";
@@ -49,7 +49,14 @@ type NoteEditorProps = {
 // A text box gives "\n" for each line break, so a text of SchemeServe with "\r\n" is not a change.
 const boxText = (note: Note | null) => (note?.text ?? "").replace(/\r\n?/g, "\n");
 
-type Outcome = { message: string; warning: string | null; file: NotesFile | null };
+const othersOf = (notes: readonly Note[], item: NoteItem) => notes.filter((note) => foldKey(itemKey(note.item)) !== foldKey(itemKey(item)));
+
+// offersLoad: the save sent nothing or SchemeServe refused it. The message can ask for a load.
+type Outcome = { message: string; warning: string | null; offersLoad?: boolean };
+
+// A table that Assist tried to save. isLost: it can have the only copy of the note of another person, so it stays until the
+// person closes the editor.
+type SavedFile = { file: NotesFile; isLost: boolean; isDownloaded: boolean };
 
 export function NoteEditor({ notes, editing, session, fetch, author, voice, writing }: NoteEditorProps) {
   const { item, name, schemeId } = editing;
@@ -62,14 +69,15 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   // The note in SchemeServe after a conflict, until the person picks a text.
   const [conflict, setConflict] = useState<{ current: Note | null } | null>(null);
   const [mustLoad, setMustLoad] = useState(false);
-  // The text of the last save.
-  const sent = useRef("");
+  const [files, setFiles] = useState<readonly SavedFile[]>([]);
+  // The last save: its text, all the notes that Assist sent, and if the read-back differed.
+  const sent = useRef<{ text: string; notes: readonly Note[] | null; differed: boolean }>({ text: "", notes: null, differed: false });
   const input = useRef<HTMLTextAreaElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const [titleId, warnId, countId] = [useId(), useId(), useId()];
   useGrow(input, draft);
 
-  const dictation = useDictation({ session, fetch, value: draft, onValue: setDraft, names: voice?.names ?? (() => []), browser: voice ? voice.browser : null });
+  const dictation = useDictation({ session, fetch, value: draft, onValue: setDraft, names: voice?.names ?? (() => []), browser: voice ? voice.browser : null, isNote: true });
   const isRecording = dictation.phase !== "off";
   const onRecording = voice?.onRecording;
   useEffect(() => {
@@ -81,7 +89,10 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const isChanged = draft !== boxText(base);
   const { hold, asks } = notes;
   // A click handler reads the state of the last render.
-  const state = work === "save" ? "busy" : isChanged || dictation.busy || conflict !== null ? "ask" : "free";
+  const hasText = isChanged || dictation.busy || conflict !== null;
+  const hasFile = files.some(({ isLost, isDownloaded }) => isLost && !isDownloaded);
+  const canLose = hasText || hasFile;
+  const state = work === "save" ? "busy" : canLose ? "ask" : "free";
   const stateNow = useRef<"free" | "ask" | "busy">(state);
   stateNow.current = state;
   useLayoutEffect(() => {
@@ -95,6 +106,17 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   useEffect(() => {
     if (asks) keep.current?.focus();
   }, [asks]);
+
+  useEffect(() => {
+    if (!canLose) return;
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Some browsers read returnValue only.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [canLose]);
 
   const items: SchemeItems | undefined = notes.scheme?.items.schemeId === schemeId ? notes.scheme.items : undefined;
   const { load } = notes;
@@ -123,20 +145,26 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (stateNow.current === "busy" || reason !== undefined || items === undefined || author === undefined) return;
     // A second click before the next render must not send a second save.
     stateNow.current = "busy";
+    notes.saving();
     setWork("save");
     setOutcome(null);
-    sent.current = draft;
+    setFiles((before) => before.filter(({ isLost }) => isLost));
+    sent.current = { text: draft, notes: null, differed: false };
     const note: Note = { item, name: shortItemName(name), text: draft, author, savedAt: savedAtText(new Date()) };
     try {
       const result = await saveNote({ api: notes.api, items, opened: base, note });
-      setOutcome({ message: result.message, warning: result.warning, file: "file" in result ? result.file : null });
+      setOutcome({ message: result.message, warning: result.warning, offersLoad: result.state === "not-saved" });
+      const differed = result.state === "differs";
+      const file = "file" in result ? result.file : null;
+      if (file) setFiles((before) => [...before, { file, isLost: differed, isDownloaded: false }]);
+      if ("sent" in result) sent.current = { text: draft, notes: result.sent, differed };
       if (result.state === "saved") {
         notes.saved(schemeId, result.notes, result.warning);
         setBase(noteOf(result.notes, item, items) ?? note);
       } else if (result.state === "conflict") setConflict({ current: result.current });
       else if (result.state !== "not-saved") setMustLoad(true);
     } catch {
-      setOutcome({ message: SAVE_NOTE_TEXT.readBackFailed, warning: null, file: null });
+      setOutcome({ message: SAVE_NOTE_TEXT.readBackFailed, warning: null });
       setMustLoad(true);
     } finally {
       setWork(null);
@@ -149,16 +177,25 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     setWork(null);
     // Another load replaced this one, or the load failed. The person can load again.
     if (result === null || items === undefined) return;
-    const say = (message: string) => setOutcome((before) => ({ message, warning: result.ok ? result.warning : null, file: before?.file ?? null }));
-    if (!result.ok) return say(result.message);
+    if (!result.ok) return setOutcome({ message: result.message, warning: null });
+    const say = (message: string) => setOutcome({ message, warning: result.warning });
     const current = noteOf(result.notes, item, items) ?? null;
     const hadSave = mustLoad;
     setMustLoad(false);
-    if (hadSave && current !== null && boxText(current) === sent.current) {
+    const { text, notes: wanted, differed } = sent.current;
+    const hasMine = hadSave && current !== null && boxText(current) === text;
+    const isAsSent = hadSave && wanted !== null && sameNotes(result.notes, wanted);
+    // The last file is the table of this save.
+    if (isAsSent) setFiles((before) => before.slice(0, -1));
+    else if (hadSave && wanted !== null && (differed || hasMine || !sameNotes(othersOf(result.notes, item), othersOf(wanted, item)))) {
+      setFiles((before) => before.map((entry, index) => (index === before.length - 1 ? { ...entry, isLost: true } : entry)));
+    }
+    if (hasMine) {
       setBase(current);
-      setOutcome({ message: NOTE_TEXT.wasSaved, warning: result.warning, file: null });
+      say(isAsSent ? NOTE_TEXT.wasSaved : NOTE_TEXT.mineOnly);
     } else if (sameNotes(current === null ? [] : [current], base === null ? [] : [base])) {
       if (hadSave) say(NOTE_TEXT.notSaved);
+      else if (outcome !== null) say(NOTE_TEXT.loaded);
     } else {
       setConflict({ current });
       say(NOTE_TEXT.changed);
@@ -175,7 +212,11 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   }
 
   const shown = conflict === null ? base : conflict.current;
-  const { file } = outcome ?? { file: null };
+  const showsLoad = needsLoad || (items !== undefined && outcome?.offersLoad === true);
+  const download = (chosen: SavedFile) => {
+    void downloadFile(chosen.file.name, chosen.file.bytes, chosen.file.type);
+    setFiles((before) => before.map((entry) => (entry === chosen ? { ...entry, isDownloaded: true } : entry)));
+  };
   const isNear = draft.length > NEAR_LIMIT;
   const off = voice?.off ?? (work === null ? undefined : NOTE_TEXT.saving);
   return (
@@ -194,10 +235,11 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       {asks && (
         <div role="group" aria-label={NOTE_TEXT.ask} className="import-close">
           <h3 className="export-card__label">{NOTE_TEXT.ask}</h3>
-          <p className="compare__note">{NOTE_TEXT.lead}</p>
+          {(hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
+          {hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
           <div className="export-row">
             <button type="button" className="small-button" onClick={notes.leave}>
-              {NOTE_TEXT.leave}
+              {hasFile && !hasText ? NOTE_TEXT.leaveFile : NOTE_TEXT.leave}
             </button>
             <button ref={keep} type="button" className="small-button" onClick={notes.stay}>
               {NOTE_TEXT.keep}
@@ -250,18 +292,18 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
           </button>
         </div>
       )}
-      {(needsLoad || file) && (
+      {(showsLoad || files.length > 0) && (
         <div className="export-row">
-          {needsLoad && (
+          {showsLoad && (
             <button type="button" className="small-button" disabled={work !== null} onClick={() => void loadAgain()}>
               {NOTE_TEXT.load}
             </button>
           )}
-          {file && (
-            <button type="button" className="small-button" onClick={() => void downloadFile(file.name, file.bytes, file.type)}>
-              Download the table
+          {files.map((entry, index) => (
+            <button key={index} type="button" className="small-button" onClick={() => download(entry)}>
+              {files.length === 1 ? "Download the table" : `Download table ${index + 1} of ${files.length}`}
             </button>
-          )}
+          ))}
         </div>
       )}
       {readOnly ? (

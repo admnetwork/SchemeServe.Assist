@@ -770,6 +770,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             items: {
               schemeId: openedSet.schemeId,
               set: notedSet,
+              isPublished: openedSet.version === "published",
               ruleIds: notedRules ? ruleIdsOf(notedRules) : null,
               // SchemeServe can hide the endorsements of another account, so a list of them is then not whole.
               endorsementIds: (!notedRules?.scheme.otherAccount && notedRules?.checkSources.library?.map(({ endorsementLibId }) => endorsementLibId)) || null,
