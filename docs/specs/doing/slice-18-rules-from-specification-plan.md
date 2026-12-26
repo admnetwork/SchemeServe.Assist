@@ -65,10 +65,19 @@ In a specification with no headings, a model finds the sections, so a unit can d
 
 `result.ts` holds the shape of a result and refuses each fault of the spec. `record.ts` makes the rule record of the bundle.
 
-- [ ] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
-- [ ] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
-- [ ] "Any of six declarations" gives six rules in one item.
-- [ ] `parseRules` and `words.ts` read each record with no problem.
+- [x] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
+- [x] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
+- [x] "Any of six declarations" gives six rules in one item.
+- [x] `parseRules` and `words.ts` read each record with no problem.
+
+Notes for the later tasks:
+
+- `untested` in a result holds what no question can test, such as an agreement or a missing question. Such a result has no fault, and Tasks 7 and 8 ask the person.
+- When the specification gives no authority level, the result has none. `ruleItems` then takes the level that the person chose, so Task 8 must ask for it.
+- Give `ruleItems` all units in one call, with the set that the bundle holds. The reasons are different only in one call, and the total of a column names the place of the column.
+- Task 9 must call `withSchemeId` with the bundle id. Without it, the import finds no scheme for the rule.
+- The priority of a rule is its place in the list, from 1. In Task 11, the rule that removes endorsements must come before all of them.
+- `words.ts` got words for `Table Column Total`.
 
 **Dependencies:** none. **Size:** L. Split it if the record needs more than one session.
 
@@ -86,6 +95,14 @@ Notes from Task 4:
 - A table of a PDF has no columns in the text. So its rows are not single units, and one unit can hold many rules.
 - Code does not place each heading. "Unacceptable risks", "Clauses", and "Knock-out rules" stay in the normal list of the plan page. The match call must read their units too.
 - A specification with no numbers and no "#" in its headings is one section, "Start". The plan page then names no part, but the units are complete.
+
+Notes from the review of Task 5, for the prompt:
+
+- "is-not A" on a property question is true when one property has another answer. So it cannot say "no property is A".
+- A hidden question can keep an old answer. So the entry must also have the condition of the question that controls it.
+- Write "is not A or B" as one condition with both answers.
+
+Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
 **Dependencies:** Tasks 4 and 5. **Size:** L.
 
@@ -107,6 +124,8 @@ Notes from Task 4:
 - [ ] The person can accept, leave out, set back, change the insurer, and choose for a conflict.
 - [ ] A missing question opens the suggestion of slice 11 Task 34.
 - [ ] The counts add up at all times.
+- [ ] A total shows the name of its column, not the index.
+- [ ] An option that reads as a formula or a date, such as "1-5" or "Grade II*", has a mark. The person then looks at that rule in the first build.
 
 **Dependencies:** Tasks 6 and 7. **Size:** L.
 
@@ -121,6 +140,8 @@ Notes from Task 4:
 **Dependencies:** Tasks 5 and 8. **Size:** M.
 
 ### Checkpoint 2: Nic tests
+
+Look at R4 (a count), R5 (a total), and a "less than" rule on a property question first. No existing rule has the same shape.
 
 - [ ] Nic builds the test specification and imports it on dev.
 - [ ] Nic makes a quote for T5, T6, T7, and T9. Each one refers or declines with the correct reason.
@@ -158,6 +179,8 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 ## Phase 4: Warnings
 
 ### Task 12: Triggers with "less than" and two conditions
+
+A trigger with two conditions needs both. So the check of a hidden tick box in `result.ts` must then ask for both controlling questions, not one of them. A trigger cannot test a row of another table, so code refuses such a warning.
 
 - [ ] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
 - [ ] An empty year of build does not show the warning.
