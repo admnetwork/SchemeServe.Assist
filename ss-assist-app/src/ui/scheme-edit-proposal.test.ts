@@ -627,6 +627,12 @@ function buildWithOutside(change: OneChange, outside: OutsideReads | undefined, 
 
 describe("buildSchemeEditProposal: change-system-id", () => {
   const RENAME: OneChange = { op: "change-system-id", formName: "ShopName", newName: "TradingName" };
+
+  // The page does not read the notes in a session that cannot write (slice 13 Task 29).
+  it("asks for no decision about the notes in a read-only session, and asks for one when a read failed", () => {
+    expect(build(RENAME, { readOnly: true }).noteMoves).toBeUndefined();
+    expect(build(RENAME).noteMoves).toMatchObject({ failed: expect.any(String) });
+  });
   const withOutside = (outside: OutsideReads | undefined) => buildWithOutside(RENAME, outside);
 
   it("shows the change of the system id and each reference in the diff", () => {

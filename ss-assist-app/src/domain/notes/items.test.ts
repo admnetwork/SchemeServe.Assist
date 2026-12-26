@@ -275,13 +275,13 @@ describe("renameNotes", () => {
   });
 
   it.each([
-    [{ kind: "taken", from: "question:A", to: "question:B", other: "question:b" }, 'The note of "question:A" did not move to "question:B". The note "question:b" stops the move. Decide which text to keep.'],
-    [{ kind: "linked", from: "question:A", to: "question:B" }, 'The note of "question:A" did not move to "question:B". It moves together with another note that cannot move.'],
-    [{ kind: "bad-key", from: "question:A", to: "question:B" }, 'The note of "question:A" did not move to "question:B". The new key is not valid. Use a shorter system id.'],
-    [{ kind: "bad-letter", from: "question:A", to: "question:\u0113", letter: "\u0113" }, 'The note of "question:A" did not move to "question:\u0113". A lookup of SchemeServe cannot hold the character "\u0113" (U+0113) in the key of a note. Use a system id with no such character.'],
-    [{ kind: "other-item", note: "question:B", was: null, now: { before: "A", after: "B" } }, 'The note "question:B" belonged to a question that is gone. After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
-    [{ kind: "other-item", note: "question:B", was: { before: "B", after: "C" }, now: { before: "A", after: "B" } }, 'The note "question:B" belonged to the question "B", which becomes "C". After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
-    [{ kind: "other-item", note: "question:a", was: { before: "A", after: "A" }, now: null }, 'The note "question:a" belonged to the question "A". After the change, it would show on no question, because two system ids differ only in case. Use another system id.'],
+    [{ kind: "taken", from: "question:A", to: "question:B", other: "question:b" }, 'The note on the question A did not move to the question B. The note on the question b stops the move. Decide which text to keep.'],
+    [{ kind: "linked", from: "question:A", to: "question:B" }, 'The note on the question A did not move to the question B. It moves together with another note that cannot move.'],
+    [{ kind: "bad-key", from: "question:A", to: "question:B" }, 'The note on the question A did not move to the question B. The new key is not valid. Use a shorter system id.'],
+    [{ kind: "bad-letter", from: "question:A", to: "question:\u0113", letter: "\u0113" }, 'The note on the question A did not move to the question "\u0113". A lookup of SchemeServe cannot hold the character "\u0113" (U+0113) in the key of a note. Use a system id with no such character.'],
+    [{ kind: "other-item", note: "question:B", was: null, now: { before: "A", after: "B" } }, 'The note on the question B belonged to a question that is gone. After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
+    [{ kind: "other-item", note: "question:B", was: { before: "B", after: "C" }, now: { before: "A", after: "B" } }, 'The note on the question B belonged to the question "B", which becomes "C". After the change, it would show on the question "B", which was "A". Decide which text to keep before you save the change.'],
+    [{ kind: "other-item", note: "question:a", was: { before: "A", after: "A" }, now: null }, 'The note on the question a belonged to the question "A". After the change, it would show on no question, because two system ids differ only in case. Use another system id.'],
   ] as const)("gives a text for %j", (problem, text) => expect(noteMoveText(problem)).toBe(text));
 });
 

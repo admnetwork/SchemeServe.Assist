@@ -134,6 +134,8 @@ describe("a draft of the chat", () => {
     await send("Draft a note.", api, 2);
     expect(text()).toBe("My own words.");
     expect(api.result()).toContain("did not replace");
+    // Enter or Space for the message must not press a button of the question.
+    expect(document.activeElement).toBe(composer());
     fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
     expect(text()).toBe("My own words.");
   });
@@ -182,6 +184,23 @@ describe("the notes for the model", () => {
     expect(results[1]).toMatch(/refused.*read_notes/);
     expect(results[1]).not.toContain("The insurer had a loss.");
     expect(api.writes()).toEqual([]);
+  });
+
+  it.each([
+    ["real", '"author":"Second Author"'],
+    ["hide", '"author":"[Contact name 1]"'],
+  ])("have the author as the choice %s says, in the request itself", async (choice, sent) => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
+    const answer = choice === "hide" ? "[Contact name 1] wrote it." : "Second Author wrote it.";
+    const api = server([makeNote({ kind: "rule", id: "5010" }, "Second Author saw a loss.")], [[done(callOf("c1", "read_notes"))], [say(answer), done()]]);
+    await start(api);
+    await send("Who wrote the note?", api, 2);
+    expect(api.result()).toContain(sent);
+    if (choice === "hide") expect(api.chats().join()).not.toMatch(/Second|Author\b(?! 1)/);
+    // The page puts the real name back.
+    expect(await screen.findByText("Second Author wrote it.")).toBeTruthy();
+    await send("Go on.", api, 3);
+    if (choice === "hide") expect(api.chats()[2]).not.toMatch(/Second Author/);
   });
 
   it("do not go out while the person does not share the scheme", async () => {

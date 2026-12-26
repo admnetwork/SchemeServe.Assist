@@ -24,14 +24,14 @@ function lookupOf(notes: readonly Note[]): FakeLookup {
   return { id: 71, displayName: "Assist notes - scheme 55", organiseDirectory: null, columns: [...NOTES_COLUMNS], rows: result.table.rows.map((row) => row.items) };
 }
 
-type Options = { hold?: Promise<void>; hidden?: boolean; saveStatus?: number; master?: boolean; onWrite?: OnWrite };
+type Options = { hold?: Promise<void>; hidden?: boolean; saveStatus?: number; master?: boolean; onWrite?: OnWrite; onRead?: () => Response | undefined };
 
-function server(notes: readonly Note[], { hold, hidden = false, saveStatus, master, onWrite }: Options = {}) {
+function server(notes: readonly Note[], { hold, hidden = false, saveStatus, master, onWrite, onRead }: Options = {}) {
   const start = JSON.parse(validRaw) as Record<string, unknown>;
   delete start.questionSetId;
   let saved = start;
   let published: Record<string, unknown> = { ...start, questionSetId: 2001 };
-  const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)], { master, onWrite });
+  const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)], { master, onWrite, onRead });
   const scheme = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, ...(hidden ? { disabled: true } : {}) };
   const api = fakeFetch(async (url, init) => {
     if (init.method === "PUT") await hold;
@@ -86,6 +86,11 @@ async function propose(api: ReturnType<typeof server>, request: string) {
   await proposal().findByRole("heading", { name: /^Proposal 2: / });
 }
 
+const noteOf = (item: string) => within(screen.getByRole("region", { name: `Note on the ${item}` }));
+const resumePanel = async () => within(await screen.findByRole("region", { name: WRITE_RESUME_TEXT.heading }));
+const press = (panel: ReturnType<typeof within>, name: string) => fireEvent.click(panel.getByRole("button", { name }));
+const refuse = () => new Response("", { status: 400 });
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -102,13 +107,15 @@ describe("a change of a system id with a note", () => {
   ])("saves the question set first and then moves the note, on %s", async (_, hidden, order) => {
     const api = server([noteOn("ShopName"), noteOn("ShopType")], { hidden });
     await propose(api, ONE);
-    expect(screen.getByText("Note 1: question:ShopName to question:StoreName")).toBeTruthy();
+    expect(screen.getByText("Note 1: the question ShopName to the question StoreName")).toBeTruthy();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(api.writes()).toEqual(order));
     expect((await result(hidden ? 2 : 3)).getByText(MOVE_NOTES_TEXT.done(1))).toBeTruthy();
     expect(api.texts()).toEqual({ "question:StoreName": "Why ShopName.", "question:ShopType": "Why ShopType." });
     // The page shows the note on the new system id.
-    await waitFor(() => expect(screen.queryByText(/Item not found/)).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Open the note on the question StoreName" }));
+    expect((noteOf("question StoreName").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Why ShopName.");
+    expect(screen.queryByText(/Item not found/)).toBeNull();
   });
 
   // Each of the two writes replaces the whole table.
@@ -151,6 +158,18 @@ describe("a change of a system id with a note", () => {
     expect((await result(1)).getByText(MOVE_NOTES_TEXT.changedBefore)).toBeTruthy();
     expect(api.writes()).toEqual([]);
   });
+
+  it("gives the failed read as the reason, and writes nothing, when it cannot read the notes before the save", async () => {
+    let isClosed = false;
+    const api = server([noteOn("ShopName")], { onRead: () => (isClosed ? new Response("", { status: 500 }) : undefined) });
+    await propose(api, ONE);
+    isClosed = true;
+    fireEvent.click(confirmButton());
+    const line = await result(1);
+    expect(line.getByText(new RegExp(MOVE_NOTES_TEXT.notReadBefore))).toBeTruthy();
+    expect(line.queryByText(MOVE_NOTES_TEXT.changedBefore)).toBeNull();
+    expect(api.writes()).toEqual([]);
+  });
 });
 
 describe("a problem of a note", () => {
@@ -181,6 +200,13 @@ describe("a problem of a note", () => {
     const api = server(TAKEN);
     await propose(api, ONE);
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "yes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await within(screen.getByRole("log", { name: "Messages" })).findByText("yes");
+    await waitFor(() => expect((screen.getByLabelText("Message to Assist") as HTMLTextAreaElement).value).toBe(""));
+    expect(api.writes()).toEqual([]);
+    // The server has no answer for the message. The proposal before it still waits for the person.
+    fireEvent.click(screen.getByRole("button", { name: /^History, / }));
+    fireEvent.click(screen.getByRole("button", { name: /^Proposal 2/ }));
     expect(leave().checked).toBe(false);
     expect(confirmButton().disabled).toBe(true);
     expect(api.writes()).toEqual([]);
@@ -221,7 +247,7 @@ describe("a move of the notes with no clear answer", () => {
     await propose(api, SWAP);
     fireEvent.click(confirmButton());
     const panel = await screen.findByRole("region", { name: WRITE_RESUME_TEXT.heading });
-    expect(within(panel).getByText("Note: question:ShopName to question:ShopType")).toBeTruthy();
+    expect(within(panel).getByText("The note on the question ShopName moves to the question ShopType")).toBeTruthy();
     expect(screen.getByRole("button", { name: NOTE_TEXT.download })).toBeTruthy();
     // Browser storage holds no text of a note and no author.
     expect(JSON.stringify({ ...localStorage })).toContain("question:ShopType");
@@ -234,5 +260,80 @@ describe("a move of the notes with no clear answer", () => {
     expect(api.core.sent[before]).toBe("GET /datalookups/");
     await waitFor(() => expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull());
     expect(api.texts()).toEqual({ "question:ShopType": "Why ShopName.", "question:ShopName": "Why ShopType." });
+  });
+});
+
+describe("a notes step that stopped", () => {
+  const LEAVE = WRITE_RESUME_TEXT.leaveNotes;
+
+  it("on a hidden scheme, holds Publish until the person leaves the notes as they are", async () => {
+    const api = server([noteOn("ShopName")], { hidden: true, onWrite: refuse });
+    await propose(api, ONE);
+    fireEvent.click(confirmButton());
+    const panel = await resumePanel();
+    expect(api.writes()).toEqual([SAVE, PUT]);
+    // A note on the new system id would stop the move for good.
+    expect(screen.queryByRole("button", { name: NOTE_TEXT.whyChange })).toBeNull();
+    press(panel, WRITE_RESUME_TEXT.continue);
+    await waitFor(() => expect(api.writes()).toEqual([SAVE, PUT, PUT]));
+
+    await waitFor(() => expect((panel.getByRole("button", { name: LEAVE }) as HTMLButtonElement).disabled).toBe(false));
+    press(panel, LEAVE);
+    await waitFor(() => expect(api.writes()).toEqual([SAVE, PUT, PUT, PUBLISH]));
+    expect(await screen.findByText(WRITE_RESUME_TEXT.finishedNoNotes)).toBeTruthy();
+    expect(screen.queryByText(WRITE_RESUME_TEXT.finished)).toBeNull();
+    expect(api.texts()).toEqual({ "question:ShopName": "Why ShopName." });
+    expect(screen.queryByRole("region", { name: WRITE_RESUME_TEXT.heading })).toBeNull();
+    expect(screen.getByRole("button", { name: NOTE_TEXT.whyChange })).toBeTruthy();
+  });
+
+  it("does not save a note while the notes step is not done, and saves it after the person left the step out", async () => {
+    let isClosed = true;
+    const api = server([noteOn("ShopName")], { onWrite: (apply) => (isClosed ? refuse() : apply()) });
+    await propose(api, ONE);
+    fireEvent.click(confirmButton());
+    const panel = await resumePanel();
+    isClosed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    fireEvent.change(noteOf("scheme").getByRole("textbox"), { target: { value: "Why the scheme." } });
+    const save = () => noteOf("scheme").getByRole("button", { name: /^Confirm 1 change on/ }) as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+    expect(noteOf("scheme").getByText(MOVE_NOTES_TEXT.finishFirst)).toBeTruthy();
+    fireEvent.click(save());
+    expect(api.writes()).toEqual([SAVE, PUBLISH, PUT]);
+    press(panel, LEAVE);
+    // Publish ran before, so there is no more write.
+    expect(await screen.findByText(WRITE_RESUME_TEXT.finishedNoNotes)).toBeTruthy();
+    expect(api.writes()).toEqual([SAVE, PUBLISH, PUT]);
+    await waitFor(() => expect(save().disabled).toBe(false));
+  });
+
+  it("does not offer to leave the notes while the outcome is unknown and not read again", async () => {
+    let isClosed = false;
+    const api = server([noteOn("ShopName")], { onWrite: () => ((isClosed = true), new Response("", { status: 504 })), onRead: () => (isClosed ? new Response("", { status: 500 }) : undefined) });
+    await propose(api, ONE);
+    fireEvent.click(confirmButton());
+    const panel = await resumePanel();
+    expect(panel.queryByRole("button", { name: LEAVE })).toBeNull();
+    const reads = api.core.sent.length;
+    press(panel, WRITE_RESUME_TEXT.continue);
+    await waitFor(() => expect(api.core.sent.length).toBeGreaterThan(reads));
+    await waitFor(() => expect((panel.getByRole("button", { name: WRITE_RESUME_TEXT.continue }) as HTMLButtonElement).disabled).toBe(false));
+    expect(panel.queryByRole("button", { name: LEAVE })).toBeNull();
+    // The person read the scheme again, and another person changed the notes.
+    isClosed = false;
+    api.core.lookups[0] = lookupOf([noteOn("ShopName"), noteOn("StoreName", "Why another.")]);
+    press(panel, WRITE_RESUME_TEXT.continue);
+    expect(await panel.findByRole("button", { name: LEAVE })).toBeTruthy();
+    expect(panel.getByText(MOVE_NOTES_TEXT.changed)).toBeTruthy();
+  });
+
+  it("keeps the file of each write that it cannot prove", async () => {
+    const api = server([noteOn("ShopName")], { onWrite: () => new Response("", { status: 504 }) });
+    await propose(api, ONE);
+    fireEvent.click(confirmButton());
+    const panel = await resumePanel();
+    press(panel, WRITE_RESUME_TEXT.continue);
+    await waitFor(() => expect(screen.getAllByRole("region", { name: /^File \d of 2 of the notes, scheme 55$/ })).toHaveLength(2));
   });
 });

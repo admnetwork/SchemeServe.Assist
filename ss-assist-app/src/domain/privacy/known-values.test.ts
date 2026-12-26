@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { knownValues, type KnownValue } from "./known-values";
+import { createLabels } from "./labels";
 
 // The known values of a case, its client, and its question set. All people and addresses are made up.
 
@@ -114,5 +115,16 @@ describe("the answers", () => {
     expect(texts(values, "Date of birth")).toEqual(["1 March 1991"]);
     expect(texts(values, "Contact last name")).toEqual(["Fakenham"]);
     expect(texts(values, "Client email")).toEqual([]);
+  });
+});
+
+describe("the authors of the notes", () => {
+  it.each(["Avery Quillfeather", "aquillfeather", "Rose May", "Quill, Avery", "O'Quill-Feather"])("gives a label to %s, and brings the name back", (author) => {
+    const labels = createLabels();
+    labels.know(knownValues({ authors: [author] }));
+    const text = JSON.stringify({ author, date: "24 December 2026" });
+    const hidden = labels.hideData(text);
+    expect(hidden).toMatch(/^\{"author":"\[[A-Z][a-z ]+ 1\]","date":"24 December 2026"\}$/);
+    expect(labels.restore(hidden)).toBe(text);
   });
 });

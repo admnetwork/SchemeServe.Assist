@@ -112,6 +112,15 @@ describe("moveNotes", () => {
     expect([...writes(closed), ...writes(empty)]).toEqual([]);
   });
 
+  it("stays unknown when it cannot read the notes after an unknown outcome", async () => {
+    const closed = fakeLookups([lookupOf(SWAPPED)], { master: false });
+    const result = await moveNotes({ api: apiOf(closed), schemeId: 410, records: swap, isUnclear: true });
+    expect(result.state).toBe("outcome unknown");
+    expect(result.message).toContain(MOVE_NOTES_TEXT.unknown);
+    // The earlier results of the notes stay.
+    expect(result.records).toBeUndefined();
+  });
+
   it("says that the notes differ after a save of another person, and gives the file", async () => {
     const core = fakeLookups([lookupOf(SWAPPED)], {
       onWrite: (apply, lookups) => {
