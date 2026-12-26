@@ -15,7 +15,7 @@
 //   https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/ (max_tokens, default 256).
 // - Send no reasoning_effort unless the request sets an effort. With no effort, the model default max applies.
 //   The eval Worker's /e3 route sets an effort (T9c, Nic, 2026-11-27). The act route sets high on the extract-facts and
-//   map-submission tasks only (measured 2026-12-25, for Nic to confirm).
+//   map-submission tasks only (Nic, 2026-12-26).
 //   GLM 5.3 accepts max, high, and low, with the default max. It maps the aliases none, minimal, medium, and xhigh
 //   to max, so the adapter does not accept them. Source, read on 2026-11-27:
 //   https://developers.cloudflare.com/workers-ai/models/glm-5.3/ (reasoning_effort), and the

@@ -1,5 +1,6 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { PageRead, UncheckedReason, VisionFailure } from "./page-vision-run";
+import type { ModelProgress } from "../parts/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
@@ -111,7 +112,7 @@ function lineOf(read: PageRead): string {
   }
 }
 
-function VisionNote({ reads, onSkip }: { reads: readonly PageRead[]; onSkip?: () => void }) {
+function VisionNote({ reads, progress, onSkip }: { reads: readonly PageRead[]; progress?: ModelProgress; onSkip?: () => void }) {
   const open = reads.filter((read) => read.status === "waiting" || read.status === "reading").length;
   const busy = open > 0;
   const notRead = reads.filter((read) => read.status === "not-read").length;
@@ -120,7 +121,7 @@ function VisionNote({ reads, onSkip }: { reads: readonly PageRead[]; onSkip?: ()
   return (
     <div className="mapping-run__notes">
       {busy ? (
-        <WorkingLine text={VISION_NOTE_TEXT.reading(reads.length, files)} className="proposal-part__text" />
+        <WorkingLine text={VISION_NOTE_TEXT.reading(reads.length, files)} progress={progress} className="proposal-part__text" />
       ) : notRead > 0 ? (
         <p className="error" role="alert">
           {VISION_NOTE_TEXT.done(notRead, read, files)}
@@ -147,9 +148,9 @@ function VisionNote({ reads, onSkip }: { reads: readonly PageRead[]; onSkip?: ()
   );
 }
 
-// onSkip goes on without the pages that have no result yet.
-export function UnreadPagesNote({ pages, reads, onSkip }: { pages: readonly UnreadPage[] | undefined; reads?: readonly PageRead[]; onSkip?: () => void }) {
-  if (reads !== undefined && reads.length > 0) return <VisionNote reads={reads} onSkip={onSkip} />;
+// onSkip goes on without the pages that have no result yet. progress is the act calls of the job (slice 11 Task 38).
+export function UnreadPagesNote({ pages, reads, progress, onSkip }: { pages: readonly UnreadPage[] | undefined; reads?: readonly PageRead[]; progress?: ModelProgress; onSkip?: () => void }) {
+  if (reads !== undefined && reads.length > 0) return <VisionNote reads={reads} progress={progress} onSkip={onSkip} />;
   if (pages === undefined || pages.length === 0) return null;
   return (
     <div className="mapping-run__notes">
