@@ -39,6 +39,12 @@ describe("noteState", () => {
     for (const kind of ["page", "question", "rule", "endorsement"] as const) expect(noteState(makeNote({ kind, id: "1" }), unread)).toBe("not-checked");
   });
 
+  it("does not say that a page or a question is gone when the open set is not the Saved set", () => {
+    const published = { ...scheme, isPublished: true };
+    expect((["page", "question", "rule"] as const).map((kind) => noteState(makeNote({ kind, id: "1" }), published))).toEqual(["not-checked", "not-checked", "gone"]);
+    expect(noteState(question("roofage"), published)).toBe("found");
+  });
+
   it("keeps a note in the table when its item is gone", () => {
     const gone = makeNote({ kind: "rule", id: "999" });
     const table = notesTable(putNote([gone], question("RoofAge"), scheme));

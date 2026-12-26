@@ -46,8 +46,11 @@ type Options = { mode?: SessionMode; environment?: "dev" | "live"; author?: stri
 function setup(core: { handler: FetchHandler }, { mode = "cookie", environment = "dev", author = "Test Person", voice, heard = "", scheme = schemeOf(), writing }: Options = {}) {
   const session = sessionOf(mode, environment);
   const fake = fakeFetch((url, init) => (url.startsWith("/") ? json(200, { text: heard, audioMs: 1000, speechMs: 1000 }) : core.handler(url, init)));
+  // The scheme and the count of the notes of each render.
+  const seen: [number, number][] = [];
   function Page({ scheme }: { scheme: NotesScheme | null }) {
     const notes = useNotes({ session, fetch: fake.fetch, scheme: scheme ?? undefined });
+    if (notes.view) seen.push([notes.view.schemeId, notes.view.index.size]);
     return (
       <NotesProvider value={notes.view}>
         <NotesScope schemeId={scheme?.items.schemeId ?? null}>
@@ -68,7 +71,7 @@ function setup(core: { handler: FetchHandler }, { mode = "cookie", environment =
     );
   }
   const view = render(<Page scheme={scheme} />);
-  return { calls: fake.calls, open: (next: NotesScheme | null) => view.rerender(<Page scheme={next} />), container: view.container };
+  return { calls: fake.calls, seen, open: (next: NotesScheme | null) => view.rerender(<Page scheme={next} />), container: view.container };
 }
 
 const editor = () => screen.getByRole("region", { name: /^Note on / });
@@ -77,6 +80,26 @@ const confirm = () => within(editor()).getByRole("button", { name: /^Confirm 1 c
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const writes = (core: { sent: string[] }) => core.sent.filter((line) => !line.startsWith("GET"));
+
+const button = (name: string | RegExp) => within(editor()).queryByRole("button", { name }) as HTMLButtonElement | null;
+const loadNotesAgain = () => fireEvent.click(button(NOTE_TEXT.load)!);
+
+// The fake Core, with one answer that waits. The answer is the one of the moment of the request, or of the release for a write.
+function holdOne(core: { handler: FetchHandler }, isHeld: (url: string, method: string) => boolean) {
+  const held: (() => void)[] = [];
+  const handler: FetchHandler = (url, init) => {
+    const method = init.method ?? "GET";
+    if (held.length > 0 || !isHeld(url, method)) return core.handler(url, init);
+    if (method !== "GET") return new Promise((resolve) => held.push(() => resolve(core.handler(url, init))));
+    const answer = core.handler(url, init);
+    return new Promise((resolve) => held.push(() => resolve(answer)));
+  };
+  return { handler, isWaiting: () => held.length > 0, go: () => act(async () => held[0]()) };
+}
+const isPut = (_: string, method: string) => method === "PUT";
+
+// Leaving the page asks when the event is cancelled.
+const leavePage = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 const EDIT_RULE = "Edit the note";
 const ADD_RULE = "Add a note";
@@ -87,6 +110,7 @@ async function openRule(name = EDIT_RULE) {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -289,6 +313,211 @@ describe("the save of a note", () => {
   });
 });
 
+// The fault of Core that the file is for: two saves at the same time, and the note of the other person is lost.
+describe("a save whose table is not the one that Assist sent", () => {
+  const theirs = makeNote({ item: QUESTION, name: "RoofAge", text: "Their note." });
+
+  async function losesTheirs() {
+    Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    let loses = true;
+    const core = fakeLookups([lookupOf([makeNote(), theirs])], {
+      onWrite: (apply, [lookup]) => {
+        const answer = apply();
+        if (loses) lookup.rows = lookup.rows.filter(([key]) => key === "rule:1234");
+        loses = false;
+        return answer;
+      },
+    });
+    setup(core);
+    await openRule();
+    type("My text.");
+    fireEvent.click(confirm());
+    await within(editor()).findByText(/^The notes in SchemeServe are not the notes that Assist sent\./);
+    return core;
+  }
+
+  it("holds Confirm until the notes are loaded", async () => {
+    await losesTheirs();
+    expect(confirm().disabled).toBe(true);
+    expect(within(editor()).getByText(NOTE_TEXT.loadFirst)).toBeTruthy();
+  });
+
+  it("does not say that the save passed when the note of another person is lost, and keeps the file", async () => {
+    const core = await losesTheirs();
+    loadNotesAgain();
+    expect(await within(editor()).findByText(NOTE_TEXT.mineOnly)).toBeTruthy();
+    expect(within(editor()).queryByText(NOTE_TEXT.wasSaved)).toBeNull();
+    // The file stays after a later save that passed, because it is the only copy of the lost note.
+    type("My second text.");
+    fireEvent.click(confirm());
+    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    expect(core.lookups[0].rows).toHaveLength(1);
+    expect(button("Download the table")).toBeTruthy();
+    press("Close the note");
+    expect(within(screen.getByRole("group", { name: NOTE_TEXT.ask })).getByText(NOTE_TEXT.leadFile)).toBeTruthy();
+    press(NOTE_TEXT.keep);
+    expect(leavePage()).toBe(true);
+    press("Download the table");
+    expect(leavePage()).toBe(false);
+    press("Close the note");
+    expect(screen.queryByRole("region", { name: /^Note on / })).toBeNull();
+  });
+
+  it("goes away with the file when the person says so", async () => {
+    await losesTheirs();
+    loadNotesAgain();
+    await within(editor()).findByText(NOTE_TEXT.mineOnly);
+    press("Close the note");
+    press(NOTE_TEXT.leaveFile);
+    expect(screen.queryByRole("region", { name: /^Note on / })).toBeNull();
+  });
+
+  it("is correct when each note of a later load is the note that Assist sent", async () => {
+    const core = await losesTheirs();
+    core.lookups[0].rows = lookupOf([makeNote({ text: "My text.", author: "Test Person", savedAt: String(core.lookups[0].rows[0].at(-1)) }), theirs]).rows;
+    loadNotesAgain();
+    expect(await within(editor()).findByText(NOTE_TEXT.wasSaved)).toBeTruthy();
+    expect(button("Download the table")).toBeNull();
+  });
+
+  it("shows a conflict when the note changed before the load", async () => {
+    const core = await losesTheirs();
+    core.lookups[0].rows = lookupOf([makeNote({ text: "Third text.", author: "Third Author" }), theirs]).rows;
+    loadNotesAgain();
+    expect(await within(editor()).findByText(NOTE_TEXT.changed)).toBeTruthy();
+    expect(within(editor()).getByText("Third text.")).toBeTruthy();
+    expect(confirm().disabled).toBe(true);
+    expect(button("Download the table")).toBeTruthy();
+    press(NOTE_TEXT.keepMine);
+    expect(confirm().disabled).toBe(false);
+  });
+});
+
+it("does not say that an unclear save passed when only the text of the person is there", async () => {
+  let reads = true;
+  const core = fakeLookups([lookupOf([makeNote(), makeNote({ item: QUESTION, text: "Their note." })])], {
+    onWrite: (apply, [lookup]) => {
+      apply();
+      lookup.rows = lookup.rows.filter(([key]) => key === "rule:1234");
+      reads = false;
+      return json(500, {});
+    },
+    onRead: () => (reads ? undefined : json(500, {})),
+  });
+  setup(core);
+  await openRule();
+  type("My text.");
+  fireEvent.click(confirm());
+  await within(editor()).findByText(new RegExp(SAVE_NOTE_TEXT.readBackFailed.slice(0, 40)));
+  reads = true;
+  loadNotesAgain();
+  expect(await within(editor()).findByText(NOTE_TEXT.mineOnly)).toBeTruthy();
+  expect(button("Download the table")).toBeTruthy();
+});
+
+it("offers the load when a save stopped because the lookup has no columns", async () => {
+  const core = fakeLookups([lookupOf([makeNote()])]);
+  setup(core);
+  await openRule();
+  type("My text.");
+  expect(button(NOTE_TEXT.load)).toBeNull();
+  core.lookups[0].columns = [];
+  fireEvent.click(confirm());
+  await within(editor()).findByText(SAVE_NOTE_TEXT.noTable(NAME, 71));
+  core.lookups[0].columns = [...NOTES_COLUMNS];
+  loadNotesAgain();
+  expect(await within(editor()).findByText(NOTE_TEXT.loaded)).toBeTruthy();
+  expect(button(NOTE_TEXT.load)).toBeNull();
+  expect(confirm().disabled).toBe(false);
+  expect(writes(core)).toEqual([]);
+});
+
+it("saves the time of the Confirm, not the time of the open", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T09:00:00Z") });
+  const core = fakeLookups([lookupOf([makeNote()])]);
+  setup(core);
+  await openRule();
+  type("New.");
+  vi.setSystemTime(new Date("2026-12-26T09:30:00Z"));
+  fireEvent.click(confirm());
+  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  expect(core.lookups[0].rows[0].at(-1)).toBe("2026-12-26T09:30Z");
+});
+
+it("sends one save for a double click", async () => {
+  const core = fakeLookups([lookupOf([makeNote()])]);
+  setup(core);
+  await openRule();
+  type("New.");
+  const target = confirm();
+  // No render comes between the two clicks.
+  act(() => {
+    target.click();
+    target.click();
+  });
+  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(writes(core)).toHaveLength(1);
+});
+
+describe("the notes in memory during a load or a save", () => {
+  it("never show the notes of one scheme at another scheme", async () => {
+    const { open, seen } = setup(fakeLookups([lookupOf([makeNote()])]));
+    await screen.findByText("Old text.");
+    open(schemeOf(411));
+    await screen.findByRole("button", { name: ADD_RULE });
+    expect(seen).toContainEqual([410, 1]);
+    expect(seen.filter(([id, count]) => id === 411 && count > 0)).toEqual([]);
+  });
+
+  it("stay the newer ones when an older load ends late", async () => {
+    const core = fakeLookups([lookupOf([makeNote()])]);
+    const slow = holdOne(core, (url) => url.includes("/datalookups/71"));
+    const { open } = setup(slow);
+    await waitFor(() => expect(slow.isWaiting()).toBe(true));
+    core.lookups[0].rows = lookupOf([makeNote({ text: "Newer text." })]).rows;
+    open(schemeOf());
+    await screen.findByText("Newer text.");
+    await slow.go();
+    expect(screen.getByText("Newer text.")).toBeTruthy();
+    expect(screen.queryByText("Old text.")).toBeNull();
+  });
+
+  it("stay the saved ones when a load from before the save ends late", async () => {
+    const core = fakeLookups([lookupOf([makeNote()])]);
+    let holds = false;
+    const slow = holdOne(core, (url) => holds && url.includes("/datalookups/71"));
+    const { open } = setup(slow);
+    await openRule();
+    type("New text.");
+    holds = true;
+    open(schemeOf());
+    await waitFor(() => expect(slow.isWaiting()).toBe(true));
+    fireEvent.click(confirm());
+    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    await slow.go();
+    expect(screen.getAllByText("New text.", { selector: ".note-text__body" })).toHaveLength(2);
+    expect(screen.queryByText("Old text.")).toBeNull();
+  });
+
+  it("stay those of the open scheme when a save of another scheme ends, and the editor shows its result", async () => {
+    const core = fakeLookups([lookupOf([makeNote()]), lookupOf([makeNote({ text: "Second scheme." })], { id: 72, displayName: "Assist notes - scheme 411" })]);
+    const slow = holdOne(core, isPut);
+    const { open } = setup(slow);
+    await openRule();
+    type("New.");
+    fireEvent.click(confirm());
+    await waitFor(() => expect(slow.isWaiting()).toBe(true));
+    open(schemeOf(411));
+    await screen.findByText("Second scheme.");
+    expect(box().value).toBe("New.");
+    await slow.go();
+    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(screen.getByText("Second scheme.")).toBeTruthy();
+  });
+});
+
 describe("Confirm of a note is off", () => {
   it.each<[string, Options, string]>([
     ["with no user name", { author: null }, NOTE_TEXT.noAuthor],
@@ -331,6 +560,17 @@ describe("Confirm of a note is off", () => {
     open(schemeOf(411));
     expect(await within(editor()).findByText(NOTE_TEXT.otherScheme("Scheme 410", 410))).toBeTruthy();
     expect(box().value).toBe("My text.");
+    expect(confirm().disabled).toBe(true);
+  });
+
+  it("when the open scheme no longer has the question", async () => {
+    const scheme = schemeOf();
+    const { open } = setup(fakeLookups([lookupOf([makeNote()])]), { scheme });
+    fireEvent.click(await screen.findByRole("button", { name: "Add a note to the question RoofAge" }));
+    type("My text.");
+    expect(confirm().disabled).toBe(false);
+    open({ ...scheme, items: { ...scheme.items, set: setOf() } });
+    expect(within(editor()).getByText(NOTE_TEXT.itemGone)).toBeTruthy();
     expect(confirm().disabled).toBe(true);
   });
 
@@ -406,6 +646,62 @@ describe("an open editor", () => {
   });
 });
 
+describe("the question of a close, and a save", () => {
+  it("goes when the save starts, and the editor shows the refusal", async () => {
+    const slow = holdOne(fakeLookups([lookupOf([makeNote()])], { onWrite: () => json(400, { title: "Made-up refusal.", status: 400 }) }), isPut);
+    setup(slow);
+    await openRule();
+    type("New.");
+    press("Close the note");
+    expect(screen.getByRole("group", { name: NOTE_TEXT.ask })).toBeTruthy();
+    fireEvent.click(confirm());
+    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+    await waitFor(() => expect(slow.isWaiting()).toBe(true));
+    await slow.go();
+    expect(await within(editor()).findByText(/Made-up refusal\./)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+  });
+
+  it("is gone after a save that passed, also when it asked for another item", async () => {
+    setup(fakeLookups([lookupOf([makeNote()])]));
+    await openRule();
+    type("New.");
+    press("Add a note to the scheme");
+    fireEvent.click(confirm());
+    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
+    expect(editor().getAttribute("aria-label")).toBe("Note on the rule 1234");
+  });
+
+  it("does not leave when the click comes before the next render", async () => {
+    setup(fakeLookups([lookupOf([makeNote()])]));
+    await openRule();
+    type("New.");
+    press("Close the note");
+    const [save, leave] = [confirm(), screen.getByRole("button", { name: NOTE_TEXT.leave })];
+    act(() => {
+      save.click();
+      leave.click();
+    });
+    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+  });
+});
+
+it("asks before the page closes only while a text is not saved", async () => {
+  setup(fakeLookups([lookupOf([makeNote()])]));
+  await openRule();
+  expect(leavePage()).toBe(false);
+  type("New.");
+  expect(leavePage()).toBe(true);
+  fireEvent.click(confirm());
+  await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+  expect(leavePage()).toBe(false);
+  type("Newer.");
+  press("Close the note");
+  press(NOTE_TEXT.leave);
+  expect(leavePage()).toBe(false);
+});
+
 describe("the microphone of a note", () => {
   const microphone = () => within(editor()).queryByRole("button", { name: /the microphone$/ });
 
@@ -431,6 +727,23 @@ describe("the microphone of a note", () => {
     await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
     // The editor and the rule.
     expect(screen.getAllByText("Old text. Yes, confirm it.", { selector: ".note-text__body" })).toHaveLength(2);
+  });
+
+  it("holds Confirm while the speech has no text yet, also when the box has a new text", async () => {
+    setup(fakeLookups([lookupOf([makeNote()])]), { voice: { asSpoken: false, browser: fakeMicrophone().browser, onRecording: () => {} }, heard: "More." });
+    await openRule();
+    type("New.");
+    expect(confirm().disabled).toBe(false);
+    fireEvent.click(microphone()!);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    expect(confirm().disabled).toBe(true);
+    expect(within(editor()).getByText(NOTE_TEXT.recording)).toBeTruthy();
+    fireEvent.click(microphone()!);
+    expect(confirm().disabled).toBe(true);
+    await waitFor(() => expect(box().value).toBe("New. More."));
+    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(within(editor()).getByText("The text is in the box. Read it before you confirm.")).toBeTruthy();
+    expect(within(editor()).queryByText(/before you send it/)).toBeNull();
   });
 
   it("is off while the message box records", async () => {

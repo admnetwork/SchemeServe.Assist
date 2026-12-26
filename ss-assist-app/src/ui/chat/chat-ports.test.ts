@@ -196,3 +196,14 @@ it("gives the session log after a failed read, with the status and what the pers
   expect(outcome.text).toMatch(/read, sent, GET \/rules, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\./);
   expect(outcome.text).not.toContain("Made-up server text");
 });
+
+it("does not give a row of the notes lookup to the model when it asks for the id", async () => {
+  const table = (id: number, displayName: string) => () => json(200, { dataLookupId: id, displayName, columns: [{ position: 1, name: "Item", dataType: "VarChar" }], rows: [{ rowNumber: 1, items: ["Made-up reason"] }], rowCount: 1 });
+  const { run } = setup({ "/datalookups/71": table(71, "Assist notes - scheme 410"), "/datalookups/72": table(72, "Vehicle makes"), "/datalookups/": () => json(200, page([{ dataLookupId: 72, displayName: "Vehicle makes" }])) });
+  const refused = await run("read_lookups", { lookupId: 71 });
+  expect(refused.state).toBe("refused");
+  expect(JSON.stringify(refused)).not.toContain("Made-up reason");
+  const given = await run("read_lookups", { lookupId: 72 });
+  expect(given.state).toBe("done");
+  expect(given.text).toContain("Made-up reason");
+});
