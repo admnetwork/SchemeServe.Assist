@@ -137,7 +137,7 @@ One rule with `Always Run` removes the endorsements that the built rules add. It
 ### Warnings
 
 A warning becomes a question that shows only when its trigger is true. The text of the warning is the text of the question. For a warning about one property, the question is in the property table.
-The extra question is required. SchemeServe does not check a hidden question, so it does not stop the other quotes.
+The extra question is required. An empty hidden question does not stop a quote, so the other quotes continue.
 
 SchemeServe also has a message on an answer, the validator. It is not the correct tool here. The answer is not valid until it changes, and a flat roof of 30% does not change (`SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:432-447`).
 
