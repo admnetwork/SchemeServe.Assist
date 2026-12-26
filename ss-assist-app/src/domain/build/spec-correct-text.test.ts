@@ -111,6 +111,34 @@ describe("a missing question of the model", () => {
   });
 });
 
+describe("a fact that is a part of another question", () => {
+  const BODY = "Give the address of the kennel. We need the postcode of the kennel for the rates.\n";
+  const POSTCODE = listed("We need the postcode of the kennel for the rates", "What is the postcode of the kennel?");
+  const FAULT = "missing:section-1/item:1";
+  const start = (type: string, item = POSTCODE) => startCorrections(kennel({ operations: [q("Where", "Address of the kennel", type)] }), read([BODY], [item]));
+  const same = { same: [{ fault: FAULT, question: "Where" }] };
+
+  it.each(["Address", "Client.Address", "ePostcode_Address_Lookup"])("stays missing when the reply names the %s question for the postcode", (type) => {
+    const state = answer(start(type), same);
+    expect(openFaults(state)).toMatchObject([{ id: FAULT, cause: "refused" }]);
+    expect(state.problems).toMatchObject([{ refused: [{ what: "same", name: "Where", why: "one-of-more" }] }]);
+  });
+
+  it("closes for a question of the same fact, and for an item that asks for the address too", () => {
+    expect(openFaults(answer(start("Postcode"), same))).toEqual([]);
+    const both = listed("Give the address of the kennel", "Which address and postcode has the kennel?");
+    expect(openFaults(answer(start("Address", both), same))).toEqual([]);
+  });
+
+  it("is in the instructions of a call with such a fault only", () => {
+    const input = correctionInputOf(start("Address"), sectionsOf(BODY))!;
+    const { asked: _asked, ...old } = input;
+    expect(buildCorrectMessages(input)[1]!.content).toContain("a part of another question or control does not count as that question");
+    expect(buildCorrectMessages(input)[1]!.content).toContain("A question for two facts is not the same as a question for one of them");
+    expect(JSON.stringify(buildCorrectMessages(old))).not.toContain("a part of another question or control");
+  });
+});
+
 describe("the request", () => {
   const BODY = "Tell us if the proposer is a smoker.\n";
   const state = startCorrections(kennel({ operations: [q("Smoke", "Does the owner smoke?", "YesNo")] }), read([BODY], [listed("Tell us if the proposer is a smoker", "Is the proposer a smoker?")]));
