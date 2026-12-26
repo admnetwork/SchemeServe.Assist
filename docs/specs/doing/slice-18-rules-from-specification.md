@@ -165,7 +165,7 @@ All paths start at `ss-assist-app/src/`.
 | Module | Work |
 |---|---|
 | `domain/build/rules/units.ts` | New. The units of the specification, with their source. |
-| `domain/build/rules/result.ts` | New. The shape of one result, its checks, and its faults. |
+| `domain/build/rules/result.ts` | New. The shape of one result, and the faults that code refuses. |
 | `domain/build/rules/compare.ts` | New. Units that disagree or are the same. |
 | `domain/build/rules/record.ts` | New. The rule record and the endorsement record of the bundle. |
 | `domain/build/spec-conditions.ts` | Change. "Less than", and more than one condition. |
