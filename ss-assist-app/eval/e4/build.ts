@@ -20,15 +20,26 @@ import type { BuildPlanInput } from "../../src/worker/prompts/build-plan";
 import type { E1Line } from "../runner";
 import expectedJson from "./expected-set.json";
 import { scoreSet, type E4Score } from "./score";
+import { plainForm } from "./plain-form";
 import { scoreKey, type E4KeyScore } from "./score-key";
 import type { E4Suggestions } from "./suggest";
+import plainPdf from "./specification-plain-pdf.txt?raw";
+import plain from "./specification-plain.txt?raw";
 import specification from "./specification.txt?raw";
 
-export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown> };
+// The forms of the specification. All have the same requirements, so one answer key scores them.
+// - tables: numbered sections and tables. It is the default.
+// - plain: running text with no table and no heading (slice 11 Task 35).
+// - plain-pdf: the transcript of the PDF of plain, as the PDF reader of the product gives it.
+export const E4_SPECS = { tables: specification, plain, "plain-pdf": plainPdf } as const;
+export type E4SpecName = keyof typeof E4_SPECS;
+
+// spec is absent for the default specification.
+export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown>; spec?: E4SpecName };
 
 // The sections of the specification, the set that the build starts from, and the expected set.
-export function loadE4(): E4Input {
-  return { sections: specSections(specification), base: newSchemeSet(), expected: expectedJson };
+export function loadE4(spec: E4SpecName = "tables"): E4Input {
+  return { sections: specSections(E4_SPECS[spec]), base: newSchemeSet(), expected: expectedJson, ...(spec === "tables" ? {} : { spec }) };
 }
 
 export const E4_PLAN_ID = "plan";
@@ -279,6 +290,8 @@ export type E4Correction = {
 };
 
 export type E4Summary = {
+  // The specification of the run. Absent for the default one.
+  spec?: E4SpecName;
   // True when the run did not stop, the plan is usable, and each section call has a result. A section that failed can
   // have a result. It is false when a correction call is left, but not for a run from before the correction.
   complete: boolean;
@@ -383,13 +396,15 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
   const joined = [...states.values()].flatMap((state) => ("joined" in state && state.joined !== undefined ? [{ sectionId: state.sectionId, records: state.joined }] : []));
   const draft = plan === null ? null : draftOf(plan, lines, input);
   const again = draft === null ? [] : againRecords(draft);
+  const form = input.spec === undefined ? undefined : plainForm(input.sections);
   return {
+    ...(input.spec === undefined ? {} : { spec: input.spec }),
     complete: stopped === null && plan !== null && draft !== null && calls.every(({ id }) => done.has(id)) && pendingAgain(draft, NO_REASONS).length === 0 && correction.state !== "stopped",
     stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
-    keyScore: scoreKey(build?.set ?? input.base, items),
-    firstKeyScore: scoreKey(first?.set ?? input.base, firstItems),
+    keyScore: scoreKey(build?.set ?? input.base, items, form),
+    firstKeyScore: scoreKey(first?.set ?? input.base, firstItems, form),
     correction,
     score: scoreSet(input.expected, build?.set ?? input.base),
     plan: {

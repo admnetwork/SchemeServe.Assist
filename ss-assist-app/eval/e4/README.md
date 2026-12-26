@@ -158,6 +158,69 @@ The report gives these lists:
 
 The report gives the time of each call, their sum, and the time that the person waits. The saved score adds the time that the person waits to the time of the build for the 15-minute mark. The person can use the build before these calls end.
 
+## The specification in plain language
+
+Task 35 needs a specification with no tables and no headings. This form has the same 63 requirements, so the same answer key scores it.
+
+- `specification-plain.txt` is the text, as an underwriter writes it. It has no table, no heading, no list, and no reference code. All of it is invented. It has the rules, the rating, the endorsements, the documents, and the bordereau of `specification.txt` too. It leaves out section 15 of that file, which is about the numbers of its sections.
+- `specification-plain.pdf` is the same text as a PDF. Use it for a test in the UI.
+- `specification-plain-pdf.txt` is what the PDF reader of the product gives for the PDF.
+- `plain-trace.ts` has the exact words of the text for each requirement. It also has the extra words that find a question, and the wordings that the expert accepts.
+- `plain-form.ts` tells the key scorer how to read a build of this text.
+- `plain-marks.ts` holds the five pass marks and the judge.
+
+After a change of the text, write the PDF and its transcript again: `node eval/e4/make-plain-pdf.mjs`. `plain-spec.test.ts` fails when a file is old, or when a quote is not in the text.
+
+### Run and score the plain form
+
+```bash
+pnpm eval:e4 --spec plain-pdf
+pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
+```
+
+- `--spec` takes `tables` (the default), `plain`, or `plain-pdf`. Use `plain-pdf` for the three builds that decide the pass marks.
+- A plain run has its own default folder and its own files, such as `e4-plain-pdf.jsonl`. Its hash is also different.
+- The scorer reads the specification from the name of the file. When a folder has two runs, give `--spec` to the scorer.
+
+### How the scorer matches a question
+
+1. A question counts as built only when its wording is that of the key, or a wording in `PLAIN_ACCEPTED`.
+2. Each other match uses the main words of the key or of `PLAIN_WORDS`. It is always "to check", because the words do not show the meaning.
+3. When a question is right in other words, the expert adds its exact wording to `PLAIN_ACCEPTED`. It then counts in each run. This list has no effect on the first specification.
+4. For a missing question, the scorer looks for a sentence of the build that has its main words. If there is none, it gives the reason of the section that holds the quote. It then says that the reason does not name the question.
+
+### The five pass marks
+
+Nic agreed to these marks on 2026-12-26, for each of three real builds.
+
+| Mark | Pass | To check | Fail |
+|---|---|---|---|
+| 1. At least 57 of the 63 questions, each one correct | At least 57 are built, and each built question is correct. | No built question is wrong, but a wording, a label, or a measure is not certain. | Fewer than 57 are built, or one built question is wrong. |
+| 2. Each question that is not built is named | No question is missing. | Each missing question has a reason or a question. A section failed. | A question is missing with no message, or the run is not complete. |
+| 3. Nothing is invented | Each question and each condition is in the text. | A question can be a missing one in other words, or only a rule needs it. | An invented question, a second copy, or a condition on a question that always applies. |
+| 4. Each condition is correct | Each condition works. | The wording of the question or of its control is not certain. The condition is absent and the build asks about it. | A condition is wrong, or it is absent with no question from the build. |
+| 5. At most 15 minutes | The time is in the limit. | The run or its suggestions are not complete. | The time is more, or it is not known. |
+
+A question is correct when its wording is certain and each measure of the key scorer passes. The measures are the type, the place, the options, the columns, the required flag, and when it shows. Each label of its list must also be the answer.
+
+### Choices for Nic
+
+The pass marks do not decide these points. The judge uses the stricter reading.
+
+1. One wrong question fails mark 1, also when 57 others are correct. The other reading permits 6 questions that are wrong or missing.
+2. A question that only a rule needs, such as demolition, is "to check" in mark 3. In the first specification, such a question is not a fault.
+3. A condition that is absent counts as a fault of mark 4. It is "to check" only when the build asks about it.
+4. A failed call is not a reason. Its questions are lost with no message.
+
+These points are not clear in the first specification, and the plain text keeps them open. The key has an answer for each one.
+
+- The text does not say when the type of alarm applies (P25). The key shows it only when there is an alarm.
+- The text says that cover is for each property, with some optional covers for the policy where it says so. It never says so for a cover. The key puts C3, C4, C6, and C7 on the policy, and C1, C2, C5, and C8 in each property.
+- The text does not say when the contract value of the works applies (P15). It says only that a yes brings more questions.
+- Occupancy (P4) and the question about an unoccupied property (P16) can both say that a property is unoccupied.
+- The text gives no columns for the claims at a property (P30).
+- The year built is for an age referral, but no rule gives the age. The referrals for storeys, inspections, and services have no authority level.
+
 ## The compare with the expected set
 
 This compare is information only. It is not the gate, because a right build can have other words and names than one finished scheme.

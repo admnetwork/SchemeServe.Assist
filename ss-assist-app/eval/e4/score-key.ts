@@ -19,7 +19,18 @@ export type KeyFailure = { ref: string; question: string; built: string; why: st
 export type KeyMeasure = { of: number; passed: number; failed: KeyFailure[]; notJudged: { ref: string; why: string }[] };
 
 // What the build says about a section: the records of the E4 report (E4SectionRecord).
-export type SectionReason = { title: string; state: string; reason?: string };
+export type SectionReason = { sectionId?: string; title: string; state: string; reason?: string };
+
+// How the scorer reads a build of one form of the specification. The answer key is the same for each form.
+export type KeyForm = {
+  // More words that can find a question, by ref. A match by them is always to check. It is never a match of a question that
+  // another part of the specification supports.
+  moreWords: Readonly<Record<string, readonly Words[]>>;
+  // More wordings that the expert accepts for this form, by ref.
+  accepted: Readonly<Record<string, readonly string[]>>;
+  // What the build says about a missing requirement, or null.
+  statementOn: (item: KeyItem, sections: readonly SectionReason[]) => string | null;
+};
 
 type Missing = { ref: string; question: string };
 type Named = { name: string; text: string; page: string | null };
@@ -74,15 +85,19 @@ const searchWords = ({ own }: Entry): string[] => [...wordsOf(withoutBrackets(ow
 // - words: the main words only. The meaning can be another one, or the opposite.
 type TextMatch = "text" | "accepted" | "brackets" | "words";
 
-function textMatch(entry: Entry, item: KeyItem): TextMatch | null {
+function textMatch(entry: Entry, item: KeyItem, { moreWords, accepted }: KeyForm): TextMatch | null {
   const text = entry.own.text ?? "";
   const notes = [...text.matchAll(BRACKETS)].map((match) => match[1] ?? match[2] ?? "");
   const hasNote = notes.length === 1 && sameWords(notes[0], NOTES[item.ref] ?? "");
   const isWording = (wording: string) => sameWords(text, wording) || (hasNote && sameWords(withoutBrackets(text), withoutBrackets(wording)));
   if (isWording(item.text)) return "text";
-  if (item.accepted?.some(isWording)) return "accepted";
-  if ([item.text, ...(item.accepted ?? [])].some((wording) => sameWords(withoutBrackets(text), withoutBrackets(wording)))) return "brackets";
-  return hasWords(searchWords(entry), item) ? "words" : null;
+  const others = [...(item.accepted ?? []), ...(accepted[item.ref] ?? [])];
+  if (others.some(isWording)) return "accepted";
+  if ([item.text, ...others].some((wording) => sameWords(withoutBrackets(text), withoutBrackets(wording)))) return "brackets";
+  const words = searchWords(entry);
+  if (hasWords(words, item)) return "words";
+  const more = moreWords[item.ref] ?? [];
+  return more.some((one) => hasWords(words, one)) && !SUPPORTED_QUESTIONS.some((one) => hasWords(words, one)) ? "words" : null;
 }
 
 const PROPERTY_WORDS = ["property", "premises", "address", "postcode"];
@@ -97,11 +112,11 @@ function namesProperty({ own }: Entry): boolean {
 const MIN_PROPERTY_MATCHES = 3;
 
 // The table that repeats for each property: the one with the most columns that match a property requirement.
-function propertyTableOf(entries: readonly Entry[]): Entry | null {
+function propertyTableOf(entries: readonly Entry[], form: KeyForm): Entry | null {
   const wanted = ANSWER_KEY.filter(({ places }) => places.length === 1 && places[0] === "property");
   const counts = entries
     .filter(({ parent, own }) => parent === null && isMultiRow(own.controlType))
-    .map((table) => ({ table, count: entries.filter((entry) => entry.parent === table.own && wanted.some((item) => textMatch(entry, item) !== null)).length }))
+    .map((table) => ({ table, count: entries.filter((entry) => entry.parent === table.own && wanted.some((item) => textMatch(entry, item, form) !== null)).length }))
     .filter(({ count }) => count >= MIN_PROPERTY_MATCHES);
   return counts.sort((a, b) => b.count - a.count)[0]?.table ?? null;
 }
@@ -130,12 +145,12 @@ const WORTH = { text: 4e9, accepted: 4e9, brackets: 2e9, match: 2e7, place: 2e5,
 
 // Match each requirement with at most one question, and each question with at most one requirement. The best total wins.
 // The questions are in the order of their contents, so the order of the set and the form names have no effect.
-function matchItems(all: readonly Entry[], placeOf: PlaceOf): Map<string, Match> {
+function matchItems(all: readonly Entry[], placeOf: PlaceOf, form: KeyForm): Map<string, Match> {
   const contentsOf = ({ own: { formName: _formName, ...contents } }: Entry) => JSON.stringify(contents);
   const entries = all.map((entry) => ({ entry, contents: contentsOf(entry) })).sort((a, b) => (a.contents < b.contents ? -1 : a.contents > b.contents ? 1 : 0)).map(({ entry }) => entry);
   const kinds = ANSWER_KEY.map((item) =>
     entries.map((entry) => {
-      const kind = textMatch(entry, item);
+      const kind = textMatch(entry, item, form);
       if (kind === null || isIn(item.places, placeOf(entry))) return kind;
       return item.placeDecides === "always" || (kind === "words" && item.placeDecides === "reworded") ? null : kind;
     }),
@@ -156,7 +171,7 @@ function matchItems(all: readonly Entry[], placeOf: PlaceOf): Map<string, Match>
 
 // One table of the policy can be the match of two requirements (sharesTable). It must name the property, and it must have
 // each column of the two. ownColumns gives the columns of a table.
-function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[]): Set<string> {
+function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[], form: KeyForm): Set<string> {
   const shared = new Set<string>();
   for (const item of ANSWER_KEY) {
     const other = ANSWER_KEY.find(({ ref }) => ref === item.sharesTable);
@@ -165,7 +180,7 @@ function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: 
     const columns = ownColumns(match.entry);
     if ([item, other].some((table) => columnsOf(columns, table.columns ?? []).missing.length > 0)) continue;
     // The words of either requirement are right.
-    const own = textMatch(match.entry, item);
+    const own = textMatch(match.entry, item, form);
     matches.set(item.ref, { entry: match.entry, by: own === "text" || own === "accepted" ? own : match.by });
     shared.add(item.ref).add(other.ref);
   }
@@ -224,7 +239,7 @@ function sectionNumberOf(ref: string): string {
 }
 
 // Words of a sentence about a rule that uses the answer. Such a sentence does not say why the question is missing.
-const RULE_WORD = /^(refer(s|red|rals?)?|declin(e|es|ed)|limits?|rules?|triggers?|endorsements?|discounts?|loadings?|rat(e|es|ed|ing)|premiums?)$/;
+export const RULE_WORD = /^(refer(s|red|rals?)?|declin(e|es|ed)|limits?|rules?|triggers?|endorsements?|discounts?|loadings?|rat(e|es|ed|ing)|premiums?)$/;
 
 // What the build says about a missing requirement, or null. It is for a person to read, and it excuses nothing.
 // - A section that is not used, not built, or failed gives its reason for each of its requirements.
@@ -239,6 +254,9 @@ function statementOn(item: KeyItem, sections: readonly SectionReason[]): string 
   return sentences.find((sentence) => names(sentence) && !isAboutRule(sentence))?.trim() ?? null;
 }
 
+// The first specification: its questions have fixed wordings, and its sections have numbers.
+const NUMBERED_FORM: KeyForm = { moreWords: {}, accepted: {}, statementOn };
+
 // The columns of a table: the names of the key that no column gives, and the columns that give one.
 function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["columns"]>): { missing: string[]; used: Entry[] } {
   const used = new Set<Entry>();
@@ -252,15 +270,15 @@ function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["colum
   return { missing, used: [...used] };
 }
 
-export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): E4KeyScore {
+export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], form: KeyForm = NUMBERED_FORM): E4KeyScore {
   const base = new Set(entriesOf(newSchemeSet()).map((entry) => `${entry.page.questionPageId}/${fullName(entry)}`));
   const all = entriesOf(set);
   const entries = all.filter((entry) => !base.has(`${entry.page.questionPageId}/${fullName(entry)}`) && takesAnswer(entry.own.controlType ?? ""));
-  const propertyTable = propertyTableOf(entries);
+  const propertyTable = propertyTableOf(entries, form);
   const placeOf = placesOf(entries, propertyTable);
-  const matches = matchItems(entries, placeOf);
+  const matches = matchItems(entries, placeOf, form);
   const ownColumns = (table: Entry) => entries.filter(({ parent }) => parent === table.own);
-  const shared = shareTables(matches, placeOf, ownColumns);
+  const shared = shareTables(matches, placeOf, ownColumns, form);
   const play = playOf(set, all);
 
   type Result = string | null | ShownProblem;
@@ -322,7 +340,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): 
     columns.failed.push(...missing.map((name) => ({ ref: `${item.ref}: ${name}`, question: item.text, built: fullName(table), why: "The table has no such column." })));
   }
 
-  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: statementOn(item, sections) }));
+  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: form.statementOn(item, sections) }));
   const toCheck = ANSWER_KEY.flatMap((item) => {
     const match = matches.get(item.ref);
     if (match === undefined || match.by === "text" || match.by === "accepted") return [];
@@ -336,7 +354,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): 
   const supported: E4KeyScore["supported"] = [];
   for (const entry of rest) {
     const named: Named = { name: fullName(entry), text: entry.own.text ?? "", page: entry.page.pageTitle };
-    const copyBy = (kinds: readonly TextMatch[]) => ANSWER_KEY.find((item) => kinds.includes(textMatch(entry, item) as TextMatch))?.ref;
+    const copyBy = (kinds: readonly TextMatch[]) => ANSWER_KEY.find((item) => kinds.includes(textMatch(entry, item, form) as TextMatch))?.ref;
     const copyOf = copyBy(["text", "accepted", "brackets"]);
     const about = copyOf === undefined ? SUPPORTED_QUESTIONS.find((question) => hasWords(searchWords(entry), question))?.about : undefined;
     if (about !== undefined) supported.push({ ...named, about });

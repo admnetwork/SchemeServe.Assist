@@ -166,8 +166,8 @@ describe("what the build says about a missing question of the plain specificatio
   });
 
   it("gives the sentence that names the question", () => {
-    const reason = "Everything else is built. Does the history of subsidence cover the whole site?";
-    expect(statementsOf([client, { ...properties, reason }], "P28")).toEqual({ said: { P28: "Does the history of subsidence cover the whole site?" }, silent: [] });
+    const reason = "Everything else is built. Is the history of subsidence for the whole site?";
+    expect(statementsOf([client, { ...properties, reason }], "P28")).toEqual({ said: { P28: "Is the history of subsidence for the whole site?" }, silent: [] });
   });
 
   it("says that the reason of the section does not name the question, and uses the section that holds its words", () => {

@@ -16,6 +16,7 @@ import tables from "./specification.txt?raw";
 
 const legacy = () => import("pdfjs-dist/legacy/build/pdf.mjs") as Promise<PdfJsLib>;
 const REFS = ANSWER_KEY.map(({ ref }) => ref);
+const quoteOf = (ref: string) => [PLAIN_QUOTES[ref]!].flat().join(" ");
 const TEXTS = [["the text", plain], ["the transcript of the PDF", plainPdfText]] as const;
 
 describe("the specification in plain language", () => {
@@ -27,22 +28,22 @@ describe("the specification in plain language", () => {
   });
 
   it("gives each quote once, and the same quote for the two covers of one sentence only", () => {
-    const counts = REFS.map((ref) => plain.split(PLAIN_QUOTES[ref]!).length - 1);
+    const counts = REFS.map((ref) => plain.split(quoteOf(ref)).length - 1);
     expect(REFS.filter((_, index) => counts[index] !== 1)).toEqual([]);
-    const seen = REFS.filter((ref) => REFS.some((other) => other !== ref && PLAIN_QUOTES[other] === PLAIN_QUOTES[ref]));
+    const seen = REFS.filter((ref) => REFS.some((other) => other !== ref && quoteOf(other) === quoteOf(ref)));
     expect(seen).toEqual(["C1", "C2"]);
   });
 
   it("holds the answer choices of each list in its quote", () => {
     const fold = (text: string) => text.toLowerCase();
-    const missing = ANSWER_KEY.flatMap(({ ref, options }) => (options ?? []).flatMap((spellings) => (spellings.some((one) => fold(PLAIN_QUOTES[ref]!).includes(fold(one))) ? [] : [`${ref}: ${spellings[0]}`])));
+    const missing = ANSWER_KEY.flatMap(({ ref, options }) => (options ?? []).flatMap((spellings) => (spellings.some((one) => fold(quoteOf(ref)).includes(fold(one))) ? [] : [`${ref}: ${spellings[0]}`])));
     expect(missing).toEqual([]);
   });
 
   it.each(TEXTS)("has no table, no numbered heading, no mark of a heading, and no reference code in %s", (_name, text) => {
     const lines = text.split("\n");
     expect(lines.filter((line) => /[|\t]/.test(line) || /\S {2,}\S/.test(line))).toEqual([]);
-    expect(lines.filter((line) => /^\s*(#|\*\*|__|[-*•]\s|\(?[a-z\d]{1,3}[.)]\s|\d+(\.\d+)+\s)/i.test(line))).toEqual([]);
+    expect(lines.filter((line) => /^\s*(#|\*\*|__|[-*•]\s|\(?(?:[a-z]|\d{1,3}|[ivx]+)[.)]\s|\d+(\.\d+)+\s)/i.test(line))).toEqual([]);
     expect(text.match(/\b(?:Q|P|C|CL|D|R|DCL|T)\d+\b|\b000\d\b|\b00\d\d\b/g)).toBeNull();
     expect(specSections(text).map(({ title }) => title)).toEqual(["Start"]);
     expect(specChecklist(specSections(text)).sections.flatMap(({ items }) => items)).toEqual([]);
@@ -54,7 +55,7 @@ describe("the specification in plain language", () => {
   });
 
   it("does not put the questions in the order of the key", () => {
-    const at = REFS.map((ref) => plain.indexOf(PLAIN_QUOTES[ref]!));
+    const at = REFS.map((ref) => plain.indexOf(quoteOf(ref)));
     expect(at.filter((place, index) => index > 0 && place < at[index - 1]!).length).toBeGreaterThan(3);
   });
 

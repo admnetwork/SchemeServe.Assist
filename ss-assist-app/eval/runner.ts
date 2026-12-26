@@ -89,7 +89,7 @@ import {
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
-import { E4_PLAN_ID, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
+import { E4_PLAN_ID, E4_SPECS, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, summarizeE4, type E4SpecName, type E4Summary, type TimedLine } from "./e4/build";
 import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
@@ -660,6 +660,8 @@ export type RunArgs = {
   // E1: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts). E6: the chat gives the reply of
   // each case, with no call of the case request task (eval/e6/chat.ts).
   path?: "chat";
+  // E4 only: the specification. Absent means the default one.
+  spec?: E4SpecName;
   // E1 only: "parts" runs the small set of eval/e1/parts.json in place of the 83 cases.
   cases?: "parts";
 };
@@ -744,6 +746,9 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         if (value === "parts") args.cases = value;
         else args.caseIds = value.split(",");
         break;
+      case "--spec":
+        args.spec = readSpec(value);
+        break;
       case "--question-set":
         args.questionSet = value;
         break;
@@ -766,7 +771,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, or --score.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, --spec, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
@@ -781,6 +786,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   }
   if (args.score !== undefined && args.set !== "e3") throw new Error("--score needs --set e3.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
+  if (args.spec !== undefined && args.set !== "e4") throw new Error("--spec needs --set e4.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
   if (args.path !== undefined && args.set === "e6" && methods !== undefined) throw new Error("--path chat with --set e6 takes no --methods.");
@@ -789,6 +795,11 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
   if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   return args;
+}
+
+export function readSpec(value: string): E4SpecName {
+  if (!Object.hasOwn(E4_SPECS, value)) throw new Error("--spec takes tables, plain, or plain-pdf.");
+  return value as E4SpecName;
 }
 
 // What the command needs from outside: the real fetch, clock, sleep, console, and files in run-e1.mjs, doubles in a test.
@@ -804,12 +815,12 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
-function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat", outDir: string): { resultsFile: string; summaryFile: string } {
+function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat" | `e4-${E4SpecName}`, outDir: string): { resultsFile: string; summaryFile: string } {
   const dir = outDir.replace(/\/+$/, "");
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-const fileNameOf = ({ set, path, cases }: RunArgs) => (cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
+const fileNameOf = ({ set, path, cases, spec }: RunArgs) => (spec !== undefined && spec !== "tables" ? (`e4-${spec}` as const) : cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
 
 // A set of cases through the chat, one case at a time. A second run with the same file keeps each line with no error.
 type RouteLine = { caseId: string; chatHash: string; modelCalls: number; error?: string };
@@ -944,7 +955,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     summary = summarizeE3(lines, args.configurations, input, plan);
     if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open), notOffered: Object.fromEntries(clean.notOffered) };
   } else if (args.set === "e4") {
-    const input = loadE4();
+    const input = loadE4(args.spec);
     const hash = await e4InputHash(input);
     const workerHash = await e4PromptHash();
     let lines = existing;
