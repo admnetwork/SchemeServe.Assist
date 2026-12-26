@@ -138,9 +138,12 @@ function pairUp(allItems: readonly ChecklistItem[], allBuilt: readonly BuiltFiel
   const result: Paired = { matches: [], repeated: [], items: [...allItems], built: [...allBuilt] };
   const textOf = new Map(allBuilt.map((one) => [one, withoutRef(one.text, allItems)]));
   for (const [ofItem, ofBuilt] of WAYS) {
-    for (const key of new Set(result.items.map(({ text }) => ofItem(text)))) {
-      const items = result.items.filter(({ text }) => ofItem(text) === key);
-      const built = result.built.filter((one) => ofBuilt(textOf.get(one)!) === key);
+    // The words of each text one time, because a big section has many pairs.
+    const itemKeys = new Map(result.items.map((item) => [item, ofItem(item.text)]));
+    const builtKeys = new Map(result.built.map((one) => [one, ofBuilt(textOf.get(one)!)]));
+    for (const key of new Set(itemKeys.values())) {
+      const items = result.items.filter((item) => itemKeys.get(item) === key);
+      const built = result.built.filter((one) => builtKeys.get(one) === key);
       if (key === "" || built.length === 0) continue;
       if (items.length === 1 && built.length === 1) result.matches.push({ item: items[0]!, built: built[0]! });
       else result.repeated.push(...items.map((item) => ({ item, built })));
