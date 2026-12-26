@@ -45,6 +45,9 @@ export type ShownProblem = { state: "failed" | "not-judged"; why: string; hides:
 // optional, the entry can show for these answers, and it does not have to.
 export type Control = { entry: Entry; shows: (answer: string) => boolean; optional?: boolean };
 
+// The reason of a question that must have a condition and has none.
+export const NO_CONDITION = "It has no condition.";
+
 const QUOTE_TYPES: readonly QuoteType[] = ["FirstPremium", "Adjustment", "Renewal"];
 // An answer that is not a choice and that no rule names.
 const OTHER_ANSWER = "(another answer)";
@@ -180,7 +183,7 @@ export function playOf(set: QuestionSet, entries: readonly Entry[]): Play {
       const { page, parent, own } = entry;
       if (page.isPostQuote) return failed("It is on a page that shows after the quote.", true);
       if ([page, own, ...(parent === null ? [] : [parent])].some((item) => !item.showOnFirstPremiumQuote || !item.showOnMtaQuote || !item.showOnRenewalQuote)) return failed("It does not show for each quote type.", true);
-      if (controls.length > 0 && rulesOf(entry).length === 0) return failed("It has no condition.", false);
+      if (controls.length > 0 && rulesOf(entry).length === 0) return failed(NO_CONDITION, false);
       if (parent !== null && !isMultiRow(parent.controlType)) return notJudged("Its table has a type with no rows.");
       let first: ShownProblem | null = null;
       for (const quoteType of QUOTE_TYPES) {

@@ -1,13 +1,16 @@
 // Score a saved run of E4 again, with no model call. eval/score-e4.mjs gives it the text of e4.jsonl.
 
 import { e4InputHash } from "../prompt";
-import { isDone, readLines } from "../runner";
-import { dividedInput, loadE4, summarizeE4, waitOf, type E4Correction } from "./build";
+import { isDone, readLines, readSpec } from "../runner";
+import { E4_SPECS, dividedInput, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
+import { judgePlainMarks, type PlainMarkResult } from "./plain-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
-import { savedSuggestions, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
+import { savedSuggestions, suggestFileOf, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
 export type SavedScore = {
+  // Absent for the default specification.
+  spec?: E4SpecName;
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
   sameInputs: boolean;
   complete: boolean;
@@ -20,20 +23,33 @@ export type SavedScore = {
   correction: E4Correction;
   // One text for each section that named a need. Absent when there is none.
   again?: string[];
-  passMarks: PassMarkResult[];
+  passMarks: (PassMarkResult | PlainMarkResult)[];
   // Absent for a folder with no file of the suggestions, such as each run before Task 34.
   suggestions?: E4Suggestions;
 };
 
+const fileOf = (spec: E4SpecName) => (spec === "tables" ? "e4.jsonl" : `e4-${spec}.jsonl`);
+
+// The files of the saved run in a folder. The name of the file says which specification the run had. So a run keeps its
+// specification after a change of the prompts, when its hash is no longer known.
+export function specFile(has: (name: string) => boolean, wanted?: string): { spec: E4SpecName; file: string; suggestFile: string } {
+  const found = (Object.keys(E4_SPECS) as E4SpecName[]).filter((spec) => has(fileOf(spec)));
+  const spec = wanted === undefined ? found[0] : readSpec(wanted);
+  if (spec === undefined) throw new Error("The folder has no saved run of E4.");
+  if (!found.includes(spec)) throw new Error(`The folder has no ${fileOf(spec)}.`);
+  if (wanted === undefined && found.length > 1) throw new Error(`The folder has more than one run: ${found.join(", ")}. Give --spec.`);
+  return { spec, file: fileOf(spec), suggestFile: suggestFileOf(fileOf(spec)) };
+}
+
 // suggestText is the text of e4-suggest.jsonl. The person waits for the suggestions too, so durationMs has the
 // time from the first start to the last end of these calls. They run at the same time, so it is not their sum.
-export async function scoreSavedRun(text: string, suggestText?: string): Promise<SavedScore> {
-  const loaded = loadE4();
+export async function scoreSavedRun(text: string, suggestText?: string, spec?: E4SpecName): Promise<SavedScore> {
+  const loaded = loadE4(spec);
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
   const input = dividedInput(loaded, lines);
   const hash = await e4InputHash(loaded);
-  const { complete, failedSections, keyScore, firstKeyScore, correction, again } = summarizeE4(lines, input, isDone, null);
+  const { complete, failedSections, keyScore, firstKeyScore, correction, again, sections } = summarizeE4(lines, input, isDone, null);
   const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
   const againTexts = (again ?? []).map(({ sectionId, needs, result }) => `${titleOf(sectionId)}: it needs ${needs.map(titleOf).join(" and ")}. ${AGAIN_TEXT[result]}`);
   // The sections run at the same time, so their time is not their sum (waitOf). A call that another one replaced counts too.
@@ -41,14 +57,20 @@ export async function scoreSavedRun(text: string, suggestText?: string): Promise
   const suggestions = suggestText === undefined ? undefined : await savedSuggestions(complete, lines, input, suggestText);
   const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
-  return { sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks: judgePassMarks(keyScore, { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) }), ...(suggestions === undefined ? {} : { suggestions }) };
+  const facts = { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) };
+  const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items);
+  return { ...(input.spec === undefined ? {} : { spec: input.spec }), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
 
 const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
-const markText = ({ name, state, found, most, about }: PassMarkResult) =>
-  `${STATES[state]}. ${name}: ${found === null ? "not known" : Math.ceil(found * 10) / 10}. The mark is ${most === 0 ? "0" : `at most ${most}`}.${about.length === 0 || state === "pass" ? "" : ` ${about.join(", ")}`}`;
+const markText = (result: PassMarkResult | PlainMarkResult): string => {
+  const { name, state, found, about } = result;
+  const start = `${STATES[state]}. ${name}: ${found === null ? "not known" : Math.ceil(found * 10) / 10}.`;
+  if (!("most" in result)) return [start, ...(state === "pass" ? [] : about.map((item) => `    - ${item}`))].join("\n");
+  return `${start} The mark is ${result.most === 0 ? "0" : `at most ${result.most}`}.${about.length === 0 || state === "pass" ? "" : ` ${about.join(", ")}`}`;
+};
 
 const MEASURES = [
   ["Type", "type"],
@@ -75,12 +97,13 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 }
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, suggestions }: SavedScore): string {
+export function savedScoreText({ spec, sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
   const named = ({ name, text, copyOf }: { name: string; text: string; copyOf?: string }) => `${name}: ${text}${copyOf === undefined ? "" : ` (a second copy of ${copyOf})`}`;
   return [
+    ...(spec === undefined ? [] : [`Specification: ${spec}`]),
     score.approved ? `Key: approved by ${score.approved.by} on ${score.approved.date}` : "Key: a draft that no expert approved",
     ...(sameInputs ? [] : ["The prompts or the inputs changed after this run."]),
     ...(complete ? [] : ["The run is not complete."]),

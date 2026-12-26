@@ -1,0 +1,298 @@
+Page 1
+This note sets out what we want from our new property owners scheme, so that it can be built
+and tested in SchemeServe. It is written from the MGA's side of the desk. It covers what the
+product should do, what the broker should be asked, how we arrive at a premium, which risks
+come to an underwriter or are turned away, and what wording and paperwork should follow. It
+is not a technical build file. It is the business agreement that the build will be made
+from. For now we are calling it the Example Property Owners Scheme, and the insurer is still
+to be confirmed.
+The scheme is commercial and residential property owners insurance, sold through approved
+brokers. The insured can be an individual, a partnership, a limited company, a charity, a
+trust or any other legal entity that owns one or more properties. We are after small to
+medium owners with a straightforward schedule: residential lets, small commercial lets,
+blocks of flats, and mixed-use buildings where most of the occupancy is residential. We will
+look at houses in multiple occupation, but only on referral, and at unoccupied properties on
+referral and with an endorsement. We do not want heavy industrial premises, buildings
+awaiting demolition, buildings with known structural movement unless the underwriter has
+agreed them, or anything used for illegal purposes, adult entertainment, nightclubs, waste
+processing, chemicals or trades with a high fire risk. The territory is the United Kingdom,
+leaving out Northern Ireland unless the underwriter agrees. Policies are in sterling.
+The product has to handle new business, mid-term adjustments, renewals and cancellations.
+The same core rates can serve the first three, as long as adjustments and renewals can have
+their own fees and their own pro-rata or renewal rules. By the end of a quote we should know
+who the proposer and the broker are, what the properties are and which covers are wanted.
+The system should then be able to rate the risk, stop what we do not want, refer what we
+need to see, attach the right endorsements, and produce the Statement of Fact, the policy
+schedule and the monthly bordereau.
+What follows is what we need to know from the broker. Please keep the journey clear and easy
+to follow. Every answer is needed before we can quote, except where we say that something is
+optional or only matters in certain circumstances. Where we are asking about a property, the
+broker should be asked once for each property.
+The first thing is who we are dealing with. We need the proposer's name, by which we mean
+the legal name of the insured, and the type of proposer: individual, partnership, limited
+company, charity, trust or other. If it is a limited company we must have the company
+registration number as well. We need a correspondence address, which may well be different
+from the address of the property. We also want a contact name, because somebody has to
+receive the documents, with an email address for policy correspondence and a telephone
+number that our underwriters can use when they have a query. The broker's name will usually
+be known from the broker account, but it should appear on the documents, so please capture
+it. Many brokers have a reference of their own for the case. They can give it to us if they
+wish, but it is optional.
+We then need to know the date the policy is required to start. That one date feeds the
+quote, the documents, the version of the rates we use and the policy period. The term of the
+policy should be picked from a list, and 12 months is our standard.
+There are a few things about the proposer that we have to get straight early on. Has cover
+previously been declined, cancelled or voided, or had special terms imposed? Has the
+proposer, or any director, partner or trustee, had any criminal convictions, insolvency,
+bankruptcy, CCJ or IVA? Either of those, if the answer is yes, goes to an underwriter with
+authority level 10. The first is there because prior insurance history requires review, and
+the second because the disclosure requires underwriter review. We take a harder line on
+dishonesty. If the proposer has ever had insurance refused or cancelled for fraud,
+
+Page 2
+misrepresentation or non-disclosure, we need to be told, and we will decline the case as
+outside scheme appetite. We also need a yes or no on whether all the properties are owned by
+the proposer or held under a legally recognised insurable interest. If the answer is no we
+decline, because there is no acceptable insurable interest.
+A policy can take up to 10 properties as standard. More than 10 on one policy is a referral
+at authority level 9, since the property count exceeds our standard limit. Cover is arranged
+property by property, with some optional covers at policy level where we say so.
+For each property, give us the full address of the risk. We want the postcode as well,
+because the rating territory and our flood and subsidence checks work from it. Then we need
+to know what the property is. The choices are house, flat, block of flats, mixed use, shop
+with flat, office, warehouse or other. Occupancy is a separate matter, and the broker should
+choose from owner occupied, let residential, let commercial, mixed occupancy, HMO,
+unoccupied or other. Ask for the type of tenant as well: professional, student, DSS/housing
+benefit, asylum seeker/refugee, commercial tenant, family member, vacant or other. Blocks
+and HMOs also have to tell us the number of units.
+An HMO always comes to an underwriter, at authority level 9, because HMO occupancy requires
+underwriting review. So does any property outside England, Wales or Scotland, this time at
+level 10, as the territory is outside our standard appetite. A property in Northern Ireland
+with no prior agreement from the underwriter is declined as outside standard territory, and
+one outside the United Kingdom altogether is declined as outside territorial limits.
+On the building itself, we want the year it was built, which we use for age referral, and
+the number of storeys, where anything over 5 is a referral. The construction type is one of
+standard brick/stone/concrete with slate/tile roof, timber frame, flat roof, non-standard or
+other. Non-standard construction is a level 10 referral because it requires review. Whatever
+the construction, we also need the percentage of the roof that is flat. Over 50% is a
+referral at level 9 for significant flat roof exposure, and over 75% is a decline unless we
+have agreed it. Is the building listed? The answers we recognise are not listed, Grade II,
+Grade II* and Grade I. A Grade II building refers at level 9 because a listed building
+requires review. Grade II* and Grade I refer at level 10, because the higher listed status
+requires specialist review.
+We expect buildings to be looked after. Ask whether the property is in a good state of
+repair, and refer it at level 10 if it is not, because a poor repair condition requires
+review. We will not take a property that is derelict or not wind and watertight, or one that
+is awaiting demolition. Both are outside scheme appetite. We also decline any property used
+for illegal activity, adult entertainment, a nightclub, waste processing, chemicals or a
+trade with a high fire risk, as a prohibited occupancy.
+Building works change the risk considerably. We need to know whether the property is
+undergoing building works, and a yes should bring up some further questions. The broker has
+to describe the works in their own words, with enough room to do it properly, and give us
+the contract value. Works with a contract value over £25,000 refer at level 9, because they
+exceed our automatic threshold. Over £100,000 we decline unless we have agreed it
+beforehand, because the works exposure exceeds scheme appetite.
+Empty buildings are where we see the worst losses. The broker must say whether the property
+is unoccupied. If it is, for how many consecutive days has it been unoccupied, or will it
+be? While it stands unoccupied, is it inspected at least every 7 days? And are all the
+services isolated during that time, except those needed for alarms or heating? A no to the
+inspections or to the services is a referral. More than 30 days unoccupied is a referral at
+level 9, because an unoccupied property requires review. More than 90 days needs level 10,
+
+Page 3
+because long-term unoccupancy requires senior review. Beyond 180 days we decline, unless
+there is an agreed renovation or management plan, because long-term unoccupancy of that kind
+is outside scheme appetite.
+Security next. Is there a burglar alarm? It matters for the discount and for the
+endorsement. The type of alarm is a follow-up to that, and it can be bells only, monitored,
+police response or not applicable. We also need to hear whether the minimum security
+protections are in place. If they are not, the property is referred and carries the security
+endorsement.
+We ask about water and ground movement at every property. Is there any history of flood at
+the premises or within 250 metres? A yes, or any other flood concern, is a level 10 referral
+because flood exposure requires review. Is there any history of subsidence, landslip or
+heave? That is level 10 as well, because ground movement exposure requires review.
+The broker then tells us which covers are wanted, with a yes or no for each. Buildings cover
+and contents cover are the core of the policy, and at least one of the two must be selected.
+If neither is, we decline, because no insurable property cover has been selected. Property
+owners liability is offered with a standard limit of £5,000,000. Employers liability is also
+there to be chosen, but it is only available where the insured has employees. The broker can
+ask for loss of rent, which we rate as a percentage of the buildings premium, and for legal
+expenses, which is a flat add-on premium. Accidental damage can be chosen too, and it
+applies per property. Terrorism cover can be requested, but we refer it when it is selected
+unless a facility has been agreed in advance. That referral is at level 10, because
+terrorism cover requires separate underwriting. Employers liability for manual employees,
+caretakers or maintenance staff refers at level 9, because the employers liability exposure
+requires review.
+The sums insured follow from the covers. Where buildings cover is selected we must have the
+buildings sum insured, where contents cover is selected the contents sum insured, and where
+loss of rent is selected the loss of rent sum insured. A sum of zero for buildings or
+contents when that cover has been requested is a decline, as an invalid cover requirement.
+We refer any single property with a buildings sum insured over £1,500,000, since a single
+location of that size exceeds automatic authority, and any policy with total buildings sums
+insured over £5,000,000, since the total exposure does. Both are level 10. We also want a
+straight yes or no on whether the declared rebuild value is based on a professional
+valuation within the last 5 years. A no is a referral if the buildings sum insured exceeds
+£1,000,000.
+Claims come up twice. For each property we ask whether there have been any claims or losses
+at that property in the last 5 years, and if there have, we need the details of those claims
+set out in a table. Separately, we ask about the proposer's own record. Has the proposer had
+any property, liability or tenant-related claims in the last 5 years? If so, we want a
+claims table that shows the date, the type, the amount paid and outstanding, the status, a
+description and any remedial action. We use two figures for referral and for the claims
+loading: the total incurred claims in the last 5 years, and the number of claims in the last
+5 years. Those can be calculated or entered. Two or more claims in 5 years refer at level 10
+because the claims frequency requires review. Total incurred claims over £25,000 refer at
+level 10 because the claims severity requires review.
+Before a quote can be accepted, the broker has to confirm a number of statements, and the
+answer we need to each of them is yes. The proposer has answered all questions honestly and
+to the best of their knowledge. All properties are maintained in a good state of repair. All
+properties comply with statutory obligations, including gas, electrical, fire and tenancy
+requirements where they apply. No property is used for excluded or hazardous activities
+
+Page 4
+unless this has been disclosed. The sums insured are adequate and represent the proposer's
+responsibility. Lastly, the proposer accepts that cover may be subject to endorsements,
+exclusions, excesses and referral terms. If the broker answers no to any of these, the case
+refers at level 10 because an exception to a declaration requires review, unless one of our
+declines already applies.
+Everything we have described as a referral should wait for an underwriter before cover can
+be bound, and should not be declined automatically. Our declines, on the other hand, should
+be automatic, unless we confirm that a particular one should refer instead.
+There are also some points where we only want to warn the broker before the quote is
+submitted. A warning should not stop the quote unless a referral or a decline applies as
+well. If the buildings sum insured is over £1,000,000 and there has been no professional
+valuation in the last 5 years, say "Please confirm the buildings sum insured is adequate and
+supported by valuation evidence." If contents are over £250,000, say "Please review contents
+exposure and confirm this is within authority." For a flat roof over 25%, say "Please
+confirm the roof condition, age, and maintenance arrangements." For anything built before
+1900, say "Please confirm the property is in good repair and of standard construction."
+Where claims are declared, say "Please check claims details are complete before submission."
+Where a property is unoccupied, say "Please check unoccupancy protections and inspection
+arrangements."
+Turning to price, the rates here are illustrative. They are enough to test the product with,
+and our approved tables will replace them before we go live. Buildings are rated on the
+buildings sum insured, at a rate per £1,000 that depends on the type of property. A house of
+standard construction is £0.85, an individual flat £0.75 and a block of flats £0.95, where a
+block of up to 5 storeys needs no referral. Mixed use is £1.25, for buildings that are
+mainly residential. A shop with flat is £1.40 as long as the trade is not high risk, an
+office with a low-hazard occupancy is £1.10, and a warehouse used for light storage only is
+£1.75. Any other type of property refers, and so does every type if the construction is
+non-standard. Contents are rated per £1,000 of the contents sum insured, and here the rate
+follows the occupancy: £2.00 for a residential let, £2.50 for a commercial let, £3.00 for
+mixed occupancy and £3.50 for an HMO. Unoccupied properties and any other occupancy refer.
+Property owners liability is included at a limit of £2,000,000, costs £50 at £5,000,000 and
+refers at £10,000,000. Unless we say otherwise the limit should default to £5,000,000.
+Employers liability costs nothing if it is not required and £150 where it is for clerical or
+property management employees only, and it refers for manual employees, caretakers or
+maintenance staff. Loss of rent is 10% of the buildings premium, with a minimum of £50.
+Accidental damage is 15% of the buildings and contents premium for the property concerned.
+Legal expenses is a flat £35. Terrorism refers unless it is rated separately.
+We give 10% off where there have been no claims in the last 5 years. One claim under £10,000
+makes no difference to the price. Two claims, or claims that total between £10,000 and
+£25,000, add 15% and refer, and three or more claims, or a total over £25,000, simply refer.
+A monitored alarm earns a 5% discount on the covers that are exposed to theft, and a police
+response alarm earns 7.5%. Where the minimum security protections are missing we add 10%,
+refer the case and apply the endorsement. A property unoccupied for 31 to 90 days carries a
+25% loading, and one unoccupied for 91 to 180 days carries 50%, in both cases with a
+referral and the endorsement. A flat roof of between 25% and 50% adds 10%, and more than 50%
+refers. A Grade II listing adds 10% and refers, while Grade II* and Grade I just refer.
+No policy should cost less than £250, and no property less than £75, in both cases before
+IPT and the policy fee. The policy fee is £50 for new business and for renewal, and £25 for
+a mid-term adjustment. Commission is 25% of the insurer premium unless a different agreement
+
+Page 5
+is in place for the broker. IPT applies at the prevailing UK rate to the taxable premium and
+to taxable fees.
+A mid-term adjustment should charge the change in premium from the date the adjustment takes
+effect to the expiry of the policy, plus the fee of £25. Typical changes are to add or
+remove a property, to amend a sum insured, to add or remove an optional cover, to change the
+occupancy or the unoccupied status, or to correct something we were told. Any adjustment
+that increases the risk, brings in a referral condition or changes an underwriting answer we
+had already accepted should refer.
+Renewals use the current rates unless we supply a set for renewal only. By default we uplift
+the expiring premium by 5% unless we confirm something different. At renewal, look again at
+the claims history, the occupancy, any unoccupancy, the sums insured and the condition of
+the property, and remove or reapply endorsements to match the current answers. A policy with
+open referrals, unresolved concerns about claims or material changes to the risk should
+refer.
+The endorsement wording below is sample wording for testing, and approved wording will
+replace it before the scheme goes live. Most of the endorsements belong to one property. The
+Unoccupied Property Conditions apply when a property is unoccupied for more than 30
+consecutive days: the property must be inspected every 7 days, services isolated where
+appropriate, the letterbox sealed where practical, and records kept. The Minimum Security
+Condition applies when the minimum security protections are not confirmed. External doors
+and accessible windows must meet the stated security standards, and theft cover may be
+restricted if the protections are not in place. The Flat Roof Condition applies when more
+than 25% of the roof is flat, and says that the flat roof must be inspected every year by a
+competent contractor and any defects repaired promptly. When building works are declared and
+we accept them, the Building Works Condition excludes damage arising from the works unless
+agreed, and requires the contractors to hold suitable insurance.
+Where we accept a history of subsidence with a restriction, the Subsidence Exclusion takes
+out subsidence, landslip and heave unless we agree otherwise. Where we accept a flood
+exposure with a restriction, the Flood Exclusion or Increased Flood Excess either excludes
+flood or puts up the excess, as the underwriter confirms. An HMO that we accept gets the HMO
+Condition, under which the insured must comply with licensing, fire safety, tenancy and
+inspection requirements. A listed building that we accept gets the Listed Building
+Condition, so that repairs use appropriate materials and comply with the listed building
+obligations. Two endorsements sit at policy level. The Manual Employees Exclusion applies
+when employers liability is declined or restricted, and gives no cover for manual employees
+unless specifically agreed. The Terrorism Exclusion applies when terrorism cover is not
+bought, and excludes terrorism unless it is specifically shown as insured.
+As for documents, the broker and the client get a Statement of Fact at quote and at bind,
+which records the answers and declarations we underwrote on. They get a policy schedule when
+cover starts, at each adjustment and at renewal, which confirms the insured, the properties,
+the cover, the premium, the excesses, the endorsements and the policy period. The broker
+alone gets a quote summary with the premium and the referral status. A debit note or invoice
+goes out when cover starts, and on an adjustment where one is due. A renewal invitation
+confirms the renewal premium and what needs to be reviewed, and a cancellation confirmation
+gives the cancellation date and any return premium.
+The Statement of Fact should take the reader through the proposer and broker details, the
+start date and term, the property schedule, the covers and sums insured, the claims history,
+any material disclosures, the assumptions and declarations, any referral notes and the date
+it was generated. It should show one row for each property, with its address, property type,
+
+Page 6
+occupancy type, tenant type, year built, construction type, sums insured for buildings,
+contents and loss of rent, whether it is unoccupied, whether works are under way, the claims
+declared and any flood or subsidence disclosures. It must make clear that the insurer has
+relied on this information, and that wrong or incomplete information may affect cover.
+The policy schedule opens with the scheme name, the policy number, the insurer and the
+policy period. After that come the proposer's name, correspondence address and contact
+details, the broker's name and reference, each property with the covers chosen for it, a
+summary of all the covers, the limits, the standard and special excesses, the premium with
+fees, commission if shown and IPT, all the endorsements, and the important notices on fair
+presentation, claims notification and cancellation. The standard excess is £250 for
+buildings and contents, £500 for escape of water, £1,000 for subsidence, landslip and heave,
+£500 for flood unless an endorsement changes it, and £500 for malicious damage by tenants.
+There is no excess on property owners liability or employers liability. A special excess set
+by the underwriter overrides the standard one for that property or cover.
+We need one bordereau for the insurer, the Property Owners Monthly Policy Bordereau, as a
+CSV or Excel file for our operations team and the insurer's bordereau contact. It runs
+monthly and lists every transaction bound in the period, going by inception date for new
+business and renewals and by effective date for adjustments and cancellations. Each line
+identifies the reporting month, the type of transaction, the policy number and any previous
+policy number, the insured, the broker and their reference, the insurer and the product. It
+gives the inception, expiry and transaction effective dates, the number of properties, the
+postcode of the main risk, the total sums insured for buildings, contents and loss of rent,
+and the liability limit. It then shows the net premium, the policy fee, the commission, the
+IPT and the gross premium, whether the case was referred or declined, the endorsements
+applied, the cancellation date and return premium where there was a cancellation, the number
+of claims declared and any operational notes.
+Before we call this ready we would like to see it tested. A standard residential let with
+buildings cover only and no claims should rate without a referral, and two properties with
+buildings and contents should rate one by one and total correctly. We want to see an HMO
+refer and pick up its endorsement, a property unoccupied for 45 days refer with the loading
+and the endorsement, and one unoccupied for more than 180 days decline unless an underwriter
+changes it. Non-standard construction and terrorism should each refer, an insurance refusal
+related to fraud should decline, and two claims in the last 5 years should refer with the
+claims loading. Please also try an adjustment that adds a property part way through the
+term, a renewal where nothing has changed, a policy schedule where two properties have
+different endorsements, and a bordereau with both new business and an adjustment on it.
+Some points are still open on our side, and we will confirm them before this becomes a live
+build. They are the insurer and its wording, the approved rates and minimum premiums, the
+commission rules, how fees and add-ons are taxed, and whether Northern Ireland is excluded,
+referred or accepted. We also have to settle the maximum number of properties, the limits of
+automatic authority, who can clear referrals and at what level, the legal wording of the
+endorsements, the document templates, the columns the insurer wants on the bordereau, and
+the refund rules on cancellation with any minimum premium we keep.
