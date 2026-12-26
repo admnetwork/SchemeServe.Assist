@@ -59,8 +59,9 @@ export function buildCorrectFixedPart(): string {
 // The part of the user message for the faults of a question that a model read in the text. It is not in the fixed part, so the other calls
 // keep their prompt.
 const FROM_TEXT = [
-  "Some faults are about a question that a model read in the text of the section, and they can be wrong. So your reply has two more keys:",
-  '- "same" has one entry for each missing question that a question of the set already asks for, also when it uses other words. "fault" is the id of the fault, and "question" is the form name of that question. Then add nothing for that fault, and give no reason. A question about another person, thing, or time does not ask for the same fact.',
+  "Some faults are about a question that a model read in the text of the section, and they can be wrong. So your reply has two more keys, and one more rule applies:",
+  '- "same" has one entry for each missing question that a question of the set already asks for, also when it uses other words. "fault" is the id of the fault, and "question" is the form name of that question. Then add nothing for that fault, and give no reason. A question about another person, thing, or time does not ask for the same fact. A question for two facts is not the same as a question for one of them.',
+  '- When the specification asks for a fact by itself, a part of another question or control does not count as that question, also when the person gives the fact there. Then add the question. Such a part is not a reason to keep the build.',
   '- "settings" has the id of each fault about required or optional that you correct. Code then gives the question the setting of the fault. Do it only when the words of the section say it about this question. If not, give a reason, and the question keeps its setting.',
   'For a question that you add, set "required" from the words of the section. Code does not set it here.',
   "The questions that the set has now. When the set is large, the list has only those of this section:",

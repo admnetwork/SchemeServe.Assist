@@ -214,6 +214,7 @@ function refusedTexts(refused: readonly Refused[], textOf: (name: string) => str
     ["The model gave a change and also a reason not to make it, so Assist did not make it", ({ why }) => why === "has-reason"],
     ["The correction does not say clearly which question it means", ({ why }) => why === "unclear-name"],
     ["The table needs this column to tell its rows apart, so Assist kept it", ({ why }) => why === "key-column"],
+    ["This question asks for more than the missing fact, so Assist did not use it as the question for that fact", ({ why }) => why === "one-of-more"],
     ["A question cannot become a table here, and a table cannot become a question", ({ why }) => why === "table-type"],
   ];
   return reasons.flatMap(([words, isOwn]) => (refused.some(isOwn) ? [`${words}: ${listOf(isOwn)}.`] : []));

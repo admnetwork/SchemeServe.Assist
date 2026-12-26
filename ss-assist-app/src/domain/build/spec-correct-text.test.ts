@@ -113,9 +113,9 @@ describe("a missing question of the model", () => {
 
 describe("a fact that is a part of another question", () => {
   const BODY = "Give the address of the kennel. We need the postcode of the kennel for the rates.\n";
-  const POSTCODE = listed("We need the postcode of the kennel for the rates", "What is the postcode of the kennel?");
+  const POSTCODE = listed("We need the postcode of the kennel for the rates", "What is the postcode?");
   const FAULT = "missing:section-1/item:1";
-  const start = (type: string, item = POSTCODE) => startCorrections(kennel({ operations: [q("Where", "Address of the kennel", type)] }), read([BODY], [item]));
+  const start = (type: string, item = POSTCODE) => startCorrections(kennel({ operations: [q("Where", "Where is the kennel?", type)] }), read([BODY], [item]));
   const same = { same: [{ fault: FAULT, question: "Where" }] };
 
   it.each(["Address", "Client.Address", "ePostcode_Address_Lookup"])("stays missing when the reply names the %s question for the postcode", (type) => {
@@ -126,7 +126,7 @@ describe("a fact that is a part of another question", () => {
 
   it("closes for a question of the same fact, and for an item that asks for the address too", () => {
     expect(openFaults(answer(start("Postcode"), same))).toEqual([]);
-    const both = listed("Give the address of the kennel", "Which address and postcode has the kennel?");
+    const both = listed("Give the address of the kennel", "Which address and postcode does it have?");
     expect(openFaults(answer(start("Address", both), same))).toEqual([]);
   });
 

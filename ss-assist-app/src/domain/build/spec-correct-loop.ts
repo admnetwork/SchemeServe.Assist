@@ -84,7 +84,7 @@ function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<Corr
   const { outcome } = calls[last]!;
   if (outcome === "call-failed" || outcome === "unreadable" || outcome === "not-kept") return outcome;
   const refused = problems.find(({ call }) => call === last)?.refused ?? [];
-  return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" : name === fault.name)) ? "refused" : "no-reason";
+  return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" || what === "same" : name === fault.name)) ? "refused" : "no-reason";
 }
 
 const mapItems = ({ sections }: Checklist, edit: (item: ChecklistItem) => ChecklistItem): Checklist => ({ sections: sections.map((section) => ({ ...section, items: section.items.map(edit) })) });

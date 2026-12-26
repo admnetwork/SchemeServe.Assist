@@ -4,7 +4,7 @@ import type { CheckResult } from "../checks/types";
 import { isMultiRow, MULTI_ROW_TYPES, parseControlType } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
-import { answerType } from "./spec-answer-types";
+import { answerType, isPartOfAddress } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
@@ -189,9 +189,10 @@ export type CorrectionChange =
 // - key-column: the table needs the column to tell its rows apart.
 // - table-type: a question cannot become a table in its place, and a table cannot become a question.
 // - unclear-name: the name without its table fits columns of more than one table.
+// - one-of-more: the question asks for more than the fact, so it is not the question for it.
 // text is here for a question that the reply adds, because the build has no text for its name.
 export type VersionPart = "text" | "type" | "options";
-export type Refused = { what: "question" | "remove" | "condition" | "add" | "setting" | "same"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" };
+export type Refused = { what: "question" | "remove" | "condition" | "add" | "setting" | "same"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" | "one-of-more" };
 
 // Why the build has none of the changes of the reply.
 export type NotKept =
@@ -275,8 +276,10 @@ export function closeSame(checklist: Checklist, build: SpecBuild, faults: readon
   for (const { fault: id, question } of same) {
     const fault = faults.find((one) => faultId(one) === id);
     const { name, isUnclear } = findName(build.set, question);
-    if (fault?.kind !== "missing" || items.get(fault.itemId)?.from === undefined) refused.push({ what: "same", name: name ?? question, why: "no-fault" });
+    const item = fault?.kind === "missing" ? items.get(fault.itemId) : undefined;
+    if (fault?.kind !== "missing" || item?.from === undefined) refused.push({ what: "same", name: name ?? question, why: "no-fault" });
     else if (name === null || isUnclear) refused.push({ what: "same", name: question, why: "unclear-name" });
+    else if (isPartOfAddress(item, viewOf(build.set, name).type)) refused.push({ what: "same", name, why: "one-of-more" });
     else closed.set(fault.itemId, name);
   }
   if (closed.size === 0) return { checklist, faults: [...faults], refused };
