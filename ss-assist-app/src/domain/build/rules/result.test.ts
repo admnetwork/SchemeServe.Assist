@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { rule, show } from "../../../../test/property-owners-set";
 import { DECLARATIONS, kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
-import { checkResult, readRuleResult, RULE_FAULT, type RuleResult, type RuleResultCondition } from "./result";
+import type { QuestionSet } from "../../question-set/types";
+import { checkResult, MAX_REASON_CHARS, readRuleResult, RULE_FAULT, type RuleResult, type RuleResultCondition } from "./result";
 
 // The result of the model for one unit, and the faults that code refuses (slice 18 Task 5). All values are synthetic.
 
 const set = kennelRuleSet();
-const check = (result: RuleResult) => checkResult(result, { set, endorsements: ["K-01", "k-02"] });
-const faults = (result: RuleResult) => {
-  const checked = check(result);
+const check = (result: RuleResult, of: QuestionSet = set) => checkResult(result, { set: of, endorsements: ["K-01", "k-02"] });
+const faults = (result: RuleResult, of?: QuestionSet) => {
+  const checked = check(result, of);
   return checked.ok ? [] : checked.faults.map(({ text }) => text);
 };
 const faultsOf = (...conditions: RuleResultCondition[]) => faults(ruleResult([conditions]));
@@ -72,12 +74,78 @@ describe("two conditions on the rows of a table", () => {
     expect(faultsOf(test("Kennels_Roof", "is", "Thatch"), { ...test("Kennels_Value", "more-than", "5"), measure: "total" })).toEqual([RULE_FAULT.twoTables]);
   });
 
+  it("permits them for a warning, because it becomes a trigger", () => {
+    expect(faults(ruleResult([[test("Loose_Roof", "is", "Thatch"), test("Claims_HeatedYN", "is", "Yes")], [test("Loose_Built", "less-than", "1900")]], { kind: "warning" }))).toEqual([]);
+  });
+
   it("builds them for a table with a key column, and beside a question of the policy", () => {
     expect(rulesOf(ruleResult([[test("Kennels_Roof", "is", "Thatch"), test("Kennels_HeatedYN", "is", "Yes"), test("Region", "is", "North")]]))).toEqual([["Kennels.Roof Equal_To Thatch", "Kennels.HeatedYN Equal_To Yes", "Region Equal_To North"]]);
   });
 });
 
+describe("a test that a box has no tick", () => {
+  const shownBy = (name: string) => rule(name, "EQUAL", "String", "Yes");
+  const triggered = (page: number, target: string, by: string): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === page ? { ...item, questionTriggers: [show(target, shownBy(by))] } : item)) });
+  const untickedCover = test("FireCover", "is-not", "ticked");
+  const uninspected = test("Kennels_Inspected", "is-not", "ticked");
+
+  it("is refused when a trigger can hide the box, unless the entry tests the question that controls it", () => {
+    const own = triggered(0, "FireCover", "TruthYN");
+    expect(faults(ruleResult([[untickedCover]]), own)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN"])]);
+    expect(faults(ruleResult([[untickedCover], [test("TruthYN", "is", "Yes")]]), own)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN"])]);
+    expect(faults(ruleResult([[untickedCover, test("truthyn", "is", "Yes")]]), own)).toEqual([]);
+    expect(faults(ruleResult([[test("FireCover", "is", "ticked")]]), own)).toEqual([]);
+    expect(faults(ruleResult([[untickedCover]]))).toEqual([]);
+  });
+
+  it("is refused also when a trigger can hide the column, its table, or its page", () => {
+    const fault = [RULE_FAULT.hiddenTick("Kennels_Inspected", ["TruthYN"])];
+    expect(faults(ruleResult([[uninspected]]), triggered(1, "Kennels", "TruthYN"))).toEqual(fault);
+    expect(faults(ruleResult([[uninspected]]), { ...set, pageTriggers: [{ action: "Show", pageName: "Page2", rules: [shownBy("TruthYN")] }] })).toEqual(fault);
+    const column = triggered(1, "Kennels_Inspected", "Kennels_HeatedYN");
+    expect(faults(ruleResult([[uninspected]]), column)).toEqual([RULE_FAULT.hiddenTick("Kennels_Inspected", ["Kennels_HeatedYN"])]);
+    expect(faults(ruleResult([[uninspected, test("Kennels_HeatedYN", "is", "Yes")]]), column)).toEqual([]);
+  });
+
+  it("is not refused for a warning, because a hidden question shows no other question", () => {
+    expect(faults(ruleResult([[untickedCover]], { kind: "warning" }), triggered(0, "FireCover", "TruthYN"))).toEqual([]);
+  });
+});
+
+describe("a rule that always applies or never applies", () => {
+  it("refuses two entries that differ only in the answers of an is-not", () => {
+    const other = test("TruthYN", "is", "No");
+    expect(faults(ruleResult([[test("Region", "is-not", "North")], [test("Region", "is-not", "South")]]))).toEqual([RULE_FAULT.always("Region")]);
+    expect(faults(ruleResult([[test("Kennels_Roof", "is-not", "Tile"), other], [other, test("Kennels_Roof", "is-not", "Thatch")]]))).toEqual([RULE_FAULT.always("Kennels_Roof")]);
+    expect(faults(ruleResult([[test("Region", "is-not", "North", "South")]]))).toEqual([]);
+    expect(faults(ruleResult([[test("Region", "is-not", "North"), other], [test("Region", "is-not", "South")]]))).toEqual([]);
+  });
+
+  it("refuses two answers of one question in one entry", () => {
+    expect(faultsOf(test("Region", "is", "North"), test("Region", "is", "South"))).toEqual([RULE_FAULT.never("Region")]);
+    expect(faultsOf(test("Kennels_Roof", "is", "Tile"), test("Kennels_Roof", "is", "Thatch"))).toEqual([RULE_FAULT.never("Kennels_Roof")]);
+    expect(faultsOf(test("Loose_Roof", "is", "Tile"), test("Loose_Roof", "is", "Thatch"))).toEqual([RULE_FAULT.noKey("Loose")]);
+  });
+
+  it("keeps the answers that two conditions have in common", () => {
+    expect(rulesOf(ruleResult([[test("Region", "is", "North", "South"), test("Region", "is", "South", "East")]]))).toEqual([["Region Equal_To South"]]);
+  });
+});
+
 describe("the rules of a result", () => {
+  it("gives one rule for the same number or the same entry", () => {
+    expect(rulesOf(ruleResult([[test("Dogs", "is", "5", "5.0", "05")]]))).toEqual([["Dogs Equal_To 5"]]);
+    const [north, truth] = [test("Region", "is", "North"), test("TruthYN", "is", "No")];
+    expect(rulesOf(ruleResult([[north, truth], [truth, north]]))).toEqual([["Region Equal_To North", "TruthYN Equal_To No"]]);
+  });
+
+  it("reads GBP as pounds, and refuses the unit of another type", () => {
+    expect(rulesOf(ruleResult([[test("Fee", "more-than", "GBP 25,000")], [test("Fee", "more-than", "£100.50")], [test("Load", "more-than", "50%")]]))).toEqual([["Fee Greater_Than 25000"], ["Fee Greater_Than 100.5"], ["Load Greater_Than 50"]]);
+    expect(faultsOf(test("Fee", "more-than", "50%"))).toEqual([RULE_FAULT.unit("Fee", "Money")]);
+    expect(faultsOf(test("Load", "more-than", "£50"))).toEqual([RULE_FAULT.unit("Load", "Percentage")]);
+    expect(faultsOf(test("Load", "more-than", "GBP 50"))).toEqual([RULE_FAULT.unit("Load", "Percentage")]);
+  });
+
   it("gives a test that an empty answer passes a second condition", () => {
     expect(rulesOf(ruleResult([[test("Kennels_Built", "less-than", "1900")]]))).toEqual([["Kennels.Built Less_Than 1900", "Kennels.Built Not_Equal_To "]]);
     expect(rulesOf(ruleResult([[test("Dogs", "at-most", "2")]]))).toEqual([["Dogs Less_Than_Or_Equal_To 2", "Dogs Not_Equal_To "]]);
@@ -118,6 +186,13 @@ describe("the other fields of a result", () => {
     expect(faults(ruleResult(anyOf, { kind: "decline", reason: null }))).toEqual([RULE_FAULT.reason]);
     expect(faults(ruleResult(anyOf, { authorityLevel: 11 }))).toEqual([RULE_FAULT.level]);
     expect(faults(ruleResult(anyOf, { authorityLevel: null }))).toEqual([]);
+  });
+
+  it("refuses a reason that is too long, and does not cut it", () => {
+    const anyOf = [[test("Region", "is", "North")]];
+    expect(faults(ruleResult(anyOf, { reason: "a".repeat(MAX_REASON_CHARS) }))).toEqual([]);
+    for (const kind of ["refer", "decline"] as const) expect(faults(ruleResult(anyOf, { kind, reason: "a".repeat(MAX_REASON_CHARS + 1) }))).toEqual([RULE_FAULT.longReason(MAX_REASON_CHARS + 1)]);
+    expect(faults(ruleResult(anyOf, { kind: "warning", reason: "a".repeat(MAX_REASON_CHARS + 1) }))).toEqual([]);
   });
 
   it("refuses an endorsement that does not exist, and takes the identifier of the specification", () => {

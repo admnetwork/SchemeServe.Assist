@@ -13,6 +13,7 @@ const table = (formName: string, controlType: string, keyColumn: string | null):
     { ...column("Value", "Money"), key: false },
     { ...column("Roof", "DropDown"), key: false, options: options("Tile", "Thatch", "Turf*") },
     { ...column("HeatedYN", "YesNo"), key: false },
+    { ...column("Inspected", "CheckBox"), key: false },
   ]);
 
 export const DECLARATIONS = ["TruthYN", "LicenceYN", "VetYN", "FenceYN", "AlarmYN", "InsuredYN"];
@@ -25,6 +26,8 @@ export function kennelRuleSet(): QuestionSet {
       question("Notes", "TextArea"),
       question("Start", "DatePicker"),
       question("FireCover", "CheckBox"),
+      question("Load", "Percentage"),
+      question("Fee", "Money"),
       ...DECLARATIONS.map((name) => question(name, "YesNo")),
     ],
     [table("Kennels", "MultiPage", "Name"), table("Claims", "TableControl", "Name"), table("Loose", "TableControl", null)],
