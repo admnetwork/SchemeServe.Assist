@@ -8,7 +8,7 @@ timestamp: 2026-12-26T00:00:00Z
 
 # Spec: Slice 18, rules, warnings, and endorsements from a specification
 
-Status: draft for Nic's review, 2026-12-26. The tasks are in [the plan](slice-18-rules-from-specification-plan.md).
+Status: approved by Nic, 2026-12-26. The tasks are in [the plan](slice-18-rules-from-specification-plan.md).
 Depends on: [Slice 11](slice-11-build-from-specification.md) for the question set build. [Slice 7](slice-7-scheme-export-import.md) and [Slice 10](slice-10-copy-gaps.md) for the bundle and the import. [Slice 3](../done/slice-3-rules-view.md) for rules in words and the rule test.
 
 - [Objective](#objective)
@@ -47,6 +47,8 @@ The users are the internal underwriters, such as James and Ben, and Nic.
 | Insurer | A rule applies to any insurer when the specification names no insurer (Nic, 2026-12-26). The person can change it in the review. |
 | Warnings | A warning becomes an extra question with a trigger (Nic, 2026-12-25). |
 | Answer to a warning | A required text box when the warning needs details. A required tick when the broker only confirms something (Nic, 2026-12-25). |
+| Remove, then include | Each endorsement that a rule adds is removed first, and then added again if it still applies (Nic, 2026-12-26). |
+| Endorsements that say "accepted" | The person chooses for each one: a rule adds it when the answer is declared, or the underwriter adds it by hand. The default is the rule for HMO, listed building, and building works (Nic, 2026-12-26). |
 | Tests by Nic | Nic does not test the build again until this plan is better (Nic, 2026-12-25). |
 
 ## How SchemeServe runs a rule
@@ -231,10 +233,6 @@ Not in this slice: ratings, documents, the statement of fact, the policy schedul
 
 ## Open questions
 
-Nic decides, with Ben or James for how to build a scheme:
-
-1. Is the "remove, then include" pair correct for each endorsement? Proposed: yes, as in [the design](#endorsements).
-2. For endorsements that say "accepted", must the rule add them when the answer is declared, or must the underwriter add them by hand? Proposed: ask the person for each one, with "add when declared" as the default for HMO, listed building, and building works.
-3. Who approves the answer key of E4 for the rules?
+1. Who approves the answer key of E4 for the rules? Proposed: Ben or James, because this is scheme building. It must have an answer before Task 14.
 
 A person in Wonderwriters who supports brokers reads the text of the six extra questions. Nic has not named that person. It does not block the slice.

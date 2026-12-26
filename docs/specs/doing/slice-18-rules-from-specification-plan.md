@@ -9,7 +9,7 @@ cardLabel: S18
 
 # Plan: Slice 18, rules, warnings, and endorsements from a specification
 
-Status: draft for Nic's review, 2026-12-26. Spec: [Slice 18](slice-18-rules-from-specification.md).
+Status: approved by Nic, 2026-12-26. Spec: [Slice 18](slice-18-rules-from-specification.md).
 The faster build of slice 11 is on `main` since 2026-12-26, so this plan can start.
 
 - [Phase 1: Facts and an honest page](#phase-1-facts-and-an-honest-page)
@@ -56,7 +56,7 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 ### Checkpoint 1
 
 - [ ] Nic saves the results in `inputs/`. The agent corrects the spec where a result differs.
-- [ ] Nic answers the open questions of the spec.
+- [x] Nic answers the questions about endorsements (2026-12-26). The approver of the answer key is still open.
 
 ## Phase 2: Referral and decline rules
 
