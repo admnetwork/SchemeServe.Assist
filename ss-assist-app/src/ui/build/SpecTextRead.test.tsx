@@ -128,6 +128,33 @@ it("goes on after a stop with the calls that are left only", async () => {
   expect(api.bodies("build-checklist").map((body) => body.section.title)).toEqual([OWNER, DOGS, DOGS]);
 });
 
+it("uses what the model read before a stop of the second reading", async () => {
+  let mode: "fail" | "hold" = "fail";
+  const api = specAct({ plan: () => planReply(PLAN), section, list: (body) => (mode === "fail" ? modelFailure() : body.section.title === OWNER ? deferred<Response>().promise : list(body)) });
+  await toPlan(api);
+  press(SPEC_PLAN_TEXT.confirm);
+  await finished();
+  mode = "hold";
+  press(CORRECTION_TEXT.readAgain);
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(1, 2)));
+  press(SPEC_BUILD_TEXT.stop);
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson));
+  mode = "fail";
+  // The text of the first section fails again. The questions of the second section are there since before the stop.
+  press(CORRECTION_TEXT.readAgain);
+  await finished();
+  expect(textsOf(CORRECTION_TEXT.open).join()).toContain("Breed of the dog");
+});
+
+it("says that Assist refused each question, and not that there is none", async () => {
+  const api = specAct({ plan: () => planReply(PLAN), section, list: () => questionsReply([listed("We ask the colour", "Colour of the dog")]) });
+  await toPlan(api);
+  press(SPEC_PLAN_TEXT.confirm);
+  await finished();
+  expect(textsOf(CORRECTION_TEXT.unchecked).join()).toContain(`Assist refused each question that the model read in the text of "${DOGS}".`);
+  expect(textsOf(CORRECTION_TEXT.unchecked).join()).not.toContain("found no question");
+});
+
 it("ends the run at the end of the session", async () => {
   const api = specAct({ plan: () => planReply(PLAN), section, list: () => json(401, { error: "session-ended" }) });
   const ended = await toPlan(api);
@@ -169,4 +196,6 @@ it("makes no more of these calls after three that fail in a row, and still build
   expect(api.bodies("build-page")).toHaveLength(8);
   expect(api.bodies("build-checklist").length).toBeLessThan(7);
   expect(textsOf(CORRECTION_TEXT.unchecked)).toHaveLength(8);
+  // The run went on to its end, so no text says that it stopped.
+  expect(textsOf(CORRECTION_TEXT.unchecked).join()).not.toContain("the run stopped");
 });

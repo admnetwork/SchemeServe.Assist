@@ -121,6 +121,29 @@ describe("runPool", () => {
     expect(await done).toEqual({ left: ["g"], stopped: "failures" });
   });
 
+  it("gives a call beside the sections at most one place while a section still has to run", async () => {
+    const isAside = (id: string) => id.startsWith("t");
+    let isOpen = false;
+    const { started, end, done } = pool(["a", "b", "t1", "t2", "t3", "t4"], { isAside, isReady: (id) => id !== "b" || isOpen });
+    expect(started).toEqual(["a", "t1"]);
+    isOpen = true;
+    await end("a");
+    // No section waits after b, so the other calls take each free place.
+    expect(started).toEqual(["a", "t1", "b", "t2"]);
+    for (const id of ["b", "t1", "t2"]) await end(id);
+    for (const id of ["t3", "t4"]) await end(id);
+    expect(await done).toEqual({ left: [], stopped: null });
+  });
+
+  it("does not hold a place for an item that will not run", async () => {
+    const isAside = (id: string) => id.startsWith("t");
+    const { started } = pool(["a", "never", "t1", "t2"], { isAside, isReady: (id) => id !== "never", waits: (id) => id !== "never" });
+    expect(started).toEqual(["a", "t1", "t2"]);
+    // An item that can never start does not hold the places when nothing else runs.
+    const other = pool(["b", "t1", "t2"], { isAside, isReady: (id) => id !== "b" });
+    expect(other.started).toEqual(["t1", "t2"]);
+  });
+
   it("starts no other call after a stop, and throws a fault of a call when the others ended", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d"]);
     await end("a", "stop");

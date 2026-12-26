@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checklistOf, correction, fieldOf, kennel, list, pageNames, q, rows, triggersOf, version, when, type Reply } from "../../../test/spec-kennel";
+import { checklistOf, correction, fieldOf, kennel, list, pageNames, q, rows, sectionsOf, triggersOf, version, when, type Reply } from "../../../test/spec-kennel";
 import { deepFreeze } from "../../../test/deep-freeze";
 import { addPage, addTable, item } from "../../../test/spec-build";
+import { specChecklist } from "./spec-checklist";
+import { withTextReads } from "./spec-checklist-text";
 import { conditionRecords, conditionsOf, findSection, type SpecBuild } from "./spec-build";
 import { compareBuild } from "./spec-compare";
 import { parseCorrectionReply } from "./spec-correct";
@@ -423,4 +425,16 @@ describe("the correction", () => {
     expect(columnsOf(state.build)).toContain("HullYN");
     expect(pageNames(state.build)).toEqual(["Boats"]);
   });
+});
+
+it("moves no cover for a question that a model read in the text, and gives a doubt", () => {
+  const listed = (quote: string, text: string) => ({ quote, text, type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" });
+  const sections = sectionsOf(BOATS, "We ask if hull cover is required. We ask if they want hull cover on the boat.\n");
+  // The second question has other words than the one of the build, so it is only a doubt of the compare.
+  for (const questions of [[listed("We ask if hull cover is required", "Hull cover required?")], [listed("We ask if they want hull cover on the boat", "Do they want hull cover?")]]) {
+    const { build, moves, doubts } = moveCovers(marina(), withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions } }));
+    expect(moves).toEqual([]);
+    expect(columnsOf(build)).not.toContain("HullYN");
+    expect(doubts.filter(({ name }) => name !== "HullYN")).toEqual([]);
+  }
 });

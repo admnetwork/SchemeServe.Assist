@@ -87,6 +87,16 @@ describe("the items", () => {
     expect(modelOf(checklist)).toEqual({ state: "read", dropped: [], refused: [{ text: "Colour", why: "no-quote" }, { text: "Age", why: "no-quote" }, { text: "Date of the claim", why: "other-words" }, { text: "Breed", why: "long-quote" }] });
   });
 
+  it("refuses a question that its own sentence says is not needed, and shows the whole sentence", () => {
+    const DATE = listed("need the date of birth", "Date of birth");
+    const refused = (body: string, question = DATE) => (modelOf(read([body], [question])) as { refused: object[] }).refused;
+    expect(refused("We do not need the date of birth.\n")).toEqual([{ text: "Date of birth", why: "not-asked", sentence: "We do not need the date of birth." }]);
+    expect(refused("We don't need the date of birth.\n")).toHaveLength(1);
+    expect(refused("We do not need the address, but we need the date of birth.\n")).toEqual([]);
+    expect(refused("We do not need the date of birth unless the owner is a person.\n")).toEqual([]);
+    expect(refused("If we do not have the age, we need the date of birth.\n")).toEqual([]);
+  });
+
   it("takes two questions of one sentence, and no question two times", () => {
     const quote = "Ask the breed and the age of the dog";
     const checklist = read([`${quote}.\n`], [listed(quote, "Breed of the dog"), listed(quote, "Age of the dog"), listed(quote, "breed of the dog")]);
@@ -137,7 +147,13 @@ describe("the parts of an item", () => {
   it.each<[string, string, Partial<ListedQuestion>, "required" | "optional" | null]>([
     ["a word of requirement", "We must have the type of the fence.", { required: "required", requiredQuote: "We must have the type of the fence" }, "required"],
     ["a word of option", "We ask the type of the fence. The fence type is optional.", { required: "optional", requiredQuote: "The fence type is optional" }, "optional"],
-    ["a rule about all answers", "We ask the type of the fence. Every answer is needed before we quote, except where we say it is optional.", { required: "required", requiredQuote: "Every answer is needed before we quote, except where we say it is optional" }, "required"],
+    ["the setting of another fact beside it", "The fax number is optional. We must have the type of the fence.", { required: "optional", requiredQuote: "The fax number is optional. We must have the type of the fence" }, null],
+    ["a quote about another fact near it", "The fax number is optional. We must have the type of the fence.", { required: "optional", requiredQuote: "The fax number is optional" }, null],
+    ["a quote that leaves out the word not", "For a company we do not need the type of the fence. Tell us the type of the fence.", { required: "required", requiredQuote: "need the type of the fence" }, null],
+    ["the word optional about a cover", "We ask the type of the fence for the optional fence cover.", { required: "optional", requiredQuote: "the optional fence cover" }, null],
+    ["another item of a list", "Tell us:\n- the type of the fence\n- the type of the gate (optional)", { required: "optional", requiredQuote: "the type of the gate (optional)" }, null],
+    ["a next sentence that takes it back", "We need the type of the fence. It is optional for a farm.", { required: "required", requiredQuote: "We need the type of the fence" }, null],
+    ["a next sentence about another fact", "We need the type of the fence. The fax number is optional.", { required: "required", requiredQuote: "We need the type of the fence" }, "required"],
     ["the other setting", "We ask the type of the fence, but it is not required.", { required: "required", requiredQuote: "the type of the fence, but it is not required" }, null],
     ["no such word", FENCE, { required: "required", requiredQuote: "We ask the type of the fence" }, null],
     ["no quote", FENCE, { required: "optional" }, null],
@@ -145,6 +161,14 @@ describe("the parts of an item", () => {
     const { item, dropped } = one(body, fields);
     expect(item.required).toBe(required);
     expect(dropped).toHaveLength(required === null ? 1 : 0);
+  });
+
+  it("does not use a sentence about all answers, and shows it one time", () => {
+    const words = "Every answer is needed before we quote, except where we say it is optional";
+    const all = { required: "required", requiredQuote: words };
+    const { item, dropped } = one(`We ask the type of the fence. ${words}. Tell us the colour.`, all, listed("Tell us the colour", "Colour", all));
+    expect(item.required).toBeNull();
+    expect(dropped).toEqual([{ itemId: "section-1/item:1", part: "general", text: `${words}.` }]);
   });
 
   it("keeps the words about the place, when they have a word of place", () => {
@@ -229,6 +253,13 @@ describe("the compare with such an item", () => {
     expect(correctionInput(build, checklist, sectionsOf(BODY)[0]!, [fault!]).faults[0]!.text).toContain("A model read this question in the text of the section");
   });
 
+  it("shows the whole sentence when the quote is a part of it", () => {
+    const body = "The address, the breed of the dog and the colour are not things that we ask.\n";
+    const checklist = read([body], [listed("the breed of the dog", "Breed of the dog")]);
+    const [fault] = faultsOf(checklist, kennel({ operations: [q("Vet", "Name of the vet")] }));
+    expect(faultWords(fault!, itemsOf(checklist)[0], { text: "", type: "" })).toContain('Its sentence: "The address, the breed of the dog and the colour are not things that we ask."');
+  });
+
   it("takes the reason of the reply for a question that is not built", () => {
     const checklist = read([BODY], [BREED]);
     const [compared] = compareBuild(checklist, kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: "The question \"Breed of the dog\" is not built." }));
@@ -262,11 +293,13 @@ describe("the compare with such an item", () => {
     expect(compared!.notChecked).toMatchObject([{ what: "type", text: "text, built as DatePicker" }]);
   });
 
-  it("sets the required setting that the words give, and leaves the one that they do not give", () => {
+  it("never sets a required setting, and gives a fault for the one that the words give", () => {
     const operations = [q("Breed", "Breed of the dog", "Text", { required: false }), q("Fence", "Type of fence", "DropDown", { ...list("Wood", "Wire", "Stone", "Brick"), required: false })];
-    const { build, changes } = setRequired(kennel({ operations }), read([BODY], [BREED, FENCE]));
-    expect(changes.map(({ name }) => name)).toEqual(["Breed"]);
-    expect(fieldOf(build, "Fence")).toMatchObject({ required: false });
+    const checklist = read([BODY], [BREED, FENCE]);
+    const { build, changes } = setRequired(kennel({ operations }), checklist);
+    expect(changes).toEqual([]);
+    expect(fieldOf(build, "Breed")).toMatchObject({ required: false });
+    expect(faultsOf(checklist, build)).toMatchObject([{ kind: "required", name: "Breed", expected: true, by: "model" }]);
   });
 
   describe("with a condition", () => {
