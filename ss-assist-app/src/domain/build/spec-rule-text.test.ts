@@ -83,6 +83,52 @@ describe("around", () => {
     expect(shown(text, "Raced boats")).toBe("1. Exceptions\nDo not refer these.\n[…]\nAgreed in May.\n1.1 Boats\nRaced boats.");
   });
 
+  it("gives a row of a second table its own header, and no row of the first table", () => {
+    const first = "| Ref | Dogs |\n|---|---|\n| Large |  |\n| R1 | Over 10 years |\n";
+    const second = "| Code | Who | Level |\n|---|---|---|\n| D9 | Vet | 2 |\n|  | Owner | 3 |\n";
+    const rule = shown(`1. Rules\n${MORE}Refer these cases:\n\n${first}\n${second}`, "Owner");
+    expect(rule).toContain("| Code | Who | Level |");
+    expect(rule).toContain("| D9 |");
+    expect(rule).toContain("Refer these cases:");
+    expect(rule).not.toContain("| Ref | Dogs |");
+    expect(rule).not.toContain("Large");
+    // A row of the first table keeps the header of the first table.
+    const other = shown(`1. Rules\n${MORE}${first}\n${second}`, "Over 10 years");
+    expect(other).toContain("| Ref | Dogs |");
+    expect(other).not.toContain("| Code |");
+    // A line under each row does not start a table, also after an empty line.
+    const lined = shown(`1. Rules\n${MORE}| Ref | Dogs |\n|---|---|\n| R1 | Old |\n|---|---|\n\n| R2 | Loud |\n|---|---|\n`, "Loud");
+    expect(lined).toContain("| Ref | Dogs |");
+  });
+
+  it("keeps a title row that can turn the meaning of the next table", () => {
+    const table = "| Ref | Dogs |\n|---|---|\n";
+    // The title is a row of its own before the table.
+    const titled = shown(`1. Rules\n${MORE}| Do not refer | |\n\n${table}| R1 | Old |\n| R2 | Loud |\n`, "Loud");
+    expect(titled).toContain("| Do not refer | |\n| Ref | Dogs |");
+    // The table goes on after an empty line with the same header.
+    const goesOn = shown(`1. Rules\n${MORE}${table}| Never refer | |\n| R1 | Old |\n\n| Ref | Dogs |\n|---|---|\n| R2 | Loud |\n|  | Big |\n`, "Big");
+    expect(goesOn).toContain("| Never refer | |");
+    expect(goesOn).toContain("| R2 |");
+    expect(goesOn.split("| Ref | Dogs |")).toHaveLength(2);
+  });
+
+  it("does not show the ordinary rows of a table as titles of the next table", () => {
+    const wolves = "| Decline if | Notes |\n|---|---|\n| Any wolf | |\n| Any lion | |\n";
+    const cats = "| Refer if | Level |\n|---|---|\n| Any cat | 2 |\n";
+    // The nearest row can be a title, so it stays. The rows above it do not.
+    const rule = shown(`1. Rules\n${MORE}${wolves}\n${cats}`, "Any cat");
+    expect(rule).toContain("| Any lion | |\n| Refer if | Level |");
+    expect(rule).not.toContain("Any wolf");
+    // Title rows after an empty line are not rows of the table above, so all of them stay.
+    expect(shown(`1. Rules\n${MORE}${wolves}\n| Not in use | |\n| Do not refer | |\n\n${cats}`, "Any cat")).toContain("| Not in use | |\n| Do not refer | |\n| Refer if | Level |");
+  });
+
+  it("reads a header with other spaces as the same header", () => {
+    const text = `1. Rules\n${MORE}| Ref | Dogs |\n|---|---|\n| Never refer | |\n| R1 | Old |\n\n|Ref|Dogs|\n|---|---|\n| R2 | Loud |\n`;
+    expect(shown(text, "Loud")).toContain("| Never refer | |");
+  });
+
   it("shows the whole row of a table, its header, and the line before the table", () => {
     const text = `Do not use these:\n\n| Ref | Trigger | Action |\n| --- | --- | --- |\n| R1 | Cats | Refer |\n| R2 | Over 20 dogs | Never decline |\n| R3 | Birds | Refer |\n${MORE}`;
     expect(shown(text, "Over 20 dogs")).toBe("Do not use these:\n| Ref | Trigger | Action |\n[…]\n| R2 | Over 20 dogs | Never decline |\n[…]");
