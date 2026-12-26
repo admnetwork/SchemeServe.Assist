@@ -6,7 +6,7 @@ import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
-import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
+import { parseSubjects, type SubjectsReply } from "../../domain/build/spec-divide";
 import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../../domain/build/spec-suggest";
@@ -95,20 +95,25 @@ function advice(sections: readonly SpecSection[], pageTitles: readonly string[])
   ];
 }
 
-// The call that finds the places where a new subject starts, for a specification with no heading (spec-divide.ts). why says why there
-// is no list of places.
-export type SectionsOutcome = { ok: true; starts: SubjectStart[] } | { ok: false; ended: boolean; why: string };
+// The call that finds the places where a new subject starts, for a specification with no heading or for one part of its text
+// (spec-divide.ts). why says why there is no list of places.
+export type SectionsOutcome = ({ ok: true } & SubjectsReply) | { ok: false; ended: boolean; why: string };
 
-export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: string): Promise<SectionsOutcome> {
-  const reply = await sendAct(send, { task: "build-sections", text }, signal);
+export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: string, part?: { n: number; of: number }): Promise<SectionsOutcome> {
+  const reply = await sendAct(send, { task: "build-sections", text, ...(part === undefined ? {} : { part }) }, signal);
   if (reply === null || reply.status !== 200) return { ok: false, ended: reply?.status === 401, why: callFailureText(callFailure(reply)) };
-  const parsed = parseSubjects({ subjects: bodyOf(reply).starts });
+  const { starts, general } = bodyOf(reply);
+  const parsed = parseSubjects({ subjects: starts, general: general ?? [] });
   return parsed.ok ? parsed : { ok: false, ended: false, why: CALL_TEXT.unreadableSections };
 }
 
-export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet): Promise<PlanOutcome> {
+// general is the part of the body with the sentences about more than one subject (generalOf in spec-general.ts). It is empty for a
+// specification with headings.
+type General = { general?: string[] };
+
+export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet, general: General = {}): Promise<PlanOutcome> {
   const pageTitles = planPageTitles(base);
-  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles }, signal);
+  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles, ...general }, signal);
   const refused = (...texts: string[]): PlanOutcome => ({ ok: false, ended: false, texts });
   if (reply === null || reply.status !== 200) {
     const failure = callFailure(reply);
@@ -128,10 +133,10 @@ export async function planCall(send: FetchLike, signal: AbortSignal, sections: r
 
 // ended is true when the session ended. The caller then makes no more calls.
 // sections has all sections, for the titles of the ones that the call does not see. again says that it is the second call of the section.
-export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean): Promise<{ outcome: SectionOutcome; ended: boolean }> {
+export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean, general: General = {}): Promise<{ outcome: SectionOutcome; ended: boolean }> {
   const { others, ...place } = placeOf(draft, section.id, again);
   const titled = sections.filter(({ id }) => others.includes(id)).map(({ id, title }) => ({ id, title }));
-  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, section: { title: section.title, text: section.text } }, signal);
+  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, ...general, section: { title: section.title, text: section.text } }, signal);
   if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
   const body = bodyOf(reply);
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };
@@ -139,8 +144,10 @@ export async function sectionCall(send: FetchLike, signal: AbortSignal, section:
   return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } }, ended: false };
 }
 
+export type ListResult = { read: TextRead; hasFailed: boolean; ended: boolean };
+
 // The call that lists the questions in the text of one section (spec-checklist-text.ts). hasFailed is true when the platform failed.
-export async function listCall(send: FetchLike, signal: AbortSignal, input: ListInput): Promise<{ read: TextRead; hasFailed: boolean; ended: boolean }> {
+export async function listCall(send: FetchLike, signal: AbortSignal, input: ListInput): Promise<ListResult> {
   const reply = await sendAct(send, { task: "build-checklist", ...input }, signal);
   if (reply === null || reply.status !== 200) {
     const failure = callFailure(reply);

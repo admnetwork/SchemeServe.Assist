@@ -1,9 +1,8 @@
 import { useId, useMemo } from "react";
 import { notBuilt, type NotBuiltPart, type PartKind } from "../../domain/build/rules/not-built";
-import { specChecklist } from "../../domain/build/spec-checklist";
-import { sectionsToRead } from "../../domain/build/spec-checklist-text";
 import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
+import type { LeftOutAsks } from "../../domain/build/spec-early-reads";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -11,7 +10,7 @@ import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { SPEC_READ_TEXT } from "./spec-read";
-import type { SpecDivision, SpecSource } from "./useSpecBuild";
+import type { EarlyReading, SpecDivision, SpecSource } from "./useSpecBuild";
 
 // The first steps of a specification build (slice 11 Task 22): the sections of the specification, and the page plan of the
 // model. The person confirms the plan before the first section call. The Confirm starts model calls only.
@@ -22,7 +21,7 @@ export const SPEC_PLAN_TEXT = {
   unread: "Assist could not read these pages of the PDF, so the build does not have their text:",
   makeNote: "The model gets the titles of the sections and the page titles of the base question set. It does not get the text of a section. The plan can take 2 minutes or more.",
   // For a specification with no heading, before the model found its sections (Task 35).
-  makeNoteDivide: "The model first gets the whole text of the specification, to find where each subject starts. Assist then cuts the text into sections. After that, the model gets the titles of the sections and the page titles of the base question set. The two calls can take 4 minutes or more.",
+  makeNoteDivide: "The model first gets the whole text of the specification, to find where each subject starts. A long text goes in parts, with one call for each part. Assist then cuts the text into sections. After that, one call gets the titles of the sections and the page titles of the base question set, and it makes the plan. At the same time, other calls get the text of each section that can ask for something, and they list its questions. This can take 4 minutes or more.",
   make: "Make the page plan",
   again: "Make the plan again",
   problems: "Assist cannot use the plan, and it built nothing.",
@@ -49,7 +48,14 @@ export const SPEC_PLAN_TEXT = {
   after: (titles: readonly string[]) => ` (Assist builds this section after ${titles.map((title) => `"${title}"`).join(" and ")})`,
   calls: (count: number, atOnce: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, ${atOnce === 1 ? "one at a time" : `at most ${atOnce} at the same time`}. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
   readCalls: (count: number) => `Assist also makes ${plural(count, "call", "calls")} that ${count === 1 ? "reads" : "read"} the questions in the text of ${plural(count, "section", "sections")}, because no table lists them. Assist compares the build with these questions.`,
-  // The text of a section on no page goes to the model only in this call, so the person reads it before the Confirm.
+  readNow: (done: number, of: number) => `Assist now reads the questions in the text: ${done} of ${plural(of, "section", "sections")} complete. You can confirm the plan before the end.`,
+  general: "Sentences about more than one subject",
+  generalLead: "The model found these sentences. Assist gives them to each call, because they can say how to ask the questions of another section. Check that none is missing.",
+  generalNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} of the model, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
+  leftOutTitle: "Sections on no page that ask for something",
+  leftOutAsks: (count: number) => `The plan leaves out ${plural(count, "section", "sections")} that ${count === 1 ? "asks" : "ask"} the client or the broker for something. The build does not have these questions.`,
+  leftOutItem: (title: string, questions: readonly string[] | null) => `"${title}"${questions === null ? " asks for something. Read its text to see what." : ` asks: ${questions.map((question) => `"${question}"`).join(", ")}.`}`,
+  // The text of a section on no page with no question goes to the model only in this call, so the person reads it before the Confirm.
   lastCall: "After the build, more calls get the text of the whole specification in parts, also the sections on no page, and the questions of the build. The model then suggests questions that the rules need. You can use the build while these calls run.",
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
 } as const;
@@ -59,7 +65,7 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
   const id = useId();
   const { text, startOnly, unread } = read;
   const sections = division?.sections ?? read.sections;
-  const note = division === undefined ? SPEC_READ_TEXT.startOnly : division.by === "model" ? SPEC_READ_TEXT.byModel(division.notPlaced) : SPEC_READ_TEXT.byCode(division.why ?? SPEC_READ_TEXT.noPlace);
+  const note = division === undefined ? SPEC_READ_TEXT.startOnly : division.by === "model" ? SPEC_READ_TEXT.byModel(division.notPlaced, division.failedParts, division.why) : SPEC_READ_TEXT.byCode(division.why ?? SPEC_READ_TEXT.noPlace);
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -77,6 +83,18 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
           </ul>
         </div>
       )}
+      {division !== undefined && division.general.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_PLAN_TEXT.general}</h3>
+          <p className="compare__note">{SPEC_PLAN_TEXT.generalLead}</p>
+          <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.general}>
+            {division.general.map(({ start, text: sentence }) => (
+              <li key={start}>{sentence}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {division !== undefined && division.generalNotUsed > 0 && <p className="compare__note">{SPEC_PLAN_TEXT.generalNotUsed(division.generalNotUsed)}</p>}
       <Disclosure label="the sections">
         {() => (
           <ul className="build-list" aria-label="Sections of the specification">
@@ -102,13 +120,15 @@ export function SectionText({ section }: { section: SpecSection }) {
   );
 }
 
-export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; off: boolean; onConfirm: () => void }) {
+// readsLeft counts the calls that read a text after the Confirm. early is the state of the ones that started beside the plan call.
+type PlanStepProps = { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; asks: readonly LeftOutAsks[]; readsLeft: number; early?: EarlyReading; off: boolean; onConfirm: () => void };
+
+export function PlanStep({ plan, sections, base, asks, readsLeft, early, off, onConfirm }: PlanStepProps) {
   const id = useId();
   const byId = new Map(sections.map((section) => [section.id, section]));
   // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
   const known = new Set(specNameIndex(base).pages.map(({ title }) => pageKey(title)));
   const calls = plan.pages.reduce((sum, page) => sum + page.sectionIds.length, 0);
-  const readCalls = useMemo(() => sectionsToRead(specChecklist(sections), plan).length, [sections, plan]);
   const needs = planNeeds(plan);
   const after = (sectionId: string) => {
     const titles = (needs?.get(sectionId) ?? []).map((need) => byId.get(need)?.title ?? need);
@@ -135,12 +155,13 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
           </li>
         ))}
       </ul>
-      <NotUsed plan={plan} sections={sections} />
+      <NotUsed plan={plan} sections={sections} asks={asks} />
       <div className="confirm-box">
         <div className="confirm-box__row">
           <div className="confirm-box__step">
             <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.calls(calls, needs === null ? 1 : CALLS_IN_FLIGHT)}</p>
-            {readCalls > 0 && <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.readCalls(readCalls)}</p>}
+            {early !== undefined && !early.isEnded && <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.readNow(early.done, early.ids.length)}</p>}
+            {readsLeft > 0 && <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.readCalls(readsLeft)}</p>}
             <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.lastCall}</p>
           </div>
           <button type="button" className="primary-button" disabled={off} onClick={onConfirm}>
@@ -156,7 +177,7 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
 // The parts that Assist does not build yet, and then the sections that no page reads. The plan shows the sections open, because
 // the person confirms that the build leaves them out. The build shows their count, with the list closed: a specification can
 // have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan.
-export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; closed?: boolean }) {
+export function NotUsed({ plan, sections, asks, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; closed?: boolean }) {
   const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
@@ -184,6 +205,16 @@ export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; se
   const list = open.length > 0 && listOf(SPEC_PLAN_TEXT.notUsed, open);
   return (
     <>
+      {asks.length > 0 && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{SPEC_PLAN_TEXT.leftOutAsks(asks.length)}</p>
+          <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.leftOutTitle}>
+            {asks.map(({ sectionId, questions }) => (
+              <li key={sectionId}>{SPEC_PLAN_TEXT.leftOutItem(byId.get(sectionId)?.title ?? sectionId, questions)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {parts.length > 0 && (
         <>
           <h3 className="export-card__label">{SPEC_PLAN_TEXT.notBuiltYet}</h3>

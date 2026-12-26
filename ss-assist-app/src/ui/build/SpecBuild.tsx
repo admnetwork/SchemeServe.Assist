@@ -155,7 +155,7 @@ type Props = {
 export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
-  const needsSections = source.read.startOnly && division?.by !== "model";
+  const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
   // The person can use the build while the last calls only suggest questions.
   const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
@@ -247,7 +247,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
           </div>
         </section>
       )}
-      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} off={off} onConfirm={then(spec.confirm)} />}
+      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} readsLeft={spec.readsLeft} early={spec.early} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
@@ -337,7 +337,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
 function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0): string {
   const { suggest } = spec;
   if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
-  if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  if (work.step === "plan") return SPEC_BUILD_TEXT.planning + (spec.early === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(spec.early.done, spec.early.ids.length)}`);
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
     return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
@@ -432,7 +432,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} closed />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );

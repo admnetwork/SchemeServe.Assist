@@ -21,9 +21,9 @@ import { plural } from "../text";
 export const SPEC_READ_TEXT = {
   startOnly:
     "Assist found no heading in this specification, so it is one section now. When you make the page plan, the model first finds the places where a new subject starts, and Assist cuts the text there. To choose the sections yourself, number the headings, such as \"1. Cover\", or mark them as headings. Then load the file again.",
-  // notPlaced counts the places that Assist did not use.
-  byModel: (notPlaced: number) =>
-    `Assist found no heading in this specification. The model found the places where a new subject starts, and it wrote the titles. Assist cut the text there, and also inside a very long subject. No text is lost.${notPlaced === 0 ? "" : ` Assist did not use ${plural(notPlaced, "place", "places")} of the model, because the words are not at one clear place in the text, or the place is inside a table.`} Read the sections before you confirm the plan. To ask the model for other sections, load the file again.`,
+  // notPlaced counts the places that Assist did not use. failed counts the parts of the text with no usable reply, and why has the reasons.
+  byModel: (notPlaced: number, failed = 0, why = "") =>
+    `Assist found no heading in this specification. The model found the places where a new subject starts, and it wrote the titles. Assist cut the text there, and also inside a very long subject. No text is lost.${notPlaced === 0 ? "" : ` Assist did not use ${plural(notPlaced, "place", "places")} of the model, because the words are not at one clear place in the text, or the place is inside a table.`}${failed === 0 ? "" : ` The model did not find the subjects in ${plural(failed, "part", "parts")} of the text. ${why} Assist cut ${failed === 1 ? "that part" : "those parts"} at paragraphs. To ask the model for ${failed === 1 ? "that part" : "those parts"} again, make the plan again.`} Read the sections before you confirm the plan. To ask the model for other sections, load the file again.`,
   byCode: (why: string) =>
     `Assist found no heading in this specification, and the model gave no sections that Assist can use. ${why} So Assist cut the text at paragraphs. No text is lost, but a section can have more than one subject, or a part of one. Each title has the first words of its section. To ask the model for the sections again, make the plan again.`,
   // Why the places of the model gave no section.

@@ -70,7 +70,7 @@ describe("the first calls that list questions", () => {
     await waitFor(() => expect(titlesOf(api, "build-page")).toEqual(["Owner", "Dogs"]));
     await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(0, 1)));
     expect(api.bodies("build-correct")).toEqual([]);
-    await act(async () => list.resolve(questionsReply([listed("Each dog needs a breed", "Colour of each dog breed")])));
+    await act(async () => list.resolve(questionsReply([listed("Each dog needs a breed", "Postcode of each dog")])));
     await waitFor(() => expect(api.bodies("build-correct")).toHaveLength(1));
     expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs"]);
   });
@@ -89,7 +89,7 @@ describe("the first calls that list questions", () => {
 
   it("say that a section on no page asks for something also when the call failed", async () => {
     await make(specAct({ divide: () => divided(), plan: planOf(["section-1"], ["section-2", "section-3"]), section, list: () => modelFailure() }));
-    await screen.findByText(SPEC_PLAN_TEXT.leftOutItem("Dogs", null));
+    expect(await screen.findByText(SPEC_PLAN_TEXT.leftOutItem("Dogs", null))).toBeTruthy();
   });
 
   it("stop with the plan call, and the next plan makes only the calls that are left", async () => {

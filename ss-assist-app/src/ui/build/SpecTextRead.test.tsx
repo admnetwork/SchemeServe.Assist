@@ -74,7 +74,7 @@ it("runs the calls beside the sections, says how far they are, and starts the co
   const api = specAct({ plan: () => planReply(PLAN), section: (body) => wait(`build ${body.section.title}`), list: (body) => wait(`read ${body.section.title}`) });
   await toPlan(api);
   press(SPEC_PLAN_TEXT.confirm);
-  await waitFor(() => expect([...held.keys()]).toEqual([`build ${OWNER}`, `build ${DOGS}`, `read ${OWNER}`]));
+  await waitFor(() => expect([...held.keys()]).toEqual([`build ${OWNER}`, `build ${DOGS}`, `read ${OWNER}`, `read ${DOGS}`]));
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(0, 2)));
   for (const title of [OWNER!, DOGS!]) await act(async () => held.get(`build ${title}`)!.resolve(sectionReply(REPLIES[title])));
   await waitFor(() => expect(held.size).toBe(4));
@@ -194,7 +194,7 @@ it("makes no more of these calls after three that fail in a row, and still build
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
   await finished();
   expect(api.bodies("build-page")).toHaveLength(8);
-  expect(api.bodies("build-checklist").length).toBeLessThan(7);
+  expect(api.bodies("build-checklist").length).toBeLessThan(8);
   expect(textsOf(CORRECTION_TEXT.unchecked)).toHaveLength(8);
   // The run went on to its end, so no text says that it stopped.
   expect(textsOf(CORRECTION_TEXT.unchecked).join()).not.toContain("the run stopped");
