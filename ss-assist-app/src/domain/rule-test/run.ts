@@ -18,20 +18,21 @@ import {
   type ResultLine,
 } from "./actions";
 import { isReferred, recordText, type CaseRead } from "./case";
-import { evaluateConditionRead, type ConditionContext, type ConditionOutcome, type ConditionRead } from "./conditions";
-import { caseFacts, type MatrixField, type TestInputs } from "./facts";
+import { evaluateConditionRows, type ConditionContext, type ConditionOutcome, type ConditionRead } from "./conditions";
+import { caseFacts, type Facts, type MatrixField, type TestInputs } from "./facts";
+import { combineRows, type HasKeyColumn } from "./rows";
 
 export type RuleOutcome =
-  | { kind: "fired" }
-  | { kind: "did not fire" }
+  // reason is there when conditions on the same table decided the rule together. It names the table and the rows.
+  | { kind: "fired"; reason?: string }
+  | { kind: "did not fire"; reason?: string }
   | { kind: "not evaluated"; reason: string }
   | { kind: "question"; fields: string[] };
 
 export const NO_CONDITION_REASON =
-  "The rule has no condition. No source says whether the platform runs a rule with no condition.";
+  "The rule has no condition. The rule engine runs such a rule when it gets one, but Assist did not read the database procedure that chooses the rules.";
 
-// Reading ALL_CONDITIONS, an assumption: a rule fires when every condition is true. Core stores no AND or OR
-// (RA/Models/RuleCondition.cs:32-43). A false condition decides the rule even when another condition is not evaluated
+// Reading ALL_CONDITIONS: a rule fires when every condition is true (docs/rule-engine.md). A false condition decides the rule even when another condition is not evaluated
 // or needs an answer: under the all-true reading, the rule cannot fire. Otherwise an answer of the person can decide
 // the rule, so a question comes before "not evaluated".
 export function ruleFires(outcomes: readonly ConditionOutcome[]): RuleOutcome {
@@ -41,6 +42,26 @@ export function ruleFires(outcomes: readonly ConditionOutcome[]): RuleOutcome {
   if (fields.length > 0) return { kind: "question", fields: [...new Set(fields)] };
   const open = outcomes.find((outcome) => outcome.kind === "not evaluated");
   return open?.kind === "not evaluated" ? { kind: "not evaluated", reason: open.reason } : { kind: "fired" };
+}
+
+// The conditions of a rule on the facts of a case, and the outcome of the rule. The conditions on the rows of tables work
+// together (rows.ts), so a rule can stay off when each condition alone is true. more holds other outcomes that the rule
+// needs, such as a scope that Assist does not know.
+export function decideRule(
+  rule: Pick<Rule, "conditions">,
+  facts: Facts,
+  context: ConditionContext = {},
+  more: readonly ConditionOutcome[] = [],
+): { conditions: TraceEntry["conditions"]; outcome: RuleOutcome } {
+  const evaluated = rule.conditions.map((condition) => ({ condition, ...evaluateConditionRows(condition, facts, context) }));
+  const conditions = evaluated.map(({ condition, outcome, read }) => ({ condition, outcome, read }));
+  const others = [...evaluated.flatMap(({ outcome, rows }) => (rows === null || rows === "not read" ? [outcome] : [])), ...more];
+  const onRows = evaluated.flatMap(({ rows }) => (rows === null || rows === "not read" ? [] : [rows]));
+  if (onRows.length === 0) return { conditions, outcome: ruleFires(others) };
+  const together = combineRows(onRows, (table) => context.hasKeyColumn?.(table), evaluated.every(({ rows }) => rows !== "not read"));
+  const outcome = ruleFires([...others, together.outcome]);
+  const isDecidedByRows = outcome.kind === "fired" || (outcome.kind === "did not fire" && others.every(({ kind }) => kind !== "false"));
+  return { conditions, outcome: isDecidedByRows && together.reason !== undefined ? { ...outcome, reason: together.reason } : outcome };
 }
 
 // The test inputs of Task 12 (status, insurerId, insurerName, now) and the inputs of the run. The record type and
@@ -56,6 +77,10 @@ export type RuleTestInputs = TestInputs & {
   // The caller gives columnsOf(publishedSet). Undefined when Assist did not read the Published set: a condition by
   // ColumnIndex is then not evaluated.
   columns?: ConditionContext["columns"];
+  // If a table or multi-page question of the Published set has a key column. The caller gives keyColumnsOf(publishedSet).
+  // Undefined when Assist did not read the Published set: two conditions on one table are then not evaluated when the key
+  // column changes the outcome.
+  hasKeyColumn?: HasKeyColumn;
 };
 
 export type TraceEntry = {
@@ -208,6 +233,18 @@ export function columnsOf(set: Pick<QuestionSet, "questionPages">): (table: stri
   return (table) => tables.get(table) ?? undefined;
 }
 
+// If each table or multi-page question of a question set has a key column. The rule engine takes the first column with the
+// key flag. Core leaves the flag out when it is false (QSA/Models/QuestionSets/TableColumn.cs:21-22).
+// A name that occurs twice gives undefined, as for columnsOf. Reading MULTI_ROW_READINGS.
+export function keyColumnsOf(set: Pick<QuestionSet, "questionPages">): HasKeyColumn {
+  const questions = set.questionPages.flatMap((page) => page.questions);
+  return (table) => {
+    const named = questions.filter((question) => question.formName === table);
+    if (named.length !== 1 || !isMultiRow(named[0]!.controlType)) return undefined;
+    return named[0]!.columns.some((column) => column.key === true);
+  };
+}
+
 const EMPTY_COVERAGE: Coverage = { rules: 0, fired: 0, didNotFire: 0, notEvaluated: 0, questions: 0, notReached: 0 };
 
 export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: RuleTestInputs): RuleTestResult {
@@ -244,7 +281,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
     matrix: (name, field) => reads.matrix.set(`${name}|${field}`, [name, field]),
   });
 
-  const context: ConditionContext = { answers: inputs.agentAnswers, columns: inputs.columns };
+  const context: ConditionContext = { answers: inputs.agentAnswers, columns: inputs.columns, hasKeyColumn: inputs.hasKeyColumn };
   const trace: TraceEntry[] = [];
   const combined: ResultLine[] = [];
   const open: OpenRule[] = [];
@@ -260,11 +297,8 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       continue;
     }
     reads = { answers: new Set(), endorsements: new Set(), matrix: new Map() };
-    const conditions = rule.conditions.map((condition) => ({ condition, ...evaluateConditionRead(condition, facts, context) }));
     const scope = scopeOf(rule, recordType, inputs);
-    const outcomes: ConditionOutcome[] = conditions.map((item) => item.outcome);
-    if (typeof scope === "object") outcomes.push({ kind: "not evaluated", reason: scope.reason });
-    const outcome = ruleFires(outcomes);
+    const { conditions, outcome } = decideRule(rule, facts, context, typeof scope === "object" ? [{ kind: "not evaluated", reason: scope.reason }] : []);
 
     const usedSetAnswers = [...reads.answers].flatMap((questionName) => {
       const setBy = facts.answerSetBy(questionName);

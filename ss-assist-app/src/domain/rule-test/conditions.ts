@@ -6,21 +6,24 @@
 import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
 import { parseFormula } from "../formula/parse";
 import type { RuleCondition } from "../rules/types";
-import type { Fact, Facts } from "./facts";
+import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, operatorReason, type Comparison } from "./operators";
+import { anyRow, type HasKeyColumn, type ReadRows, type RowCell } from "./rows";
 
 export type ConditionOutcome = Comparison | { kind: "question"; fields: string[] };
 
 // The case value that a condition read, for a condition that is true or false. The UI shows it in the trace.
 // It stays in React state only: never in storage, a Source record, the conversation, or a log.
-// For a multi-row condition, rows holds the rows that decided the outcome, and total counts every row.
+// For a multi-row condition, rows holds the rows that decided the outcome, and total counts every row. leftOut counts the
+// rows that the condition does not read, because they have no answer. It is absent when the condition reads every row.
 export type ConditionRead =
   | { kind: "answer"; value: string }
   | { kind: "row count"; value: number }
   | { kind: "formula"; value: string }
-  | { kind: "rows"; rows: { row: number; value: string }[]; total: number };
+  | { kind: "rows"; rows: { row: number; value: string }[]; total: number; leftOut?: number };
 
-type Seen = (read: ConditionRead) => void;
+// What an evaluator tells beside its outcome: the value that it read, and the cells of a multi-row condition.
+type Seen = (read: ConditionRead, rows?: ReadRows) => void;
 
 export type ConditionContext = {
   // The answers of the person to Agent questions, by field name.
@@ -28,6 +31,8 @@ export type ConditionContext = {
   // The child form names of a table or multi-page question, in question-set order, from the Published set.
   // Undefined when Assist did not read the order.
   columns?: (table: string) => readonly string[] | undefined;
+  // If a table or multi-page question has a key column in the Published set. Undefined when Assist did not read it.
+  hasKeyColumn?: HasKeyColumn;
 };
 
 type NotEvaluated = Extract<Comparison, { kind: "not evaluated" }>;
@@ -88,29 +93,36 @@ function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameter
   return compare(condition.operator, text(value), testValue(condition));
 }
 
-// Reading MULTI_ROW_READINGS: true when any row matches, and true when every row matches.
-// A table with no rows makes the condition false. Nic decided on 2026-11-26.
-function combineRows(outcomes: readonly Comparison[], parent: string): Comparison {
-  if (outcomes.length === 0) return { kind: "false" };
-  const open = outcomes.find(isNotEvaluated);
-  const any = outcomes.some((item) => item.kind === "true") ? true : open ? undefined : false;
-  const every = outcomes.some((item) => item.kind === "false") ? false : open ? undefined : true;
-  if (any !== undefined && any === every) return { kind: any ? "true" : "false" };
-  if (any !== undefined && every !== undefined) {
+// Reading ROW_COUNT_MISSING: a table with answers and no count answer. The engine walks the rows from 0, and stops at the
+// first row with no value in any column. It never walks more than 100 rows.
+const MAX_WALK = 100;
+function walkRows(facts: Facts, parent: string, context: ConditionContext): number[] | NotEvaluated {
+  const columns = context.columns?.(parent);
+  if (columns === undefined) {
     return notEvaluated(
-      `The condition is true for some rows of ${parent} and false for others: it is true when any row must match, and false when every row must match. Assist does not choose one reading of the rows.`,
+      `The case has answers of ${parent} and no answer ${parent}_RowCount. The rule engine then finds the rows from the columns of ${parent}, and Assist did not read these columns in the Published question set.`,
     );
   }
-  return open as NotEvaluated;
+  const rows: number[] = [];
+  for (let row = 0; row < MAX_WALK; row += 1) {
+    const cells = columns.map((child) => facts.rowAnswer(`${parent}_${child}`, row));
+    if (!cells.some((cell) => cell.kind === "conflict" || (cell.kind === "known" && cell.value !== null))) {
+      const open = cells.find((cell) => cell.kind === "not-read");
+      if (open?.kind === "not-read") return notEvaluated(open.reason ?? `Assist did not read the rows of ${parent}.`);
+      break;
+    }
+    rows.push(row);
+  }
+  return rows;
 }
 
-function rowsOf(facts: Facts, parent: string): number[] | NotEvaluated {
+function rowsOf(facts: Facts, parent: string, context: ConditionContext): number[] | NotEvaluated {
   const rows = facts.rowIndexes(parent);
   switch (rows.kind) {
     case "known":
       return rows.value;
     case "missing":
-      return notEvaluated(`The case has answers of ${parent} and no answer ${parent}_RowCount, so Assist does not know the rows of ${parent}.`);
+      return walkRows(facts, parent, context);
     case "conflict":
       return notEvaluated(`The case gives two different values for a row of ${parent}. Assist does not choose one.`);
     case "not-read":
@@ -118,59 +130,100 @@ function rowsOf(facts: Facts, parent: string): number[] | NotEvaluated {
   }
 }
 
-// Reading ROW_COLUMN_BY_NAME: the cell of row n is the answer <parent>_<child>_Row#n.
-function columnRows(condition: RuleCondition, facts: Facts, parent: string, child: string, seen: Seen): Comparison {
-  const rows = rowsOf(facts, parent);
-  if (isNotEvaluated(rows)) return rows;
-  const cells = rows.map((row) => {
-    const value = answerText(facts.rowAnswer(`${parent}_${child}`, row), `${parent}_${child}_Row#${row}`);
-    const outcome = isNotEvaluated(value) ? value : compare(condition.operator, text(value), testValue(condition));
-    return { row, value, outcome };
-  });
-  const result = combineRows(cells.map((cell) => cell.outcome), parent);
-  // The rows that decided the outcome: the rows with the same outcome as the condition.
-  const deciding = cells.flatMap(({ row, value, outcome }) =>
-    outcome.kind === result.kind && typeof value === "string" ? [{ row, value }] : [],
-  );
-  seen({ kind: "rows", rows: deciding, total: rows.length });
-  return result;
+// The engine reads the deleted rows of a table, and the case read leaves their answers out (CA/DAL/CaseRecordsDb.cs:412).
+function deletedRows(facts: Facts, parent: string): NotEvaluated | null {
+  const count = facts.answer(`${parent}_DeletedRowCount`);
+  if (count.kind === "missing" || (count.kind === "known" && !(Number(count.value) > 0))) return null;
+  return notEvaluated(`${parent} has a deleted row. The rule engine also reads deleted rows, and the case read does not give their answers. So Assist does not know if a deleted row changes the result.`);
 }
 
-function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
+// The outcome of one multi-row condition, with the cells for the other conditions of the rule.
+function rowsOutcome(table: string, cells: readonly RowCell[], total: number, seen: Seen): Comparison {
+  const outcome = anyRow(cells);
+  const live = cells.filter(({ row }) => row !== null);
+  // The rows that decided the outcome: the rows with the same outcome as the condition.
+  const rows = live.flatMap((cell) => (cell.outcome.kind === outcome.kind && cell.row !== null && cell.value !== null ? [{ row: cell.row, value: cell.value }] : []));
+  const leftOut = total - live.length;
+  seen({ kind: "rows", rows, total, ...(leftOut > 0 ? { leftOut } : {}) }, { table, cells });
+  return outcome;
+}
+
+function rowCell(condition: RuleCondition, row: number, name: string, fact: Fact<string | null>): RowCell {
+  const value = answerText(fact, rowAnswerName(name, row));
+  if (isNotEvaluated(value)) return { row, value: null, outcome: value };
+  return { row, value, outcome: compare(condition.operator, text(value), testValue(condition)) };
+}
+
+// Reading ROW_COLUMN_BY_NAME: the cell of row n is the answer <parent>_<child>_Row#n.
+// Reading MULTI_ROW_READINGS: a row with no stored answer is left out. A stored answer with no value stays in.
+function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const parent = required(parameters, "QuestionName");
   if (isNotEvaluated(parent)) return parent;
   const child = required(parameters, "ColumnName");
   if (isNotEvaluated(child)) return child;
-  return columnRows(condition, facts, parent, child, seen);
+  const rows = rowsOf(facts, parent, context);
+  if (isNotEvaluated(rows)) return rows;
+  // The engine ignores the case of ColumnName. Without the columns of the Published set, Assist uses the name as it is.
+  const column = context.columns?.(parent)?.find((item) => item.toLowerCase() === child.toLowerCase()) ?? child;
+  const name = `${parent}_${column}`;
+  const cells = rows.flatMap((row) => {
+    const fact = facts.rowAnswer(name, row);
+    return fact.kind === "missing" ? [] : [rowCell(condition, row, name, fact)];
+  });
+  const deleted = deletedRows(facts, parent);
+  return rowsOutcome(parent, deleted ? [...cells, { row: null, value: null, outcome: deleted }] : cells, rows.length, seen);
 }
 
-// Reading COLUMN_INDEX: the first column is 0. Nic decided on 2026-11-26.
-function byColumnIndex(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
-  const table = required(parameters, "QuestionName");
-  if (isNotEvaluated(table)) return table;
-  const indexText = required(parameters, "ColumnIndex");
-  if (isNotEvaluated(indexText)) return indexText;
-  if (!/^\d+$/.test(indexText)) return notEvaluated("The ColumnIndex of the condition is not a whole number.");
-  const columns = context.columns?.(table);
-  if (columns === undefined) return notEvaluated(`Assist did not read the column order of ${table} in the Published question set.`);
-  const child = columns[Number(indexText)];
-  if (child === undefined) return notEvaluated(`${table} has no column at ColumnIndex ${indexText}. The first column is 0.`);
-  return columnRows(condition, facts, table, child, seen);
-}
+// Reading COLUMN_INDEX: the first column is 0. The engine does not use the count of rows. It reads the rows from 0, and stops
+// at the first row with no value.
+const byColumnIndex =
+  (type: "table" | "multi-page") =>
+  (condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome => {
+    const table = required(parameters, "QuestionName");
+    if (isNotEvaluated(table)) return table;
+    const indexText = required(parameters, "ColumnIndex");
+    if (isNotEvaluated(indexText)) return indexText;
+    if (!/^\d+$/.test(indexText)) return notEvaluated("The ColumnIndex of the condition is not a whole number.");
+    const columns = context.columns?.(table);
+    if (columns === undefined) return notEvaluated(`Assist did not read the column order of ${table} in the Published question set.`);
+    const child = columns[Number(indexText)];
+    if (child === undefined) return notEvaluated(`${table} has no column at ColumnIndex ${indexText}. The first column is 0.`);
+    const rows = rowsOf(facts, table, context);
+    if (isNotEvaluated(rows)) return rows;
+    const name = `${table}_${child}`;
+    const cells: RowCell[] = [];
+    for (let row = 0; ; row += 1) {
+      const fact = facts.rowAnswer(name, row);
+      if (fact.kind === "missing" || (fact.kind === "known" && fact.value === null)) break;
+      cells.push(rowCell(condition, row, name, fact));
+      // Assist does not know if the walk stops here.
+      if (fact.kind === "not-read") break;
+    }
+    const deleted = deletedRows(facts, table);
+    const total = Math.max(rows.length, cells.length);
+    if (deleted === null) return rowsOutcome(table, cells, total, seen);
+    // One deleted row makes Get Table Column false, so a match is not certain. Get Multipage reads the row as any other row.
+    if (type === "table") return rowsOutcome(table, cells.map((cell) => (cell.outcome.kind === "true" ? { ...cell, outcome: deleted } : cell)), total, seen);
+    return rowsOutcome(table, [...cells, { row: null, value: null, outcome: deleted }], total, seen);
+  };
 
 // Reading ROW_COUNT_MISSING.
-function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
+function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const name = required(parameters, "QuestionName");
   if (isNotEvaluated(name)) return name;
   const count = facts.rowCount(name);
+  const compared = (value: number): Comparison => {
+    seen({ kind: "row count", value });
+    return compare(condition.operator, { kind: "number", value }, testValue(condition));
+  };
   switch (count.kind) {
     case "known":
-      seen({ kind: "row count", value: count.value });
-      return compare(condition.operator, { kind: "number", value: count.value }, testValue(condition));
-    case "missing":
-      return notEvaluated(
-        `The case has answers of ${name} and no answer ${name}_RowCount. With no count, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). No source says how the rule engine counts the rows, so Assist does not count them.`,
-      );
+      return compared(count.value);
+    case "missing": {
+      // The walk can stop at a deleted row, which the engine walks over.
+      const rows = deletedRows(facts, name) ?? walkRows(facts, name, context);
+      return isNotEvaluated(rows) ? rows : compared(rows.length);
+    }
     case "conflict":
       return notEvaluated(`The case gives two different values for ${name}_RowCount. Assist does not choose one.`);
     case "not-read":
@@ -214,10 +267,13 @@ type Evaluator = {
   run: (condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen) => ConditionOutcome;
   // False for a type that ignores its operator. Reading ALWAYS_RUN.
   operator: boolean;
+  // True for a type that reads the rows of a table. Its evaluator gives each cell its outcome, also for an operator that
+  // Assist does not evaluate, because a table with no row to read makes the condition false.
+  rows?: true;
 };
 
-const BY_NAME: Evaluator = { used: ["QuestionName", "ColumnName"], run: byColumnName, operator: true };
-const BY_INDEX: Evaluator = { used: ["QuestionName", "ColumnIndex"], run: byColumnIndex, operator: true };
+const BY_NAME: Evaluator = { used: ["QuestionName", "ColumnName"], run: byColumnName, operator: true, rows: true };
+const byIndex = (type: "table" | "multi-page"): Evaluator => ({ used: ["QuestionName", "ColumnIndex"], run: byColumnIndex(type), operator: true, rows: true });
 
 // The eight supported types of the slice 3 spec. Parameter names from query D1 (docs/core-contract-questions.md).
 const EVALUATORS: Readonly<Record<string, Evaluator>> = {
@@ -225,8 +281,8 @@ const EVALUATORS: Readonly<Record<string, Evaluator>> = {
   "Get Answer": { used: ["QuestionName"], run: getAnswer, operator: true },
   "Get Multipage Child (by name)": BY_NAME,
   "Get Table Column (by name)": BY_NAME,
-  "Get Table Column": BY_INDEX,
-  "Get Multipage": BY_INDEX,
+  "Get Table Column": byIndex("table"),
+  "Get Multipage": byIndex("multi-page"),
   "Table Row Count": { used: ["QuestionName"], run: tableRowCount, operator: true },
   Formula: { used: ["FormulaOne"], run: formula, operator: true },
 };
@@ -244,11 +300,25 @@ export function evaluateConditionRead(
   facts: Facts,
   context: ConditionContext = {},
 ): { outcome: ConditionOutcome; read: ConditionRead | null } {
-  const seen: { read: ConditionRead | null } = { read: null };
-  const outcome = evaluateOutcome(condition, facts, context, (value) => {
-    seen.read = value;
+  const { outcome, read } = evaluateConditionRows(condition, facts, context);
+  return { outcome, read };
+}
+
+// The same, with the cells of a multi-row condition. rows is null for another type, and "not read" when Assist could not
+// read the rows of the condition.
+export function evaluateConditionRows(
+  condition: RuleCondition,
+  facts: Facts,
+  context: ConditionContext = {},
+): { outcome: ConditionOutcome; read: ConditionRead | null; rows: ReadRows | "not read" | null } {
+  const seen: { read: ConditionRead | null; rows: ReadRows | null } = { read: null, rows: null };
+  const outcome = evaluateOutcome(condition, facts, context, (read, rows) => {
+    seen.read = read;
+    seen.rows = rows ?? null;
   });
-  return { outcome, read: outcome.kind === "true" || outcome.kind === "false" ? seen.read : null };
+  const type = condition.conditionTypeName ?? "";
+  const isOnRows = Object.hasOwn(EVALUATORS, type) && EVALUATORS[type]!.rows === true;
+  return { outcome, read: outcome.kind === "true" || outcome.kind === "false" ? seen.read : null, rows: isOnRows ? (seen.rows ?? "not read") : null };
 }
 
 function evaluateOutcome(condition: RuleCondition, facts: Facts, context: ConditionContext, seen: Seen): ConditionOutcome {
@@ -260,7 +330,7 @@ function evaluateOutcome(condition: RuleCondition, facts: Facts, context: Condit
     const parameters = parametersOf(condition, type, evaluator.used);
     if (isNotEvaluated(parameters)) return parameters;
     // An operator that is never evaluated stops the condition before Assist reads a fact or asks a question.
-    const reason = evaluator.operator ? operatorReason(condition.operator) : null;
+    const reason = evaluator.operator && !evaluator.rows ? operatorReason(condition.operator) : null;
     if (reason !== null) return notEvaluated(reason);
     return evaluator.run(condition, facts, parameters, context, seen);
   } catch {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { column, question, setWithPages } from "../../../test/question-set-builder";
+import { column as fixtureColumn, question, setWithPages } from "../../../test/question-set-builder";
 import { ALL_CONDITIONS, COLUMN_INDEX, CONDITION_EMPTY_ANSWER, MULTI_ROW_READINGS, ROW_COUNT_MISSING } from "../rules/readings";
 import type { Rule, RuleCondition, RuleOperator } from "../rules/types";
 import type { CaseRead } from "./case";
@@ -9,6 +9,9 @@ import { columnsOf, keyColumnsOf, runRuleTest, type RuleTestInputs } from "./run
 // Synthetic rules and cases. No value comes from inputs/.
 
 let nextId = 1;
+
+// The column of the fixture is a key column, so each column here says that it is not one.
+const column = (name: string) => ({ ...fixtureColumn(name), key: false });
 
 function condition(type: string, parameters: Record<string, string>, testValue: string, operator: RuleOperator = "Equal_To"): RuleCondition {
   return {
@@ -39,7 +42,7 @@ function table(name: string, cells: Cells): CaseRead["answers"] {
   ];
 }
 
-const KEY = keyColumnsOf?.(
+const KEY = keyColumnsOf(
   setWithPages([
     question("Property", "MultiPage", [{ ...column("Address"), key: true }, column("Roof"), column("Use")]),
     question("Vehicle", "TableControl", [{ ...column("Plate"), key: true }, column("Fuel")]),
@@ -83,6 +86,11 @@ describe("one condition on a multi-row question", () => {
 
   it("does not need the key column", () => {
     expect(outcome([roof("Thatch")], answers, {}).kind).toBe("fired");
+  });
+
+  it("ignores the case of ColumnName when Assist read the columns, as the engine does", () => {
+    const columns = (name: string) => (name === "Property" ? ["Address", "Roof"] : undefined);
+    expect(outcome([cell("Property", "roof", "Thatch")], answers, { columns }).kind).toBe("fired");
   });
 
   it("does not fire when no row matches", () => {
@@ -196,6 +204,14 @@ describe("deleted rows", () => {
     expect(outcome([roof("Thatch")], answers)).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/deleted row/) });
   });
 
+  it("is not evaluated when the conditions read different rows, because the deleted row can be at any position", () => {
+    // Without the deleted row, each order of the engine gives a match.
+    const cells = table("Property", { Address: ["A", "B"], Roof: [undefined, "Slate"], Use: ["Shop", "Shop"] });
+    const withDeleted = [...cells, { questionName: "Property_DeletedRowCount", value: "1" }];
+    expect(outcome([roof("Slate"), use("Shop")], cells).kind).toBe("fired");
+    expect(outcome([roof("Slate"), use("Shop")], withDeleted).kind).toBe("not evaluated");
+  });
+
   it("is not evaluated for Get Table Column with a match, because one deleted row makes it false", () => {
     const set = setWithPages([question("Property", "TableControl", [column("Address"), column("Roof")])]);
     const byIndex = (value: string) => condition("Get Table Column", { QuestionName: "Property", ColumnIndex: "1" }, value);
@@ -234,9 +250,9 @@ describe("a table with answers and no count answer", () => {
 
 describe("keyColumnsOf", () => {
   it("is true for a table with a key column, false for one with none, and undefined for a table that it cannot read", () => {
-    expect(KEY?.("Property")).toBe(true);
-    expect(KEY?.("Claim")).toBe(false);
-    expect(KEY?.("Missing")).toBeUndefined();
+    expect(KEY("Property")).toBe(true);
+    expect(KEY("Claim")).toBe(false);
+    expect(KEY("Missing")).toBeUndefined();
     const twice = setWithPages([question("Claim", "TableControl", [column("Cause")])], [question("Claim", "TableControl", [column("Cause")])]);
     expect(keyColumnsOf(twice)("Claim")).toBeUndefined();
   });

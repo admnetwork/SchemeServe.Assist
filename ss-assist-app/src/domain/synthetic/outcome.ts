@@ -2,7 +2,7 @@ import type { AgentAnswers } from "../formula/evaluate";
 import { upper } from "../ingest/rule-match";
 import type { QuestionSet } from "../question-set/types";
 import { actionKind } from "../rule-test/actions";
-import { columnsOf, runRuleTest, type RuleTestInputs, type RuleTestResult, type TraceEntry } from "../rule-test/run";
+import { columnsOf, keyColumnsOf, runRuleTest, type RuleTestInputs, type RuleTestResult, type TraceEntry } from "../rule-test/run";
 import type { Rule } from "../rules/types";
 import { generateAnswers, type GeneratedAnswers } from "./answers";
 import { RECORD_TYPE, syntheticCase } from "./case";
@@ -94,6 +94,8 @@ function conditionBlockers({ rule, outcome, conditions }: TraceEntry): Blocker[]
   const open = conditions.flatMap(({ condition, outcome: { kind, ...rest } }): Blocker[] =>
     kind === "not evaluated" ? [{ kind: "condition", ruleId: rule.ruleId, conditionId: condition.conditionId, state: "not evaluated", reason: "reason" in rest ? rest.reason : "" }] : [],
   );
+  // Each condition is true, and no row of a table matches all of them.
+  if (open.length === 0 && outcome.kind === "did not fire") return conditions.map(({ condition }) => ({ kind: "condition", ruleId: rule.ruleId, conditionId: condition.conditionId, state: "conflict" }));
   return open.length > 0 ? open : outcome.kind === "not evaluated" ? [{ kind: "not evaluated", ruleId: rule.ruleId, reason: outcome.reason }] : [];
 }
 
@@ -176,7 +178,7 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
   const { set, rules, scenario, lookups, status, insurerId, insurerName, agentAnswers } = setup;
   const { tries: maxTries, ms: maxMs } = { ...OUTCOME_LIMITS, ...limits };
   const start = control.now();
-  const inputs: RuleTestInputs = { status, insurerId, insurerName, now: new Date(`${scenario.today}T00:00:00Z`), columns: columnsOf(set), agentAnswers };
+  const inputs: RuleTestInputs = { status, insurerId, insurerName, now: new Date(`${scenario.today}T00:00:00Z`), columns: columnsOf(set), hasKeyColumn: keyColumnsOf(set), agentAnswers };
   const steer = new Steer(set, scenario, inputs, lookups);
   let tries = 0;
 

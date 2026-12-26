@@ -85,6 +85,16 @@ describe("readWords", () => {
     );
   });
 
+  it("says that a condition by ColumnIndex stops at the first row with no answer", () => {
+    const item = condition("Get Table Column", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnIndex: "0" });
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 3, rows: [{ row: 0, value: "Salt" }], leftOut: 2 }, new Map()))).toBe(
+      "In 1 of 3 rows, the value is not Flour: row 0 is Salt. The condition does not read 2 rows, because it stops at the first row with no answer.",
+    );
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 2, rows: [], leftOut: 2 }, new Map()))).toBe(
+      "The first row of SynthStock has no answer, so the condition reads no row and is false.",
+    );
+  });
+
   it("names an empty cell with a fixed word", () => {
     const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
     expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [{ row: 0, value: "" }] }, new Map()))).toBe(
