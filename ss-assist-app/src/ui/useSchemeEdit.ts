@@ -9,6 +9,7 @@ import { notSchemeEditAlone, oldSystemId, parseOneChange, type ChangeSystemId, t
 import { requestChanges } from "../domain/change/system-id-group";
 import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
+import { changedItem as itemOfChange } from "../domain/notes/changed-item";
 import { newQuestionNames } from "../domain/notes/items";
 import { needsDecision, planNoteMoves, sameNoteMoves, type NoteMoves, type NotesRead } from "../domain/notes/move";
 import type { Issue, Method, Source, StepState } from "../domain/proposal";
@@ -362,6 +363,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const noteMoves = useRef(new Map<string, NoteMoves>());
   const [leftNotes, setLeftNotes] = useState<ReadonlySet<string>>(() => new Set());
   const leftNow = useRef(leftNotes);
+  // The change of each proposal, for "Why this change?" after its save.
+  const changes = useRef(new Map<string, OneChange>());
   // Stops the lookup wait of a request when the open base changes.
   const stopWait = useRef<(() => void) | undefined>(undefined);
   // Stops the insurer wait of a later change in order when the open base changes.
@@ -511,6 +514,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       for (const [other, job] of jobOf.current) if (job !== input.job && !writing.current.has(other)) jobs.end(job, "not-confirmed");
       if (newSet && steps > 0) {
         jobOf.current.set(id, input.job);
+        if (change !== null) changes.current.set(id, change);
         pending.current.set(id, {
           base: used,
           newSet,
@@ -1192,5 +1196,11 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     return save === undefined ? undefined : { names: newQuestionNames(save.base.set, save.newSet), set: save.base.set };
   }, []);
 
-  return { busy, newQuestions, noteDecision, decideNotes, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
+  // The item of the change of a proposal, in the set that its save writes.
+  const changedItem = useCallback((id: string) => {
+    const [save, change] = [pending.current.get(id), changes.current.get(id)];
+    return save === undefined || change === undefined ? undefined : itemOfChange(change, save.newSet, save.base.scheme);
+  }, []);
+
+  return { busy, newQuestions, changedItem, noteDecision, decideNotes, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

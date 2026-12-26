@@ -148,6 +148,19 @@ describe("a draft of the chat", () => {
     expect(text()).toBe("The words of the chat.");
   });
 
+  it("does not take the place of a question that the page asks already", async () => {
+    const api = server([], [draft({ ...ON_NAME, text: "The words of the chat." })]);
+    await start(api);
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    fireEvent.change(editor().getByRole("textbox"), { target: { value: "My own words." } });
+    fireEvent.click(editor().getByRole("button", { name: "Close the note" }));
+    await send("Draft a note.", api, 2);
+    expect(api.result()).toContain("refused");
+    // The answer closes the note, as the person asked, and no draft opens.
+    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+    expect(editors()).toHaveLength(0);
+  });
+
   it.each(["real", "hide"])("does not open with personal data, with the choice %s", async (choice) => {
     localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
     const api = server([], [draft({ ...ON_NAME, text: "Priya wrote from priya@quillet.example." })]);
@@ -175,9 +188,24 @@ describe("the notes for the model", () => {
     const api = server([makeNote({ kind: "scheme", id: "55" }, "ZQMARK reason.")], [[done(callOf("c1", "read_notes"))]]);
     await start(api);
     fireEvent.click(screen.getByRole("button", { name: /^Can see/ }));
-    fireEvent.click(screen.getByRole("switch", { name: /Open scheme/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Open scheme/ }));
     await send("Why?", api, 2);
     expect(api.chats().join()).not.toContain("ZQMARK");
+  });
+});
+
+describe("a system id change from the chat", () => {
+  it("tells the model that the person must decide about the notes, and a typed yes decides nothing", async () => {
+    const taken = [makeNote(ON_NAME, "Why the name."), makeNote({ kind: "question", id: "StoreName" }, "Why the store.")];
+    const api = server(taken, [[done(callOf("c1", "propose_scheme_change"))]]);
+    await start(api);
+    await send("ShopName - Shop => Store", api, 2);
+    expect(api.result()).toContain("The person must decide about the notes");
+    // The words of a note go to the model only as a result of read_notes.
+    expect(api.result()).not.toContain("Why the");
+    await send("yes", api, 3);
+    expect((screen.getByRole("button", { name: /^Confirm \d steps? on/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.writes()).toEqual([]);
   });
 });
 

@@ -56,7 +56,9 @@ export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 const DIFFERENCE_LINES = 10;
 
 // warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
-export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | { ok: false; message: string };
+export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | NotRead;
+// failure is the read that failed. It is absent when the read passed, and the lookup is not one that Assist can use.
+type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order"; status?: number } };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
   // notes are all the notes, from the read-back.
@@ -77,12 +79,13 @@ export type SaveNoteResult = { message: string; warning: string | null } & (
 export type SaveNoteInput = { api: ApiClient; items: SchemeItems; opened: Note | null; note: Note };
 
 type Found = { record: DataLookupRecord | null; warning: string | null };
-type FoundResult = ({ ok: true } & Found) | { ok: false; message: string };
+type FoundResult = ({ ok: true } & Found) | NotRead;
 
-function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): { ok: false; message: string } {
-  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess };
+function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): NotRead {
+  const failure = { kind: result.kind, ...(result.status === undefined ? {} : { status: result.status }) };
+  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess, failure };
   const kind = result.kind === "unstable-order" ? "incomplete" : result.kind;
-  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}` };
+  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}`, failure };
 }
 
 // The lookup of the notes with every row, or a null record when the scheme has none. Core's search finds a part of a
@@ -105,7 +108,7 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
   }
 }
 
-type LoadResult = { ok: true; found: Found; notes: Note[] } | { ok: false; message: string };
+type LoadResult = { ok: true; found: Found; notes: Note[] } | NotRead;
 
 async function load(api: ApiClient, schemeId: number): Promise<LoadResult> {
   const found = await findLookup(api, schemeId);

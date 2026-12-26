@@ -62,6 +62,14 @@ const TEXTS = {
     tools: ["read_rules", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "test_rules"],
     views: ["rules"],
   },
+  notes: {
+    what: "The notes of the authors, which say why a scheme is as it is.",
+    // notes/NoteMarks.tsx: SchemeNotes, NoteText, and NoteButton. LoopWorkspace.tsx: "Why this change?" after a save.
+    where: 'With a scheme open, "Add a note" is at the scheme, and in an open rule. A page, a question, and an endorsement have a mark for a note. After a change of the question set is saved, "Why this change?" in the result opens the note of the changed item. Each administrator of the account can read the notes.',
+    person: "Only the person saves a note, with Confirm in the note editor. The chat can open the editor with a draft. When the system id of a question changes, its note moves in the same Confirm. If a note cannot move, the person decides before the save. Assist cannot remove a note.",
+    tools: ["read_notes", "draft_note"],
+    views: [],
+  },
   case: {
     what: "Find a case, read it, and propose a change of its status.",
     // case/FindCase.tsx: TABS. case/CaseContext.tsx: readOnly and onTestRules.

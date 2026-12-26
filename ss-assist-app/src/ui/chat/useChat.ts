@@ -110,6 +110,9 @@ export const CHAT_TEXT = {
   // A new proposal needs the messages of the open one, so the same request without the value does not help.
   openHoldsData: (kinds: readonly string[], draft: number) =>
     `Assist made no proposal, and sent nothing to the scheme edit. Your earlier messages for proposal ${draft} hold personal data: ${kinds.join(", ")}. A new proposal takes the place of proposal ${draft}, so it needs these messages. Choose "Use real data" and send the request again, or select "New conversation" and write the whole request without it.`,
+  // A note holds no data of a client, with each data choice.
+  noteHoldsData: (kinds: readonly string[]) =>
+    `The note editor did not open. The draft holds what looks like personal data: ${kinds.join(", ")}. A note must have none, because each administrator of the account can read it. Write the draft again without it.`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -473,6 +476,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             made.current.set(shown.data.proposal, { message: said.length - words.length + 1, changes: shown.data.changes });
           }
           return shown;
+        },
+        // The values of the open case count too, so code learns them first.
+        openNote: async (draft) => {
+          learnNow.current();
+          learnForm(true);
+          const hidden = labels.hideData(draft.text);
+          return hidden === draft.text ? shared.openNote(draft) : { ok: false, refused: CHAT_TEXT.noteHoldsData(kindsIn(hidden)) };
         },
         // Nothing of this goes to a model. The words show in the proposal only.
         proposeStatus: async (wanted) => {

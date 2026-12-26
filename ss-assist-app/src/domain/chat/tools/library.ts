@@ -249,7 +249,7 @@ async function hiddenLookup(lookupId: number, { environment, scheme }: { environ
 }
 
 function lookupNotRead(lookupId: number, failure: ToolFailure): ToolResult {
-  if (failure.kind === NOTES_LOOKUP) return refused("This lookup holds the notes of a scheme. The notes of a scheme are not an ordinary lookup, so this tool does not give its rows.", `Did not read lookup ${lookupId}, because it holds notes`);
+  if (failure.kind === NOTES_LOOKUP) return refused("This lookup holds the notes of a scheme. The notes of a scheme are not an ordinary lookup, so this tool does not give its rows. Use read_notes for the notes of the open scheme.", `Did not read lookup ${lookupId}, because it holds notes`);
   if (failure.kind === "http" && (failure.status === 404 || failure.status === 403)) {
     return refused("SchemeServe gives no lookup with this id to this person. Use read_lookups with no argument to find the id.", `Found no lookup ${lookupId}`);
   }

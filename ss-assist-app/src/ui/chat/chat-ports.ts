@@ -10,8 +10,9 @@ import { listSchemeRiskGroups } from "../../client/risk-groups";
 import type { Session } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import { NOTES_LOOKUP, type ChatPorts, type ChatReads, type ChatState, type ChatViews, type LookupRows, type ReadResult, type SchemeRules } from "../../domain/chat/tool";
+import { NOTES_LOOKUP, type ChatPorts, type ChatReads, type ChatState, type ChatViews, type LookupRows, type ReadResult, type SchemeNotes, type SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
+import { loadNotes } from "../notes/save-note";
 import { loadRules } from "../rules/useRules";
 import { pageWork } from "../synthetic/page-work";
 import { isOtherAccount, schemeInsurerIds } from "../useOpenScheme";
@@ -87,6 +88,7 @@ export function pageReads(options: ReadOptions): ChatReads {
     getRating: reuse("getRating", (id: number) => getRating(api, id), options),
     listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
     listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
+    loadNotes: reuse("loadNotes", (schemeId: number) => notesOf(api, schemeId), options),
   };
 }
 
@@ -94,6 +96,12 @@ export function pageReads(options: ReadOptions): ChatReads {
 async function lookupsOf(api: ApiClient, isCurrent: () => boolean) {
   const read = await listDataLookups(api, isCurrent);
   return read.ok ? { ...read, data: offeredLookups(read.data) } : read;
+}
+
+async function notesOf(api: ApiClient, schemeId: number): Promise<ReadResult<SchemeNotes>> {
+  const read = await loadNotes(api, schemeId);
+  if (read.ok) return { ok: true, data: { notes: read.notes, warning: read.warning } };
+  return { ok: false, ...(read.failure ?? { kind: "bad-notes-lookup" }) };
 }
 
 // An id can also name the notes lookup of a scheme, so the name of each answer counts.

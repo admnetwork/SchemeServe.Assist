@@ -77,10 +77,11 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
+import { plainText } from "./plain-text";
 import { MOVE_NOTES_TEXT } from "./notes/move-notes";
 import { NoteDecision } from "./notes/NoteDecision";
 import { NoteEditor } from "./notes/NoteEditor";
-import { oldNoteWarnings } from "./notes/note-text";
+import { NOTE_TEXT, oldNoteWarnings } from "./notes/note-text";
 import { NotesProvider, NotesScope } from "./notes/NoteMarks";
 import { NotesFilePanel } from "./notes/NotesFilePanel";
 import type { NotesFile } from "./notes/save-note";
@@ -1281,6 +1282,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     showCompare,
     openCaseById: openCaseByChat,
     forms: forms.byTool,
+    notes: notes.view,
+    canSaveNotes: !readOnly,
     panels: {
       export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
       "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
@@ -1723,6 +1726,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
                   : movesNotes && notes.isSaving
                     ? MOVE_NOTES_TEXT.noteSaves
                     : undefined;
+    // After the save passed its read-back, the person can write the reason (slice 13 Task 29). The run saves the set in step 1.
+    const ran = confirmer.runs.get(proposalId);
+    const isSaved = ran?.kind === "finished" && ran.run.result.steps.find(({ n }) => n === 1)?.state === "done";
+    const { view: notesView } = notes;
+    const changed = isSaved && notesView?.load.kind === "ready" && !notesView.load.noRows && notesView.schemeId === shown.scheme?.schemeId ? edit.changedItem(proposalId) : undefined;
     // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
     const labelSet = questionSet;
     const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
@@ -1776,6 +1784,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         // After its save passes the read-back, the proposal shows its own change as saved.
         planned={shown.planned && edit.savedSets.has(proposalId) ? markCurrentSaved(shown.planned) : shown.planned}
         fieldLabel={fieldLabel}
+        resultDetail={
+          notesView && changed ? (
+            <div className="note-item">
+              <button type="button" className="small-button" onClick={() => notesView.open(changed.item, plainText(changed.name))}>
+                {NOTE_TEXT.whyChange}
+              </button>
+              <p className="note-text__meta">{NOTE_TEXT.whyChangeLead}</p>
+            </div>
+          ) : undefined
+        }
         consequences={noteDecision && <NoteDecision {...noteDecision} locked={confirmer.runs.has(proposalId)} onDecide={(leave) => edit.decideNotes(proposalId, leave)} />}
       />
     );

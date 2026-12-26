@@ -24,16 +24,17 @@ function lookupOf(notes: readonly Note[]): FakeLookup {
   return { id: 71, displayName: "Assist notes - scheme 55", organiseDirectory: null, columns: [...NOTES_COLUMNS], rows: result.table.rows.map((row) => row.items) };
 }
 
-type Options = { hidden?: boolean; saveStatus?: number; master?: boolean; onWrite?: OnWrite };
+type Options = { hold?: Promise<void>; hidden?: boolean; saveStatus?: number; master?: boolean; onWrite?: OnWrite };
 
-function server(notes: readonly Note[], { hidden = false, saveStatus, master, onWrite }: Options = {}) {
+function server(notes: readonly Note[], { hold, hidden = false, saveStatus, master, onWrite }: Options = {}) {
   const start = JSON.parse(validRaw) as Record<string, unknown>;
   delete start.questionSetId;
   let saved = start;
   let published: Record<string, unknown> = { ...start, questionSetId: 2001 };
   const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)], { master, onWrite });
   const scheme = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, ...(hidden ? { disabled: true } : {}) };
-  const api = fakeFetch((url, init) => {
+  const api = fakeFetch(async (url, init) => {
+    if (init.method === "PUT") await hold;
     const lock = lockRoutes(DEV)[url];
     if (lock) return lock(url, init);
     if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
@@ -108,6 +109,21 @@ describe("a change of a system id with a note", () => {
     expect(api.texts()).toEqual({ "question:StoreName": "Why ShopName.", "question:ShopType": "Why ShopType." });
     // The page shows the note on the new system id.
     await waitFor(() => expect(screen.queryByText(/Item not found/)).toBeNull());
+  });
+
+  // Each of the two writes replaces the whole table.
+  it("holds Confirm while the note editor saves", async () => {
+    let go = () => {};
+    const api = server([noteOn("ShopName")], { hold: new Promise((resolve) => (go = resolve)) });
+    await propose(api, ONE);
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    const editor = within(screen.getByRole("region", { name: "Note on the scheme" }));
+    fireEvent.change(editor.getByRole("textbox"), { target: { value: "Why the scheme." } });
+    fireEvent.click(editor.getByRole("button", { name: /^Confirm 1 change on/ }));
+    await waitFor(() => expect(confirmButton().disabled).toBe(true));
+    expect(proposal().getByText(MOVE_NOTES_TEXT.noteSaves)).toBeTruthy();
+    go();
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
   });
 
   it("adds no step and no question when no note is on the question", async () => {
