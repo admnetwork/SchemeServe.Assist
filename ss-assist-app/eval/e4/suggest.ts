@@ -177,7 +177,7 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
   if (state === "not-run") return ["Suggestions: no call."];
   return [
     ...(problem === null ? [] : [problem]),
-    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases.`]),
+    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases. The build asks ${score.inBuild.length} of the other cases already.`]),
     `Time that the person waits, with ${CALLS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
     ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),

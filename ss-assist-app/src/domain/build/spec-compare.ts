@@ -296,7 +296,8 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const everywhere = sections.flatMap(({ built }) => built).filter((one) => !isTextOnly(one));
   for (const item of paired.items) {
     const place = { id: item.id, text: item.text };
-    const same = item.sameAs === undefined ? undefined : everywhere.find(({ name }) => name === item.sameAs);
+    // The correction call gave the name before the move. A question that code moved to a table keeps its form name as the column.
+    const same = item.sameAs === undefined ? undefined : everywhere.find((one) => one.name === item.sameAs) ?? everywhere.find(({ isMoved, field }) => isMoved && field.formName === item.sameAs);
     if (same !== undefined) {
       used.push(same);
       result.unsure.push({ why: "same", item: place, built: [shown(same)] });
