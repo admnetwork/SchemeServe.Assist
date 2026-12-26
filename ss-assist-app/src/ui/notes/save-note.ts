@@ -43,7 +43,7 @@ export const SAVE_NOTE_TEXT = {
   noTable: (name: string, id: number) =>
     `The data lookup "${name}" (id ${id}) has no columns, so Assist does not write to it. Another person can have a save in progress. Load the notes again first. If the message stays, SchemeServe can have lost the table. Then correct the lookup in SchemeServe.`,
   noRows: (name: string, id: number) =>
-    `The data lookup "${name}" (id ${id}) has no rows. Assist never saves a table with no rows, so notes can be lost. Assist does not save a note until a person corrects or deletes this lookup in SchemeServe. After a delete, the next save creates a new lookup.`,
+    `The data lookup "${name}" (id ${id}) has no rows, so notes can be lost. Another person can have a save in progress. Load the notes again first. If the message stays, Assist does not save a note until a person corrects or deletes this lookup in SchemeServe. After a delete, the next save creates a new lookup.`,
   wrongLookup: (name: string, id: number) => `Assist cannot use the data lookup "${name}" (id ${id}).`,
   twoLookups: (name: string, used: number, others: readonly number[]) =>
     `SchemeServe has ${others.length + 1} data lookups with the name "${name}". Assist uses the one with the lowest id, ${used}. It does not use ${others.join(", ")}.`,
