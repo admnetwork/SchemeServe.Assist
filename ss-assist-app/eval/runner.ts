@@ -699,7 +699,7 @@ function readConfigurations(value: string): Configuration[] {
 }
 
 // Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>, and for E3 --question-set, --lookups, and --effort. With no --methods, the configurations are the defaults of the set.
+// --max-setup-errors <n>, --out <folder>, for E3 --question-set, --lookups, and --effort, and for E4 --spec, --sections-effort, --list-effort, and --suggest-effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;

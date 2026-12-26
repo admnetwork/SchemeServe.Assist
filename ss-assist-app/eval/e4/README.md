@@ -24,7 +24,7 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 
 1. Code splits the specification into sections with `specSections`.
 2. The plan call gets the section titles and the page titles of the base set, without Core's own pages (`planPageTitles`). The plan also names the sections that each section needs. Code checks the coverage of the plan and the needs.
-3. Each section of a page gets one call. The call gets the names of the base set and of the sections that it needs. It also gets the title and the id of the page, and the text of the section. At most 3 calls run at the same time. A section starts when the sections that it needs ended well.
+3. Each section of a page gets one call. The call gets the names of the base set and of the sections that it needs. It also gets the title and the id of the page, and the text of the section. At most 5 calls run at the same time (`CALLS_IN_FLIGHT`). A section starts when the sections that it needs ended well.
    A section can name a section that it does not see and that it needs. Its call then runs one more time after that section, with the case id `page-<n>~section-<m>~again`. The build uses the second reply. The first reply stays when the second call fails. The report lists these sections. A second run makes a failed second call again, but not after a correction call.
 4. Code gives each new page its id, and adds it one time. `spec-assemble.ts` puts the replies together in an order that comes from the plan only. So the order of the replies has no effect on the build.
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
@@ -142,7 +142,7 @@ Each measure shows the final score, and the score of the first replies in bracke
 
 - `suggest.ts` makes the calls and the score. `suggested-reply.ts` is a made-up reply for the tests.
 - There is one call for each part of the specification. A part has whole sections, in order, up to about 6,000 characters. The parts run at the same time, so the person waits less, and a failed call loses only its own part.
-- The parts and the 3 calls in flight are the code of the product (`src/domain/build/spec-suggest-parts.ts`). There is no automatic new try, as for the other calls of the build. After 3 failed calls in a row, no other call starts.
+- The parts and the count of calls in flight are the code of the product (`src/domain/build/spec-suggest-parts.ts`). There is no automatic new try, as for the other calls of the build. After 3 failed calls in a row, no other call starts. With 5 calls at one time, that can be after the start of all the parts.
 - The calls start only when the build is complete. Each call has one line in `e4-suggest.jsonl`, apart from `e4.jsonl`. `runAt`, `startMs`, and `endMs` in the line give the time that the person waits.
 - Each line has a hash of its own: the prompt of these calls, the specification, and the questions of the finished build. `e4PromptHash` does not change. So a run from before this call has the same score as before.
 - A suggestion is not in the build. So it changes no measure of the answer key, and it is never an invented question.
@@ -162,10 +162,14 @@ The report gives the time of each call, their sum, and the time that the person 
 
 ## A specification with no heading
 
-When code finds no heading in the specification, the run first makes the call with the case id `sections` (slice 11 Task 35). The product has the same call and the same code (`src/domain/build/spec-divide.ts`).
+When code finds no heading in the specification, the run first makes the call with the case id `sections` (slice 11 Task 35). The product has the same calls and the same code (`src/domain/build/spec-divide.ts`).
 
-- When this call fails, code cuts the text at paragraphs, and the run goes on. The report has `division`, with who made the sections.
-- A second run with the same folder keeps the sections when the file has a line of the plan call.
+- A text of more than about 10,000 characters goes in parts with a small overlap. The calls run at the same time, with the case ids `sections~1`, `sections~2`, and so on. Code joins the replies.
+- When a call fails, code cuts its part of the text at paragraphs, and the run goes on. The report has `division`, with who made the sections and the count of the failed parts.
+- The call also gives the sentences that say how to ask the questions of more than one subject. Each later call gets them with the key `general`. The report lists them in `general`.
+- The list calls start beside the plan call, for each section that asks something. Together with the plan call, at most 5 run at the same time. After the plan, the run makes the list calls that are left.
+- When the plan leaves out a section that asks something, the report names it in `leftOutAsks`, with its questions. Such a list has no effect on the correction or on the score.
+- A second run with the same folder keeps the sections when the file has a line of the plan or of a list.
 - The specification of today has headings. So it makes no such call, and its hashes do not change.
 
 ## The specification in plain language
@@ -191,6 +195,8 @@ pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
 
 - `--spec` takes `tables` (the default), `plain`, or `plain-pdf`. Use `plain-pdf` for the three builds that decide the pass marks.
 - A plain run has its own default folder and its own files, such as `e4-plain-pdf.jsonl`. Its hash is also different.
+- `--sections-effort`, `--list-effort`, and `--suggest-effort` take `max`, `high`, or `low`. Each one sets the reasoning effort of its kind of call only. With none, the calls send no effort, as the product. The effort is in the hash and in each line of these calls.
+- The first two need a plain specification. `--suggest-effort` changes only the hash of the suggestions. So copy the folder of a complete run without its file of suggestions, and run again to measure only them.
 - The scorer reads the specification from the name of the file. When a folder has two runs, give `--spec` to the scorer.
 
 ### How the scorer matches a question
