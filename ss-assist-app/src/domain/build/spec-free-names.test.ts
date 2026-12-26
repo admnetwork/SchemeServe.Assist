@@ -25,7 +25,7 @@ describe("freeName", () => {
 describe("withFreeNames", () => {
   it("gives the same reply when SchemeServe accepts each name", () => {
     const reply = replyOf([addPage("PageKennel", "Kennel"), addQuestion("PageKennel", "DogName")]);
-    expect(freed(reply, "OwnerName")).toEqual({ reply, renamed: [] });
+    expect(freed(reply, "OwnerName")).toEqual({ reply, renamed: [], unclear: [] });
   });
 
   it("changes a reserved name, and the conditions and the reasons follow it", () => {
@@ -59,10 +59,23 @@ describe("withFreeNames", () => {
     expect(renamed).toMatchObject([{ from: "Dogs_Vet", to: "Dogs_Vet2" }]);
   });
 
-  it("changes the second question of one name only when nothing uses the name", () => {
-    const two = [addQuestion("PageKennel", "Notes1", yes), addQuestion("PageKennel", "Notes1", { text: "Other notes" }), addQuestion("PageKennel", "Town")];
-    expect(namesOf(freed(replyOf(two)).reply)).toEqual(["Notes1", "Notes1No2", "Town"]);
-    expect(namesOf(freed(replyOf(two, [when("Notes1", "Town")])).reply)).toEqual(["Notes1", "Notes1", "Town"]);
+  it("gives the second question of one name a free name, and leaves out each part of the reply that uses the name", () => {
+    const two = (name: string) => [addQuestion("PageKennel", name, yes), addQuestion("PageKennel", name, { text: "Other notes" }), addQuestion("PageKennel", "Town")];
+    expect(namesOf(freed(replyOf(two("Notes1"))).reply)).toEqual(["Notes1", "Notes1No2", "Town"]);
+    // Notes is a reserved name, so the first question gets another name too. The condition is not clear in both cases.
+    for (const [name, first, second] of [["Notes1", "Notes1", "Notes1No2"], ["Notes", "Notes2", "Notes3"]] as const) {
+      const { reply, unclear } = freed(replyOf([...two(name), { op: "add-option", formName: name, option: { key: "1", value: "Blue" } }], [when(name, "Town"), when("Town", first === name ? "Other" : "Town")]));
+      expect(namesOf(reply)).toEqual([first, second, "Town"]);
+      expect(reply.conditions).toHaveLength(1);
+      expect(unclear).toMatchObject([{ what: "answer", text: "Blue", problems: [] }, { what: "condition", text: expect.stringContaining("Text of Town"), problems: [] }]);
+    }
+  });
+
+  it("gives a repeated column of a renamed table a free name too", () => {
+    const table = (formName: string, ...columns: string[]) => replyOf([addTable("PageKennel", formName, columns)]);
+    expect(namesOf(freed(table("Total", "Total", "Total")).reply)).toEqual(["Total2", "Total", "Total2"]);
+    expect(namesOf(freed(table("Dogs", "DogName", "Dog Name"), "Dogs").reply)).toEqual(["Dogs2", "DogName", "DogName2"]);
+    expect(namesOf(freed(table("Dogs", "Dog Name", "DogName"), "Dogs").reply)).toEqual(["Dogs2", "DogName2", "DogName"]);
   });
 
   it("does not take a name that another question of the reply has, and cuts a name that is too long", () => {

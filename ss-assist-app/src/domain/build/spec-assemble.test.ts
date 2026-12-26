@@ -394,6 +394,14 @@ describe("a section that failed", () => {
     expect(conditionRecords(build)).toMatchObject([{ target: "CorrespondenceAddress2", state: "built" }]);
   });
 
+  it.each([["at the same time", PLAN], ["one after the other", { ...PLAN, needs: undefined }]])("keeps two questions of one name, and says which condition is not clear, when the sections run %s", (_, plan) => {
+    const outcome = good({ operations: [addPage("PageOwner", "Owner"), addQuestion("PageOwner", "PostYN", yes), addQuestion("PageOwner", "PostYN", { ...yes, text: "Post at night?" }), addQuestion("PageOwner", "Hour")], conditions: [when("PostYN", ["Yes"], "Hour")] });
+    const build = draftBuild(record(draftOf(plan as SpecPlan), { 1: outcome }));
+    expect(pagesOf(build).PageOwner).toEqual(["PostYN", "Post2YN", "Hour"]);
+    expect(stateOf(build, 1)).toMatchObject({ state: "built", skipped: [{ what: "condition", text: expect.stringContaining("Text of Hour") }] });
+    expect(conditionRecords(build)).toEqual([]);
+  });
+
   it("can run again after the correction started, from the corrected build", () => {
     const corrected = draftBuild(record(draftOf(PLAN), { ...OUTCOMES, 3: lost }, [1, 2, 3, 4, 5]));
     const again = withOutcome(startDraft(corrected, planNeeds(PLAN)), "section-3", OUTCOMES[3]!);
