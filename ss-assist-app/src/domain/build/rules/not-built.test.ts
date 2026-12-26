@@ -28,7 +28,7 @@ describe("the parts that Assist does not build yet", () => {
     ["Automatic declines", "decline"],
     ["Declinature rules", "decline"],
     ["Warning messages", "warning"],
-    ["Kennel endorsements", "endorsement"],
+    ["Standard policy endorsements", "endorsement"],
     ["Endorsement wording", "endorsement"],
   ])("places the heading %s", (title, kind) => {
     expect(kindsOf(title)).toEqual([[kind]]);
@@ -39,22 +39,43 @@ describe("the parts that Assist does not build yet", () => {
     expect(kindsOf("Referrals, declines & warnings")).toEqual([["referral", "decline", "warning"]]);
   });
 
-  it.each(["Underwriting rules", "Previously declined insurance", "Referral questions", "Flood warnings", "Broker reference", "Risks declined by other insurers", "Cover sections and endorsements", "Mid-term endorsements", "Declined?"])("does not place the heading %s", (title) => {
+  it.each([
+    "Underwriting rules", "Previously declined insurance", "Referral questions", "Flood warnings", "Broker reference", "Risks declined by other insurers", "Cover sections and endorsements", "Mid-term endorsements", "Declined?", "Declined", "Referrals?",
+    "Existing endorsements", "Pre-existing endorsements", "Endorsements requested", "Endorsements required by the client", "List of endorsements that the client has", "Kennel endorsements",
+  ])("does not place the heading %s, because it can hold questions", (title) => {
     expect(kindsOf(title)).toEqual([]);
   });
 
-  it("places a section with no such word by the heading that it is under, but not a section of questions", () => {
-    const text = `# Referral rules\n${table(1)}## Cats\n${table(2)}## Questions about cats\n${table(3)}# Dogs\n${table(4)}`;
-    expect(read(text).parts).toEqual([{ kinds: ["referral"], rows: 3, items: 0, sectionIds: ["section-1", "section-2"] }]);
-    expect(read(`1. Decline rules\nDecline these.\n1.1 Cats\n- Old cats\n- Wild cats\n2. Dogs\nAsk the age.\n`).parts).toEqual([{ kinds: ["decline"], rows: 0, items: 2, sectionIds: ["section-1", "section-2"] }]);
+  it("places a section under a heading only when its own heading names no subject", () => {
+    const under = (parent: string, ...children: string[]) => read(`1. Dogs\nAsk the name.\n8. ${parent}\n${table(1)}${children.map((child, index) => `8.${index + 1} ${child}\n${table(2)}`).join("")}`).parts;
+    expect(under("Endorsements", "Triggers", "Rating factors", "Documents", "Wording")).toEqual([{ kinds: ["endorsement"], rows: 5, items: 0, sectionIds: ["section-2", "section-3", "section-6"] }]);
+    expect(under("Referral rules", "Contact details", "Policy", "Questions about cats")).toEqual([{ kinds: ["referral"], rows: 1, items: 0, sectionIds: ["section-2"] }]);
+    expect(read(`1. Dogs\nAsk the name.\n2. Decline rules\nDecline these.\n2.1 Criteria\n- Old cats\n- Wild cats\n`).parts).toEqual([{ kinds: ["decline"], rows: 0, items: 2, sectionIds: ["section-2", "section-3"] }]);
+  });
+
+  it.each(["Kennel endorsements scheme", "Endorsements", "Endorsements scheme"])("places no section by the title %s of the document", (title) => {
+    const text = `# ${title}\nIt is new.\n## Contact details\n${table(1)}## Rules\n${table(1)}# Appendix\nNone.\n`;
+    expect(read(text).parts).toEqual([]);
+    expect(read(`${text}## Referral rules\n${table(2)}`).parts).toEqual([{ kinds: ["referral"], rows: 2, items: 0, sectionIds: ["section-5"] }]);
+  });
+
+  it("does not count a row that is only a title of the rows under it", () => {
+    const rowsOf = (rows: string) => read(`1. Referral rules\n| Trigger | Level |\n| --- | --- |\n${rows}`).parts[0]!.rows;
+    expect(rowsOf("| Property | |\n| A cat | 9 |\n| Client | |\n| A dog | 9 |\n")).toBe(2);
+    // No other cell of these rows has text, so they are the rules.
+    expect(rowsOf("| A cat | |\n| A dog | |\n")).toBe(2);
   });
 });
 
-describe("the sections that need no build", () => {
+describe("the sections that probably need no build", () => {
   const noBuild = (text: string) => read(text).noBuild;
 
   it("has a purpose or an introduction with paragraphs only", () => {
     expect(noBuild("## 1. Purpose of this Specification\nIt describes a kennel.\n## 2. Introduction\nThe scheme is new.\n## 3. Dogs\nAsk the name.\n")).toEqual(["section-1", "section-2"]);
+  });
+
+  it("has a purpose that says what the document describes", () => {
+    expect(noBuild("## 1. Purpose\nThis document describes a kennel scheme. It describes what questions should be asked, which dogs should refer or decline, and which endorsements should apply.\n")).toEqual(["section-1"]);
   });
 
   it.each([
@@ -63,6 +84,12 @@ describe("the sections that need no build", () => {
     ["a question", "## 1. Purpose\nWhat is the kennel for?\n"],
     ["a list", "## 1. Purpose\n- Breeding\n- Boarding\n"],
     ["a table", `## 1. Introduction\n${table(1)}`],
+    ["rules", "## 1. Purpose\nThe scheme must refer any kennel over 20 dogs. Decline wolves.\n"],
+    ["a rule after a sentence about the document", "## 1. Purpose\nThis document describes which dogs we cover. Wolves are declined.\n"],
+    ["a rule after the word which", "## 1. Purpose\nCheck which dogs bite and refer them.\n"],
+    ["several short lines", "## 1. Introduction\nName of client\nDate of birth\nNumber of dogs\n"],
+    ["one short line", "## 1. Introduction\nName of client\n"],
+    ["something to ask", "## 1. About the product\nAsk for the postcode of each property.\n"],
     ["no text", "## 1. Purpose\n## 2. Dogs\nAsk the name.\n"],
   ])("leaves out a section with %s, because the person may want it on a page", (_name, text) => {
     expect(noBuild(text)).toEqual([]);

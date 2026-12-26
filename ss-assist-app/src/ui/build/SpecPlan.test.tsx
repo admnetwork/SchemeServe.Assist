@@ -48,6 +48,11 @@ describe.each([
     expect(part.getByText(/Refer a wolf/)).toBeTruthy();
   });
 
+  it("keep the reason of the plan for a section in a part", () => {
+    show();
+    expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).getByText("No question in section-4.")).toBeTruthy();
+  });
+
   it("do not tell the person to make the plan again for a part that a new plan cannot build", () => {
     show();
     expect(SPEC_PLAN_TEXT.notBuiltYetLead).not.toContain("make the plan again");
@@ -58,11 +63,11 @@ describe.each([
     expect(screen.getByText(closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead).textContent).toContain(closed ? "load the specification again" : "make the plan again");
   });
 
-  it("have the sections that need no build apart and closed", () => {
+  it("have the sections that probably need no build apart and closed", () => {
     show();
     openList();
     expect(screen.queryByText("1. Purpose")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open the sections that need no build (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open the sections that probably need no build (1)" }));
     expect(itemsOf(SPEC_PLAN_TEXT.noBuild)).toEqual(["1. Purpose"]);
   });
 

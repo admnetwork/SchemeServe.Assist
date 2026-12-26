@@ -66,6 +66,27 @@ describe("specUnits", () => {
     ]);
   });
 
+  it("gives each table its own header when an empty line is between two tables", () => {
+    const { units, leftOut } = unitsOf("## 7. Referral rules\n| Ref | T |\n|---|---|\n| R1 | cat |\n\n| Ref | Who | Level |\n|---|---|---|\n| R9 | UW | 2 |\n");
+    expect(units.map(({ cells, header }) => [cells, header])).toEqual([
+      [["R1", "cat"], ["Ref", "T"]],
+      [["R9", "UW", "2"], ["Ref", "Who", "Level"]],
+    ]);
+    expect(leftOut.filter(({ reason }) => reason === "header")).toHaveLength(2);
+  });
+
+  it("keeps each row of one table with a line between its rows", () => {
+    const { units } = unitsOf("1. Rules\n| Ref | T |\n|---|---|\n| R1 | cat |\n|---|---|\n| R2 | dog |\n|---|---|\n| R3 | wolf |\n");
+    expect(units.map(({ cells, header }) => [cells[0], header])).toEqual([["R1", ["Ref", "T"]], ["R2", ["Ref", "T"]], ["R3", ["Ref", "T"]]]);
+  });
+
+  it("has both lines of a numbered rule that goes on in the next line, and each word one time", () => {
+    const text = "1. Decline if the dog bites\nand has no vet\n2. Cats\nRefer a cat.\n";
+    const { units, leftOut } = unitsOf(text);
+    expect(units.map((unit) => unit.text)).toEqual(["1. Decline if the dog bites\nand has no vet", "Refer a cat."]);
+    expect(noSpaces([...units, ...leftOut].sort((a, b) => a.start - b.start).map((place) => place.text).join(""))).toBe(noSpaces(text));
+  });
+
   it("has each word of the text in one unit or in one left-out item, in both cases at its place", () => {
     const text = `# submission.docx\n\n## Metadata\n- Author=Synth\n\n${KENNEL}\nPage 2\n\n![](x.png)\n| | |\n`;
     const { units, leftOut } = unitsOf(text);
