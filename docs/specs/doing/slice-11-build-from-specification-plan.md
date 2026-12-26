@@ -938,6 +938,14 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
   - The text can permit a value to be calculated or entered. Assist cannot build a calculation, so the section call and the correction call ask for the value. When the build leaves it out for that reason, it goes to the correction one time. This is for a text with no heading only.
   - A refused item, a failed call, and text with no question stay in the parts that are not checked. The person can start a failed call again.
   - The code is `src/domain/build/spec-checklist-text.ts`, and the act task is `build-checklist`. The first real run of 2026-12-26 used it, and it found two questions that the build missed.
+  - After the first scored builds of 2026-12-26, these rules changed:
+    - A reserved name, or a name that is in use, gets a new name from code, and the view says it (`spec-free-names.ts`).
+    - A part that does not apply no longer loses its section. The view names each part that code left out.
+    - A failed section names each question that Assist read in its text.
+    - A general sentence can arrange questions for each item. Then each later section that can use it needs the section with the table of these items (`spec-item-needs.ts`).
+    - A cover moves to each item together with its sums insured. If code is not certain, the view shows one doubt.
+    - A missing condition always gives a fault, also when code is not certain of the table of its question.
+    - The view gives one line for each condition of the specification that the build does not have. The code is `leftOutConditions` in `spec-compare.ts`.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 
