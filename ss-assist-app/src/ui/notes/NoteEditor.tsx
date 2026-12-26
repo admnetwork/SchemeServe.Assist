@@ -120,6 +120,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (work !== null || !hasResult.current) return;
     hasResult.current = false;
     const active = document.activeElement;
+    // The question of Close keeps the focus.
+    if (active !== null && active === keep.current) return;
     if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
   }, [work]);
   useEffect(() => {

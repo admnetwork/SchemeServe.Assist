@@ -399,7 +399,7 @@ describe("a save whose table is not the one that Assist sent", () => {
     await losesTheirs();
     expect(within(editor()).getByText(/The note on the question RoofAge is missing in SchemeServe\./)).toBeTruthy();
     expect(within(editor()).queryByText("In SchemeServe now")).toBeNull();
-    expect(within(editor()).getByText("In SchemeServe when you opened the note")).toBeTruthy();
+    expect(within(editor()).getByText("In SchemeServe before this save")).toBeTruthy();
     expect(within(editor()).getByText(NOTE_TEXT.fileUse)).toBeTruthy();
     loadNotesAgain();
     expect(await within(editor()).findByText("In SchemeServe now")).toBeTruthy();
@@ -485,6 +485,26 @@ describe("the focus", () => {
     loadNotesAgain();
     await within(editor()).findByText(NOTE_TEXT.notSaved);
     expect(document.activeElement).toBe(result());
+  });
+
+  it("stays on the question of Close when a load ends", async () => {
+    let fails = true;
+    const core = fakeLookups([lookupOf([makeNote()])], { onWrite: (apply) => (fails ? json(500, {}) : apply()) });
+    const slow = holdOne(core, (url) => !fails && url.includes("/datalookups/71"));
+    setup(slow);
+    await openRule();
+    type("New.");
+    fireEvent.click(confirm());
+    await within(editor()).findByText(SAVE_NOTE_TEXT.unknown);
+    fails = false;
+    loadNotesAgain();
+    await waitFor(() => expect(slow.isWaiting()).toBe(true));
+    press("Close the note");
+    const keep = button(NOTE_TEXT.keep);
+    expect(document.activeElement).toBe(keep);
+    await slow.go();
+    await within(editor()).findByText(NOTE_TEXT.notSaved);
+    expect(document.activeElement).toBe(keep);
   });
 
   it("stays where the person put it during the save", async () => {

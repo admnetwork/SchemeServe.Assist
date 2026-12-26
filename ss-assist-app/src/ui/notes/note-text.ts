@@ -47,9 +47,9 @@ export const NOTE_TEXT = {
   leaveSaving: "Yes, leave now",
   keep: "Keep the note open",
   now: "In SchemeServe now",
-  before: "In SchemeServe when you opened the note",
+  before: "In SchemeServe before this save",
   download: "Download all notes",
-  fileUse: "The file has all notes as Assist sent them, with your text. Use it if a note is missing in SchemeServe.",
+  fileUse: "The file has all notes as Assist sent them, with your text. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   oldNoteTitle: (name: string) => `The question ${name} gets an old note`,
   oldNoteReason: ({ author, savedAt }: Note) =>
     `The notes of this scheme have a note with this system id, by ${author}, from ${noteTime(savedAt)}. No question has it now. After the save, the new question shows that note. Read the note after the save, and correct it if it is wrong.`,
