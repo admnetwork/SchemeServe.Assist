@@ -18,6 +18,7 @@ import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { INGEST_TEXT } from "./useIngest";
 import { visionHeader } from "../../domain/ingest/page-vision";
+import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
 // image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option
@@ -1099,6 +1100,20 @@ describe("the vision model for the pages not read", () => {
     for (const body of actBodies(api, "read-page")) expect(Object.keys(body).sort()).toEqual(["image", "options", "task"]);
     expect(actBodies(api, "read-page").map((body) => body.options)).toEqual([[], ["Yes"]]);
     expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4, 5\./)).toBeTruthy();
+  });
+
+  // Slice 11 Task 38.
+  it("says what the model does while it reads the pages", async () => {
+    const pages = new Map([4, 5].map((page) => [page, openAct(actPhaseLine("waiting"))]));
+    await dropPdf(pdfRoutes((page) => pages.get(page)!.response));
+    const line = (phase: string) => waitFor(() => expect(proposalPanel().getByText(`${VISION_NOTE_TEXT.reading(2)} ${phase}`).closest(".working-line")).not.toBeNull());
+    await line(PHASE_TEXT.waiting);
+    pages.get(4)!.send(actPhaseLine("writing"));
+    await line(PHASE_TEXT.working);
+    pages.get(5)!.end(await visionReply(PAGE_FIVE_LINES).json());
+    await line(PHASE_TEXT.writing);
+    pages.get(4)!.end(await visionReply(SCAN_LINES).json());
+    await waitFor(() => expect(proposalPanel().getByText(VISION_NOTE_TEXT.done(0, 2))).toBeTruthy());
   });
 
   it("marks a fact on a page that the vision model read, with not checked for a page with no text layer, and no fact on a page that code read", async () => {
