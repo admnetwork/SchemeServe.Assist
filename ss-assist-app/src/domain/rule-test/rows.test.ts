@@ -213,8 +213,13 @@ describe("a condition on rows that Assist cannot read", () => {
   it("stops a false outcome when its table can have a key column", () => {
     expect(outcome([noMatch, odd], answers).kind).toBe("not evaluated");
     expect(outcome([odd, noMatch], answers).kind).toBe("not evaluated");
+  });
+
+  // Table Column Total gives one value, so it marks the first key only. One condition with no match takes that key out again.
+  it("lets Table Column Total stop a false outcome only beside two or more conditions on rows", () => {
     const total = condition("Table Column Total", { QuestionName: "Vehicle", ColumnIndex: "1" }, "0", "Greater_Than");
-    expect(outcome([noMatch, total], answers).kind).toBe("not evaluated");
+    expect(outcome([noMatch, total], answers).kind).toBe("did not fire");
+    expect(outcome([noMatch, cell("Claim", "Year", "2024"), total], [...answers, ...table("Claim", { Year: ["2024", "2024"] }).slice(1)]).kind).toBe("not evaluated");
   });
 
   it("stops a false outcome on the same table with a key column", () => {
@@ -237,6 +242,23 @@ describe("the order of the conditions and the count of the keys", () => {
   it("is not evaluated when a table has more values than the engine has keys, because the engine fails", () => {
     const answers = [...table("Property", { Address: ["A"], Roof: ["Slate"] }), ...table("Claim", { Cause: ["Fire", "Fire"] })];
     expect(outcome([roof("Slate"), cell("Claim", "Cause", "Fire")], answers).kind).toBe("not evaluated");
+  });
+});
+
+describe("the limit of the work for one rule", () => {
+  const many = (rows: number, value: (row: number) => string) => Array.from({ length: rows }, (_, row) => value(row));
+
+  it("is not evaluated when the orders of the conditions need too much work", () => {
+    const names = ["A", "B", "C", "D", "E"];
+    const cells = Object.fromEntries(names.map((name) => [name, many(100, () => "x")]));
+    const answers = [...table("Property", cells), ...table("Vehicle", cells)];
+    const conditions = names.map((name, index) => cell(index % 2 === 0 ? "Property" : "Vehicle", name, "y"));
+    expect(outcome(conditions, answers)).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/too many/) });
+  });
+
+  it("gives an outcome for a very large table when each condition reads the same rows", () => {
+    const answers = table("Property", { Roof: many(20_000, (row) => (row === 19_999 ? "Thatch" : "Slate")), Use: many(20_000, () => "Shop") });
+    expect(outcome([roof("Thatch"), use("Shop")], answers).kind).toBe("fired");
   });
 });
 
@@ -273,6 +295,22 @@ describe("deleted rows", () => {
     const columns = () => ["Address", "Roof", "Use"];
     const noCount = withDeleted({ Address: ["A", undefined, "C"], Roof: ["Slate", undefined, "Thatch"] }).filter(({ questionName }) => questionName !== "Property_RowCount");
     expect(outcome([roof("Thatch")], noCount, { columns, hasKeyColumn: KEY }).kind).toBe("not evaluated");
+  });
+
+  it("is not evaluated when fewer rows can be deleted than the case counts", () => {
+    // Row 1 has a key answer that the case read shows, so it does not look deleted. The count says that one row is.
+    const columns = () => ["Address", "Roof", "Use"];
+    const answers = [
+      ...table("Property", { Address: ["A", "B"], Roof: ["Slate"] }).slice(1),
+      { questionName: "Property_RowCount", value: "1" },
+      { questionName: "Property_DeletedRowCount", value: "1" },
+    ];
+    expect(outcome([roof("Thatch")], answers, { columns, hasKeyColumn: KEY }).kind).toBe("not evaluated");
+    expect(outcome([roof("Slate")], answers, { columns, hasKeyColumn: KEY }).kind).toBe("fired");
+    const byIndex = (type: string, value: string) => condition(type, { QuestionName: "Property", ColumnIndex: "1" }, value);
+    expect(outcome([byIndex("Get Multipage", "Thatch")], answers, { columns, hasKeyColumn: KEY }).kind).toBe("not evaluated");
+    expect(outcome([byIndex("Get Table Column", "Slate")], answers, { columns, hasKeyColumn: KEY }).kind).toBe("not evaluated");
+    expect(outcome([byIndex("Get Table Column", "Thatch")], answers, { columns, hasKeyColumn: KEY }).kind).toBe("did not fire");
   });
 
   it("counts a deleted row apart from a row with no answer", () => {
