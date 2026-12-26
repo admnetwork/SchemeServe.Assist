@@ -37,6 +37,6 @@ it("says that a result cannot have a pattern, an empty answer, or another test",
 
 it("leaves out a trigger with no target, because it shows no question", () => {
   const set = kennelRuleSet();
-  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [show(" ", rule("Region", "EQUAL", "String", "North"))] } : page));
+  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [...page.questionTriggers, show(" ", rule("Region", "EQUAL", "String", "North"))] } : page));
   expect(shownWhen({ ...set, questionPages: pages })).toEqual(shownWhen(set));
 });

@@ -190,6 +190,10 @@ describe("a unit with more than one rule", () => {
     expect(input(first)!.units.map(({ earlier }) => earlier)).toEqual([{ done: [OVER_20], wrong: [] }]);
     expect(unitOf(call(first, { "| K1": [OVER_50] }), "| K1")).toMatchObject({ state: "done", problem: null, results: [{ given: OVER_20 }, { given: OVER_50 }] });
     expect(unitOf(call(first, { "| K1": [OVER_20] }), "| K1")).toMatchObject({ state: "not-built", problem: MATCH_FAULT.unreadable, results: [{ given: OVER_20 }] });
+    // Two results that code could not read need two new ones.
+    const two = record(start(), { units: replyFor(units).units.map((entry) => (entry.unitId === k1 ? { ...entry, results: [null, null] } : entry)) });
+    expect(unitOf(call(two, { "| K1": [OVER_50] }), "| K1")).toMatchObject({ state: "not-built", problem: MATCH_FAULT.unreadable });
+    expect(unitOf(call(two, { "| K1": [OVER_20, OVER_50] }), "| K1")).toMatchObject({ state: "done" });
   });
 });
 

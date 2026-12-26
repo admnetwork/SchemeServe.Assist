@@ -190,7 +190,7 @@ export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; 
 export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the build-rules task. reply is null when the model reply does not parse, and issues then holds one blocking issue. A unit
-// with a wrong form has the results null, and the browser sends it again.
+// with a wrong form has the results null, and a result with a wrong form is null in the list. The browser sends the unit again.
 export type BuildRulesReply = { reply: RulesReply | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then

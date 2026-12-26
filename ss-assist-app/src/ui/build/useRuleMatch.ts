@@ -133,8 +133,9 @@ export function useRuleMatch({ send, onCall, onSessionEnded, sections, set }: Op
 
   const runAgain = useCallback(
     (groupId: string) => {
-      const { match } = latest.current.state;
-      if (match !== undefined) void callGroups(runGroupAgain(match, groupId), [groupId]);
+      const { state, set } = latest.current;
+      const again = state.match && runGroupAgain(state.match, groupId, set);
+      if (again !== undefined && again !== state.match) void callGroups(again, [groupId]);
     },
     [callGroups],
   );

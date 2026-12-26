@@ -54,19 +54,15 @@ export function pagesOf(set: QuestionSet): SetPage[] {
 
 const MAX_REPEAT_CHARS = 100;
 
-// Gives a text whole the first time, and then only its first line, so that the input does not grow with the number of its places.
-export function firstWhole(): (words: string) => string {
+// The input of the call of one part. A text above goes with the first section that needs it. The next sections get only its
+// first line, so that the input does not grow with the number of the sections. The model gets the titles of the other sections, so that it knows what it does not see.
+export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
   const sent = new Set<string>();
-  return (words) => {
+  const once = (words: string) => {
     if (!sent.has(words)) return sent.add(words), words;
     const line = words.split("\n")[0]!.slice(0, MAX_REPEAT_CHARS);
     return line === words ? words : `${line}\n[…]`;
   };
-}
-
-// The input of the call of one part. A text above goes whole with the first section that needs it (firstWhole). The model gets the titles of the other sections, so that it knows what it does not see.
-export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
-  const once = firstWhole();
   const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
   return {
     sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),

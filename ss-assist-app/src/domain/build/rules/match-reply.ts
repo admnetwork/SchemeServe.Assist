@@ -10,8 +10,9 @@ import type { ShownWhen } from "./shown-when";
 
 // quote has the exact words of the unit that give the result.
 export type GivenResult = { quote: string } & Omit<RuleResult, "unitId">;
-// results is null for an entry with a wrong form. The call then runs again for that unit only.
-export type UnitReply = { unitId: string; results: GivenResult[] | null };
+// results is null for an entry with a wrong form, and a result with a wrong form is null in the list. The call then runs again for that
+// unit only.
+export type UnitReply = { unitId: string; results: (GivenResult | null)[] | null };
 export type RulesReply = { units: UnitReply[] };
 
 // One unit in the input of a call.
@@ -60,11 +61,10 @@ export function readGiven(value: unknown): GivenResult | null {
 function readUnit(value: unknown): UnitReply {
   const unitId = isObject(value) && typeof value.unitId === "string" ? value.unitId.trim() : "";
   if (!isObject(value) || unitId === "" || Object.keys(value).length !== 2 || !Array.isArray(value.results)) return { unitId, results: null };
-  const results = value.results.map(readGiven);
-  return { unitId, results: results.every((result) => result !== null) ? results.filter(({ kind }) => kind !== "none") : null };
+  return { unitId, results: value.results.map(readGiven).filter((result) => result?.kind !== "none") };
 }
 
-// Read the form of a reply. One entry with a wrong form does not lose the others. match.ts checks the contents. The function reads its
+// Read the form of a reply. An entry or a result with a wrong form does not lose the others. match.ts checks the contents. The function reads its
 // own output to the same value, because the Worker and the browser both read the reply.
 export function parseRulesReply(value: unknown): { ok: true; reply: RulesReply } | { ok: false; issues: ParseIssue[] } {
   if (!isObject(value) || Object.keys(value).length !== 1 || !Array.isArray(value.units)) return { ok: false, issues: [{ path: "$", message: "expected an object with only the list units" }] };
