@@ -14,6 +14,7 @@ import { searchQuery } from "../../domain/rules/search";
 import type { Rule } from "../../domain/rules/types";
 import { ruleSummary, wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { findDateText } from "../case/find-format";
+import { NoteButton, NotesScope, useNotesReady } from "../notes/NoteMarks";
 import { QuestionSetTree } from "../QuestionSetTree";
 import { insurerLabel, type InsurerNames } from "../rules/insurer-label";
 import { RuleSearchInput } from "../rules/RulesToolbar";
@@ -245,10 +246,21 @@ const ENDORSEMENT_COLUMNS: readonly Column<EndorsementListItem>[] = [
   { header: "Insurer", cell: (item) => insurerLabel(item.insurerId, NO_NAMES) },
 ];
 
+// With the notes of the open scheme, each endorsement has its note.
+const ENDORSEMENT_NOTE_COLUMNS: readonly Column<EndorsementListItem>[] = [
+  ...ENDORSEMENT_COLUMNS,
+  { header: "Note", cell: (item) => <NoteButton item={{ kind: "endorsement", id: String(item.endorsementLibId) }} name={item.title || item.identifier || `Endorsement ${item.endorsementLibId}`} /> },
+];
+
 // The endorsement library of a scheme: the id, the code, the title, and the insurer of each endorsement, 50 a page.
 export function EndorsementsViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number; name: string }) {
   const read = useCallback((skip: number) => readEndorsementPage(reader.api, schemeId, skip, VIEW_PAGE_SIZE), [reader, schemeId]);
-  return <ListViewer reader={reader} read={read} name={name} noun="Endorsements" columns={ENDORSEMENT_COLUMNS} keyOf={(item) => item.endorsementLibId} />;
+  const hasNotes = useNotesReady(schemeId);
+  return (
+    <NotesScope schemeId={schemeId}>
+      <ListViewer reader={reader} read={read} name={name} noun="Endorsements" columns={hasNotes ? ENDORSEMENT_NOTE_COLUMNS : ENDORSEMENT_COLUMNS} keyOf={(item) => item.endorsementLibId} />
+    </NotesScope>
+  );
 }
 
 type TemplateRow = { documentTemplateId: number; name: string | null; insurerId: number };

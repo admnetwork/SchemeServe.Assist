@@ -286,6 +286,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               onSessionEnded={() => sessionEnded(view.session)}
               onHistory={setHistory}
               chat={chat}
+              userName={user.status === "ready" ? user.name : undefined}
             />
           </div>
         </ReadOnlyProvider>

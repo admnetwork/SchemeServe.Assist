@@ -233,7 +233,9 @@ describe("a conversation about a scheme", () => {
     await waitFor(() => expect(summariesOf(api)).toHaveLength(1));
     const [summary] = summariesOf(api);
     expect(summary).toMatchObject({ workflow: "chat", outcome: "not-confirmed" });
-    expect([...new Set(jobIdsOf(api.calls.slice(before)))]).toEqual([summary.jobId]);
+    // The page reads the notes of the open scheme in the background, for no job (slice 13 Task 28).
+    const calls = api.calls.slice(before).filter(({ url }) => !url.includes("/datalookups/?search=Assist%20notes"));
+    expect([...new Set(jobIdsOf(calls))]).toEqual([summary.jobId]);
   });
 
   it("keeps the conversation out of the browser storage", async () => {

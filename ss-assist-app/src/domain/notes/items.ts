@@ -65,6 +65,50 @@ export function noteOf(notes: readonly Note[], item: NoteItem, items: SchemeItem
   });
 }
 
+// The note of each item, by its key, with the result of noteOf. One pass, so a long list of items stays fast. A key that is
+// not there has no note.
+export function noteIndex(notes: readonly Note[], items: SchemeItems): ReadonlyMap<string, Note> {
+  const index = new Map<string, Note>();
+  const add = (key: string, note: Note) => {
+    if (!index.has(key)) index.set(key, note);
+  };
+  for (const note of notes) add(itemKey(note.item), note);
+  // The ids of the pages and of the questions, by their folded form. The other kinds have numbers, which have no case.
+  const folded = new Map<string, Set<string>>();
+  for (const kind of ["page", "question"] as const) {
+    for (const id of idsOf({ kind, id: "" }, items) ?? []) {
+      if (id === null) continue;
+      const fold = foldKey(itemKey({ kind, id: String(id) }));
+      folded.set(fold, (folded.get(fold) ?? new Set()).add(String(id)));
+    }
+  }
+  for (const note of notes) {
+    const alike = [...(folded.get(foldKey(itemKey(note.item))) ?? [])];
+    // The rule of ownerId: the exact id wins, and with two others the note belongs to neither.
+    if (alike.length === 1 && !alike.includes(note.item.id)) add(itemKey({ kind: note.item.kind, id: alike[0] }), note);
+  }
+  return index;
+}
+
+const questionNames = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions.flatMap(({ formName }) => (formName === null ? [] : [formName])));
+
+// The system ids of the questions that only the new set has.
+export function newQuestionNames(before: QuestionSet, after: QuestionSet): string[] {
+  const known = new Set(questionNames(before));
+  return questionNames(after).filter((name) => !known.has(name));
+}
+
+// The old notes that new questions would show, because a note has the system id. set is the question set before the change.
+// A note that belongs to a question of that set is not an old note.
+export function notesOnNewQuestions(notes: readonly Note[], names: readonly string[], set: QuestionSet): { name: string; note: Note }[] {
+  const known = questionNames(set);
+  const old = notes.filter(({ item }) => item.kind === "question" && ownerId(item.id, known) === undefined);
+  return names.flatMap((name) => {
+    const note = old.find(({ item }) => foldKey(item.id) === foldKey(name));
+    return note === undefined ? [] : [{ name, note }];
+  });
+}
+
 // The notes with this note in place of the note of the same item, or at the end. The item takes over a note whose key
 // differs only in case, when no item has the old case. When two real items differ only in case, both notes stay, and
 // notesTable refuses them with "same-key". So a save never replaces the note of another item.

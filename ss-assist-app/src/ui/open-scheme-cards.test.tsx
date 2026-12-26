@@ -338,29 +338,33 @@ describe("the open of a scheme with the configuration cards", () => {
     });
   }
 
-  it("sends the same requests as before for the Saved version, and the cards add none", async () => {
+  // Slice 13 Task 28: each open also looks for the notes of the scheme.
+  const NOTES = `GET /datalookups/?search=Assist%20notes%20-%20scheme%20${SCHEME_ID}&Skip=0&Size=100&SortBy=DataLookupId&SortDirection=ASC`;
+
+  it("sends the same requests as before for the Saved version, with the read of the notes, and the cards add none", async () => {
     const { api, before } = await openScheme("Saved");
-    // The list as main sent it before Task 20.
-    await waitFor(() => expect(openRequests(api, before)).toHaveLength(5));
+    // The list as main sent it before Task 20 of slice 7, and the notes.
+    await waitFor(() => expect(openRequests(api, before)).toHaveLength(6));
     expect(openRequests(api, before)).toEqual([
       `GET /schemes/${SCHEME_ID}`,
       `GET /questionsets/scheme/${SCHEME_ID}/saved`,
       "GET /datalookups/?Skip=0&Size=100&SortBy=DataLookupId&SortDirection=ASC",
       `GET /insurers/?schemes=${SCHEME_ID}&Skip=0&Size=100&SortBy=InsurerId&SortDirection=ASC`,
       "GET /insurers/?Skip=0&Size=100&SortBy=InsurerId&SortDirection=ASC",
+      NOTES,
     ]);
     // No late request follows.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(openRequests(api, before)).toHaveLength(5);
+    expect(openRequests(api, before)).toHaveLength(6);
     expect(cardList().getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(CARDS);
   });
 
-  it("sends the 2 reads of the open for the Published version, and the cards add none", async () => {
+  it("sends the 2 reads of the open for the Published version, with the read of the notes, and the cards add none", async () => {
     const { api, before } = await openScheme("Published");
-    expect(openRequests(api, before)).toEqual([`GET /schemes/${SCHEME_ID}`, `GET /questionsets/scheme/${SCHEME_ID}/published`]);
+    expect(openRequests(api, before)).toEqual([`GET /schemes/${SCHEME_ID}`, `GET /questionsets/scheme/${SCHEME_ID}/published`, NOTES]);
     // No late request follows.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(openRequests(api, before)).toHaveLength(2);
+    expect(openRequests(api, before)).toHaveLength(3);
     expect(cardList().getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual(CARDS);
   });
 });

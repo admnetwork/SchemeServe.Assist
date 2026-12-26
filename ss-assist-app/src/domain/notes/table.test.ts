@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fitsVarChar } from "../varchar";
 import { itemKey, NOTE_LIMIT, type Note } from "./note";
-import { NOTES_COLUMNS, noteFit, noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "./table";
+import { isNotesLookupName, NOTES_COLUMNS, noteFit, noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "./table";
 
 // All data here is made up.
 function makeNote(overrides: Partial<Note> = {}): Note {

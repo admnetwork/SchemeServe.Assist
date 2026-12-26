@@ -1,0 +1,120 @@
+/* The notes of a scheme (slice 13 Task 28): the marks at the items, the text of a note, and the editor. */
+
+.note-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.note-mark--on {
+  color: var(--text-strong);
+}
+
+.note-mark:hover {
+  background: var(--surface-page);
+  color: var(--text-strong);
+}
+
+/* The page toggle of the question tree fills the row, and the mark stands beside it. */
+.qs-tree__page-head {
+  display: flex;
+  align-items: center;
+}
+
+.qs-tree__page-head > .qs-tree__toggle {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-text__body,
+.note-message {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-text__body {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.note-text__meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.note-item,
+.scheme-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.scheme-notes {
+  padding: 0 12px 10px 34px;
+}
+
+.scheme-notes__gone {
+  font-size: 12px;
+}
+
+.scheme-notes__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.note-editor__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-editor__title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.note-editor__label {
+  margin: 4px 0 0;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.note-editor__warning {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}

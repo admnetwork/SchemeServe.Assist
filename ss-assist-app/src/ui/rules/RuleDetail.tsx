@@ -1,6 +1,8 @@
 import { ALL_CONDITIONS } from "../../domain/rules/readings";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
-import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
+import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, wordsText, type QuestionTexts, type Words } from "../../domain/rules/words";
+import type { Rule } from "../../domain/rules/types";
+import { NoteText } from "../notes/NoteMarks";
 import { plural } from "../text";
 import { scopeGroupText } from "../../domain/rules/insurer-label";
 import type { InsurerNames } from "./insurer-label";
@@ -9,6 +11,12 @@ import { WordsText } from "./WordsText";
 
 // The rule open in place, artboards R02 and R04: each condition and action in words with the raw form under it,
 // the reading that combines the conditions, the run position, and the rules just before and after it at the status.
+
+// The name of a rule in its note. A rule has no name in SchemeServe, so its words are the name.
+export function ruleName(rule: Rule, questionTexts: QuestionTexts): string {
+  const summary = ruleSummary(rule, questionTexts);
+  return summary === null ? `Rule ${rule.ruleId}` : wordsText(summary);
+}
 
 const NO_WORDS = {
   condition: "Code has no wording for this condition. Raw form only. Assist does not guess.",
@@ -136,6 +144,7 @@ export function RuleDetail({
         </ul>
       )}
       <RuleWarnings ruleId={rule.ruleId} />
+      <NoteText item={{ kind: "rule", id: String(rule.ruleId) }} name={() => ruleName(rule, questionTexts)} />
       <h3 className="rule-detail__heading">Where it runs</h3>
       {position === null ? (
         <p className="rule-detail__note">Switched off: does not run, so it has no run position.</p>

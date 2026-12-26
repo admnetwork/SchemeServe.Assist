@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { listDataLookups, readDataLookupColumns } from "../../client/data-lookups";
+import { offeredLookups } from "../../domain/change/lookups";
 import { listAccountInsurers } from "../../client/insurers";
 import { pacedReads, ReadStoppedError } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -107,7 +108,7 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
       }
       const lookupsAt = new Date().toISOString();
       const targetInsurers = insurers.data.map(({ insurerId, name }) => ({ id: insurerId, name }));
-      const targetLookups = lookups.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
+      const targetLookups = offeredLookups(lookups.data).map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
       // The columns of each target lookup that has the name of a held or a reference-only lookup. A failed read leaves
       // that mapping open, and the review goes on.
       const lookupColumns = new Map<number, readonly unknown[] | "unread">();

@@ -5,6 +5,7 @@ import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { Chevron, SchemeIcon } from "../icons";
 import { setCounts } from "../question-counts";
+import { NotesScope, SchemeNotes } from "../notes/NoteMarks";
 import { useReadOnly } from "../read-only";
 import { SchemeConfigCards } from "./SchemeConfigCards";
 import { formatTime, SourceRow } from "./SourceRow";
@@ -74,6 +75,9 @@ export function SchemeSourceRow({ name, schemeId, set, tree, reads, onRules, not
           </button>
         </div>
       )}
+      <NotesScope schemeId={schemeId}>
+        <SchemeNotes name={name} />
+      </NotesScope>
       <div id={bodyId} className="scheme-source__body" hidden={!open}>
         {tree}
         {last && <SchemeConfigCards schemeId={schemeId} environment={last.environment} set={set} />}

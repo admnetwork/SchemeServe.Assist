@@ -11,7 +11,8 @@ import { NOTE_LIMIT, type Note, type NoteItem } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { VOICE_TEXT } from "../voice/useDictation";
-import { NoteEditor, NOTE_TEXT } from "./NoteEditor";
+import { NoteEditor } from "./NoteEditor";
+import { NOTE_TEXT } from "./note-text";
 import { NoteButton, NoteMark, NotesProvider, NotesScope, NoteText, SchemeNotes } from "./NoteMarks";
 import { SAVE_NOTE_TEXT } from "./save-note";
 import { useNotes, type NotesScheme } from "./useNotes";
@@ -116,7 +117,7 @@ describe("the notes of the open scheme", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: /note (to|on) / })).toBeNull();
     fails = false;
-    press("Load the notes again");
+    press("Try again, load the notes");
     expect(await screen.findByText("Old text.")).toBeTruthy();
   });
 
@@ -255,7 +256,8 @@ describe("the save of a note", () => {
     fireEvent.click(within(editor()).getByRole("button", { name: "Load the notes again" }));
     expect(await within(editor()).findByText(NOTE_TEXT.wasSaved)).toBeTruthy();
     expect(writes(core)).toHaveLength(1);
-    expect(screen.getByText("My text.", { selector: ".note-text__body" })).toBeTruthy();
+    // The editor and the rule.
+    expect(screen.getAllByText("My text.", { selector: ".note-text__body" })).toHaveLength(2);
   });
 
   it("lets the person confirm again when the load shows that the note is not there", async () => {
@@ -270,7 +272,7 @@ describe("the save of a note", () => {
     fireEvent.click(within(editor()).getByRole("button", { name: "Load the notes again" }));
     await within(editor()).findByText(NOTE_TEXT.notSaved);
     fireEvent.click(confirm());
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    expect(await within(editor()).findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
   });
 
   it("gives the whole table as a file after a refusal", async () => {
@@ -333,7 +335,7 @@ describe("Confirm of a note is off", () => {
   });
 
   it("on live in local dev, with no button at all", async () => {
-    setup(fakeLookups([lookupOf([makeNote()])]), { mode: "local", environment: "live" });
+    setup(fakeLookups([lookupOf([makeNote()])]), { mode: "own", environment: "live" });
     await openRule();
     type("New.");
     expect(within(editor()).getByText(NOTE_TEXT.readOnly)).toBeTruthy();
@@ -425,7 +427,10 @@ describe("the microphone of a note", () => {
     fireEvent.click(microphone()!);
     await waitFor(() => expect(box().value).toBe("Old text. Yes, confirm it."));
     expect(writes(core)).toEqual([]);
-    expect(confirm().disabled).toBe(false);
+    fireEvent.click(confirm());
+    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
+    // The editor and the rule.
+    expect(screen.getAllByText("Old text. Yes, confirm it.", { selector: ".note-text__body" })).toHaveLength(2);
   });
 
   it("is off while the message box records", async () => {
@@ -443,6 +448,8 @@ it("masks the editor and each text of a note for Clarity, and puts nothing in br
   fireEvent.click(confirm());
   await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
   expect(editor().getAttribute("data-clarity-mask")).toBe("true");
-  for (const text of ["New.", "Keep me."]) expect(screen.getByText(text, { selector: ".note-text__body" }).closest('[data-clarity-mask="true"]')).toBeTruthy();
+  for (const text of ["New.", "Keep me."]) {
+    for (const element of screen.getAllByText(text, { selector: ".note-text__body" })) expect(element.closest('[data-clarity-mask="true"]')).toBeTruthy();
+  }
   expect(setItem.mock.calls.filter((call) => JSON.stringify(call).includes("New."))).toEqual([]);
 });

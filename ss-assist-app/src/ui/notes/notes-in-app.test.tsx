@@ -9,7 +9,7 @@ import { startOnLive, type LiveSession } from "../../../test/live-sessions";
 import type { Note, NoteItem } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
-import { NOTE_TEXT } from "./NoteEditor";
+import { NOTE_TEXT } from "./note-text";
 import { SAVE_NOTE_TEXT } from "./save-note";
 
 // Slice 13 Task 28: the notes in the whole page, on a fake SchemeServe. All data is made up.

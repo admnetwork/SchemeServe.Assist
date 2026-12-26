@@ -18,6 +18,7 @@ import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../dom
 import { controlTypeLabel } from "./control-type-labels";
 import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
+import { NoteButton } from "./notes/NoteMarks";
 import { Chevron, CopyIcon, FactIcon, PageIcon, QuestionIcon, type FactIconName } from "./icons";
 import { isCorePage, questionCount } from "./question-counts";
 import {
@@ -98,6 +99,8 @@ type LineProps = {
   formName: string | null;
   // The name that the copy button copies: the form name, or "<question>_<column>" for a column. Null shows no button.
   copyName: string | null;
+  // The system id of a question, for its note. A column has no note.
+  noteId?: string | null;
   facts: RowFacts;
   controlType: string | null;
   options: readonly QuestionOption[] | null | undefined;
@@ -108,7 +111,7 @@ type LineProps = {
 // The text is plain text from plainText. React writes it as a text node, so it never renders as HTML.
 // An empty text shows the form name as the label.
 // memo keeps a line from parsing its text again when its page renders for another reason.
-const Line = memo(function Line({ formName, copyName, facts, controlType, options, text }: LineProps) {
+const Line = memo(function Line({ formName, copyName, noteId, facts, controlType, options, text }: LineProps) {
   const plain = plainText(text);
   const label = plain || formName;
   return (
@@ -128,6 +131,7 @@ const Line = memo(function Line({ formName, copyName, facts, controlType, option
       ) : null}
       {!formName && <span className="qs-tree__none">No form name</span>}
       {copyName && <CopyButton name={copyName} />}
+      {noteId && <NoteButton item={{ kind: "question", id: noteId }} name={label || noteId} />}
       <Facts facts={facts} />
       <span className="qs-tree__spacer" />
       <span className="qs-tree__type">{controlTypeLabel(controlType, options)}</span>
@@ -154,6 +158,7 @@ function QuestionRow({ question, columnFilter = "all", facts, pageIndex, questio
       <Line
         formName={question.formName}
         copyName={question.formName}
+        noteId={question.formName}
         facts={factsOf(facts, pageIndex, questionIndex)}
         controlType={question.controlType}
         options={question.options}
@@ -221,38 +226,41 @@ function PageRow({ page, pageIndex, facts, match, hidden }: PageRowProps) {
   const tag = pageTag(page);
   return (
     <li className="qs-tree__page" hidden={hidden}>
-      <button
-        type="button"
-        className="qs-tree__toggle"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        aria-describedby={tag ? noteId : undefined}
-        onClick={toggle}
-      >
-        <Chevron open={open} />
-        <PageIcon />
-        {page.pageTitle ? (
-          <span className="qs-tree__title ellipsis" title={page.pageTitle}>
-            {page.pageTitle}
-          </span>
-        ) : (
-          <span className="qs-tree__title qs-tree__none">No title</span>
-        )}
-        {page.questionPageId ? (
-          <code className="qs-tree__page-id" title={page.questionPageId}>
-            {page.questionPageId}
-          </code>
-        ) : (
-          <span className="qs-tree__none">No page id</span>
-        )}
-        {tag && (
-          <span className="qs-tree__tag" title={CORE_PAGE_NOTE}>
-            {tag}
-          </span>
-        )}
-        <span className="qs-tree__spacer" />
-        <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
-      </button>
+      <div className="qs-tree__page-head">
+        <button
+          type="button"
+          className="qs-tree__toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-describedby={tag ? noteId : undefined}
+          onClick={toggle}
+        >
+          <Chevron open={open} />
+          <PageIcon />
+          {page.pageTitle ? (
+            <span className="qs-tree__title ellipsis" title={page.pageTitle}>
+              {page.pageTitle}
+            </span>
+          ) : (
+            <span className="qs-tree__title qs-tree__none">No title</span>
+          )}
+          {page.questionPageId ? (
+            <code className="qs-tree__page-id" title={page.questionPageId}>
+              {page.questionPageId}
+            </code>
+          ) : (
+            <span className="qs-tree__none">No page id</span>
+          )}
+          {tag && (
+            <span className="qs-tree__tag" title={CORE_PAGE_NOTE}>
+              {tag}
+            </span>
+          )}
+          <span className="qs-tree__spacer" />
+          <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
+        </button>
+        {page.questionPageId && <NoteButton item={{ kind: "page", id: page.questionPageId }} name={page.pageTitle || page.questionPageId} />}
+      </div>
       {tag && (
         <span id={noteId} hidden>
           {CORE_PAGE_NOTE}

@@ -31,6 +31,11 @@ const KIND_WORDS: Readonly<Record<NoteKind, string>> = { scheme: "Scheme", page:
 // The columns and the rows of the body of POST /datalookups/ and PUT /datalookups/{id} (DataLookupCreateBody).
 export type NotesTable = { columns: NotesColumn[]; rows: { rowNumber: number; items: string[] }[] };
 
+// True for the notes lookup of any scheme. Assist does not offer such a lookup as an answer list.
+export function isNotesLookupName(name: string): boolean {
+  return /^Assist notes - scheme [1-9]\d*$/.test(name);
+}
+
 export function notesLookupName(schemeId: number): string {
   return `Assist notes - scheme ${schemeId}`;
 }

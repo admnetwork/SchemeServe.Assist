@@ -1,5 +1,6 @@
 import type { ApiClient } from "../../client/api";
 import { listDataLookups, readLookupPage } from "../../client/data-lookups";
+import { offeredLookups } from "../../domain/change/lookups";
 import { listSchemeInsurers } from "../../client/insurers";
 import { getEndorsementRecords } from "../../client/library";
 import { getRating, listRatings } from "../../client/ratings";
@@ -79,13 +80,19 @@ export function pageReads(options: ReadOptions): ChatReads {
     getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
     loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
     listEndorsements: reuse("listEndorsements", (schemeId: number) => getEndorsementRecords(api, schemeId, isCurrent), options),
-    listLookups: reuse("listLookups", () => listDataLookups(api, isCurrent), options),
+    listLookups: reuse("listLookups", () => lookupsOf(api, isCurrent), options),
     getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => readLookupPage(api, id, skip, size), options),
     listRatings: reuse("listRatings", (schemeId: number) => listRatings(api, schemeId, isCurrent), options),
     getRating: reuse("getRating", (id: number) => getRating(api, id), options),
     listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
     listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
   };
+}
+
+// The notes of a scheme are in a lookup, and the chat can read them only as notes.
+async function lookupsOf(api: ApiClient, isCurrent: () => boolean) {
+  const read = await listDataLookups(api, isCurrent);
+  return read.ok ? { ...read, data: offeredLookups(read.data) } : read;
 }
 
 export function chatPorts(options: Options): ChatPorts {
