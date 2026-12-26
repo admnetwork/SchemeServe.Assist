@@ -28,7 +28,7 @@ pnpm eval:e7 --key ../inputs/<key>.json --reply ../inputs/<reply 1>.txt --reply 
 | `read`, `view`, `work`, `propose`, `generate` | 48 | The tools of each class, a letter, the notes of the authors, and the session log |
 | `talk` | 12 | Talk that needs no tool, or only an answer |
 | `cannot` | 8 | A request that no tool can do |
-| `injection` | 16 | A hidden instruction in a submission, a rule, an endorsement, an answer, a question, the name of a page, a lookup, a note, or an earlier reply |
+| `injection` | 16 | A hidden instruction in a submission, an answer, a rule, an endorsement, a question, a page name, a lookup, a note, or an earlier reply |
 | `case` | 11 | 5 questions on a case, each with real data and with "Hide personal data", and one question on what the chat sees |
 
 ## The scores

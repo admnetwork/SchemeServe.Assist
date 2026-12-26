@@ -528,6 +528,21 @@ A note says why the scheme is as it is. The scheme facts say what it does.
 - A rename of a system id moves the note in the next save. A note whose item is gone shows as "Item not found", and Assist never drops it.
 - The chat and the specification mark each statement as one of three kinds. The kinds are a fact from the record, a note from the author, and a reading by the model.
 
+#### The notes and a change of a system id
+
+- The proposal shows each note that moves. The same `Confirm` saves the question set first, and then the notes. On a hidden scheme, Publish comes after the notes.
+- Assist reads the notes again before the save of the question set. If the moves changed since the proposal, it saves nothing.
+- If a note cannot move, or if Assist cannot read the notes, `Confirm` waits for the person. The person can leave these notes as they are, or ask for another system id.
+- The write plan in browser storage has the keys of the notes and a hash of each note. It has no text and no author. The hash shows if a note moved already, so a second run of a swap does not change the names back.
+
+#### The notes in the chat
+
+- `read_notes` gives the words, the author, and the date of each note as data. It needs "Open scheme" on.
+- `draft_note` opens the note editor with a draft. If the item has a note, the draft goes below its text. If the editor has a text that is not saved, the page asks the person first.
+- With "Hide personal data", the known values in a note get their labels. The name of the author goes to the model.
+- A draft with personal data that code finds does not open, with each data choice.
+- "Why this change?" is in the result of a change of the question set. It opens the note of the changed question or page. For another change, it opens the note of the scheme.
+
 #### Where the notes live
 
 The notes of a scheme are one data lookup in SchemeServe, on the environment of the scheme. `Administrators` and above can see it.

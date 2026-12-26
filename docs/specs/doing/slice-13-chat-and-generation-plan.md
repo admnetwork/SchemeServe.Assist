@@ -861,20 +861,20 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Acceptance criteria:**
 - [ ] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
-- [ ] A draft opens the note editor. The chat cannot save it.
+- [x] A draft opens the note editor. The chat cannot save it.
 - [ ] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
-- [ ] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
-- [ ] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
+- [x] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
+- [x] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
 
 **Verification:**
-- [ ] The tool tests pass.
+- [x] The tool tests pass.
 - [ ] The agent adds cases to E7 and runs only those cases.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 28, Task 20
 
 **Files likely touched:**
-- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.json`
+- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.ts`
 
 **Estimated scope:** Medium
 
