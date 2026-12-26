@@ -17,9 +17,10 @@ it("keeps the certain matches of a table when one column has other words and the
   expect(section!.faults).toContainEqual(expect.objectContaining({ kind: "condition", why: "none", name: "Pens_Heating" }));
 });
 
-it("still has only doubts when the build does not have the table that the section asks for", () => {
+it("keeps the certain matches of the rows before a table that the build does not have", () => {
   const [section] = compareBuild(checklistOf(ROWS), pens("Does a roof cover the pen?", []));
-  expect(section!.matches).toEqual([]);
+  expect(section!.matches.map(({ name }) => name)).toEqual(["Pens_Name", "Pens_Size", "Pens_Heating"]);
+  expect(section!.faults).toContainEqual(expect.objectContaining({ kind: "missing", text: "Repair details" }));
 });
 
 it("has only doubts when the table that the section asks for is a column of another table", () => {
