@@ -52,7 +52,7 @@ This page describes the behaviour in our own words. Do not put decompiled code i
 | A condition by column name ignores the case of the column name. | `Endorsement.GetTableChildValues` |
 | A condition by column name also reads deleted rows. | `Endorsement.GetTableColumnValuesByName`, `TableIterator` |
 | A condition by column index starts at column 0. An index with no column causes an error. | `Endorsement.GetTableColumn` |
-| A condition by column index starts at row 0 and stops at the first row with no value. It does not use the row count. | `Endorsement.GetTableColumn` |
+| A condition by column index starts at row 0 and stops at the first row with no stored answer or a null value. It does not stop at an empty text. It does not use the row count. | `Endorsement.GetTableColumn` |
 | One deleted row makes `Get Table Column` false. `Get Multipage` reads a deleted row as any other row. | `EndorsementGetTableColumnWrapper`, `EndorsementGetMultipageWrapper` |
 | `Table Row Count` reads the count answer. With no count answer, it counts the rows that it finds and that are not deleted. | `TableRowCount` |
 | With no count answer, the engine reads rows 0 to 99 and stops at the first row with no value in any column. | `TableIterator` |
@@ -72,9 +72,9 @@ The result can also depend on the order of the conditions, which is not fixed. A
 
 A deleted row also has a position. When it has an answer in one column and not in another, it moves the later values.
 
-`Table Column Total` adds keys too. `Table Row Lookup` adds no key, but it can give more than one value, and the engine gives each one to a key by position.
+`Table Column Total` adds keys too. `Table Row Lookup` adds no key, but it can give more than one value, and the engine gives each one to a key by position. `Client Status` gives two values for a blocked client. It cannot make a rule fire that did not.
 
-Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/CaseRecordCreationService.cs:2063-2126`). So a hidden question can have a stored answer with a null value. It then keeps its position, and compares as an empty text.
+Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/CaseRecordCreationService.cs:2063-2126`). It saves the answers before the rating (`:709`), and the save turns a null value into an empty text (`Answer.IsOkToSave`). So a hidden question has a stored answer with an empty text. It keeps its position, and a condition by column index does not stop there.
 
 ## Values and comparisons
 
@@ -112,9 +112,10 @@ It shows "not evaluated" when:
 - Only different rows match, and the table has no key column. The engine accepts different rows, but dev has not proved it.
 - Only different rows match, and Assist did not read the Published question set.
 - The position problem can change the outcome.
-- Every condition that Assist can read gives "did not fire", and the rule has another condition on rows that it cannot read. That condition can keep a key in the list. One value that does not match still gives "did not fire".
+- Every condition that Assist can read gives "did not fire", and the rule has another condition on rows that it cannot read. That condition can keep a key in the list. One value that does not match still gives "did not fire". So does `Table Column Total` beside only one condition on rows, because it marks the first key only.
 - No row has an answer for the column name, and Assist did not read the columns. The case of the name can differ.
-- A deleted row can change the outcome. Assist tries each possible answer of the deleted row, and keeps an outcome that is always the same. The case read leaves out deleted answers (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:412`).
+- A deleted row can change the outcome. Assist tries each possible answer of the deleted row, and keeps an outcome that is always the same. When fewer rows can be deleted than the case counts, only a match in a row that is there gives an outcome. The case read leaves out deleted answers (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:412`).
+- The conditions give too many rows and orders to try. The limit keeps the page fast. It does not apply when there is only one order and one list of rows, so a very large table still gets an outcome.
 - The table has answers and no count answer, and Assist did not read its columns.
 - The rule has no condition.
 

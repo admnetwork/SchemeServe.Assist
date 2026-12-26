@@ -41,7 +41,7 @@ The plan page of a build names the parts that Assist cannot build, with counts, 
 
 ### Task 3: Prove the engine on dev
 
-An agent writes a Postman collection. Nic runs it on dev on a small test scheme with a property table. The scheme has no ratings, so the test reads the reasons of the referrals.
+An agent writes a Postman collection. Nic runs it on dev on a small test scheme with a property table. The scheme has no ratings, so the test reads the reasons of the referrals. The property table is a multi-page question with a key column, because the engine adds an endorsement to one property only there.
 
 - [ ] One of three properties matches. The case refers one time, and the reason names that property.
 - [ ] Two conditions match different properties. The case does not refer.
@@ -49,6 +49,7 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [ ] `Table Row Count` and `Table Column Total` give the correct numbers.
 - [ ] The test value "Grade II*" matches. The operator `Contained_In_List` matches one of two answers.
 - [ ] A rule with insurer 0 adds an endorsement of insurer 0 to one property. A second quote with another answer takes it off again.
+- [ ] An "Always Run" rule with "Remove Endorsement" takes off an endorsement that is on one property.
 - [ ] An extra question with two conditions and a "less than" test shows and hides correctly.
 
 **Dependencies:** none. **Size:** M.
