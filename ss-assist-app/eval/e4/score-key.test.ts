@@ -468,6 +468,22 @@ describe("the claims of a property", () => {
     expect(score.matches.filter(({ built }) => built === "FCL2").map(({ ref }) => ref)).toEqual(["P30", "CL2"]);
   });
 
+  // The claims of a property have a table, and its column says at which property the claim was.
+  it.each(["Which property did the claim or loss occur at?", "At which property did the loss happen?", "Which premises does the claim belong to?"])("takes a table with the column %s for the claims of a property", (text) => {
+    const set = perfectBuild();
+    (find(set, "P30") as Question).columns.find(({ formName }) => formName === "Where")!.text = text;
+    expect(scoreKey(set, PERFECT_REASONS).matches.filter(({ ref }) => ref === "P30" || ref === "CL2").map(({ ref, built }) => [ref, built])).toEqual([["P30", "FP30"], ["CL2", "FCL2"]]);
+    expect(faultsOf(scoreKey(set, PERFECT_REASONS))).toEqual({ ...faultsOf(scoreKey(perfectBuild(), PERFECT_REASONS)), invented: [], supported: [] });
+  });
+
+  it("does not take the address column of a claims table for the address of the property", () => {
+    const set = perfectBuild();
+    (find(set, "P30") as Question).columns.find(({ formName }) => formName === "Where")!.text = "Address of the property";
+    find(set, "P1").text = "Full address of the risk";
+    const { matches } = scoreKey(set, PERFECT_REASONS);
+    expect(matches.filter(({ ref }) => ref === "P1").map(({ built }) => built)).toEqual(["Prop_FP1"]);
+  });
+
   it("matches the shared table by the words of either requirement", () => {
     expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims details" })(set)))).toEqual(NO_FAULTS);
     expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims so far" })(set)))).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });
@@ -505,6 +521,20 @@ describe("the claims of a property", () => {
       (find(set, "CL2") as Question).columns.push(newColumn(field("Pool", "Is there a swimming pool?", "YesNo")));
     };
     expect(faultsAfter(change)).toEqual({ ...NO_FAULTS, invented: ["Is there a swimming pool?"] });
+  });
+});
+
+// The ruling of Nic, 2026-12-26.
+describe("the condition of the professional valuation", () => {
+  const conditionOf = (...triggers: ReturnType<typeof show>[]) => faultsAfter((set) => void page(set, "PageD").questionTriggers.push(...triggers));
+
+  it("can be buildings cover, or there is no condition", () => {
+    expect(conditionOf()).toEqual(NO_FAULTS);
+    expect(conditionOf(show("Prop_FP23", "Prop_FC1", "Yes"))).toEqual(NO_FAULTS);
+  });
+
+  it("cannot be another question or another answer", () => {
+    for (const trigger of [show("Prop_FP23", "Prop_FC2", "Yes"), show("Prop_FP23", "Prop_FC1", "No")]) expect(conditionOf(trigger).alwaysShown).toEqual(["P23"]);
   });
 });
 

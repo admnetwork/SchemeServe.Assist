@@ -327,13 +327,13 @@ describe("recordSection", () => {
     let build = start([A, B, C, D]);
     build = record(build, A, reply(addPage(), addQuestion("One")));
     const before = build.set;
-    build = record(build, B, reply(addQuestion("Two"), addQuestion("ShopName")));
+    build = record(build, B, reply(addQuestion("ShopName")));
     expect(build.set).toBe(before);
     build = record(build, C, reply(addQuestion("Three")));
     build = record(build, D, reply(addQuestion("Four")));
     expect(namesOf(build.set)).toEqual(["One", "Three", "Four"]);
     expect(build.pages[0]!.sections.map(({ state }) => state)).toEqual(["built", "failed", "built", "built"]);
-    expect(stateOf(build, B)).toEqual({ sectionId: B, state: "failed", failure: { kind: "not-applied", operations: [{ index: 1, problems: [{ kind: "name-refused", formName: "ShopName" }] }] } });
+    expect(stateOf(build, B)).toEqual({ sectionId: B, state: "failed", failure: { kind: "not-applied", operations: [{ index: 0, problems: [{ kind: "name-refused", formName: "ShopName" }] }] } });
   });
 
   it("applies a late failure to the set of the build, and never undoes a built section", () => {
@@ -461,12 +461,13 @@ describe("recordSection: every problem of a failed section", () => {
   };
 
   it("gives the problems of each operation, not only of the first", () => {
-    expect(failureOf(addPage(), addQuestion("ShopName"), addQuestion("Good"), addQuestion("BrokerName"), addQuestion("Good"))).toEqual({
+    expect(failureOf(addPage(), addQuestion("ShopName"), addQuestion("Crew", "MultiPage"), addQuestion("BrokerName"), addQuestion("ShopName"))).toEqual({
       kind: "not-applied",
       operations: [
         { index: 1, problems: [{ kind: "name-refused", formName: "ShopName" }] },
+        { index: 2, problems: [{ kind: "control-type-not-allowed", formName: "Crew", controlType: "MultiPage" }] },
         { index: 3, problems: [{ kind: "name-reserved", formName: "BrokerName" }] },
-        { index: 4, problems: [{ kind: "name-refused", formName: "Good" }] },
+        { index: 4, problems: [{ kind: "name-refused", formName: "ShopName" }] },
       ],
     });
   });
@@ -487,7 +488,7 @@ describe("recordSection: every problem of a failed section", () => {
 
   it("puts a page that failed at its normal place, so that a second page gets no false problem", () => {
     const build = record(start([A], withPostQuotePage()), A, reply(addPage("Page Property"), addPage("PageCover", "Cover"), addQuestion("Good", "Text", "PageCover")));
-    expect(stateOf(build, A)).toMatchObject({ failure: { operations: [{ index: 0, problems: [{ kind: "page-id-has-whitespace", page: "Page Property" }] }] } });
+    expect(stateOf(build, A)).toMatchObject({ state: "built", items: [{ kind: "page" }, { kind: "question", formName: "Good" }], skipped: [{ what: "page", text: "Property", problems: [{ kind: "page-id-has-whitespace", page: "Page Property" }] }] });
   });
 
   const select = (formName: string, controlType = "DropDown"): QuestionOperation => ({ ...ADD_SELECT, question: { ...ADD_SELECT.question, formName, controlType } });
@@ -537,13 +538,22 @@ describe("recordSection: every problem of a failed section", () => {
 
   it("keeps the type of a table when only a column has a wrong type", () => {
     const wall: Column = { ...newColumn("Wall", "Radio"), options: [{ key: "1", value: "Brick" }] };
-    expect(problemsAfterFirst(addTable([newColumn("Name"), newColumn("Site", "Address")], { controlType: "TableControl" }), addColumns("Tenants", wall))).toEqual([
-      { index: 2, problems: [{ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Wall", controlType: "Radio", parentType: "TableControl" }] },
-    ]);
+    expect(outcomeOf(reply(addPage(), addTable([newColumn("Name"), newColumn("Site", "Address")], { controlType: "TableControl" }), addColumns("Tenants", wall)))).toMatchObject({
+      state: "built",
+      skipped: [
+        { what: "column", text: "Synthetic Site", problems: [{ kind: "new-column-type-not-allowed", column: "Site", parentType: "TableControl" }] },
+        { what: "column", text: "Synthetic Wall", problems: [{ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Wall", controlType: "Radio", parentType: "TableControl" }] },
+      ],
+    });
   });
 
   it("does not check an option when two questions of the reply have its form name", () => {
-    expect(problemsAfterFirst(select("WallType"), addQuestion("WallType"), option("WallType", "1", "Stone"))).toEqual([{ index: 2, problems: [{ kind: "name-refused", formName: "WallType" }] }]);
+    // Code cannot know which of the two the answer is for, so it leaves out the second question and the answer.
+    expect(outcomeOf(reply(addPage(), select("WallType"), addQuestion("WallType"), option("WallType", "2", "Stone")))).toMatchObject({
+      state: "built",
+      items: [{ kind: "page" }, { kind: "question", formName: "WallType" }],
+      skipped: [{ what: "question", text: "Synthetic WallType", problems: [{ kind: "name-refused", formName: "WallType" }] }, { what: "answer", text: "Stone", problems: [] }],
+    });
   });
 
   it("fails an add-question with a multi-row type, because add-table gives the columns", () => {
@@ -552,6 +562,31 @@ describe("recordSection: every problem of a failed section", () => {
 
   it("fails a question on a page that the set does not have", () => {
     expect(failureOf(addQuestion("Good"))).toMatchObject({ operations: [{ index: 0, problems: [{ kind: "page-not-found", page: "PageProperty" }] }] });
+  });
+});
+
+describe("recordSection: a part that does not apply", () => {
+  it("builds the other questions and their conditions, and names the part with its problem", () => {
+    const when = { show: ["Tenure"], question: "WallType", test: "is" as const, answers: ["Brick"] };
+    const build = record(start(), A, { ...reply(addPage(), ADD_SELECT, addQuestion("ShopName"), addQuestion("Tenure")), conditions: [when] } as SectionReply);
+    expect(namesOf(build.set)).toEqual(["WallType", "Tenure"]);
+    expect(stateOf(build, A)).toMatchObject({ state: "built", skipped: [{ what: "question", text: "Synthetic ShopName", problems: [{ kind: "name-refused", formName: "ShopName" }] }] });
+    expect(pageOf(build.set)!.questionTriggers).toMatchObject([{ targetQuestion: "Tenure" }]);
+  });
+
+  it("does not give an answer or a condition of a question that it left out to another question with that name", () => {
+    const set = validSet();
+    pageOf(set, set.questionPages[0]!.questionPageId!)!.questions.push({ ...question("WallType", "DropDown"), options: [{ key: "1", value: "Clay" }] });
+    const when = { show: ["Tenure"], question: "WallType", test: "is" as const, answers: ["Clay"] };
+    const build = record(start([A], set), A, { ...reply(addPage(), ADD_SELECT, ADD_OPTION, addQuestion("Tenure")), conditions: [when] } as SectionReply);
+    const state = stateOf(build, A);
+    expect(state.state === "built" && state.skipped?.map(({ what }) => what)).toEqual(["question", "answer", "condition"]);
+    expect(build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "WallType")?.options).toHaveLength(1);
+    expect(pageOf(build.set)!.questionTriggers).toEqual([]);
+  });
+
+  it("has no skipped part when all parts apply", () => {
+    expect(stateOf(record(start(), A, REPLY), A)).not.toHaveProperty("skipped");
   });
 });
 
@@ -565,8 +600,9 @@ describe("recordSection: the limits of the name index", () => {
     expect(problemsOf(addQuestion(long))).toMatchObject(problem(long));
     expect(problemsOf(addQuestion("Year\u0000Built"))).toMatchObject(problem("Year\u0000Built"));
     expect(problemsOf(addTable([newColumn("Name")], { formName: long }))).toMatchObject(problem(long));
-    expect(problemsOf(addTable([newColumn("Name"), newColumn(long)]))).toMatchObject(problem(`Tenants_${long}`));
-    expect(problemsOf(addTable([newColumn("Name")]), addColumns("Tenants", newColumn(long)))).toMatchObject(problem(`Tenants_${long}`));
+    const skipped = { state: "built", skipped: [{ what: "column", problems: [{ kind: "name-not-in-index", formName: `Tenants_${long}`, max }] }] };
+    expect(problemsOf(addTable([newColumn("Name"), newColumn(long)]))).toMatchObject(skipped);
+    expect(problemsOf(addTable([newColumn("Name")]), addColumns("Tenants", newColumn(long)))).toMatchObject(skipped);
     expect(problemsOf(addQuestion(long.slice(1))).state).toBe("built");
   });
 
@@ -666,7 +702,7 @@ describe("recordSection: add-table", () => {
   it("refuses a later question whose name differs only in case from a column, in the same section and in a later one", () => {
     const problems = [{ kind: "name-case-only", formName: "tenants_name", existing: "Tenants_Name" }];
     const table = addTable(TENANT_COLUMNS);
-    expect(outcomeOf(reply(addPage(), table, addQuestion("tenants_name")))).toMatchObject({ failure: { operations: [{ index: 2, problems }] } });
+    expect(outcomeOf(reply(addPage(), table, addQuestion("tenants_name")))).toMatchObject({ state: "built", skipped: [{ what: "question", text: "Synthetic tenants_name", problems }] });
     const later = record(record(start(), A, reply(addPage(), table)), B, reply(addQuestion("tenants_name")));
     expect(stateOf(later, B)).toMatchObject({ failure: { operations: [{ index: 0, problems }] } });
   });
@@ -674,16 +710,17 @@ describe("recordSection: add-table", () => {
   it("refuses a question when SchemeServe makes a name for its part that differs only in case from a column", () => {
     const table = addTable([newColumn("county")], { formName: "Office" });
     const problemsOf = (formName: string) => outcomeOf(reply(addPage(), table, addQuestion(formName, "Address")));
-    expect(problemsOf("Office")).toMatchObject({ failure: { operations: [{ problems: [{ kind: "name-refused", formName: "Office" }, { kind: "name-case-only", formName: "Office_County", existing: "Office_county" }] }] } });
+    expect(problemsOf("Office")).toMatchObject({ skipped: [{ problems: [{ kind: "name-refused", formName: "Office" }, { kind: "name-case-only", formName: "Office_County", existing: "Office_county" }] }] });
     expect(problemsOf("office")).toMatchObject({
-      failure: { operations: [{ problems: [{ kind: "name-case-only", formName: "office", existing: "Office" }, { kind: "name-case-only", formName: "office_County", existing: "Office_county" }] }] },
+      skipped: [{ problems: [{ kind: "name-case-only", formName: "office", existing: "Office" }, { kind: "name-case-only", formName: "office_County", existing: "Office_county" }] }],
     });
   });
 
-  it("fails the section with the reason when the table breaks a rule", () => {
-    expect(outcomeOf(reply(addPage(), addTable([...TENANT_COLUMNS, newColumn("Claims", "TableControl")])))).toMatchObject({
-      failure: { operations: [{ index: 1, problems: [{ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Claims", controlType: "TableControl", parentType: "MultiPage" }] }] },
-    });
+  it("leaves out only the wrong column of a table, and fails the section when no column is left", () => {
+    const state = outcomeOf(reply(addPage(), addTable([...TENANT_COLUMNS, newColumn("Claims", "TableControl")], { keyColumn: "Claims" })));
+    expect(state).toMatchObject({ state: "built", items: [{ kind: "page" }, { kind: "table", formName: "Tenants" }, { column: "Rent" }, { column: "Name" }, { column: "Trade" }] });
+    expect(state.state === "built" && state.skipped?.map(({ what, text }) => [what, text])).toEqual([["column", "Synthetic Claims"]]);
+    expect(state.state === "built" && state.skipped?.[0]?.problems).toContainEqual({ kind: "new-column-type-not-allowed", formName: "Tenants", column: "Claims", controlType: "TableControl", parentType: "MultiPage" });
     expect(outcomeOf(reply(addPage(), addTable([])))).toMatchObject({ failure: { operations: [{ index: 1, problems: [{ kind: "table-no-columns", formName: "Tenants" }] }] } });
   });
 });

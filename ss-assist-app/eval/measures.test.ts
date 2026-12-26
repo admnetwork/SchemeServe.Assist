@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../src/domain/act-stream";
-import { costsOf, costText, measuredCall, unitsWaitMs, usageOf, type MeasuredCall } from "./measures";
+import { describe, expect, it, vi } from "vitest";
+import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE, ActNoAnswer } from "../src/domain/act-stream";
+import { costsOf, costText, measuredAct, measuredCall, unitsWaitMs, usageOf, type MeasuredCall } from "./measures";
 
 // The cost and the waiting time of a run. Each figure is synthetic.
 
@@ -67,6 +67,38 @@ describe("unitsWaitMs", () => {
   it("adds a second call and the wait of the browser before it, in the same place", () => {
     expect(unitsWaitMs([[100, 50]])).toBe(100 + 5_000 + 50);
     expect(unitsWaitMs([[100, 50], [100, 50]])).toBe(100 + 7_000 + 50);
+  });
+});
+
+describe("measuredAct with a connection that stays open", () => {
+  // The stream gives its lines and never ends, as a connection does when the computer has no memory.
+  const open = (...parts: string[]) => {
+    let isCancelled = false;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => parts.forEach((part) => controller.enqueue(new TextEncoder().encode(part))), cancel: () => void (isCancelled = true) });
+    return { response: new Response(body, { headers: { "Content-Type": ACT_STREAM_TYPE } }), isCancelled: () => isCancelled };
+  };
+  const envelope = `${JSON.stringify({ type: "result", status: 200, body: { a: "é" }, usage: { model: GLM, promptTokens: 9, completionTokens: 4 } })}\n`;
+
+  it("ends at the line with the result, and closes the connection", async () => {
+    const { response, isCancelled } = open(ACT_WORKING_LINE, envelope.slice(0, 20), envelope.slice(20));
+    const { response: result, usage } = await measuredAct(async () => response, "/x", {});
+    expect([result.status, usage]).toEqual([200, { model: GLM, promptTokens: 9, completionTokens: 4 }]);
+    await expect.poll(isCancelled).toBe(true);
+  }, 3000);
+
+  it("stops after the limit when the first line comes and then nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const failed = measuredAct(async () => open(ACT_WORKING_LINE).response, "/x", {}).catch((error: unknown) => error);
+      let ended: unknown;
+      void failed.then((error) => (ended = error));
+      await vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS - 1);
+      expect(ended).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ended).toBeInstanceOf(ActNoAnswer);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

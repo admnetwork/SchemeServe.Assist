@@ -73,11 +73,11 @@ describe("suggestionsText", () => {
 
 describe("the hashes", () => {
   it("changes the prompt hash of the build only on purpose, so the saved runs stay comparable", async () => {
-    // Changed on 2026-12-26 from ce991b19. The rule about conditions now says that a question outside a MultiPage can depend on a column
-    // of it. New runs measure the specification with tables again, also for the effort, so the change is accepted.
-    expect(await e4PromptHash()).toBe("fef4287686d756513808577c5620c45eee8c7bedb827efd1995df31b13996288");
-    // This hash includes the prompts. It was fe7c5de1.
-    expect(await e4InputHash(loadE4())).toBe("6ae2c67c9a6322b81878f3a8e219ee15e793ae54b925e767bd0c3df45b28b808");
+    // Changed on 2026-12-26 from fef42876. The rule about conditions now says to give two conditions when an answer of either of two questions
+    // shows a question. A run from before it stays comparable, apart from that rule.
+    expect(await e4PromptHash()).toBe("794588f453b0da9c33837a7815c2923d3d7813e84b60a057b9745e91561525dc");
+    // This hash includes the prompts. It was 6ae2c67c.
+    expect(await e4InputHash(loadE4())).toBe("38a471dbf105e921f03399ee954fe98e49c83e18b04f95bc62895b86e54a6211");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());

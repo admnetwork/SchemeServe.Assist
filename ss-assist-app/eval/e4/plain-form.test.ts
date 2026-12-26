@@ -5,7 +5,7 @@ import type { SpecSection } from "../../src/domain/build/spec-sections";
 import { ANSWER_KEY } from "./answer-key";
 import { loadE4 } from "./build";
 import { PERFECT_REASONS, perfectBuild } from "./perfect-build";
-import { plainForm } from "./plain-form";
+import { conditionAsked, plainForm } from "./plain-form";
 import { PLAIN_QUOTES } from "./plain-trace";
 import { scoreKey, type SectionReason } from "./score-key";
 import plain from "./specification-plain.txt?raw";
@@ -199,6 +199,17 @@ describe("what the build says about a missing question of the plain specificatio
   it("does not take a failed call or a rule that uses the answer for a reason", () => {
     expect(statementsOf([{ ...client, state: "failed", reason: "call-failed" }, properties], "Q12")).toEqual({ said: {}, silent: ["Q12"] });
     expect(statementsOf([client, { ...properties, reason: "The referral for a history of subsidence is not built." }], "P28").said.P28).toMatch(/^The reason does not name the question/);
+  });
+
+  it("gives the line of the view for a condition that the build left out", () => {
+    const item = ANSWER_KEY.find(({ ref }) => ref === "P11")!;
+    const line = '"Number of units" always shows. The specification can hide it: "Blocks and HMOs"';
+    expect(conditionAsked(item, [client, { ...properties, leftOut: ['"Alarm type" always shows. The specification can hide it: "the number of units"', line] }])).toBe(line);
+  });
+
+  it("takes the question that the view names for a failed section, and only that one", () => {
+    const failed = { ...properties, state: "failed", reason: "not-applied", asked: ["Does the property have a history of subsidence?"] };
+    expect(statementsOf([client, failed], "Q12", "P28")).toEqual({ said: { P28: 'The section "The properties" failed (not-applied), and the view names its question "Does the property have a history of subsidence?".' }, silent: ["Q12"] });
   });
 });
 

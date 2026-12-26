@@ -14,6 +14,8 @@ import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import { recordCorrection, startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { specChecklist } from "../../domain/build/spec-checklist";
+import { withTextReads } from "../../domain/build/spec-checklist-text";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
@@ -247,6 +249,22 @@ it("names a cover that the specification gives to each item, and one with no cle
     expect(items(title).join("\n")).toContain(text);
     cleanup();
   }
+});
+
+it("names a cover that only a general sentence gives to each item, with the questions that depend on it", () => {
+  const listed = { quote: "We ask if hull cover is required", text: "Hull cover required?", type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" } as const;
+  const show = (amount: string) => {
+    const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), "Cover is arranged boat by boat. We ask if hull cover is required.\n");
+    const list = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [{ ...listed, options: [], conditionAnswers: [] }] } });
+    const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] });
+    const build = kennel({ operations: [boats] }, { operations: [q("HullYN", "Hull cover required?", "YesNo"), q("HullSI", amount, "Money")], conditions: [when("HullYN", ["Yes"], "HullSI")] });
+    render(<SpecCorrection corrections={startCorrections(build, list)} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  };
+  show("Hull sum insured");
+  expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Hull sum insured" is now asked for each item of "Boats", because it depends on "Hull cover required?", which moved there.');
+  cleanup();
+  show("Limit of indemnity");
+  expect(items(CORRECTION_TEXT.notMoved).join("\n")).toContain('"Hull cover required?" is asked one time for the policy, with "Limit of indemnity". But the specification says in general that cover is for each item of "Boats". Assist did not move them, because no sum insured or value shows that this cover is for each item.');
 });
 
 it("gives the person a question that shows an amount for each item, and does not call it a cover", () => {

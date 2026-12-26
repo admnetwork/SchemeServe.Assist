@@ -52,7 +52,7 @@ import type { E5Case, E5Context } from "./e5/score";
 import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import worker from "./worker";
-import { ACT_ACCEPT } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../src/domain/act-stream";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const BASE = "http://localhost:8790";
@@ -398,7 +398,9 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
   it("stops when the eval Worker does not answer", async () => {
     const run = harness([]);
     const options = run.options({ fetch: async () => Promise.reject(new TypeError("fetch failed")) });
-    await expect(runE1(options)).rejects.toThrow(/did not answer/);
+    await expect(runE1(options)).rejects.toThrow(/did not answer.*fetch failed, after 0 s and 0 working lines/);
+    const broken = run.options({ fetch: async () => new Response(ACT_WORKING_LINE, { headers: { "Content-Type": ACT_STREAM_TYPE } }) });
+    await expect(runE1(broken)).rejects.toThrow(/after 0 s and 1 working lines/);
   });
 
   it("stops when the eval Worker gives another prompt hash than eval/prompt.ts", async () => {

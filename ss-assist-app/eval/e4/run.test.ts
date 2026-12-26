@@ -12,7 +12,7 @@ import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
-import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
+import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
 import { e4BuildWorkerHash, e4InputHash, e4SuggestPromptHash, PRODUCT_EFFORTS } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
@@ -269,15 +269,21 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
     });
 
-    // The eval Worker itself gives nothing, not even its working line. hangs has the numbers of the section calls that hang.
-    const deadRun = async (hangs: readonly number[], ...policy: FakeAiStep[]) => {
+    // With a first line, the headers and that line come, and then nothing.
+    const hanging = (firstLine: string | null) =>
+      firstLine === null
+        ? new Promise<Response>(() => undefined)
+        : Promise.resolve(new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(firstLine)) }), { headers: { "Content-Type": ACT_STREAM_TYPE } }));
+
+    // The connection to the eval Worker is dead. hangs has the numbers of the section calls that hang.
+    const deadRun = async (hangs: readonly number[], firstLine: string | null, ...policy: FakeAiStep[]) => {
       const pause = setTimeout;
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
       try {
         const test = harness(steps(...policy));
         const { fetch } = test.io;
         let calls = 0;
-        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? new Promise<Response>(() => undefined) : fetch(url, init));
+        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? hanging(firstLine) : fetch(url, init));
         let isRunning = true;
         const done = test.run().finally(() => (isRunning = false));
         while (isRunning) {
@@ -291,8 +297,8 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       }
     };
 
-    it("makes a call one more time when the eval Worker gives nothing, and records it apart from a silent model", async () => {
-      const { lines, summary, progress } = await deadRun([1], step(POLICY_REPLY));
+    it.each([["nothing", null], ["its first line and then nothing", ACT_WORKING_LINE]])("makes a call one more time when the eval Worker gives %s, and records it apart from a silent model", async (_name, firstLine) => {
+      const { lines, summary, progress } = await deadRun([1], firstLine, step(POLICY_REPLY));
       const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
       expect(line).toMatchObject({ attempts: 2, noAnswerTries: [expect.any(Number)], attemptDurationsMs: [expect.any(Number), expect.any(Number)] });
       expect(line.noAnswerTries![0]).toBeGreaterThanOrEqual(ACT_SILENCE_LIMIT_MS);
@@ -304,7 +310,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     });
 
     it("fails the section after the second try with no answer, and the run goes on", async () => {
-      const { calls, lines, summary } = await deadRun([1, 2]);
+      const { calls, lines, summary } = await deadRun([1, 2], ACT_WORKING_LINE);
       expect(calls()).toBe(2);
       const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
       expect(line).toMatchObject({ error: "unavailable", attempts: 2, noAnswerTries: [expect.any(Number), expect.any(Number)] });
@@ -314,7 +320,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     });
 
     it("makes one second try in total, also when the two causes come together", async () => {
-      const { calls, lines } = await deadRun([1], quiet());
+      const { calls, lines } = await deadRun([1], null, quiet());
       expect(calls()).toBe(2);
       expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, noAnswerTries: [expect.any(Number)] });
     });

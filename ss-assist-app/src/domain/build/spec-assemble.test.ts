@@ -381,7 +381,17 @@ describe("a section that failed", () => {
 
   it("gives the place of a change that does not apply as the model wrote it", () => {
     const build = draftBuild(record(draftOf(planOf(["Pens", { 1: [] }])), { 1: good({ operations: [addPage("PagePens", "Pens"), addQuestion("PagePens", "Size"), addQuestion("PageNone", "Lost")] }) }));
-    expect(stateOf(build, 1)).toMatchObject({ state: "failed", failure: { kind: "not-applied", operations: [{ index: 2 }] } });
+    expect(stateOf(build, 1)).toMatchObject({ state: "built", skipped: [{ what: "question", text: "Text of Lost" }] });
+    const lostAll = draftBuild(record(draftOf(planOf(["Pens", { 1: [] }])), { 1: good({ operations: [addPage("PagePens", "Pens"), addQuestion("PageNone", "Lost")] }) }));
+    expect(stateOf(lostAll, 1)).toMatchObject({ state: "failed", failure: { kind: "not-applied", operations: [{ index: 1 }] } });
+  });
+
+  it.each([["at the same time", PLAN], ["one after the other", { ...PLAN, needs: undefined }]])("gives a reserved name a free one, and loses no question, when the sections run %s", (_, plan) => {
+    const outcome = good({ operations: [addPage("PageOwner", "Owner"), addQuestion("PageOwner", "CorrespondenceAddress"), addQuestion("PageOwner", "PostYN", yes)], conditions: [when("PostYN", ["Yes"], "CorrespondenceAddress")] });
+    const build = draftBuild(record(draftOf(plan as SpecPlan), { 1: outcome }));
+    expect(pagesOf(build).PageOwner).toEqual(["CorrespondenceAddress2", "PostYN"]);
+    expect(stateOf(build, 1)).toMatchObject({ state: "built", joined: [{ kind: "renamed", from: "CorrespondenceAddress", to: "CorrespondenceAddress2", why: "reserved" }] });
+    expect(conditionRecords(build)).toMatchObject([{ target: "CorrespondenceAddress2", state: "built" }]);
   });
 
   it("can run again after the correction started, from the corrected build", () => {
