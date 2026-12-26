@@ -25,7 +25,7 @@ describe("freeName", () => {
 describe("withFreeNames", () => {
   it("gives the same reply when SchemeServe accepts each name", () => {
     const reply = replyOf([addPage("PageKennel", "Kennel"), addQuestion("PageKennel", "DogName")]);
-    expect(freed(reply, "OwnerName")).toEqual({ reply, renamed: [], unclear: [] });
+    expect(freed(reply, "OwnerName")).toEqual({ reply, renamed: [], unclear: [], places: [0, 1] });
   });
 
   it("changes a reserved name, and the conditions and the reasons follow it", () => {

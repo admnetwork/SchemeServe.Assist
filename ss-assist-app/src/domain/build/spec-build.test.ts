@@ -594,7 +594,8 @@ describe("recordSection: a part that does not apply", () => {
     const build = record(start([A], set), A, { ...reply(addPage(), addQuestion("Tenure"), table), conditions } as SectionReply);
     const state = stateOf(build, A);
     expect(state.state === "built" && state.skipped?.map(({ what }) => what)).toEqual([columns.length === 0 ? "table" : "column", "condition"]);
-    expect(build.set.questionPages.flatMap(({ questionTriggers }) => questionTriggers)).toEqual([]);
+    const triggersOf = (one: typeof set) => one.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
+    expect(triggersOf(build.set)).toEqual(triggersOf(set));
   });
 
   it("has no skipped part when all parts apply", () => {

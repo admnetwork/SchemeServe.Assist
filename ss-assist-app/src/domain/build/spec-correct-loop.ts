@@ -1,4 +1,4 @@
-import type { SpecBuild } from "./spec-build";
+import type { JoinRecord, SpecBuild } from "./spec-build";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import type { Question, TableColumn } from "../question-set/types";
 import { compareBuild, emptyListsOf, type Fault } from "./spec-compare";
@@ -62,6 +62,8 @@ export type CorrectionState = {
   given: GivenOptions[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];
   corrected: { sectionId: string; id: string; text: string }[];
+  // The new questions whose system name code changed.
+  renamed: (JoinRecord & { sectionId: string })[];
   // The replies that code did not use, or not all of it. call is the place of the call in calls.
   problems: { call: number; sectionId: string; round: number; notKept: NotKept | null; refused: Refused[] }[];
   calls: CorrectionCall[];
@@ -196,9 +198,9 @@ export function startCorrections(from: SpecBuild, read: Checklist, old?: Correct
   const known = withOldSame(read, old?.checklist);
   const { build, changes, kept, moves, notMoved } = followSpecification(from, known);
   const checklist = withMovedNames(known, moves);
-  const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], problems: [], calls: [] };
-  const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, problems, calls } = withNewNames(old ?? none, moves);
-  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, given, changes: oldChanges, corrected, problems, calls }, 1);
+  const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], renamed: [], problems: [], calls: [] };
+  const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, renamed, problems, calls } = withNewNames(old ?? none, moves);
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, given, changes: oldChanges, corrected, renamed, problems, calls }, 1);
 }
 
 // The place of the next call in its round, for the progress text.
@@ -253,6 +255,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
       moves: [...state.moves, ...placed.moves],
       notMoved: placed.notMoved,
       corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
+      renamed: [...state.renamed, ...result.renamed.map((one) => ({ ...one, sectionId }))],
       problems: result.notKept === null && allRefused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: allRefused }],
       calls: callWith(result.notKept !== null ? "not-kept" : isCorrected ? "corrected" : "no-change"),
     },
