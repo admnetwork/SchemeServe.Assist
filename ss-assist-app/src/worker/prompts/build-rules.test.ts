@@ -33,6 +33,12 @@ describe("the fixed part", () => {
     ["says that the title of a section does not decide if there is a rule", /Read each unit, whatever its title says/],
     ["says what is-not means for the rows of a table", /"is-not" on a column is true when one row has another answer/],
     ["asks for the condition of the question that controls a hidden one", /the condition that shows it to the same entry/],
+    ["says that a question can have more than one item above it", /Each item must allow it[^]*only the lists in one "anyOf" are alternatives/],
+    ["asks for the condition of a question that controls the controlling question", /can itself be hidden/],
+    ["asks for the opposite condition for hide", /"hide"[^.]*opposite condition/],
+    ["does not ask for a condition that code refuses", /leave out the condition that shows the question, and name it in "untested"/],
+    ["says what to do with a condition that a result cannot have", /"cannot-write"[^.]*\. [^.]*"untested"/],
+    ["asks for the rules that are in neither list of a unit that comes back", /in neither list/],
     ["asks for one condition for two answers of an is-not", /one condition with both answers/],
     ["asks for untested when no question gives a fact", /"untested"/],
   ])("%s", (_name, words) => {

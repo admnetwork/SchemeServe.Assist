@@ -22,8 +22,21 @@ it("gives each hidden question, column, and page with the conditions in the word
   ]);
 });
 
-it("keeps a pattern that is not one answer as it is", () => {
+it("says that a result cannot have a pattern, an empty answer, or another test", () => {
   const set = kennelRuleSet();
-  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [show("Notes", rule("Region", "REGEX", "String", "^(North|South)$"))] } : page));
-  expect(shownWhen({ ...set, questionPages: pages })[0]!.anyOf).toEqual([[{ question: "Region", test: "regex", answer: "^(North|South)$" }]]);
+  const rules = [rule("Region", "REGEX", "String", "^(North|South)$"), rule("Region", "NOT_EQUAL", "String", ""), rule("Notes", "CONTAINS", "String", "loud")];
+  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [show("Fee", ...rules)] } : page));
+  expect(shownWhen({ ...set, questionPages: pages })[0]!.anyOf).toEqual([
+    [
+      { question: "Region", test: "cannot-write", answer: 'REGEX "^(North|South)$"' },
+      { question: "Region", test: "cannot-write", answer: 'NOT_EQUAL ""' },
+      { question: "Notes", test: "cannot-write", answer: 'CONTAINS "loud"' },
+    ],
+  ]);
+});
+
+it("leaves out a trigger with no target, because it shows no question", () => {
+  const set = kennelRuleSet();
+  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [show(" ", rule("Region", "EQUAL", "String", "North"))] } : page));
+  expect(shownWhen({ ...set, questionPages: pages })).toEqual(shownWhen(set));
 });

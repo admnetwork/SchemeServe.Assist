@@ -12,10 +12,10 @@ describe("parseRulesReply", () => {
     expect(parseRulesReply(structuredClone(reply))).toEqual({ ok: true, reply });
   });
 
-  it("does not lose the other units when one unit has a wrong form", () => {
+  it("keeps each result that it can read, and marks the others", () => {
     const { quote: _quote, ...noQuote } = given("a");
-    const parsed = parseRulesReply({ units: [{ unitId: ID, results: [noQuote] }, { unitId: "unit-0000000b", results: [] }, { results: [] }, { unitId: "unit-0000000c", results: [{ ...given("a"), insurerId: 5 }] }] });
-    const reply = { units: [{ unitId: ID, results: null }, { unitId: "unit-0000000b", results: [] }, { unitId: "", results: null }, { unitId: "unit-0000000c", results: null }] };
+    const parsed = parseRulesReply({ units: [{ unitId: ID, results: [noQuote, given("b")] }, { unitId: "unit-0000000b", results: [] }, { results: [] }, { unitId: "unit-0000000c", results: [{ ...given("a"), insurerId: 5 }] }] });
+    const reply = { units: [{ unitId: ID, results: [null, given("b")] }, { unitId: "unit-0000000b", results: [] }, { unitId: "", results: null }, { unitId: "unit-0000000c", results: [null] }] };
     expect(parsed).toEqual({ ok: true, reply });
     expect(parseRulesReply(structuredClone(reply))).toEqual({ ok: true, reply });
   });

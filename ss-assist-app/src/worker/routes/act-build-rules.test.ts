@@ -73,9 +73,9 @@ describe("POST /apps/assist/api/act, task build-rules", () => {
     expect(Object.keys(ai.calls[0]!.inputs).join()).not.toMatch(/max|effort/);
   });
 
-  it("gives the other units when one unit has a wrong form", async () => {
+  it("keeps the other results when one has a wrong form", async () => {
     const { result } = await run(makeEnv([step({ units: [...REPLY.units, { unitId: "unit-0000000b", results: [{}] }] })]).env);
-    expect(result).toMatchObject({ reply: { units: [...REPLY.units, { unitId: "unit-0000000b", results: null }] }, issues: [] });
+    expect(result).toMatchObject({ reply: { units: [...REPLY.units, { unitId: "unit-0000000b", results: [null] }] }, issues: [] });
   });
 
   it("gives an issue and no reply for a reply of another shape", async () => {
