@@ -10,7 +10,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 * [Rewrite Brief](rewrite-brief.md) - Decisions, the load-act-apply contract, what carries over from ss-intent-assistant, what is dropped, the proposed slice order, and the open decisions for the SchemeServe Assist rewrite.
 * [Acturis Conventions](acturis-conventions.md) - The named conventions of the Acturis build, each with its source and the strength of its evidence. They are defaults that the person can change. It also lists the questions that Nic answered.
-* [Rule Engine](rule-engine.md) - How the SchemeServe rule engine runs a rule on a case, with the class of the package for each fact, and what the rule test does.
+* [Rule Engine](rule-engine.md) - How the SchemeServe rule engine runs a rule on a case. Each fact names its class in the package. The page also says what the rule test does.
 * [SchemeServe Rules](schemeserve-rules.md) - The rules that a specification build uses, their sources in the files of Jess, and the differences from Core.
 * [Model Results](model-results.md) - The measured results of each evaluation set run and of the chat and speech probes. Each record has the model, the method, the measures, the duration, and the choice for each task. No case or client data.
 * [Model Quality](model-quality.md) - How Assist proves the quality of a model task. An expert approves an answer key, code scores each run against it, and corrections become new cases.

@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "Rule Engine"
-description: How the SchemeServe rule engine runs a rule on a case, with the class of the package for each fact, and what the rule test does.
+description: How the SchemeServe rule engine runs a rule on a case. Each fact names its class in the package. The page also says what the rule test does.
 tags: [reference, rules, rule-test, slice-18]
 timestamp: 2026-12-26T00:00:00Z
 ---
