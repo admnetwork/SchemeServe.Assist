@@ -79,6 +79,7 @@ describe("specUnits", () => {
   it("keeps a bold line, and a title with nothing under it, because each one can be a rule", () => {
     expect(textsOf("1. Rules\n**Refer all cats**\nThey bite.\n")).toEqual(["**Refer all cats**", "They bite."]);
     expect(textsOf("1. Refer a cat\n2. Refer a dog\n")).toEqual(["1. Refer a cat", "2. Refer a dog"]);
+    expect(textsOf("# submission.docx\n\n## 1. Refer a cat\n## 2. Dogs\nRefer a dog.\n")).toEqual(["## 1. Refer a cat", "Refer a dog."]);
   });
 
   it("gives nothing for no section", () => {

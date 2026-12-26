@@ -57,16 +57,43 @@ const sliceOf = (text: string, { start, end }: Place) => text.slice(start, end);
 const endsWithColon = (text: string, { start, end }: Place) => COLON.test(text.slice(Math.max(end - 3, start), end));
 const isRuleLine = (text: string, block: Block | undefined) => block?.kind === "row" && RULE_LINE.test(sliceOf(text, block));
 
+const isLedTable = (text: string, top: Place) => text[top.start] === "|";
+
+// The cells of a row. The end of a cell is after its "|". isLed is true for a table whose rows start with "|".
+function cellsIn(text: string, { start, end }: Place, isLed: boolean): (Place & { isFilled: boolean })[] {
+  const signs = [...text.slice(start, end).matchAll(/(?<!\\)\|/g)].map(({ index: at }) => start + at + 1);
+  const starts = isLed ? signs : [start, ...signs];
+  const cells = starts.map((from, place) => ({ start: from, end: starts[place + 1] ?? end, isFilled: /[\p{L}\p{N}]/u.test(text.slice(from, starts[place + 1] ?? end)) }));
+  return starts.at(-1) === end ? cells.slice(0, -1) : cells;
+}
+
+// The blocks of a section for the units of slice 18. A title is the title of the section or a line with "#". A bold line is a
+// text here. A header and a line are the first two rows of a table with a line such as "| --- |". cells is empty for a block that is
+// not a row, and header is empty for a row of a table with no such line.
+export type SpecBlock = Place & { kind: "title" | "header" | "line" | "row" | "item" | "text"; cells: string[]; header: string[] };
+
+export function specBlocks(text: string, title: string): SpecBlock[] {
+  const blocks = blocksOf(text, [title]);
+  let top = 0;
+  return blocks.map((block, index) => {
+    const { start, end, kind } = block;
+    const line = sliceOf(text, block);
+    const plain = { start, end, cells: [], header: [] };
+    if (kind === "heading") return { ...plain, kind: HASHES.test(line) || headingText(line) === title ? "title" : "text" };
+    if (kind !== "row") return { ...plain, kind };
+    if (blocks[index - 1]?.kind !== "row") top = index;
+    const wordsOf = (row: Block) => cellsIn(text, row, isLedTable(text, blocks[top]!)).map((cell) => sliceOf(text, cell).replace(/(?<!\\)\|$/, "").replace(/\s+/g, " ").trim());
+    if (isRuleLine(text, block)) return { ...plain, kind: "line" };
+    const hasHeader = isRuleLine(text, blocks[top + 1]);
+    return { start, end, kind: hasHeader && index === top ? "header" : "row", cells: wordsOf(block), header: hasHeader && index > top ? wordsOf(blocks[top]!) : [] };
+  });
+}
+
 // The rows above a row that say what its empty first cells mean: the nearest filled cell, and a row with only a first cell,
 // which is a title of the rows under it.
 function groupRows(text: string, blocks: readonly Block[], index: number, top: number): Place[] {
-  const isLed = text[blocks[top]!.start] === "|";
-  const cellsOf = ({ start, end }: Block) => {
-    const signs = [...text.slice(start, end).matchAll(/(?<!\\)\|/g)].map(({ index: at }) => start + at + 1);
-    const starts = isLed ? signs : [start, ...signs];
-    const cells = starts.map((from, place) => ({ end: starts[place + 1] ?? end, isFilled: /[\p{L}\p{N}]/u.test(text.slice(from, starts[place + 1] ?? end)) }));
-    return starts.at(-1) === end ? cells.slice(0, -1) : cells;
-  };
+  const isLed = isLedTable(text, blocks[top]!);
+  const cellsOf = (row: Block) => cellsIn(text, row, isLed);
   const firstOf = (cells: ReturnType<typeof cellsOf>) => cells.findIndex(({ isFilled }) => isFilled);
   const isTitle = (cells: ReturnType<typeof cellsOf>) => cells.length > 1 && firstOf(cells) === 0 && cells.filter(({ isFilled }) => isFilled).length === 1;
   const own = cellsOf(blocks[index]!);
