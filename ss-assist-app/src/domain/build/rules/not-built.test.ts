@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { divideText } from "../spec-divide";
 import { specSections } from "../spec-sections";
 import { notBuilt } from "./not-built";
 
@@ -110,5 +111,24 @@ describe("the sections that probably need no build", () => {
     ["no text", "## 1. Purpose\n## 2. Dogs\nAsk the name.\n"],
   ])("leaves out a section with %s, because the person may want it on a page", (_name, text) => {
     expect(noBuild(text)).toEqual([]);
+  });
+});
+
+describe("a title that Assist or the model made", () => {
+  const LEAD = "This is about the kennel.\n\n";
+  const made = (title: string, text: string) => {
+    const quote = text.split(" ").slice(0, 4).join(" ");
+    const { sections } = divideText(LEAD + text, [{ quote: "This is about", title: "Kennel" }, { quote, title }]);
+    expect(sections).toHaveLength(2);
+    return notBuilt(sections);
+  };
+
+  it("names a part only when the text has the words of the rule too", () => {
+    expect(made("Referral rules", "Refer each kennel with more than 20 dogs.\n").parts).toMatchObject([{ kinds: ["referral"], sectionIds: ["section-2"] }]);
+    expect(made("Referral rules", "The kennel has a fence and a gate.\n").parts).toEqual([]);
+  });
+
+  it.each(["Refer each big kennel. We ask how many dogs it has.\n", "Refer each big kennel. How many dogs does it have?\n", "Refer each big kennel. The broker must tell us the number of dogs.\n", "Refer each big kennel. We need the number of dogs.\n"])("leaves a section that also asks a question in the normal list: %s", (text) => {
+    expect(made("Referral rules", text)).toEqual({ parts: [], noBuild: [] });
   });
 });

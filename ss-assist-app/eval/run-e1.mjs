@@ -28,10 +28,12 @@
 //                        parse. Default inputs/questionset-175267-dev-api.json.
 //   --lookups <file>     E3 only. A JSON list of saved GET /datalookups/{id} replies. Default inputs/e3-lookups.json.
 //                        With no file, the run names each lookup not read and gives Clef no call on its items.
-//   --effort <value>     E3 only. The reasoning effort of GLM 5.3 on each extract call and each unit: max, high, or
-//                        low. Clef calls never get it. With no --effort, the calls send none and the model default max
-//                        applies. The effort is part of the input hash, so a run at another effort needs a new --out.
-//                        Each line records the effort, or null when the call sent none.
+//   --effort <value>     E1, E3, E5, and E6. The reasoning effort of GLM 5.3: max, high, or low. Clef calls never get it, so E6
+//                        needs --methods with no clef. It does not go with --path. With no --effort, the calls send none and the
+//                        model default max applies. A run at another effort needs a new --out. Each line records the effort, or
+//                        null when the call sent none.
+//   --spec <name>        E4 only. The specification: tables (default), plain, or plain-pdf. The two plain ones have files and a
+//                        default folder of their own (eval/e4/README.md, "The specification in plain language").
 //   --unit-questions <n>  E3 only. The most questions of a mapping unit, or none for no limit. The default is the size of the
 //                        product. The runs to 2026-12-24 have 40. Another size needs a new --out.
 //   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
@@ -106,7 +108,7 @@ async function main() {
       if (args.score !== undefined) args.score = args.score.map((folder) => resolve(process.cwd(), folder));
       args.lookups = resolve(process.cwd(), args.lookups ?? join(repoRoot, "inputs", runner.E3_DEFAULT_LOOKUPS));
     }
-    const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", today()) : resolve(process.cwd(), args.outDir);
+    const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", args.spec === undefined || args.spec === "tables" ? today() : `${today()}-e4-${args.spec}`) : resolve(process.cwd(), args.outDir);
     mkdirSync(outDir, { recursive: true });
     await runner.runCommand(args, outDir, {
       fetch: (url, init) => fetch(url, init),

@@ -1,0 +1,117 @@
+import type { Checklist, ChecklistItem, ChecklistSection } from "./spec-checklist";
+import { needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
+import { withItemNeeds } from "./spec-item-needs";
+import type { PlanSection, SpecPlan } from "./spec-plan";
+import type { SpecSection } from "./spec-sections";
+
+// The calls that list the questions in a text with no heading, before the plan call (slice 11 Task 35). A title does not say what a section
+// asks, so a plan from the titles alone can lose questions. The plan call gets the questions, and code then checks that each section with
+// questions is on a page. After the plan, the build makes the calls that are left. The browser and E4 use the same functions.
+
+const CONTROLS = /[\u0000-\u001f\u007f]/g;
+
+// The model says that a section asks nothing only with asks: false. A question mark in the text shows that it can be wrong.
+const canAsk = ({ asks, text }: SpecSection) => asks !== false || text.includes("?");
+
+// The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
+export function earlySections(checklist: Checklist, sections: readonly SpecSection[]): string[] {
+  const asked = new Set(sections.filter((section) => section.isMadeTitle === true && canAsk(section)).map(({ id }) => id));
+  return checklist.sections.filter((one) => asked.has(one.sectionId) && needsRead(one)).map(({ sectionId }) => sectionId);
+}
+
+// The limit of a text in the plan call. The text of a question comes from a model, so it can be long.
+export const MAX_ASKED_CHARS = 300;
+const inLimit = (text: string) => {
+  const line = text.replace(CONTROLS, " ").replace(/\s+/g, " ").trim();
+  return line.length > MAX_ASKED_CHARS ? `${line.slice(0, MAX_ASKED_CHARS - 1)}\u2026` : line;
+};
+
+const readOf = (checklist: Checklist, sections: readonly SpecSection[], reads: TextReads) => new Map(withTextReads(checklist, sections, sections.map(({ id }) => id), reads).sections.map((one) => [one.sectionId, one]));
+// The questions of a section are known when a call read them, or when code read them in a table. They are not known when code refused each
+// question of the call, because the section then asks for something.
+const isKnown = ({ items, model }: ChecklistSection) => items.length > 0 || (model?.state === "read" && model.refused.every(({ why }) => why === "not-asked"));
+const conditionOf = ({ condition, doubt }: ChecklistItem) => condition ?? (doubt?.canHide === true ? doubt.text : null);
+
+// The sections for the plan call of a specification with no heading: each with the questions that the calls found, or with asks when no
+// call gave them. onlyWhen has the words that say when a question applies, so that the plan can give the needs.
+export function planQuestions(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): PlanSection[] {
+  const read = readOf(checklist, sections, reads);
+  return sections.map(({ id, title, asks }): PlanSection => {
+    const own = read.get(id);
+    if (own === undefined || !isKnown(own)) return { id, title, ...(asks === undefined ? {} : { asks }) };
+    return {
+      id,
+      title,
+      questions: own.items.map((item) => {
+        const words = conditionOf(item);
+        return { text: inLimit(item.text), ...(words === null ? {} : { onlyWhen: inLimit(words) }) };
+      }),
+    };
+  });
+}
+
+// A section that the plan leaves out, but that code put on a page because it has questions. reason is the reason of the plan.
+export type PlacedSection = { sectionId: string; page: string; reason: string };
+
+// Puts each section with questions on a page: the one of the nearest section before it that the plan put on a page, or else of the nearest
+// one after it. A wrong plan would otherwise lose the questions.
+// The section gets the needs of the one before it, and that one too, because its questions are often about the same items. It gets none
+// when a section of the plan needs it, because two sections must not need each other.
+//
+// At the end, code adds the needs that a general sentence of the specification gives (withItemNeeds).
+export function placeAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
+  const all = withAsked(plan, checklist, sections, reads);
+  // The checklist has no title that a model made. It is good enough for a need, which only gives the order and what a call can see.
+  const titles = new Map(sections.map(({ id, title }) => [id, title]));
+  const read = [...readOf(checklist, sections, reads).values()].map((section) => ({ ...section, title: titles.get(section.sectionId) ?? section.title }));
+  return { ...all, plan: withItemNeeds(all.plan, { sections: read }) };
+}
+
+function withAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
+  const read = readOf(checklist, sections, reads);
+  const left = new Map(plan.notUsed.filter(({ sectionId }) => (read.get(sectionId)?.items.length ?? 0) > 0).map(({ sectionId, reason }) => [sectionId, reason]));
+  if (left.size === 0) return { plan, placed: [] };
+  const pages = plan.pages.map((page) => ({ ...page, sectionIds: [...page.sectionIds] }));
+  const pageOf = (id: string) => pages.find(({ sectionIds }) => sectionIds.includes(id));
+  const needs: Record<string, string[]> = { ...plan.needs };
+  const named = new Set(Object.values(needs).flat());
+  const placed: PlacedSection[] = [];
+  // planned is the last section that the plan put on a page. last can also be one that code put after it.
+  let planned: string | undefined;
+  let last: string | undefined;
+  sections.forEach(({ id }, index) => {
+    const reason = left.get(id);
+    if (reason === undefined) {
+      if (pageOf(id) !== undefined) planned = last = id;
+      return;
+    }
+    const beside = last ?? sections.slice(index).find((one) => pageOf(one.id) !== undefined)?.id;
+    const page = beside === undefined ? undefined : pageOf(beside);
+    if (beside === undefined || page === undefined) return;
+    page.sectionIds.splice(page.sectionIds.indexOf(beside) + (last === undefined ? 0 : 1), 0, id);
+    needs[id] = planned === undefined || named.has(id) ? [] : [planned, ...(needs[planned] ?? []).filter((need) => need !== planned && need !== id)];
+    if (last !== undefined) last = id;
+    placed.push({ sectionId: id, page: page.title, reason });
+  });
+  const isPlaced = new Set(placed.map(({ sectionId }) => sectionId));
+  return { plan: { pages, notUsed: plan.notUsed.filter(({ sectionId }) => !isPlaced.has(sectionId)), ...(plan.needs === undefined ? {} : { needs }) }, placed };
+}
+
+// A section on no page that asks the client for something. questions is null when no call gave its questions, or when code refused them.
+export type LeftOutAsks = { sectionId: string; questions: string[] | null };
+
+// The sections that the plan leaves out, but that ask for something. Without them, a wrong plan would lose questions with no word.
+export function leftOutAsks(checklist: Checklist, sections: readonly SpecSection[], { notUsed }: { notUsed: readonly { sectionId: string }[] }, reads: TextReads): LeftOutAsks[] {
+  const ids = new Set(notUsed.map(({ sectionId }) => sectionId));
+  const read = withTextReads(checklist, sections, [...ids], reads);
+  return sections.flatMap((section): LeftOutAsks[] => {
+    const { id, asks } = section;
+    const own = read.sections.find(({ sectionId }) => sectionId === id);
+    if (!ids.has(id) || own === undefined) return [];
+    // A section with no text of its own can hold no question.
+    if (own.model?.state !== "read") return asks === true || (canAsk(section) && (needsRead(own) || own.items.length > 0)) ? [{ sectionId: id, questions: null }] : [];
+    const questions = own.items.flatMap(({ from, text }) => (from === undefined ? [] : [text]));
+    if (questions.length > 0) return [{ sectionId: id, questions }];
+    return own.model.refused.some(({ why }) => why !== "not-asked") ? [{ sectionId: id, questions: null }] : [];
+  });
+}

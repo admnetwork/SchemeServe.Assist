@@ -14,6 +14,8 @@ import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import { recordCorrection, startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { specChecklist } from "../../domain/build/spec-checklist";
+import { withTextReads } from "../../domain/build/spec-checklist-text";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
@@ -109,7 +111,7 @@ function show(body: string, ...operations: object[]) {
 }
 
 function showState(corrections: CorrectionState, ...bodies: string[]) {
-  render(<SpecCorrection corrections={corrections} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} onAddOptions={() => null} />);
+  render(<SpecCorrection corrections={corrections} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
 }
 
 it("says what SchemeServe does with a tick box that Assist made required", () => {
@@ -214,7 +216,7 @@ function marina(note: string, more: object[] = []) {
   const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Hull sum insured | Money | Conditional | Required if hull cover required is yes"), rows(`C1 | Hull cover required? | Yes/No | Yes | ${note}`)];
   const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("HullSI", { text: "Hull sum insured", controlType: "Money" }), ...more] });
   const build = kennel({ operations: [boats] }, { operations: [q("HullYN", "Hull cover required?", "YesNo")], conditions: [when("HullYN", ["Yes"], "BoatsTbl_HullSI")] });
-  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
 }
 
 it("names each cover that Assist asks in each item, with the reason and no form name", () => {
@@ -243,17 +245,33 @@ it("names a cover that the specification gives to each item, and one with no cle
   ] as const) {
     const bodies = [rows("B1 | Boat name | Text | Yes | "), rows(`C1 | Legal cover required? | Yes/No | Yes | ${note}`)];
     const build = kennel({ operations: [addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] })] }, { operations: [q("LegalYN", "Legal cover required?", "YesNo")] });
-    render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
+    render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
     expect(items(title).join("\n")).toContain(text);
     cleanup();
   }
+});
+
+it("names a cover that only a general sentence gives to each item, with the questions that depend on it", () => {
+  const listed = { quote: "We ask if hull cover is required", text: "Hull cover required?", type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" } as const;
+  const show = (amount: string) => {
+    const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), "Cover is arranged boat by boat. We ask if hull cover is required.\n");
+    const list = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [{ ...listed, options: [], conditionAnswers: [] }] } });
+    const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] });
+    const build = kennel({ operations: [boats] }, { operations: [q("HullYN", "Hull cover required?", "YesNo"), q("HullSI", amount, "Money")], conditions: [when("HullYN", ["Yes"], "HullSI")] });
+    render(<SpecCorrection corrections={startCorrections(build, list)} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  };
+  show("Hull sum insured");
+  expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Hull sum insured" is now asked for each item of "Boats", because it depends on "Hull cover required?", which moved there.');
+  cleanup();
+  show("Limit of indemnity");
+  expect(items(CORRECTION_TEXT.notMoved).join("\n")).toContain('"Hull cover required?" is asked one time for the policy, with "Limit of indemnity". But the specification says in general that cover is for each item of "Boats". Assist did not move them, because no sum insured or value shows that this cover is for each item.');
 });
 
 it("gives the person a question that shows an amount for each item, and does not call it a cover", () => {
   const bodies = [rows("B1 | Boat name | Text | Yes | ", "B2 | Trailer value | Money | Yes | "), rows("P1 | Is the proposer VAT registered? | Yes/No | Yes | ")];
   const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" }), item("TrailerValue", { text: "Trailer value", controlType: "Money" })] });
   const build = kennel({ operations: [boats] }, { operations: [q("VatYN", "Is the proposer VAT registered?", "YesNo")], conditions: [when("VatYN", ["Yes"], "BoatsTbl_TrailerValue")] });
-  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} onAddOptions={() => null} />);
+  render(<SpecCorrection corrections={startCorrections(build, checklistOf(...bodies))} sections={sectionsOf(...bodies)} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
   const texts = items(CORRECTION_TEXT.notMoved).join("\n");
   expect(texts).toContain('"Is the proposer VAT registered?" is asked one time for the policy, but it shows "Trailer value" for each item of "Boats". Assist did not move it, because it is not clear that each item needs its own answer.');
   expect(texts + CORRECTION_TEXT.notMoved + CORRECTION_TEXT.notMovedLead).not.toMatch(/cover/i);

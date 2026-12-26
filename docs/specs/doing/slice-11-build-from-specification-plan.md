@@ -896,7 +896,20 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Acceptance criteria:**
 - [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
-- [ ] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result.
+- [x] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result. Nic agreed to these marks on 2026-12-26, for each of three real builds:
+  1. Nothing basic is missing. A missing basic question fails, also with a reason. The number of built questions is information only.
+  2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message. A person judges if each reason helps the underwriter.
+  3. No question and no condition is invented. An addition of Assist is a suggestion that the person must accept.
+  4. Each condition of the build is correct. When Assist is not sure, it asks.
+  5. A build takes at most 15 minutes.
+
+  Mark 1 was "at least 57 of the 63 questions, each one correct". Nic changed it on 2026-12-26. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well". The faults of the built questions are a list for a person to read.
+- [ ] Nic approves the list of basic questions finally. On 2026-12-26 he agreed to the [51 of the 63](../../../ss-assist-app/eval/e4/basic-questions.md), and this approval is **provisional**. Ask him again, with detail, at the first scored results.
+  - A question is basic when a case can be set up, priced, or accepted wrongly without it. The proposer type (Q2) is also basic.
+  - A built basic question counts as missing when its list lacks an answer that a rule or a rate needs, such as HMO.
+  - It also counts as missing when the build asks it one time for the policy, and the key puts it on each property.
+  - For each failure, the report gives the question and the words of the specification. It also gives what the build has or says, and the effect on a case.
+- [x] Nic decides the effort of the reading calls. On 2026-12-26 he chose `high` for `build-sections`, `build-checklist`, and `build-suggest`. Each other build call keeps the default. The runner of E4 can measure the plan, the section, and the correction calls at other efforts. The [record](../../model-results.md#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26) has the two runs.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
 - [ ] From a question or a reason, the underwriter can go to its words in the specification.
@@ -908,7 +921,35 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Dependencies:** Task 23, Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
-**Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
+**Estimated scope:** L, in four parts.
+
+- **Part A, the sections.** When code finds no heading in a long text, one model call gives the places where a new subject starts. Each place is an exact quote and a title. Code finds each quote in the text and cuts there, so each character stays in exactly one section. Code refuses a place with no exact quote. When the call fails or gives nothing of use, code cuts the text at paragraphs into sections of a safe size. A section from the call that is too long gets the same cut. A text with headings gets the same sections as before, and no new call. The code is `src/domain/build/spec-divide.ts`, and the act task is `build-sections`.
+  - A cut never goes inside a table or a list item. So a long table stays in one section.
+  - A long text goes in parts of about 10,000 characters that overlap. The calls run at the same time. Code joins them: a place counts only in the part that owns it. Code cuts the part of a failed call.
+  - The call also says for each subject if it asks something. Code uses this only to choose the list calls of Part B.
+  - The call also gives the general sentences: they say how to ask the questions of more than one subject. Code takes the whole sentence. The calls that plan, list, build, and correct get it as data, and the suggestion calls do not. The view shows each one.
+  - The tests are offline. A real run of 2026-12-26 measured the first form of the prompt. Two real runs of the same day measured the parts and the general sentences. After them, the rule about the general sentences changed, and no real call measured it yet.
+- **Part B, the checklist.** For a text with no heading, the list calls run before the plan call. The plan call gets the questions of each section, so it can place the section and give its needs. When the plan leaves out a section with questions, code puts it on the page of the nearest section, and the view says so. For the text that code cannot read as a table, a model call gives the questions that the text asks for. Each item has a quote, and code refuses an item whose quote is not in the text. The items have the form of `ChecklistItem`, so the compare, the corrections, and the view use them. A checklist item of a model is less sure than one of a table, so a fault from it never deletes a question. The calls run beside the calls of the sections.
+  - A section gets a call only when a page of the plan uses it. Code must also have left text in it that can ask a question. Code left such text when it read no question in the section. It also did when the section has another table, or more text than an introduction. The six question sections of the E4 specification with tables get no call.
+  - An item of the model can give these faults: missing, missing options, required, no options, and a condition that is not there. It never gives the faults invented, extra options, type, or a different condition. Those become a part that is not checked.
+  - Code changes no required setting from an item of the model. The fault goes to the correction call with the whole sentences. The call corrects it, or it gives a reason and the setting stays. A sentence about all questions supports no setting.
+  - For a missing question of the model, the correction call also gets the questions of the set. It can name one that already asks for the fact. The fault then closes, and the view shows the two texts. A part of another question does not count. So a postcode gets its own question, also with an address question (Nic, 2026-12-24).
+  - This rule applies to each text that a model reads, also to a text section of a specification with headings. A cover that the model read moves to each property only when each check of a table cover passes. The text must also say that cover is for each item. A sentence that only permits covers on the policy is no proof. Code judges the whole sentence, and a word that it does not know, a condition, or a question also gives no proof. If a check fails, the question stays and the view shows a doubt.
+  - The text can permit a value to be calculated or entered. Assist cannot build a calculation, so the section call and the correction call ask for the value. When the build leaves it out for that reason, it goes to the correction one time. This is for a text with no heading only.
+  - A refused item, a failed call, and text with no question stay in the parts that are not checked. The person can start a failed call again.
+  - The code is `src/domain/build/spec-checklist-text.ts`, and the act task is `build-checklist`. The first real run of 2026-12-26 used it, and it found two questions that the build missed.
+  - After the first scored builds of 2026-12-26, these rules changed:
+    - A reserved name, or a name that is in use, gets a new name from code, and the view says it (`spec-free-names.ts`).
+    - A part that does not apply no longer loses its section. The view names each part that code left out.
+    - A failed section names each question that Assist read in its text.
+    - A general sentence can arrange questions for each item. Then each later section that can use it needs the section with the table of these items (`spec-item-needs.ts`).
+    - A cover moves to each item together with its sums insured. If code is not certain, the view shows one doubt.
+    - A missing condition always gives a fault, also when code is not certain of the table of its question.
+    - The view gives one line for each condition of the specification that the build does not have. The code is `leftOutConditions` in `spec-compare.ts`.
+- **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
+- **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
+
+Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
 
 #### Task 36: Stream every model call
 

@@ -7,7 +7,7 @@ import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { buildJobs } from "../../../test/build-hand-over";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
-import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, planReply, questionsReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
 import { actPhaseLine } from "../../domain/act-stream";
@@ -121,8 +121,8 @@ describe("the plan", () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await finished();
-    // The plan, the three sections, and the suggestions.
-    expect(api.calls).toHaveLength(5);
+    // The plan, the three sections, the questions of their three texts, and the suggestions.
+    expect(api.calls).toHaveLength(8);
   });
 
   it.each([
@@ -187,9 +187,9 @@ describe("the section calls", () => {
     const [section, suggest] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("writing"))];
     await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? section.response : sectionReply(REPLIES[body.section.title])), suggest: () => suggest.response }));
     const step = SPEC_BUILD_TEXT.building(1, 3, "1. Proposer");
-    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.waiting}`));
+    await waitFor(() => expect(status()).toMatch(new RegExp(`${step} .*${PHASE_TEXT.waiting}`)));
     section.send(actPhaseLine("thinking"));
-    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.thinking}`));
+    await waitFor(() => expect(status()).toMatch(new RegExp(`${step} .*${PHASE_TEXT.thinking}`)));
     section.end(await sectionReply(REPLIES["1. Proposer"]).json());
     await waitFor(() => expect(status()).toMatch(new RegExp(`^.${SUGGEST_TEXT.working} .* ${PHASE_TEXT.writing}`)));
   });
@@ -226,6 +226,39 @@ describe("the section calls", () => {
     await waitFor(() => expect(imported).toHaveLength(1));
     expect(imported[0]!.manifest.origin).toMatchObject({ file: "synth.txt", fileKind: "specification", schemeName: "synth" });
     expect((await checkBundle(imported[0]!.files)).problems).toEqual([]);
+  });
+
+  it("name the questions of a failed section, or say that there is no list of them", async () => {
+    const question = { quote: "Ask each property: its address", text: "Address of the property", type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+    const list = (body: ActBody) => questionsReply(JSON.stringify(body).includes("its address") ? [question] : []);
+    await toBuild(specAct({ section: failFor("2. Premises"), list }));
+    await finished();
+    expect(section("2. Premises").getByText("Address of the property")).toBeTruthy();
+    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.lostQuestions)).toBeTruthy();
+    expect(section("3. Heating").getByText(SPEC_BUILD_TEXT.lostUnknown)).toBeTruthy();
+  });
+
+  it("give a line for each condition of the specification that the build does not have", async () => {
+    const quote = "Ask the name of the proposer";
+    const question = { quote, text: "Name of the proposer", type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: quote, conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+    const reply = { operations: [addQuestion("Page1", "TradingName", { text: "Name of the proposer" })], notBuilt: null };
+    await toBuild(specAct({ list: (body) => questionsReply(JSON.stringify(body).includes(quote) ? [question] : []), section: (body) => sectionReply(body.section.title === "1. Proposer" ? reply : REPLIES[body.section.title]) }));
+    await finished();
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.leftOutConditions)).toBeTruthy();
+    expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.leftOutCondition("Name of the proposer", quote))).toBeTruthy();
+    expect(section("3. Heating").queryByText(SPEC_BUILD_TEXT.leftOutConditions)).toBeNull();
+  });
+
+  it("say which parts of a section Assist did not use, and which system name it changed", async () => {
+    const own = REPLIES["1. Proposer"]!.operations;
+    const reply = { operations: [...own, addQuestion("Page1", "CorrespondenceAddress", { text: "Postal address" }), addQuestion("PageNone", "Lost", { text: "Fax line" })], notBuilt: null };
+    await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "1. Proposer" ? reply : REPLIES[body.section.title]) }));
+    await finished();
+    const row = section("1. Proposer");
+    expect(row.getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(row.getByText(SPEC_BUILD_TEXT.skipped)).toBeTruthy();
+    expect(row.getByText(/^The question "Fax line"\. /).textContent).toContain("PageNone");
+    expect(row.getByText('SchemeServe keeps the system name CorrespondenceAddress for its own use. So the question "Postal address" has the system name CorrespondenceAddress2.')).toBeTruthy();
   });
 
   it("let the person mark a failed section as not built with a reason, and set it back", async () => {

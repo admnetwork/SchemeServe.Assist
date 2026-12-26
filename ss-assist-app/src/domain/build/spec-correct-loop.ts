@@ -1,8 +1,8 @@
 import type { SpecBuild } from "./spec-build";
-import type { Checklist } from "./spec-checklist";
+import type { Checklist, ChecklistItem } from "./spec-checklist";
 import type { Question, TableColumn } from "../question-set/types";
 import { compareBuild, emptyListsOf, type Fault } from "./spec-compare";
-import { applyCorrection, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
+import { applyCorrection, closeSame, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
 import type { GivenOptions } from "./spec-given-options";
@@ -79,12 +79,28 @@ export type OpenFault = { sectionId: string; id: string; text: string; reason: s
 
 function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<CorrectionState, "calls" | "problems">, answeredAt?: number): OpenCause {
   const last = calls.map((call) => call.sectionId).lastIndexOf(sectionId);
-  if (last === -1 || fault.kind === "required") return "not-tried";
+  if (last === -1 || (fault.kind === "required" && fault.by !== "model")) return "not-tried";
   if (last === answeredAt) return "not-again";
   const { outcome } = calls[last]!;
   if (outcome === "call-failed" || outcome === "unreadable" || outcome === "not-kept") return outcome;
   const refused = problems.find(({ call }) => call === last)?.refused ?? [];
-  return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" : name === fault.name)) ? "refused" : "no-reason";
+  return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" || what === "same" : name === fault.name)) ? "refused" : "no-reason";
+}
+
+const mapItems = ({ sections }: Checklist, edit: (item: ChecklistItem) => ChecklistItem): Checklist => ({ sections: sections.map((section) => ({ ...section, items: section.items.map(edit) })) });
+
+// The checklist with the new name of each question that moved, in the answers of the correction calls (sameAs).
+function withMovedNames(checklist: Checklist, moves: readonly PlaceMove[]): Checklist {
+  if (moves.length === 0) return checklist;
+  const names = new Map(moves.map(({ from, name }) => [from, name]));
+  return mapItems(checklist, (item) => (item.sameAs === undefined ? item : { ...item, sameAs: names.get(item.sameAs) ?? item.sameAs }));
+}
+
+// A new checklist of the same specification with the answers that the old one has.
+function withOldSame(checklist: Checklist, old: Checklist | undefined): Checklist {
+  const keyOf = ({ sectionId, text, from }: ChecklistItem) => JSON.stringify([sectionId, text, from?.start, from?.end]);
+  const known = new Map(old?.sections.flatMap(({ items }) => items).flatMap((item) => (item.sameAs === undefined ? [] : [[keyOf(item), item.sameAs] as const])));
+  return known.size === 0 ? checklist : mapItems(checklist, (item) => (known.has(keyOf(item)) ? { ...item, sameAs: known.get(keyOf(item))! } : item));
 }
 
 // True for a fault that the model could correct only with a change of the options that the person gave: other options,
@@ -176,8 +192,10 @@ function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "
 
 // Start with round 1. old is the state of an earlier correction of this build, when a section ran again or the person asked
 // for another try. Its reasons, changes, calls, and the options of the person stay.
-export function startCorrections(from: SpecBuild, checklist: Checklist, old?: CorrectionState): CorrectionState {
-  const { build, changes, kept, moves, notMoved } = followSpecification(from, checklist);
+export function startCorrections(from: SpecBuild, read: Checklist, old?: CorrectionState): CorrectionState {
+  const known = withOldSame(read, old?.checklist);
+  const { build, changes, kept, moves, notMoved } = followSpecification(from, known);
+  const checklist = withMovedNames(known, moves);
   const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], problems: [], calls: [] };
   const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, problems, calls } = withNewNames(old ?? none, moves);
   return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, given, changes: oldChanges, corrected, problems, calls }, 1);
@@ -206,11 +224,12 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
   const callWith = (result: CorrectionCall["outcome"]) => [...state.calls, { round, sectionId, durationMs, outcome: result }];
   if ("failure" in outcome) return withNext({ ...state, done, calls: callWith(outcome.failure) }, round);
 
-  const faults = faultsToSend(state, sectionId);
+  const { checklist: closed, faults, refused } = closeSame(state.checklist, state.build, faultsToSend(state, sectionId), outcome.reply.same);
   const words = new Map(openFaults(state).map(({ id, text }) => [id, text]));
-  const result = applyCorrection({ build: state.build, checklist: state.checklist, sectionId, faults, reply: outcome.reply });
+  const result = applyCorrection({ build: state.build, checklist: closed, sectionId, faults, reply: outcome.reply });
   const isCorrected = result.corrected.length > 0;
-  const placed = followSpecification(result.build, state.checklist);
+  const placed = followSpecification(result.build, closed);
+  const allRefused = [...refused, ...result.refused];
   const seen = seenOf(placed.build);
   const records = withNewNames(
     {
@@ -226,6 +245,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
       ...state,
       ...records,
       build: placed.build,
+      checklist: withMovedNames(closed, placed.moves),
       done,
       progress: state.progress || isCorrected,
       required: mergeRequired(records.required, placed.changes),
@@ -233,7 +253,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
       moves: [...state.moves, ...placed.moves],
       notMoved: placed.notMoved,
       corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
-      problems: result.notKept === null && result.refused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: result.refused }],
+      problems: result.notKept === null && allRefused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: allRefused }],
       calls: callWith(result.notKept !== null ? "not-kept" : isCorrected ? "corrected" : "no-change"),
     },
     round,

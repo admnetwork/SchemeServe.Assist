@@ -30,7 +30,7 @@ describe.each([
   ["the plan", false],
   ["the build after the plan", true],
 ])("the sections on no page, in %s", (_name, closed) => {
-  const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} closed={closed} />);
+  const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} asks={[]} closed={closed} />);
   const openList = () => void (closed && fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" })));
 
   it("come after the parts that Assist does not build yet, with their counts", () => {

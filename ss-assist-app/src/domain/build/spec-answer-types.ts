@@ -58,6 +58,13 @@ const BY_QUESTION: readonly { question: RegExp; from: readonly ControlType[]; ty
   { question: /%|\b(percentage|percent|proportion)\b/i, from: ["Number"], types: ["Percentage"] },
 ];
 
+// True when an address question has the fact only as one of its parts: the item asks for the postcode and not for the address. An underwriter
+// decided that the postcode then needs a question of its own, because a rule or a rate reads one answer (Nic, 2026-12-24).
+export function isPartOfAddress(item: { type: string | null; text: string }, controlType: string): boolean {
+  const words = `${item.type ?? ""} ${item.text}`;
+  return ADDRESSES.some((type) => type === controlType) && /\bpost ?code\b/i.test(words) && !/\baddress\b/i.test(words);
+}
+
 const plain = (words: string) => words.toLowerCase().replace(/[-_\s]+/g, " ").replace(/\s*\/\s*/g, "/").trim();
 
 export type AnswerType = {

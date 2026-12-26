@@ -3,7 +3,7 @@ import { addPage, addQuestion, addTable, item, type SectionReplyJson } from "../
 import { newSchemeSet } from "./new-scheme-set";
 import { parseSectionReply, recordSection, startBuild, type SpecBuild } from "./spec-build";
 import { specChecklist, type Checklist } from "./spec-checklist";
-import { compareBuild, type SectionComparison } from "./spec-compare";
+import { compareBuild, leftOutConditions, type SectionComparison } from "./spec-compare";
 import { specSections } from "./spec-sections";
 
 // The compare of a build with the checklist of its specification (slice 11 Task 33). All values are synthetic.
@@ -216,5 +216,39 @@ describe("a section with no result", () => {
   it("gives no fault for a section that did not run, or that the plan does not use", () => {
     const body = rows("K1 | Kennel name | Text | Yes | ");
     expect(compareBuild(checklistOf(body, body), buildOf(1, null)).map(({ sectionId, state, faults }) => [sectionId, state, faults])).toEqual([["section-1", "no-result", []], ["section-2", "not-in-plan", []]]);
+  });
+});
+
+describe("a table that holds the questions of its section", () => {
+  const body = rows("K1 | Dog name | Text | Yes | ", "K2 | Vet fee cover | Yes/No | Yes | ", "K3 | Vet fee limit | Money | Conditional | Required where vet fee cover selected", "K4 | Bite details | Table | Conditional | Required if bites declared");
+  const columns = (last: object) => [item("Name", { text: "Dog name", required: true }), item("VetYN", { text: "Vet fee cover", controlType: "YesNo", required: true }), item("VetLimit", { text: "Vet fee limit", controlType: "Money" }), last];
+  const compared = (last: object) => compare(body, { operations: [addTable("PageKennel", "Dogs", [], { columns: columns(last), text: "Dogs" })] });
+  const conditionFaults = ({ faults }: SectionComparison) => faults.filter(({ kind }) => kind === "condition").map((fault) => "name" in fault && fault.name);
+
+  it("is their place, also when the table inside a row is a text box in other words", () => {
+    const found = compared(item("Bites", { text: "Bite details: each bite of this dog in the last 5 years", controlType: "TextArea" }));
+    expect(found.matches.map(({ name }) => name)).toEqual(["Dogs_Name", "Dogs_VetYN", "Dogs_VetLimit"]);
+    expect(conditionFaults(found)).toEqual(["Dogs_VetLimit"]);
+  });
+
+  it("gives a fault for a missing condition, also when code is not certain that the table is their place", () => {
+    const found = compared(item("Other", { text: "Colour" }));
+    expect(found.matches).toEqual([]);
+    expect(conditionFaults(found)).toEqual(["Dogs_VetLimit"]);
+  });
+});
+
+describe("leftOutConditions", () => {
+  const body = rows("K1 | Kennel type | Dropdown | Yes | Indoor, outdoor", "K2 | Licence number | Text | Conditional | Required where kennel type is outdoor", "K3 | Number of runs | Number | Yes | Only available where the owner has staff");
+  const operations = [q("Type", "Kennel type", "DropDown", list("Indoor", "Outdoor")), q("Licence", "Licence number"), q("Runs", "Number of runs", "Number")];
+  const left = (reply: Reply) => leftOutConditions(checklistOf(body), buildOf(1, reply)).map(({ text, words }) => [text, words]);
+
+  it("names each question that the specification can hide and that always shows, with its words", () => {
+    expect(left({ operations })).toEqual([["Licence number", "Required where kennel type is outdoor"], ["Number of runs", "Only available where the owner has staff"]]);
+  });
+
+  it("does not name a question with a condition, one with a condition that Assist cannot build, or one that is missing", () => {
+    expect(left({ operations, conditions: [when("Type", ["Outdoor"], "Licence"), when("Type", ["Unknown"], "Runs")] })).toEqual([]);
+    expect(left({ operations: operations.slice(0, 1) })).toEqual([]);
   });
 });

@@ -3,7 +3,8 @@ import { MAX_FAILED_CALLS, MAX_ROUNDS, openFaults } from "../../domain/build/spe
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
-import type { BuiltItem, SectionFailure, SectionState } from "../../domain/build/spec-build";
+import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
+import type { LeftOutCondition } from "../../domain/build/spec-compare";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
@@ -26,7 +27,7 @@ import type { ModelProgress } from "../parts/model-progress";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -35,11 +36,15 @@ import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from 
 export const SPEC_BUILD_TEXT = {
   statusLabel: "State of the build",
   noPlan: "No plan yet. Load a reference scheme first if you want one, then make the page plan.",
+  dividing: "The model finds the sections of the specification.",
+  // Before the plan, for a specification with no heading.
+  listing: (done: number, of: number, atWork = "") => `Assist lists the questions in the text of each section, for the page plan: ${plural(done, "section", "sections")} of ${of} complete${atWork}.`,
   planning: "Assist makes the page plan.",
   noUsablePlan: "There is no usable plan.",
   planReady: "The plan is ready. Check it, then confirm it.",
   building: (n: number, of: number, title: string) => `Assist builds section ${n} of ${of}: "${title}".`,
   buildingAll: (done: number, of: number, atWork: string) => `Assist builds the sections: ${done} of ${of} complete${atWork}.`,
+  reading: (done: number, of: number, atWork = "") => `Assist also reads the questions in the text, to compare the build with them: ${plural(done, "section", "sections")} of ${of} complete${atWork}.`,
   keepOpen: "Keep this page open. If you close or reload it, or load another file or reference, the build stops and Assist loses its results.",
   inProgress: "The build is in progress.",
   tryingAgain: (count: number) => `The model gave no sign for ${count === 1 ? "one call, so Assist makes that call" : `${count} calls, so Assist makes these calls`} one more time.`,
@@ -64,6 +69,11 @@ export const SPEC_BUILD_TEXT = {
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
   open: "The model did not build this part of the section:",
+  lostQuestions: "The build does not have these questions of the section:",
+  lostUnknown: "The build does not have the questions of this section. Assist has no list of them, so read the section in the specification.",
+  leftOutConditions: "The build does not have these conditions of the specification. Each question always shows:",
+  leftOutCondition: (text: string, words: string) => `"${text}"${words === "" ? "" : `. The specification says: "${words}"`}`,
+  skipped: "Assist did not use these parts of the section. Compare them with the specification:",
   changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
   empty: "The model built no part of the section, and it gave no reason.",
@@ -124,13 +134,13 @@ function countsOf(spec: SpecBuildState): Counts {
 }
 
 // The loop strip of the panel for a specification.
-export function specStages(source: SpecSource, spec: SpecBuildState): Stage[] {
+export function specStages(spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
   const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const act = work?.step === "divide" ? "finding the sections" : work?.step === "list" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : work?.step === "read" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
-    { name: "Load", status: `${plural(source.read.sections.length, "section", "sections")} read`, done: true, current: false },
+    { name: "Load", status: `${plural(spec.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
   ];
@@ -151,8 +161,9 @@ type Props = {
 };
 
 export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
-  const { plan, planProblems, build, work, result, base } = spec;
-  const { sections } = source.read;
+  const { plan, planProblems, build, work, result, base, sections, division } = spec;
+  // The next plan first needs the call that finds the sections.
+  const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
   // The person can use the build while the last calls only suggest questions.
   const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
@@ -202,7 +213,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
   return (
     <div ref={top} className="build-steps">
       <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onSuggestions={() => goTo("[data-suggestions]")} />
-      <SpecReadView source={source} />
+      <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
           <p>{SPEC_BUILD_TEXT.baseFails}</p>
@@ -235,7 +246,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
               </ul>
             </div>
           )}
-          <p className="compare__note">{SPEC_PLAN_TEXT.makeNote}</p>
+          <p className="compare__note">{needsSections ? SPEC_PLAN_TEXT.makeNoteDivide : SPEC_PLAN_TEXT.makeNote}</p>
           <div className="export-row">
             <button type="button" className={plan === undefined ? "primary-button primary-button--small" : "small-button"} disabled={off} onClick={then(spec.makePlan)}>
               {plan === undefined && planProblems.length === 0 ? SPEC_PLAN_TEXT.make : SPEC_PLAN_TEXT.again}
@@ -244,11 +255,11 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
           </div>
         </section>
       )}
-      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} off={off} onConfirm={then(spec.confirm)} />}
+      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} readsLeft={spec.readsLeft} placed={spec.placed} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
-          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} onAddOptions={addOptions} />}
+          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
               suggest={spec.suggest}
@@ -296,7 +307,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
               startedAt={work.startedAt}
               progress={progress}
               phaseBelow
-              stop={work.step === "plan" ? "only" : "keeps"}
+              stop={work.step === "plan" || work.step === "divide" || work.step === "list" ? "only" : "keeps"}
               text={(atWork) => `${workText(spec, work, sections, atWork, reasons)}${spec.tryingAgain ? ` ${SPEC_BUILD_TEXT.tryingAgain(spec.tryingAgain)}` : ""}`}
             />
           ) : (
@@ -333,6 +344,8 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
 
 function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0): string {
   const { suggest } = spec;
+  if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
+  if (work.step === "list") return SPEC_BUILD_TEXT.listing(work.reading.done, work.reading.of, atWork);
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
@@ -340,11 +353,14 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
   }
   if (work.step === "sections") {
     const { done, of } = completeOf(spec);
-    return SPEC_BUILD_TEXT.buildingAll(done, of, atWork);
+    return SPEC_BUILD_TEXT.buildingAll(done, of, atWork) + readingText(work.reading);
   }
+  if (work.step === "read") return `${SPEC_BUILD_TEXT.inProgress}${readingText(work.reading, atWork)}`;
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
-  return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
+  return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title) + readingText(work.reading);
 }
+
+const readingText = (reading: Reading | undefined, atWork?: string) => (reading === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(reading.done, reading.of, atWork)}`);
 
 const openSuggestions = ({ suggest }: SpecBuildState) => (suggest?.suggestions.length ?? 0) - acceptedOf(suggest).length;
 
@@ -382,6 +398,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const given = new Set(spec.corrections?.given.map(({ name }) => name));
   const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
+  const leftOutLines = spec.leftOutConditions;
   const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -404,6 +421,8 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         key={state.sectionId}
                         section={section}
                         state={state}
+                        asked={spec.asked?.sections.find(({ sectionId }) => sectionId === state.sectionId)?.items.map(({ text }) => text) ?? []}
+                        leftOut={leftOutLines.filter(({ sectionId }) => sectionId === state.sectionId)}
                         set={build.set}
                         withOptions={given}
                         changedLater={changed.has(state.sectionId)}
@@ -425,18 +444,18 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} placed={spec.placed} closed />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
 // withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
 // "Run again". cannotRun turns "Run again" off, and notes then says why.
-function SectionRow({ section, state, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, asked, leftOut, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -464,6 +483,8 @@ function SectionRow({ section, state, set, withOptions, changedLater, openCondit
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
       </div>
       {!running && state.state === "failed" && <FailureText failure={state.failure} />}
+      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked} />}
+      {state.state === "built" && state.skipped !== undefined && <NoteList lead={SPEC_BUILD_TEXT.skipped} texts={state.skipped.map(skippedText)} />}
       {!running && state.state === "not-built" && <AssistSays text={state.reason} shortFor={title} />}
       {state.state === "built" && state.notBuilt !== null && (
         <>
@@ -484,6 +505,7 @@ function SectionRow({ section, state, set, withOptions, changedLater, openCondit
           {recordText(record)}
         </p>
       ))}
+      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ text, words }) => SPEC_BUILD_TEXT.leftOutCondition(text, words))} />}
       {items.length > 0 && (
         <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
           {() => (
@@ -535,6 +557,28 @@ function failureTexts(failure: SectionFailure): string[] {
     case "not-applied":
       return failure.operations.map(({ index, problems }) => `Change ${index + 1}: ${problems.map(problemText).join(" ")}`);
   }
+}
+
+const PART_WORDS: Readonly<Record<SkippedPart["what"], string>> = { page: "The page", question: "The question", table: "The table", column: "The question of a table", answer: "The answer", condition: "The condition" };
+
+function skippedText({ what, text, problems, checkIds }: SkippedPart): string {
+  const why = checkIds !== undefined ? failureTexts({ kind: "check-failed", checkIds }) : problems.length > 0 ? problems.map(problemText) : [what === "condition" ? "It names a question that the reply gives two times." : "It is for a question that Assist did not use."];
+  return `${PART_WORDS[what]} "${text}". ${[...new Set(why)].join(" ")}`;
+}
+
+function NoteList({ lead, texts }: { lead: string; texts: readonly string[] }) {
+  return (
+    <>
+      <p className="compare__note">{lead}</p>
+      {texts.length > 0 && (
+        <ul className="build-limits" aria-label={lead}>
+          {texts.map((text, index) => (
+            <li key={index}>{text}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 function FailureText({ failure }: { failure: SectionFailure }) {

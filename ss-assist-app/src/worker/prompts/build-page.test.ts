@@ -170,7 +170,9 @@ describe("buildPageFixedPart", () => {
     const line = fixed.split("\n").find((item) => item.includes('"conditions" says'))!;
     for (const field of ['"show"', '"question"', '"test"', '"answers"', '"is"', '"more-than"', '"at-least"']) expect(line).toContain(field);
     expect(line).toMatch(/Add the question as an operation too/);
-    expect(line).toMatch(/A question outside a TableControl cannot depend on a column of it/);
+    expect(line).toMatch(/A question or a table outside a MultiPage can depend on a column of the MultiPage, and it then shows when at least one row matches/);
+    expect(line).toMatch(/not possible when the MultiPage has a condition of its own/);
+    expect(line).toMatch(/A question or a table outside a TableControl cannot depend on a column of it/);
     expect(line).toMatch(/name the condition in "notBuilt"/);
     expect(line).toMatch(/empty list/);
     // Each example is a condition that the reader takes.

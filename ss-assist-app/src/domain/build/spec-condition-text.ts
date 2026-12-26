@@ -14,7 +14,7 @@ const YES_TO = /^["“]?(yes|no)["”]?\s+(?:to|for)\s+(.+)$/i;
 
 const onlyOne = <T>(items: readonly T[]): T | null => (items.length === 1 ? items[0]! : null);
 
-function findItem(name: string, items: readonly ChecklistItem[], sectionId: string): ChecklistItem | null {
+export function findItem(name: string, items: readonly ChecklistItem[], sectionId: string): ChecklistItem | null {
   const names = [name, name.replace(/^(?:the\s+)?answer\s+(?:to|of)\s+/i, ""), name.replace(/^(?:the\s+)?(?:answer\s+(?:to|of)\s+)?(?:the\s+)?(?:question\s+)?/i, "")].map(plainWords);
   const isNamed = (text: string) => text !== "" && names.includes(text);
   const byRef = items.filter(({ ref }) => ref !== null && isNamed(plainWords(ref)));
@@ -25,7 +25,7 @@ function findItem(name: string, items: readonly ChecklistItem[], sectionId: stri
 }
 
 // The answers with the words of the question, or null when one of them is not an answer of the question.
-function findAnswers(text: string, { type, options }: ChecklistItem): string[] | null {
+export function findAnswers(text: string, { type, options }: ChecklistItem): string[] | null {
   const known = options ?? (type !== null && answerType(type).kind === "yes-no" ? ["Yes", "No"] : []);
   const find = (answer: string) => known.find((option) => optionKey(option) === optionKey(answer.replace(/^["“']|["”']$/g, "")));
   const whole = find(text);
@@ -35,6 +35,7 @@ function findAnswers(text: string, { type, options }: ChecklistItem): string[] |
 }
 
 export function resolveCondition(condition: string, item: ChecklistItem, items: readonly ChecklistItem[]): ResolvedCondition | null {
+  if (item.shownBy !== undefined && condition === item.condition) return item.shownBy;
   const text = condition.trim().replace(LEAD, "").replace(/[.;,]$/, "");
   const yesTo = YES_TO.exec(text);
   const splits = [...text.matchAll(OPERATOR)].map((match) => [text.slice(0, match.index), text.slice(match.index + match[0].length)] as const);

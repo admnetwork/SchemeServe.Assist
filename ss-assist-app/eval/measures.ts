@@ -1,5 +1,5 @@
 import type { FetchLike } from "../src/client/auth";
-import { ACT_STREAM_TYPE, fetchAct } from "../src/domain/act-stream";
+import { ACT_STREAM_TYPE, fetchAct, type ModelPhase } from "../src/domain/act-stream";
 import { UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
 import { neuronsOf, usdOf, type CallCounts } from "../src/domain/usage/rates";
 import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
@@ -89,7 +89,8 @@ export function usageOf(envelope: unknown): CallUsage {
 
 // One call of the eval Worker with fetchAct, and the usage of its envelope. The usage is on the last line of the stream, and
 // fetchAct drops it, so this reads a copy of the stream. A reply of the other form has no usage. It fails as fetchAct does.
-export async function measuredAct(send: FetchLike, url: string, init: RequestInit): Promise<{ response: Response; usage: CallUsage }> {
+// onLine hears of each working line, with its phase when it has one.
+export async function measuredAct(send: FetchLike, url: string, init: RequestInit, onLine?: (phase?: ModelPhase) => void): Promise<{ response: Response; usage: CallUsage }> {
   let copy: Response | undefined;
   const response = await fetchAct(
     async (to, options) => {
@@ -99,9 +100,29 @@ export async function measuredAct(send: FetchLike, url: string, init: RequestIni
     },
     url,
     init,
+    onLine,
   );
   if (copy === undefined) return { response, usage: usageOf(null) };
-  return { response, usage: usageOf(JSON.parse((await copy.text()).trimEnd().split("\n").at(-1)!)) };
+  return { response, usage: usageOf(await envelopeIn(copy)) };
+}
+
+// The envelope in the copy. fetchAct read the same bytes and found it, so it is here already. The read stops at the envelope, because the
+// connection can stay open after it, and a wait for its end has no limit.
+async function envelopeIn(copy: Response): Promise<unknown> {
+  const reader = copy.body!.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      const lines = (rest + (done ? decoder.decode() : decoder.decode(value, { stream: true }))).split("\n");
+      rest = done ? "" : lines.pop()!;
+      const envelope = lines.filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as { type?: unknown } | null).find((line) => line?.type === "result");
+      if (envelope !== undefined || done) return envelope ?? null;
+    }
+  } finally {
+    reader.cancel().catch(() => undefined);
+  }
 }
 
 // One call of a runner that uses the run of the browser, with its status, its time, and its usage. status is null when the

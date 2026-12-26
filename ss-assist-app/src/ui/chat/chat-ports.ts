@@ -1,5 +1,7 @@
 import type { ApiClient } from "../../client/api";
 import { listDataLookups, readLookupPage } from "../../client/data-lookups";
+import { offeredLookups } from "../../domain/change/lookups";
+import { isNotesLookupName } from "../../domain/notes/table";
 import { listSchemeInsurers } from "../../client/insurers";
 import { getEndorsementRecords } from "../../client/library";
 import { getRating, listRatings } from "../../client/ratings";
@@ -8,7 +10,7 @@ import { listSchemeRiskGroups } from "../../client/risk-groups";
 import type { Session } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import type { ChatPorts, ChatReads, ChatState, ChatViews, ReadResult, SchemeRules } from "../../domain/chat/tool";
+import { NOTES_LOOKUP, type ChatPorts, type ChatReads, type ChatState, type ChatViews, type LookupRows, type ReadResult, type SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
 import { loadRules } from "../rules/useRules";
 import { pageWork } from "../synthetic/page-work";
@@ -79,13 +81,25 @@ export function pageReads(options: ReadOptions): ChatReads {
     getQuestionSet: reuse("getQuestionSet", reads.getQuestionSet, options),
     loadRules: reuse("loadRules", (schemeId: number) => rulesOf(api, { getScheme }, options, schemeId), options),
     listEndorsements: reuse("listEndorsements", (schemeId: number) => getEndorsementRecords(api, schemeId, isCurrent), options),
-    listLookups: reuse("listLookups", () => listDataLookups(api, isCurrent), options),
-    getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => readLookupPage(api, id, skip, size), options),
+    listLookups: reuse("listLookups", () => lookupsOf(api, isCurrent), options),
+    getLookupRows: reuse("getLookupRows", (id: number, skip: number, size: number) => rowsOf(api, id, skip, size), options),
     listRatings: reuse("listRatings", (schemeId: number) => listRatings(api, schemeId, isCurrent), options),
     getRating: reuse("getRating", (id: number) => getRating(api, id), options),
     listInsurers: reuse("listInsurers", (schemeId: number) => listSchemeInsurers(api, schemeId, isCurrent), options),
     listRiskGroups: reuse("listRiskGroups", (schemeId: number) => listSchemeRiskGroups(api, schemeId), options),
   };
+}
+
+// The notes of a scheme are in a lookup, and the chat can read them only as notes.
+async function lookupsOf(api: ApiClient, isCurrent: () => boolean) {
+  const read = await listDataLookups(api, isCurrent);
+  return read.ok ? { ...read, data: offeredLookups(read.data) } : read;
+}
+
+// An id can also name the notes lookup of a scheme, so the name of each answer counts.
+async function rowsOf(api: ApiClient, id: number, skip: number, size: number): Promise<ReadResult<LookupRows>> {
+  const read = await readLookupPage(api, id, skip, size);
+  return read.ok && isNotesLookupName(read.data.displayName) ? { ok: false, kind: NOTES_LOOKUP } : read;
 }
 
 export function chatPorts(options: Options): ChatPorts {

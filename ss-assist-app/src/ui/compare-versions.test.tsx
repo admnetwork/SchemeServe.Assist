@@ -352,7 +352,8 @@ describe("Compare versions", () => {
     await compare();
     // No new open: the scheme and the lookups are read once, and the session has one proposal.
     expect(reads(api, `/schemes/${SCHEME_ID}`)).toHaveLength(1);
-    expect(reads(api, "/datalookups/")).toHaveLength(1);
+    // The other read of the route is the search for the notes of the scheme (slice 13 Task 28).
+    expect(reads(api, "/datalookups/").filter(({ url }) => !url.includes("search="))).toHaveLength(1);
     const versions = within(screen.getByRole("group", { name: "Question set version" }));
     expect(versions.getByRole("button", { name: "Saved" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "History, 1 proposal" })).toBeTruthy();

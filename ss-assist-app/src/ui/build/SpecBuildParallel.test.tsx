@@ -13,6 +13,9 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The build of the sections at the same time (slice 11 Task 39), with a fake of the act route. Synthetic values only.
 
+// Five sections show what a full pool does with 3 calls at one time. The product has more (CALLS_IN_FLIGHT).
+vi.mock("../../domain/build/spec-schedule", async (original) => ({ ...(await original<object>()), CALLS_IN_FLIGHT: 3 }));
+
 configure({ asyncUtilTimeout: 4000 });
 afterEach(() => {
   cleanup();

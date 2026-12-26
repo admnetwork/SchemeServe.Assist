@@ -905,6 +905,11 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.source-viewer--words th,
+.source-viewer--words td {
+  overflow-wrap: break-word;
+}
+
 .source-viewer__table th {
   position: sticky;
   top: 0;
@@ -1163,7 +1168,10 @@ button.session-chip:focus-visible {
   white-space: nowrap;
 }
 
+/* The short types have one width, so the marks of the notes stand in one column. */
 .qs-tree__type {
+  min-width: 4em;
+  text-align: right;
   flex-shrink: 0;
   font-size: 11px;
   color: var(--muted);

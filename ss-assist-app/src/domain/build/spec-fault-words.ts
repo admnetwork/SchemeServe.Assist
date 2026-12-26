@@ -2,6 +2,7 @@ import { isSelect } from "../change/one-change";
 import type { ChecklistItem } from "./spec-checklist";
 import type { Fault } from "./spec-compare";
 import type { ConditionRecord } from "./spec-conditions";
+import { plainWords } from "./spec-texts";
 
 // The faults of a build in words (slice 11 Task 33). The correction call and the view of the build use the same words, so a
 // person reads what the model got. The model also gets the control types that fit (spec-correct-input.ts). Each text has the
@@ -50,12 +51,15 @@ function askedWords({ type, options, optionsAre, required, condition, doubt, not
 // The words of an options cell that is not a list are in other.
 export const optionsCell = ({ other }: ChecklistItem): string | undefined => other.find(({ heading }) => /option|choice|value|answers/i.test(heading))?.text;
 
+// True when the quote is only a part of its sentence. A word such as "not" can be in the other part.
+const isPart = ({ quote, sentence }: { quote: string; sentence: string }) => plainWords(quote) !== plainWords(sentence);
+
 // item is the question of the checklist, and built is the question that the build has. reasonWords changes the reasons of
 // the conditions for a person (withoutNames). The model gets the form names.
 export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text, type }: { text: string; type: string }, reasonWords = (reason: string) => reason): string {
   switch (fault.kind) {
     case "missing":
-      return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.${fault.statement === undefined ? "" : ` The build has this note: ${quoted(fault.statement)}`}`;
+      return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.${item?.from === undefined ? "" : ` Its words in the specification: ${quoted(item.from.quote)}.${isPart(item.from) ? ` Its sentence: ${quoted(item.from.sentence)}` : ""}`}${fault.statement === undefined ? "" : ` The build has this note: ${quoted(fault.statement)}`}`;
     case "invented":
       return `The build asks ${quoted(fault.text)}. The specification does not ask for this question.`;
     case "type":
@@ -70,6 +74,11 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
       return `The list ${quoted(fault.text)} has no options. Add them.${asked}`;
     }
     case "required":
+      if (fault.by === "model") {
+        const { sentence, setting } = item?.from ?? {};
+        const words = [...new Set([sentence, setting].flatMap((one) => one ?? []))];
+        return `${quoted(text)} is ${fault.built ? "required" : "optional"}. The words of the specification can make it ${fault.expected ? "required" : "optional"}: ${words.map(quoted).join(" and ")}.${fault.because === undefined ? "" : ` ${fault.because}`}`;
+      }
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
     case "condition":
       return conditionFaultWords({ ...fault, reasons: fault.reasons.map(reasonWords) }, item, text);

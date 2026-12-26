@@ -9,6 +9,7 @@ import { checkReplies, parseSuggestReply, suggestInput, type CheckedSuggestions,
 import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { runParts, specParts, type SuggestPart } from "../../src/domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../src/domain/question-set/types";
+import type { ReasoningEffort } from "../../src/worker/model";
 import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
 import { MISSING_QUESTIONS } from "./answer-key";
@@ -108,22 +109,25 @@ function report(lines: readonly SuggestLine[], hash: string, set: QuestionSet, i
   return { state, ...(state === "ok" || error === undefined ? {} : { error }), ...cost, parts: reports, ...(replies.length === 0 ? {} : { score: scoreSuggestions(checkReplies(replies, set, input.sections), set) }) };
 }
 
+// The effort that a run set for these calls, or undefined.
+export const effortOf = (lines: readonly E1Line[]): ReasoningEffort | undefined => lines.find(({ effort }) => effort != null)?.effort ?? undefined;
+
 // The finished build of the lines, and the hash of its calls.
-async function finished(lines: readonly E1Line[], input: E4Input): Promise<{ set: QuestionSet; hash: string } | null> {
+async function finished(lines: readonly E1Line[], input: E4Input, effort: ReasoningEffort | undefined): Promise<{ set: QuestionSet; hash: string } | null> {
   const read = planOf(lines, input);
   if (!read.ok) return null;
   const { set } = correctionsOf(read.plan, lines, input).build;
   const inputs = specParts(input.sections).map((part) => suggestInput(set, input.sections, part));
-  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [] }) };
+  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [] }, effort) };
 }
 
 // Makes one call, writes its line, and gives it. hash is for the line, and promptHash is the one that the eval Worker gives.
-export type SuggestRun = (caseId: string, body: SuggestInput, hash: string, promptHash: string, runAt: number) => Promise<SuggestLine>;
+export type SuggestRun = (caseId: string, body: SuggestInput & { effort?: ReasoningEffort }, hash: string, promptHash: string, runAt: number) => Promise<SuggestLine>;
 
 // The calls for a complete build. A failure never throws, so the report of the build stays as it is. A second run makes only
 // the calls of the parts with no good reply.
-export async function runSuggestions(isComplete: boolean, lines: readonly E1Line[], input: E4Input, saved: string | undefined, now: () => number, call: SuggestRun): Promise<E4Suggestions> {
-  const build = isComplete ? await finished(lines, input) : null;
+export async function runSuggestions(isComplete: boolean, lines: readonly E1Line[], input: E4Input, saved: string | undefined, now: () => number, call: SuggestRun, effort?: ReasoningEffort): Promise<E4Suggestions> {
+  const build = isComplete ? await finished(lines, input, effort) : null;
   if (build === null) return NOT_RUN;
   const { set, hash } = build;
   const all: SuggestLine[] = [];
@@ -135,7 +139,7 @@ export async function runSuggestions(isComplete: boolean, lines: readonly E1Line
     const runAt = now();
     await runParts(specParts(input.sections).filter((part) => goodLine(all, part) === undefined), async (part) => {
       try {
-        const line = await call(suggestIdOf(part), suggestInput(set, input.sections, part), hash, promptHash, runAt);
+        const line = await call(suggestIdOf(part), { ...suggestInput(set, input.sections, part), ...(effort === undefined ? {} : { effort }) }, hash, promptHash, runAt);
         all.push(line);
         return line.error !== undefined || line.refusal !== undefined ? "failed" : "next";
       } catch (error) {
@@ -152,8 +156,9 @@ export async function runSuggestions(isComplete: boolean, lines: readonly E1Line
 
 // The same report for the saved file, with no call.
 export async function savedSuggestions(isComplete: boolean, lines: readonly E1Line[], input: E4Input, saved: string): Promise<E4Suggestions> {
-  const build = isComplete ? await finished(lines, input) : null;
-  return build === null ? NOT_RUN : report(readLines(saved), build.hash, build.set, input);
+  const own = readLines(saved);
+  const build = isComplete ? await finished(lines, input, effortOf(own)) : null;
+  return build === null ? NOT_RUN : report(own, build.hash, build.set, input);
 }
 
 // The sentence for a run with no full list of suggestions, or null.
@@ -172,7 +177,7 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
   if (state === "not-run") return ["Suggestions: no call."];
   return [
     ...(problem === null ? [] : [problem]),
-    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases.`]),
+    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases. The build asks ${score.inBuild.length} of the other cases already.`]),
     `Time that the person waits, with ${CALLS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
     ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),

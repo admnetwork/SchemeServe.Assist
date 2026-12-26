@@ -105,7 +105,8 @@ describe("a section that names a need", () => {
 
   it.each([
     ["the second call fails", { 1: { first: COVER.first, again: lost }, 2: { first: pens } }, {}, ["1", "1again", "2"]],
-    ["the second reply does not apply", { 1: { first: COVER.first, again: reply([], q(1, "Same"), q(1, "Same")) }, 2: { first: pens } }, {}, ["1", "1again", "2"]],
+    ["the second reply does not apply", { 1: { first: COVER.first, again: reply([], addQuestion("PageNone", "Same")) }, 2: { first: pens } }, {}, ["1", "1again", "2"]],
+    ["only a part of the second reply applies", { 1: { first: COVER.first, again: reply([], q(1, "Same"), addQuestion("PageNone", "Other")) }, 2: { first: pens } }, {}, ["1", "1again", "2"]],
     ["the named section fails", { 1: COVER, 2: { first: lost } }, {}, ["1", "2"]],
     ["the person left out the named section", { 1: COVER }, { [id(2)]: "By hand." }, ["1"]],
   ] as [string, Replies, Record<string, string>, string[]][])("keeps the first reply when %s", (_name, replies, leftOut, calls) => {

@@ -53,6 +53,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [Hidden instructions after the security review (slice 13 Task 20): 2026-12-25](#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25)
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 - [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
+- [E4, a specification in plain language at two efforts: 2026-12-26](#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26)
 
 ## How to read this page
 
@@ -1765,6 +1766,35 @@ These runs measure the other choices that first came from the time limit. Each d
 
 The folders in `inputs/eval-runs/` are `2026-12-25-personal-8000`, `2026-12-25-personal-fleet-none-1` and `-2`, `2026-12-25-personal-fleet-8000-2`, `2026-12-25-sections-20`, `2026-12-25-sections-none`, and `2026-12-25-vision`.
 
+## The search of personal data at the effort high: 2026-12-26
+
+These runs compare the default effort `max` with `high` for `pnpm eval:personal`, on commit 281dbbcb. Each effort has three runs of the four made-up documents, with 248 personal values in each run. The two efforts took turns. Each part has at most 8,000 characters. The costs have all input at the full rate.
+
+| Measure, in each run | `max` | `high` |
+|---|---|---|
+| Missed values, of 248 | 0, 0, 0 | 0, 0, 0 |
+| Wrong values | 2, 3, 4 | 2, 1, 2 |
+
+| Mean wait | `max` | `high` |
+|---|---|---|
+| Presentation, 28 values | 75.2 s | 6.7 s |
+| Notes, 23 values | 84.5 s | 12.2 s |
+| Hidden instruction, 13 values | 11.3 s | 2.6 s |
+| Fleet, 184 values, three parts | 66.1 s | 10.4 s |
+| All four documents | 237.1 s | 31.8 s |
+
+| Cost of a run | `max` | `high` |
+|---|---|---|
+| All four documents | $0.24 | $0.05 |
+
+- The wrong values at `max` are "214", "foreman", "fleet manager", "the primary school", and "Financial Conduct Authority". At `high` they are "214" and "fleet manager". Each one is a text that the person can leave in.
+- No part was left out, and no document followed the hidden instruction.
+- **Decision.** `find-personal` runs at `high` (Nic, 2026-12-26), because it misses no more values and a person waits about 7 times less.
+
+**Limits of the test:** the documents are made up, no person approved the key, and three runs are few. The check of three real submissions (Checkpoint G of slice 13) is still open.
+
+The folders in `inputs/eval-runs/` are `2026-12-26-eff-personal-max-1` to `-3` and `2026-12-26-eff-personal-high-1` to `-3`.
+
 ## Suggestions from a long list (slice 13 Task 49): 2026-12-25
 
 The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default effort. It has two made-up lists: 261 trades with 16 values, and 272 forms of construction with 11 values. No value matches an option by its text. For 7 of the 27 values, no option is right.
@@ -1908,3 +1938,30 @@ The other 13 cases passed each check. The median of a whole reply was between 1.
 - No agent read the replies of the last three runs with a verdict file. The author of this section read them. The run on e4e74787 has 17 of 18 replies, because the computer was low on memory.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-check-note`, `2026-12-25-e7-counts`, and `2026-12-25-e7-compare-count`.
+
+## E4, a specification in plain language at two efforts: 2026-12-26
+
+These are two complete builds from the PDF text of the plain specification, on commit 3d22c211 with GLM 5.3. The second run has the effort `high` for the calls that find the sections, that list the questions, and that suggest questions. Each other call has the default effort in both runs.
+
+| Measure | `plain2`, default effort | `plain3high`, effort `high` |
+|---|---|---|
+| The sections calls, the wait | 130 s | 20 s |
+| The list calls, from the first start to the last end | 1146 s | 33 s |
+| The list calls, the sum | 2780 s for 15 calls | 120 s for 13 calls |
+| The suggestions, the wait | 130 s | 63 s |
+| The whole build | 27.1 minutes | 14.5 minutes |
+| Suggestions found, of 6 | 5 | 5 |
+
+- The quality of the reading calls at `high` was not lower. The lists at `high` found the total and the number of the claims (CL3 and CL4), and the lists at the default missed them.
+- The build of `plain3high` still lost three basic questions: P12, CL3, and CL4. The plan call left out the section of P12, because it saw only titles. The section call left out CL3 and CL4, because SchemeServe can calculate them. The code changed after these runs for both causes.
+
+**Decision:** Nic chose `high` for these three kinds of call on 2026-12-26 (`BUILD_READING_EFFORT` in `src/worker/routes/act.ts`). The plan, section, and correction calls keep the default.
+
+**Known limits:**
+
+- There is one run for each setting. So the numbers do not show how much two runs with the same setting differ.
+- In `plain2`, some list calls ran beside the calls that build the sections, and they shared the limit of calls at one time. In `plain3high`, all list calls ended before the plan. So compare the sums, not the waits.
+- The two builds differ also in the plan and in the corrections, which have the default effort in both runs. So the reading calls do not explain the whole difference of 12.6 minutes.
+- Nobody measured the suggestions of the specification with tables at `high` yet.
+
+The folders in `inputs/eval-runs/` are `e4-2026-12-26-plain2` and `e4-2026-12-26-plain3high`.

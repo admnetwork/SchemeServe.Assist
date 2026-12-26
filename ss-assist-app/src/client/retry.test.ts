@@ -277,12 +277,13 @@ describe("pacedReads", () => {
   });
 
   it("never queues or sends a write again after a 429", async () => {
-    // The allowlist lets only these POST routes through (allowlist.ts). PUT, PATCH, and DELETE are never sent.
+    // The allowlist lets each of these routes through (allowlist.ts).
     type Reads = ReturnType<typeof runReads>;
     for (const write of [
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }),
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }, { errorBody: true }),
       (api: Reads) => api.post("/quote/12:setstatus", { status: "Live" }, { errorText: true }),
+      (api: Reads) => api.put("/datalookups/71", { a: 1 }, { errorText: true }),
     ]) {
       const fake = fakeFetch((url, init) => (init.method === "GET" ? json(200, {}) : tooMany("1")));
       const onWait = vi.fn();

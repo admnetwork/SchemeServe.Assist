@@ -50,10 +50,17 @@
 //   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
 //   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
 //   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
+// - task "build-sections": the route calls GLM 5.3 once, at its default effort, for the places where a new subject starts in a
+//   specification with no heading (slice 11 Task 35). The body holds the text of the specification only. The reply has the first
+//   words of each subject and a title, never a copy of the text. The browser finds the words and cuts the text
+//   (src/domain/build/spec-divide.ts). A specification with headings makes no such call.
+// - task "build-checklist": the route calls GLM 5.3 once, at its default effort, for the questions that the text of one section asks for
+//   (slice 11 Task 35). The body holds the title and the text of the section, and the questions that code read from its tables. The
+//   browser checks each quote and each value (src/domain/build/spec-checklist-text.ts), and compares the build with the list.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
-// - task "find-personal": the route calls GLM 5.3 once, at its default effort, for the names, companies, and addresses in
+// - task "find-personal": the route calls GLM 5.3 once, at the effort high, for the names, companies, and addresses in
 //   one part of a document (slice 13 Task 42). The body holds the original text of the part only. The browser makes the
 //   parts, and checks each quote against the text (src/domain/privacy/find.ts).
 // - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
@@ -98,6 +105,10 @@ import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain
 import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
 import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
+import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
+import { parseListed, type ListedQuestion } from "../../domain/build/spec-checklist-text";
+import { buildSectionsRequest, readBuildSectionsInput } from "../prompts/build-sections";
+import { buildChecklistRequest, readBuildChecklistInput } from "../prompts/build-checklist";
 import { buildSuggestRequest, readBuildSuggestInput } from "../prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
 import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
@@ -183,6 +194,14 @@ export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; 
 // The reply of the build-suggest task. reply is null when the model reply does not parse, and issues then holds one blocking
 // issue.
 export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
+// issue. The Worker does not look for the quotes in the text. The browser does.
+export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-checklist task. questions is null when the model reply does not parse, and issues then holds one blocking
+// issue. The Worker does not look for the quotes in the text. The browser does.
+export type BuildChecklistReply = { questions: ListedQuestion[] | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
@@ -336,6 +355,20 @@ const UNREADABLE_BUILD_SUGGEST: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_SECTIONS: Issue = {
+  id: "act:unreadable-build-sections",
+  title: "The model did not give sections that Assist can read",
+  reason: "The reply of the model is not one list of subjects in the expected form. Assist cuts the text at paragraphs.",
+  blocking: true,
+};
+
+const UNREADABLE_BUILD_CHECKLIST: Issue = {
+  id: "act:unreadable-build-checklist",
+  title: "The model did not give questions that Assist can read",
+  reason: "The reply of the model is not one list of questions in the expected form. Assist does not check the text of this section.",
+  blocking: true,
+};
+
 const UNREADABLE_SUBMISSION: Issue = {
   id: "act:unreadable-submission",
   title: "The model did not give a text that Assist can read",
@@ -426,10 +459,12 @@ export async function act(
   if (body.task === "build-page") return buildPageTask(body, model);
   if (body.task === "build-correct") return buildCorrectTask(body, model);
   if (body.task === "build-suggest") return buildSuggestTask(body, model);
+  if (body.task === "build-sections") return buildSectionsTask(body, model);
+  if (body.task === "build-checklist") return buildChecklistTask(body, model);
   if (body.task === "write-submission") return writeSubmission(body, model);
   if (body.task === "find-personal") return findPersonalTask(body, model, observer);
   if (body.task === "match-options") return matchOptionsTask(body, model);
-  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, write-submission, find-personal, or match-options.");
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-sections, build-checklist, write-submission, find-personal, or match-options.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
@@ -665,8 +700,14 @@ function readSubmission(value: unknown): string | ActResult {
 
 // The reasoning effort of the extract-facts and map-submission tasks, Nic, 2026-12-26. In E3, high
 // gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
-// (docs/model-results.md). max has one run. Every other act task sends no effort. A body cannot set the effort.
+// (docs/model-results.md). max has one run. find-personal has its own effort, in its prompt module. A body cannot set the effort.
 const MAPPING_EFFORT: ReasoningEffort = "high";
+
+// The reasoning effort of the build-sections, build-checklist, and build-suggest tasks, Nic, 2026-12-26. In E4 with the plain
+// specification, one run at the default took 130 s to find the sections, 1146 s to the end of the list calls, and 130 s for the
+// suggestions. One run at high took 20 s, 33 s, and 63 s. Its quality was not lower. There is one run for each setting (docs/model-results.md).
+// The runner of E4 uses this constant too.
+export const BUILD_READING_EFFORT: ReasoningEffort = "high";
 
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
 async function extractFacts(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
@@ -874,12 +915,12 @@ async function buildCorrectTask(body: Record<string, unknown>, model: Model): Pr
   return { status: 200, body: result };
 }
 
-// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The route sends no effort and
+// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The effort is BUILD_READING_EFFORT, with
 // no token cap. It keeps no copy and logs no field.
 async function buildSuggestTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildSuggestInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
-  const request = buildSuggestRequest(input);
+  const request = { ...buildSuggestRequest(input), effort: BUILD_READING_EFFORT };
   if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The specification and the question set are too large for one model call.");
   }
@@ -888,6 +929,40 @@ async function buildSuggestTask(body: Record<string, unknown>, model: Model): Pr
 
   const parsed = parseSuggestReply(reply.value);
   const result: BuildSuggestReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SUGGEST] };
+  return { status: 200, body: result };
+}
+
+// The build-sections task. The body holds task, text, and part for a part of a long text only, so a file name gives 400. The effort is BUILD_READING_EFFORT, with no
+// token cap. It keeps no copy and logs no field.
+async function buildSectionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildSectionsInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = { ...buildSectionsRequest(input), effort: BUILD_READING_EFFORT };
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The specification is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSubjects(reply.value);
+  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, general: parsed.ok ? parsed.general : [], model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
+  return { status: 200, body: result };
+}
+
+// The build-checklist task. The body holds exactly task, section, and known, so a build or a file name gives 400. The effort is
+// BUILD_READING_EFFORT, with no token cap. It keeps no copy and logs no field.
+async function buildChecklistTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildChecklistInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = { ...buildChecklistRequest(input), effort: BUILD_READING_EFFORT };
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseListed(reply.value);
+  const result: BuildChecklistReply = { questions: parsed.ok ? parsed.questions : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_CHECKLIST] };
   return { status: 200, body: result };
 }
 
@@ -910,8 +985,8 @@ async function writeSubmission(body: Record<string, unknown>, model: Model): Pro
   return { status: 200, body: result };
 }
 
-// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends no effort
-// and no token cap. It keeps no copy and logs no field.
+// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends the effort
+// high and no token cap. It keeps no copy and logs no field.
 async function findPersonalTask(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   const input = readFindPersonalInput(body, ["task"]);
   if (typeof input === "string") return bad(input);

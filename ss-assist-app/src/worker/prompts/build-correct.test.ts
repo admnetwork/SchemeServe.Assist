@@ -49,6 +49,12 @@ describe("the fixed part", () => {
     expect(fixed).toContain("each column of a TableControl");
   });
 
+  it("says when a question outside a table can depend on a column of it", () => {
+    expect(fixed).toMatch(/A question or a table outside a MultiPage can depend on a column of the MultiPage, and it then shows when at least one row matches/);
+    expect(fixed).toMatch(/not possible when the MultiPage has a condition of its own/);
+    expect(fixed).toMatch(/A question or a table outside a TableControl cannot depend on a column of it/);
+  });
+
   it("gives examples that the parser reads", () => {
     const examples = fixed.split("\n").filter((line) => line.startsWith("Example: ")).map((line) => JSON.parse(line.slice("Example: ".length)) as unknown);
     expect(examples).toHaveLength(1);

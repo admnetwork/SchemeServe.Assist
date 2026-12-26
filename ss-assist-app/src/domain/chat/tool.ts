@@ -62,6 +62,9 @@ export type SchemeRules = Readonly<{
 // The records of a list, and the count that SchemeServe reported. The two can differ.
 export type CountedRecords = Readonly<{ items: readonly Readonly<Record<string, unknown>>[]; reported: number }>;
 
+// The kind of the failure when the lookup is the notes lookup of a scheme.
+export const NOTES_LOOKUP = "notes-lookup";
+
 // Some rows of a lookup, in the order of the read. rowCount is the count of all its rows.
 export type LookupRows = Readonly<{ dataLookupId: number; displayName: string; columns: readonly string[]; rows: readonly (readonly (string | null)[])[]; rowCount: number }>;
 

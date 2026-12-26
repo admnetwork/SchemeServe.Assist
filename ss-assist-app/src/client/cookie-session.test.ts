@@ -412,10 +412,11 @@ describe("read the cookie again", () => {
       expect(fake.calls.map((call) => header(call.init, "authorization"))).toEqual([`Bearer ${first}`, `Bearer ${second}`]);
     });
 
-    // The allowlist lets only these POST routes through on dev (allowlist.ts). PUT, PATCH, and DELETE send nothing.
+    // The allowlist lets each of these routes through on dev (allowlist.ts).
     it.each([
       ["a save", (api: ReturnType<typeof createApiClient>) => api.post("/questionsets/scheme/1/", { a: 1 }, { errorBody: true })],
       ["a status write", (api: ReturnType<typeof createApiClient>) => api.post("/quote/900003:setstatus", { status: "Draft" }, { errorText: true })],
+      ["a save of the notes", (api: ReturnType<typeof createApiClient>) => api.put("/datalookups/71", { a: 1 }, { errorText: true })],
     ])("never sends %s again, and keeps the new token for later calls", async (_name, write) => {
       const first = fakeAccessToken({ exp: exp(60) });
       const second = fakeAccessToken({ exp: exp(1800) });

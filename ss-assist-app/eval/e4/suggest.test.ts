@@ -4,7 +4,7 @@ import { MISSING_QUESTIONS, SUPPORTED_QUESTIONS } from "./answer-key";
 import { loadE4 } from "./build";
 import { perfectBuild } from "./perfect-build";
 import { scoreSuggestions, suggestionsText } from "./suggest";
-import { e4PromptHash, e4SuggestPromptHash } from "../prompt";
+import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { SUGGESTED } from "./suggested-reply";
 
 // The score of the suggestions against the six cases of the answer key (slice 11 Task 34). No model call.
@@ -42,6 +42,8 @@ describe("scoreSuggestions", () => {
     const set = structuredClone(SET);
     set.questionPages[0]!.questions[0]!.text = "How many employees does the insured have?";
     expect(score([], set).inBuild).toEqual([SUPPORTED_QUESTIONS[1]!.about]);
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 1, completionTokens: 2, callsMs: 0, parts: [], calls: [], score: score([], set) }).join("\n");
+    expect(text).toContain("found 0 of 6 cases. The build asks 1 of the other cases already.");
     expect(score([], set).missed).toHaveLength(5);
   });
 });
@@ -70,8 +72,12 @@ describe("suggestionsText", () => {
 });
 
 describe("the hashes", () => {
-  it("keeps the prompt hash of the build, so the saved runs stay comparable", async () => {
-    expect(await e4PromptHash()).toBe("ce991b19ed7f1f1ed1189d9e5004b2dd9b6ffb3efdb9260818241e3ea6c83ddf");
+  it("changes the prompt hash of the build only on purpose, so the saved runs stay comparable", async () => {
+    // Changed on 2026-12-26 from fef42876. The rule about conditions now says to give two conditions when an answer of either of two questions
+    // shows a question. A run from before it stays comparable, apart from that rule.
+    expect(await e4PromptHash()).toBe("794588f453b0da9c33837a7815c2923d3d7813e84b60a057b9745e91561525dc");
+    // This hash includes the prompts. It was 6ae2c67c.
+    expect(await e4InputHash(loadE4())).toBe("38a471dbf105e921f03399ee954fe98e49c83e18b04f95bc62895b86e54a6211");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());

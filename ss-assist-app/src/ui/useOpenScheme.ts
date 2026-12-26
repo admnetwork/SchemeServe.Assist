@@ -9,6 +9,7 @@ import { openSetChecks } from "../domain/checks/open-set-checks";
 import { checkIssues } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import { sameJson } from "../domain/change/diff";
+import { offeredLookups } from "../domain/change/lookups";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
@@ -255,7 +256,7 @@ async function runOpen(
 async function readLookups(api: ApiClient, isCurrent: () => boolean): Promise<LookupsRead | "session-ended"> {
   try {
     const read = await listDataLookups(api, isCurrent);
-    if (read.ok) return { ok: true, list: read.data, readAt: new Date().toISOString() };
+    if (read.ok) return { ok: true, list: offeredLookups(read.data), readAt: new Date().toISOString() };
     if (read.kind !== "incomplete" && read.kind !== "stopped" && ended(read.kind)) return "session-ended";
     return { ok: false };
   } catch {

@@ -62,9 +62,9 @@ describe("the questions about the key", () => {
   // The user has the list by number, so a number always means the same question.
   it("keeps the number of each question, in one of the two lists", () => {
     const refs = Object.fromEntries([...RULINGS, ...OPEN_QUESTIONS].map((question) => [question.no, question.refs]));
-    expect(refs).toMatchObject({ 1: "C8", 2: "P30", 5: "C1, C2", 6: "Q8", 9: "Q11", 10: "P11", 13: "P25", 14: "CL3, CL4", 17: "C4", 18: "P1, P2", 19: "P30, CL2", 20: "Q10", 21: "P15", 22: "P30" });
-    expect(Object.keys(refs)).toEqual(Array.from({ length: 22 }, (_, index) => String(index + 1)));
-    expect(RULINGS.length + OPEN_QUESTIONS.length).toBe(22);
+    expect(refs).toMatchObject({ 1: "C8", 2: "P30", 5: "C1, C2", 6: "Q8", 9: "Q11", 10: "P11", 13: "P25", 14: "CL3, CL4", 17: "C4", 18: "P1, P2", 19: "P30, CL2", 20: "Q10", 21: "P15", 22: "P30", 23: "P23" });
+    expect(Object.keys(refs)).toEqual(Array.from({ length: 23 }, (_, index) => String(index + 1)));
+    expect(RULINGS.length + OPEN_QUESTIONS.length).toBe(23);
   });
 
   it("separates the questions that nobody asked, and starts with those that change the most results", () => {
@@ -87,7 +87,7 @@ describe("answer-key.md", () => {
       expect(sheet).toContain(`\n| ${ref} | ${[text, ...accepted.map((wording) => `Also: ${wording}`)].join("<br>")} |`);
     }
     for (const { question, suggested } of OPEN_QUESTIONS) expect(sheet).toContain(`| ${question} | ${suggested} |`);
-    for (const { question, ruling } of RULINGS) expect(sheet).toContain(`| ${question} | ${ruling} | Nic, 2026-12-24 |`);
+    for (const { question, ruling, date = "Nic, 2026-12-24" } of RULINGS) expect(sheet).toContain(`| ${question} | ${ruling} | ${date} |`);
     expect(sheet).toContain("## Not asked");
     expect(sheet).toContain("Nic approved this key on 2026-12-24.");
     for (const text of NOT_CHECKED) expect(sheet).toContain(`\n- ${text}`);

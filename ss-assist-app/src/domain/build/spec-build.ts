@@ -34,8 +34,9 @@ import { resolveTable, type ColumnsOperation, type TableOperation, type TableSet
 //
 // Code never trusts the reply. parseSectionReply reads each operation with the slice 2 readers. recordSection gives each
 // new item its position, applies the operations with the slice 2 apply (applyChange), then runs the slice 1 checks. If
-// one operation does not apply, or a fail check finds a new problem, the section fails and the set stays as it was before
-// the section. The other sections keep their result. The module makes no network call.
+// one operation does not apply, or a fail check finds a new problem because of it, code leaves out that operation, and the section keeps the
+// others (applyUsable). The state of the section names each part that code left out. When no part is left, the section fails and the set stays
+// as it was before the section. The other sections keep their result. The module makes no network call.
 //
 // The correction of a build (spec-correct.ts) uses the same readers, apply, and checks, so it has no rules of its own.
 //
@@ -98,7 +99,7 @@ export type SectionFailure =
 // see, picked the same system name (spec-assemble.ts).
 export type SectionState =
   | { sectionId: string; state: "not-run" }
-  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
+  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[]; joined?: JoinRecord[]; skipped?: SkippedPart[] }
   | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
 
@@ -107,7 +108,14 @@ export type SectionState =
 // not-seen: the section gave answers for a list, or questions for a table, that it did not see. Code did not add them. name is the name that the
 // model gave, and items has the answers or the texts of the questions.
 // need-not-seen: the section named these sections as a need, and the call that sees them failed or did not start. So the result is from the first call.
-export type JoinRecord = { kind: "need-not-seen"; sectionIds: string[] } | { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string } | { kind: "not-seen"; what: "answers" | "questions"; name: string; items: string[] };
+// why is absent when another section picked the same name. Else SchemeServe does not accept the name (spec-free-names.ts): it keeps the name for
+// itself, the name is in use or has a wrong character, or the reply gave the name two times.
+export type JoinRecord = { kind: "need-not-seen"; sectionIds: string[] } | { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string; why?: "reserved" | "not-accepted" | "repeated" } | { kind: "not-seen"; what: "answers" | "questions"; name: string; items: string[] };
+
+// A part of a reply that code did not use, because it does not apply (applyUsable). The other parts of the section are built. text is the text of
+// the question, the column, or the answer. For a condition, it has the questions that it names. problems is empty for a part that needs another
+// part that code did not use.
+export type SkippedPart = { what: "page" | "question" | "table" | "column" | "answer" | "condition"; text: string; problems: ApplyProblem[]; checkIds?: string[] };
 
 // question is the text of the question.
 export type RefusedOption = { question: string; option: string };
@@ -611,13 +619,94 @@ export function applyAll(set: QuestionSet, operations: readonly BuildChange[], s
   return { set: current, items, failed };
 }
 
+type Usable = { set: QuestionSet; items: BuiltItem[]; conditions: readonly SpecCondition[]; skipped: SkippedPart[]; failed: { index: number; problems: ApplyProblem[] }[] };
+
+const PART: Readonly<Record<BuildChange["op"], SkippedPart["what"]>> = { "add-page": "page", "add-question": "question", "add-table": "table", "add-columns": "column", "add-option": "answer" };
+
+// The texts of an operation for a person. An operation with more than one column gives one text for each.
+function textsOf(operation: BuildChange): string[] {
+  if (operation.op === "add-page") return [operation.page.pageTitle];
+  if (operation.op === "add-option") return [operation.option.value];
+  if (operation.op === "add-columns") return operation.columns.map(({ text }) => text.trim());
+  return [operation.question.text.trim() || operation.question.formName];
+}
+
+// The operation with only the columns that columns has. A key column that is not there is no key column.
+function withColumns(operation: TableOperation | ColumnsOperation, columns: TableOperation["question"]["columns"]): TableOperation | ColumnsOperation {
+  if (operation.op === "add-columns") return { ...operation, columns };
+  const { question } = operation;
+  return { ...operation, question: { ...question, columns, keyColumn: columns.some(({ formName }) => formName === question.keyColumn) ? question.keyColumn : null } };
+}
+
+// The result of the operations that apply. One operation that does not apply must not lose the others of its section, because a lost
+// question is worse than a part that the person reads in a list. So code leaves out the operation, or only the wrong columns of it, and
+// applies the others again.
+// - A later answer or column for a question that code left out is left out too. When the set has another question with that name, it would go
+//   to the wrong one. For the same reason, code leaves out each condition with such a name.
+// - A condition of a question that is not there stays, because conditionRecords gives the reason.
+// - failures gives the checks that a set newly fails. Code leaves out the first operation that causes them, if one operation does.
+// failed has the problems of the first try, with the places of the operations.
+function applyUsable(from: QuestionSet, operations: readonly BuildChange[], conditions: readonly SpecCondition[], sectionId: string, later: readonly BuiltItem[], failures: (set: QuestionSet) => string[]): Usable {
+  const key = (name: string) => name.trim().toLowerCase();
+  let left = operations.map((operation, index) => ({ operation, index }));
+  const apply = (list: typeof left) => applyAll(from, list.map(({ operation }) => operation), sectionId, later);
+  const first = apply(left);
+  if (first.failed.length === 0 && failures(first.set).length === 0) return { ...first, conditions, skipped: [] };
+  const skipped: SkippedPart[] = [];
+  // The names of the questions that code left out, with their place.
+  const lost = new Map<string, number>();
+  const skip = (index: number, problems: ApplyProblem[], checkIds?: string[]) => {
+    const at = left.findIndex((one) => one.index === index);
+    const { operation } = left[at]!;
+    for (const text of textsOf(operation)) skipped.push({ what: PART[operation.op], text, problems, ...(checkIds === undefined ? {} : { checkIds }) });
+    if ((operation.op === "add-question" || operation.op === "add-table") && !lost.has(key(operation.question.formName))) lost.set(key(operation.question.formName), index);
+    left.splice(at, 1);
+  };
+  for (let applied = first; ; applied = apply(left)) {
+    const [wrong] = applied.failed;
+    if (wrong !== undefined) {
+      const at = left[wrong.index]!;
+      const { operation, index } = at;
+      if (operation.op === "add-table" || operation.op === "add-columns") {
+        const before = left.slice(0, wrong.index);
+        const all = operation.op === "add-table" ? operation.question.columns : operation.columns;
+        const works = (columns: typeof all) => !apply([...before, { index, operation: withColumns(operation, columns) }]).failed.some((one) => one.index === before.length);
+        const good = all.reduce<typeof all>((kept, column) => (works([...kept, column]) ? [...kept, column] : kept), []);
+        if (good.length > 0 && good.length < all.length) {
+          skipped.push(...all.filter((column) => !good.includes(column)).map(({ text }): SkippedPart => ({ what: "column", text: text.trim(), problems: wrong.problems })));
+          at.operation = withColumns(operation, good);
+          continue;
+        }
+      }
+      skip(index, wrong.problems);
+      for (const one of [...left]) if ((one.operation.op === "add-option" || one.operation.op === "add-columns") && one.index > (lost.get(key(one.operation.formName)) ?? Infinity)) skip(one.index, []);
+      continue;
+    }
+    const checkIds = failures(applied.set);
+    const cause = checkIds.length === 0 ? undefined : left.find((one) => {
+      const without = apply(left.filter((other) => other !== one));
+      return without.failed.length === 0 && failures(without.set).length === 0;
+    });
+    if (cause !== undefined) {
+      skip(cause.index, [], checkIds);
+      continue;
+    }
+    const names = new Set([...lost.keys()].filter((name) => namesInSet(applied.set).has(name)));
+    const isUnclear = ({ show, question }: SpecCondition) => [...show, question].some((name) => names.has(key(name)));
+    skipped.push(...conditions.filter(isUnclear).map(({ show, question }): SkippedPart => ({ what: "condition", text: `${show.map((name) => textOfQuestion(applied.set, name)).join(", ")}: ${textOfQuestion(applied.set, question)}`, problems: [] })));
+    return { ...applied, conditions: conditions.filter((condition) => !isUnclear(condition)), skipped, failed: first.failed };
+  }
+}
+
+const namesInSet = (set: QuestionSet) => new Set(buildNameIndex(set).entries.map(({ name }) => name.toLowerCase()));
+
 const textOfQuestion = (set: QuestionSet, name: string): string => pageWith(set, name)?.questions.find(({ formName }) => formName === name)?.text ?? name;
 
 // What the section call gave: the parsed reply of the act route, or the failure of the call.
 export type SectionOutcome = { reply: SectionReply } | { failure: SectionFailure };
 
 // Record the outcome of the call of one section. The function applies a reply to the set of the build itself, so no
-// caller can give a set from an earlier state. A failed section keeps the set, so the other sections keep their result,
+// caller can give a set from an earlier state. A part of the reply that does not apply is in skipped of the state. A failed section keeps the set, so the other sections keep their result,
 // and the next section of the page can still add the page. A section that is built keeps its result: a second outcome
 // gives the same build back. A section that failed or built nothing can run again. A warn check never fails a section.
 // A condition never fails a section either: the question stays, and conditionRecords gives the reason. A new option for a list
@@ -640,14 +729,17 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   const refused = refusedOptions.length === 0 ? {} : { refused: refusedOptions };
   if (isEmptyReply(outcome.reply)) return fail({ kind: "empty-reply" });
   // A page with no question is not kept. The next section that builds adds the page.
-  const applied = withoutEmptyPages(applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId)));
-  if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed.map((one) => ({ ...one, index: places[one.index]! })) });
-  const asked = askedConditions(conditions, namesOf(applied.items), options.seen ?? namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
+  const usable = applyUsable(build.set, buildsNothing(operations) ? [] : operations, conditions, sectionId, itemsAfter(build, sectionId), (set) => newFailures(checksOf(build.set, options), checksOf(set, options)));
+  const applied = withoutEmptyPages(usable);
+  // Nothing is left of the operations.
+  if (applied.items.length === 0 && usable.failed.length > 0) return fail({ kind: "not-applied", operations: usable.failed.map((one) => ({ ...one, index: places[one.index]! })) });
+  const skipped = usable.skipped.length === 0 ? {} : { skipped: usable.skipped };
+  const asked = askedConditions(usable.conditions, namesOf(applied.items), options.seen ?? namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.
   if (applied.items.length === 0 && !asked.some(({ hasTarget }) => hasTarget)) {
     return withState({ sectionId, state: "not-built", reason: notBuilt ?? (asked.length > 0 ? CONDITION_REASON.section : ONLY_REFUSED), ...(asked.length === 0 ? {} : { conditions: asked }), ...refused });
   }
-  const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt, ...refused };
+  const built = { sectionId, state: "built" as const, items: applied.items, ...(asked.length === 0 ? {} : { conditions: asked }), notBuilt, ...refused, ...skipped };
   const set = withConditions(applied.set, conditionsOf(withState({ ...built, checks: [] })));
   const checks = checksOf(set, options);
   const checkIds = newFailures(checksOf(build.set, options), checks);

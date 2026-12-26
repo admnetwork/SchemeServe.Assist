@@ -22,6 +22,7 @@ import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle, 
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
+import { dividedBlock, generalBlock, readDivided, readGeneral } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_PAGE_OUTPUT_NAME = "build_page";
@@ -33,7 +34,7 @@ export const MAX_SECTION_TEXT_CHARS = 200_000;
 export const MAX_INDEX_PAGES = 500;
 export const MAX_INDEX_NAMES = 50_000;
 
-// The highest count of sections of a plan (MAX_PLAN_SECTIONS in build-plan.ts), and the ids that spec-sections.ts gives.
+// The highest count of sections of a plan (MAX_PLAN_SECTIONS in spec-index.ts), and the ids that spec-sections.ts gives.
 export const MAX_OTHER_SECTIONS = 300;
 const SECTION_ID = /^section-[1-9]\d*$/;
 
@@ -45,8 +46,10 @@ export type BuildSection = { title: string; text: string };
 export type OtherSection = { id: string; title: string };
 
 // pageId is the id of the page when the set has it, or null when this section must add the page (sectionPlace). others
-// is absent when the call sees all sections, and in the second call of a section.
-export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[] };
+// is absent when the call sees all sections, and in the second call of a section. general has the sentences about more than one subject that
+// are not in the section (spec-general.ts). It is absent when there is none.
+// divided is true for a specification with no heading, and absent for each other one.
+export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[]; general?: string[]; divided?: true };
 
 // The reserved form names that the prompt lists. The source is the list of the name-reserved check. The prompt leaves out
 // each name that breaks the rule for a form name in the prompt (letters and digits only, a letter first), such as
@@ -87,7 +90,7 @@ const RULES = [
   '15. Give options only for a Radio or DropDown question or column, with the answers that the specification lists, except a prompt such as "- Select -". Give an empty list of options for any other control type. A Radio or DropDown column must have options, so use Text when the specification lists no answers. Each option has its own key and its own value.',
   '16. "add-option" adds one option to a Radio or DropDown question. Use it only for a question that the set so far has.',
   "17. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",
-  '18. "conditions" says which questions, tables, and columns of this section show only for some answers of another question. SchemeServe hides them for each other answer. Use it when the section says that a question is conditional, applies only to some answers, or follows an answer. Add the question as an operation too. "show" lists the form names that the condition shows, and "question" is the form name of the question that controls them. That question is in this section or in the set so far. Write a column as "<form name of the table>_<form name of the column>". With "test" set to "is", "answers" lists each answer that shows them, in the words of the options. Use "Yes" or "No" for a yes or no question, and "Yes" for a CheckBox with a tick. For a question with a number or an amount, "test" can also be "more-than" or "at-least", and "answers" has one plain number. Examples: {"show":["MooringName","MooringFee"],"question":"MooredYN","test":"is","answers":["Yes"]}, {"show":["Trailers_LockType"],"question":"Trailers_LockFittedYN","test":"is","answers":["Yes"]}, {"show":["CrewTraining"],"question":"CrewCount","test":"at-least","answers":["3"]}. Two conditions for the same question show it when one of them is true. A column can depend on a column of the same table or on a question outside its table. A question outside a TableControl cannot depend on a column of it. A condition cannot test a text, a date, an empty answer, or a number below a limit, and it cannot need two answers together. When you cannot give a condition, add the question and name the condition in "notBuilt". Give an empty list when the section has no condition.',
+  '18. "conditions" says which questions, tables, and columns of this section show only for some answers of another question. SchemeServe hides them for each other answer. Use it when the section says that a question is conditional, applies only to some answers, or follows an answer. Add the question as an operation too. "show" lists the form names that the condition shows, and "question" is the form name of the question that controls them. That question is in this section or in the set so far. Write a column as "<form name of the table>_<form name of the column>". With "test" set to "is", "answers" lists each answer that shows them, in the words of the options. Use "Yes" or "No" for a yes or no question, and "Yes" for a CheckBox with a tick. For a question with a number or an amount, "test" can also be "more-than" or "at-least", and "answers" has one plain number. Examples: {"show":["MooringName","MooringFee"],"question":"MooredYN","test":"is","answers":["Yes"]}, {"show":["Trailers_LockType"],"question":"Trailers_LockFittedYN","test":"is","answers":["Yes"]}, {"show":["CrewTraining"],"question":"CrewCount","test":"at-least","answers":["3"]}. Two conditions for the same question show it when one of them is true. So when an answer of one question or an answer of another question shows it, give one condition for each of the two questions. A column can depend on a column of the same table or on a question outside its table. A question or a table outside a MultiPage can depend on a column of the MultiPage, and it then shows when at least one row matches. This is not possible when the MultiPage has a condition of its own. A question or a table outside a TableControl cannot depend on a column of it. A condition cannot test a text, a date, an empty answer, or a number below a limit, and it cannot need two answers together. When you cannot give a condition, add the question and name the condition in "notBuilt". Give an empty list when the section has no condition.',
   '19. A question can depend on an answer that you cannot see: this section does not ask for it, and the set so far has no question for it. Another call can build that question at the same time. Then do not add a question of your own for that answer, because the set would ask it two times. Add the question that depends on it with no condition, and say in "notBuilt" which answer it needs.',
   '20. "needs" lists the ids of the sections that you do not see and that this section must see. The user message lists these sections by id and title. Name one in two cases only. First, this section adds questions for each row of a table that the other section makes. Second, its questions cannot be correct without the questions of the other section. For example, a section that says "Also permit Sail as an answer to the engine type" needs the section about the engine, because the answer goes in a list there. A condition alone, a similar subject, or the order of the sections is not a reason. When you name a section, your call can run one more time, and it then shows the questions of that section. That call can also fail, so still give your best full reply now. Most sections need no other one: then give an empty list. When the user message lists no such section, do not give "needs".',
   "21. Reply with the JSON object only. Do not add text before or after it.",
@@ -99,7 +102,7 @@ export function buildPageFixedPart(): string {
 }
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildPageMessages({ pageTitle, pageId, section, index, others = [] }: BuildPageInput): ChatMessage[] {
+export function buildPageMessages({ pageTitle, pageId, section, index, others = [], general, divided }: BuildPageInput): ChatMessage[] {
   return [
     { role: "system", content: buildPageFixedPart() },
     {
@@ -109,6 +112,8 @@ export function buildPageMessages({ pageTitle, pageId, section, index, others = 
         `The other form names in use:\n${JSON.stringify(index.otherNames)}\n\n` +
         `The page to build:\n${JSON.stringify({ title: pageTitle, id: pageId })}\n\n` +
         (others.length === 0 ? "" : `The sections that you do not see:\n${JSON.stringify(others.map(({ id, title }) => ({ id, title })))}\n\n`) +
+        generalBlock(general, "Build only the questions of the section below.") +
+        dividedBlock(divided) +
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}`,
     },
   ];
@@ -196,9 +201,11 @@ function readOthers(value: unknown): OtherSection[] | string {
 // - pageId: the id of a page of the index, or null.
 // - section: exactly title and text. The text can hold line ends and tabs.
 // - others: can be absent. Each one is exactly id and title.
+// - general: can be absent. It is a list of texts (readGeneral).
+// - divided: true, or absent.
 // - index: exactly pages and otherNames, as specNameIndex gives them. No question text and no option can be in it.
 export function readBuildPageInput(body: Record<string, unknown>, extra: readonly string[]): BuildPageInput | string {
-  const keys = ["pageTitle", "pageId", "section", "index", "others", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "index", "others", "general", "divided", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-page body can hold only ${keys.join(", ")}.`;
   if (!isTitle(body.pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
   const section = readSection(body.section);
@@ -207,7 +214,11 @@ export function readBuildPageInput(body: Record<string, unknown>, extra: readonl
   if (typeof index === "string") return index;
   const { pageId } = body;
   if (pageId !== null && !index.pages.some(({ id }) => id === pageId)) return "pageId must be the id of a page of the index, or null.";
-  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index };
+  const general = readGeneral(body.general);
+  if (typeof general === "string") return general;
+  const divided = readDivided(body.divided);
+  if (typeof divided === "string") return divided;
+  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, ...general, ...divided };
   const others = readOthers(body.others);
-  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others };
+  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others, ...general, ...divided };
 }

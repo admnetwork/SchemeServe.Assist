@@ -198,7 +198,7 @@ describe("open a scheme", () => {
     expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(2);
     // With Debug on, the head counts the calculation and underwriting pages, as the tree shows them.
     expect(contextPanel().getByText(DEBUG_COUNTS)).toBeTruthy();
-    expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button")).toHaveLength(3);
+    expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button", { expanded: false })).toHaveLength(3);
   });
 
   it("shows the question set as a tree of pages in part 1", async () => {
@@ -206,7 +206,8 @@ describe("open a scheme", () => {
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const tree = within(contextPanel().getByRole("group", { name: "Question-set pages" }));
-    const pages = tree.getAllByRole("button");
+    // Each page also has "Add a note" (slice 13 Task 28).
+    const pages = tree.getAllByRole("button", { expanded: false });
     expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false"]);
     expect(tree.queryByText("ShopName")).toBeNull();
     fireEvent.click(pages[0]);

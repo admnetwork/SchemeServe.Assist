@@ -25,13 +25,14 @@ export const VOICE_TEXT = {
     more: "Text came. The recording goes on.",
     writing: "The microphone is off. Assist writes the text.",
     done: "The text is in the box. Read it before you send it.",
+    doneNote: "The text is in the box. Read it before you confirm.",
     nothing: "The microphone is off. No new text came.",
   },
   // The short forms, beside the time of the recording.
   next: "Text about every 30 s",
   more: "More text comes",
   // starts has the first words of each doubtful text, so the person can find it in the box.
-  unsure: (starts: readonly string[]) => `Assist is not sure of the text ${starts.map((start, at) => `${at === 0 ? "" : at === starts.length - 1 ? " and " : ", "}from "${start}"`).join("")}. Read it before you send it.`,
+  unsure: (starts: readonly string[], next = "send it") => `Assist is not sure of the text ${starts.map((start, at) => `${at === 0 ? "" : at === starts.length - 1 ? " and " : ", "}from "${start}"`).join("")}. Read it before you ${next}.`,
   access: {
     refused: "The browser does not permit the microphone for this page. Allow the microphone in the site settings of the browser, then try again.",
     policy: "This page has no permission to use the microphone. A setting of the site or of its frame blocks it. Tell your administrator.",
@@ -126,6 +127,8 @@ type DictationOptions = {
   blocked?: () => string | undefined;
   // Tests give a double. Null: the browser cannot record.
   browser?: RecordingBrowser | null;
+  // True for the box of a note. The person confirms a note and does not send it.
+  isNote?: boolean;
 };
 
 export type Dictation = Omit<View, "end" | "notes" | "doubts" | "empty"> & {
@@ -147,7 +150,7 @@ export type Dictation = Omit<View, "end" | "notes" | "doubts" | "empty"> & {
   attach: (element: HTMLTextAreaElement | null) => () => void;
 };
 
-export function useDictation({ session, fetch, value, onValue, item, names, blocked, browser: given }: DictationOptions): Dictation {
+export function useDictation({ session, fetch, value, onValue, item, names, blocked, isNote = false, browser: given }: DictationOptions): Dictation {
   const jobs = useJobs("voice", session, fetch);
   const lineId = useId();
   const [browser] = useState(() => (given === undefined ? recordingBrowser() : given));
@@ -398,11 +401,11 @@ export function useDictation({ session, fetch, value, onValue, item, names, bloc
     notes: [
       ...(isEmpty ? [VOICE_TEXT.empty] : []),
       ...NOTE_KINDS.flatMap((kind) => (notes[kind] && !(kind === "noText" && isEmpty) ? [VOICE_TEXT[kind](notes[kind])] : [])),
-      ...(doubts.length > 0 ? [VOICE_TEXT.unsure(doubts)] : []),
+      ...(doubts.length > 0 ? [VOICE_TEXT.unsure(doubts, isNote ? "confirm" : undefined)] : []),
     ],
     supported: browser !== null,
     busy: isOn || view.writing || view.failed.length > 0,
-    status: isOn ? VOICE_TEXT.status[view.phase === "asking" ? "asking" : view.came ? "more" : "on"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end] : "",
+    status: isOn ? VOICE_TEXT.status[view.phase === "asking" ? "asking" : view.came ? "more" : "on"] : isWriting ? VOICE_TEXT.status.writing : view.failed.length === 0 && end ? VOICE_TEXT.status[end === "done" && isNote ? "doneNote" : end] : "",
     toggle: isOn ? stop : start,
     drop: () => drop(),
     retry: (number) => {

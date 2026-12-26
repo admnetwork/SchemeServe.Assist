@@ -217,7 +217,7 @@ describe("useOpenScheme, the scheme's insurers", () => {
       if (path === `${DEV}/schemes/55`) return json(200, { schemeId: 55, name: "Synthetic cargo", masterAccountId: 7 });
       if (path === `${DEV}/questionsets/scheme/55/saved`) return json(200, validSet());
       if (path === `${DEV}/questionsets/scheme/55/published`) return json(200, validSet());
-      if (path === `${DEV}/datalookups/`) return json(200, { ...pageOf([{ dataLookupId: 41, displayName: "Synthetic list" }]), sortBy: null });
+      if (path === `${DEV}/datalookups/`) return json(200, { ...pageOf([{ dataLookupId: 41, displayName: "Synthetic list" }, { dataLookupId: 42, displayName: "Assist notes - scheme 55" }]), sortBy: null });
       if (path === `${DEV}/insurers/`) return insurers(url);
       return json(404, {});
     });
@@ -248,6 +248,12 @@ describe("useOpenScheme, the scheme's insurers", () => {
   function accountInsurerCalls(fake: ReturnType<typeof api>) {
     return fake.calls.filter((call) => call.url.startsWith(`${DEV}/insurers/`) && !new URL(call.url).searchParams.has("schemes"));
   }
+
+  // Slice 13 Task 28. The model, the shortlist, and the validation of an answer list get this list.
+  it("leaves the notes lookup out of the lookups of a scheme edit", async () => {
+    const result = await openWith(api(() => json(200, pageOf([]))));
+    expect(await result.current.editBase?.lookups).toMatchObject({ ok: true, list: [{ dataLookupId: 41, displayName: "Synthetic list" }] });
+  });
 
   it("reads the insurers of the account with GET and no schemes key when the Saved set opens, and keeps the id and the name", async () => {
     const fake = api((url) => json(200, pageOf(new URL(url).searchParams.has("schemes") ? INSURERS.slice(0, 1) : INSURERS)));

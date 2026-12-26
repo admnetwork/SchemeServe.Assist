@@ -91,7 +91,7 @@ export function answerKeySheet(): string {
     "",
     "| No. | Refs | Question | Ruling | By |",
     "|---|---|---|---|---|",
-    ...RULINGS.map(({ no, refs, question, ruling }) => `| ${no} | ${refs} | ${question} | ${ruling} | ${RULED} |`),
+    ...RULINGS.map(({ no, refs, question, ruling, date = RULED }) => `| ${no} | ${refs} | ${question} | ${ruling} | ${date} |`),
     "",
     "## Not asked",
     "",
