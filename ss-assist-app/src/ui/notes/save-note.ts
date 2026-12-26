@@ -184,8 +184,10 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   const answer = await write(api, schemeId, record, table);
   if (answer.kind === "not-sent") return { state: "not-saved", message: SAVE_NOTE_TEXT.notSent, file, warning: before.found.warning };
 
+  // A refusal and its reason come first in each message that is not only on the refusal.
+  const refusal = answer.kind === "refused" ? `${SAVE_NOTE_TEXT.refusedOnly} ${answer.reason}`.trim() : "";
   const back = await findLookup(api, schemeId);
-  if (!back.ok) return { state: "unknown", message: lines(SAVE_NOTE_TEXT.readBackFailed, back.message), file, warning: before.found.warning };
+  if (!back.ok) return { state: "unknown", message: lines(refusal, SAVE_NOTE_TEXT.readBackFailed, back.message), file, warning: before.found.warning };
   const { warning } = back;
   const differences = back.record === null ? null : tableDifferences(table, back.record);
   if (back.record !== null && differences?.length === 0) {
@@ -208,8 +210,7 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   // The message names the first differences only, so those of the saved row come first.
   const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
-  // The table can change after a refusal too, by the save of another person. The refusal and its reason come first.
-  const refusal = answer.kind === "refused" ? `${SAVE_NOTE_TEXT.refusedOnly} ${answer.reason}`.trim() : "";
+  // The table can change after a refusal too, by the save of another person.
   const more = all.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(all.length - DIFFERENCE_LINES) : "";
   return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...all.slice(0, DIFFERENCE_LINES).map(differenceText), more), differences: all, file, warning };
 }
