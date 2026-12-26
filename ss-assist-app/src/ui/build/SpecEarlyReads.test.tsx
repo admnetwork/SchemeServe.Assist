@@ -194,6 +194,21 @@ describe("a long text", () => {
     expect(api.bodies("build-plan")[0]!.sections.map(({ title }) => title)).toEqual(Array.from({ length: 30 }, (_, index) => `Title ${index}`));
   });
 
+  it("keeps the parts that ended at a stop, and the next plan makes only the calls that are left", async () => {
+    let isHeld = true;
+    const api = specAct({ divide: (body) => (isHeld && (body.part as { n: number }).n === 2 ? deferred<Response>().promise : divided(startsIn(String(body.text)))), plan: all });
+    await make(api, LONG);
+    const count = Math.ceil(LONG.length / DIVIDE_PART_CHARS);
+    await waitFor(() => expect(api.bodies("build-sections")).toHaveLength(count));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.stop }));
+    isHeld = false;
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(api.bodies("build-sections").slice(count).map(({ part }) => (part as { n: number }).n)).toEqual([2]);
+    expect(api.bodies("build-plan")[0]!.sections).toHaveLength(30);
+  });
+
   it("says which part of the text failed, and a new plan makes only that call again", async () => {
     let isDown = true;
     const api = specAct({ divide: (body) => (isDown && (body.part as { n: number }).n === 2 ? modelFailure(3046) : divided(startsIn(String(body.text)))), plan: all });

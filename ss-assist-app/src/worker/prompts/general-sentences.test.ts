@@ -44,16 +44,16 @@ describe.each(CASES)("the general sentences in %s", (_task, { request, read, bod
   });
 });
 
-// A specification with no heading is running text. It can say that a value is calculated or entered, and Assist cannot build a calculation.
+// A specification with no heading is running text. Its words can let code work out a value or let a person type it, and Assist cannot build a calculation.
 describe.each(DIVIDED)("the mark of a specification with no heading in %s", (_task, { request, read, body }) => {
   const make = (value: Record<string, unknown>) => request(read(value, []) as never);
 
-  it("asks for each value that the specification permits to calculate or to enter, and changes nothing else", () => {
+  it("asks for each value that code or a person can give, and changes nothing else", () => {
     const [plain, full] = [make(body), make({ ...body, divided: true })];
     expect(full.output).toEqual(plain.output);
     expect(textsOf(full)[0]).toBe(textsOf(plain)[0]);
-    expect(textsOf(full)[1]).toMatch(/calculated or entered, ask for it/);
-    expect(textsOf(plain)[1]).not.toMatch(/calculated or entered/);
+    expect(textsOf(full)[1]).toMatch(/Add a question for each such value/);
+    expect(textsOf(plain)[1]).not.toMatch(/such value/);
   });
 
   it("is only true or absent", () => {

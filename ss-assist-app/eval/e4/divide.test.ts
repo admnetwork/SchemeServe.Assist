@@ -3,7 +3,7 @@ import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from 
 import { BUILD_CHECKLIST_OUTPUT_NAME, buildChecklistMessages } from "../../src/worker/prompts/build-checklist";
 import { buildSectionsMessages } from "../../src/worker/prompts/build-sections";
 import { specSections } from "../../src/domain/build/spec-sections";
-import { e4ChecklistPromptHash, e4InputHash, e4SectionsPromptHash, PRODUCT_EFFORTS } from "../prompt";
+import { e4BuildWorkerHash, e4ListWorkerHash, e4InputHash, e4SectionsPromptHash, PRODUCT_EFFORTS } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { E4_SECTIONS_ID, dividedInput, loadE4, type E4Summary } from "./build";
@@ -119,6 +119,23 @@ it("has a prompt hash of its own", async () => {
   expect(await (await send(body, [STARTS])).json()).toMatchObject({ caseId: E4_SECTIONS_ID, promptHash: await e4SectionsPromptHash() });
   expect((await send({ ...body, text: "" }, [])).status).toBe(400);
   const list = { caseId: "list~section-1", method: "response_format", strict: true, section: { title: "Dogs", text: "Each dog needs a breed." }, known: [] };
-  expect(await (await send(list, [NO_LIST])).json()).toMatchObject({ caseId: "list~section-1", promptHash: await e4ChecklistPromptHash() });
+  expect(await (await send(list, [NO_LIST])).json()).toMatchObject({ caseId: "list~section-1", promptHash: await e4ListWorkerHash() });
   expect((await send({ ...list, known: null }, [])).status).toBe(400);
+});
+
+// An eval Worker that runs with old code gives another hash, and the run stops.
+it("has the general sentences and the mark of a divided text in the hash of the Worker", async () => {
+  const hashesWith = async (path: "general" | "divided" | null) => {
+    vi.resetModules();
+    vi.doMock("../../src/worker/prompts/general-sentences", async (original) => {
+      const own = await original<typeof import("../../src/worker/prompts/general-sentences")>();
+      return { ...own, ...(path === "general" ? { generalBlock: (general: unknown) => (general === undefined ? "" : "other") } : path === "divided" ? { dividedBlock: (divided: unknown) => (divided === undefined ? "" : "other") } : {}) };
+    });
+    const { e4BuildWorkerHash: build, e4ListWorkerHash: list, e4PromptHash: plain } = await import("../prompt");
+    vi.doUnmock("../../src/worker/prompts/general-sentences");
+    return [await build(), await list(), await plain()];
+  };
+  const [own, general, divided] = [await hashesWith(null), await hashesWith("general"), await hashesWith("divided")];
+  expect(own).toEqual([await e4BuildWorkerHash(), await e4ListWorkerHash(), own[2]]);
+  expect(own.map((hash, index) => [hash === general[index], hash === divided[index]])).toEqual([[false, false], [false, true], [true, true]]);
 });

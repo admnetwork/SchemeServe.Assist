@@ -14,7 +14,7 @@ import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
-import { e4InputHash, e4PromptHash, e4SuggestPromptHash, PRODUCT_EFFORTS } from "../prompt";
+import { e4BuildWorkerHash, e4InputHash, e4SuggestPromptHash, PRODUCT_EFFORTS } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, correctionsOf, loadE4, nextCorrection, type E4Summary } from "./build";
@@ -707,7 +707,7 @@ describe("eval worker, POST /e4", () => {
   it("returns the record of the call with the fixed prompt hash", async () => {
     const response = await worker.fetch(post(plan), env([step(PLAN)]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ caseId: "plan", method: "response_format", strict: true, model: MODEL, promptHash: await e4PromptHash(), promptTokens: 1000, completionTokens: 50, value: PLAN });
+    expect(await response.json()).toMatchObject({ caseId: "plan", method: "response_format", strict: true, model: MODEL, promptHash: await e4BuildWorkerHash(), promptTokens: 1000, completionTokens: 50, value: PLAN });
   });
 
   it.each([[429, 429, "rate-limited"], [504, 502, "unavailable"]] as const)("answers a platform %i with %i and the error kind", async (platform, status, error) => {

@@ -460,6 +460,43 @@ describe("a cover that a model read in the text", () => {
     }
   });
 
+  it.each([
+    "If the client has more than five boats, cover is arranged boat by boat.",
+    "If the client has more than five boats,\ncover is arranged boat by boat.",
+    "Is cover arranged boat by boat?",
+    "In our old scheme, cover is arranged boat by boat.",
+    "For marinas only, cover is arranged boat by boat.",
+    "Cover is arranged boat by boat, but we do not want that here.",
+    "Cover is arranged boat by boat if the client asks for it.",
+    "Cover is arranged boat by boat, unless the fleet is large.",
+    "Cover is arranged boat by boat or for the policy.",
+    "Cover was arranged boat by boat.",
+    "Covers aren't chosen for each boat.",
+    "Each boat has its own cover note.",
+    "Each boat must have cover.",
+  ])("stays with a doubt after: %s", (text) => {
+    const result = moved(`${text} ${ASKED}`);
+    expect([result.moves, whyOf(result)]).toEqual([[], ["not-clear"]]);
+  });
+
+  it.each([
+    "Each boat has its own cover.",
+    "Covers are chosen for each boat.",
+    "The client chooses the covers separately for each boat.",
+    "The broker selects cover for every boat.",
+    "There is a separate cover for each boat.",
+    "Insurance is taken per boat.",
+    "Cover is arranged individually, boat by boat.",
+    "Cover is arranged boat by boat, and some covers are optional.",
+  ])("goes in the table after: %s", (text) => {
+    expect(moved(`${text} ${ASKED}`).moves.map(({ from }) => from)).toEqual(["HullYN"]);
+  });
+
+  it("stays with a doubt when code refused the condition of the cover", () => {
+    const result = moved("Cover is arranged boat by boat. Hull cover is offered if the boat is afloat in the season.", [listed("Hull cover is offered", "Hull cover required?", { conditionQuote: "when the boat is afloat", conditionQuestion: "Is the boat afloat?", conditionAnswers: ["Yes"] })]);
+    expect([result.moves, whyOf(result)]).toEqual([[], ["used-elsewhere"]]);
+  });
+
   it("does not take a sentence of another section that names the cover and the items for the place of the cover", () => {
     const sections = sectionsOf(BOATS, `${ASKED}\n`, "The schedule has one row for each boat with the hull cover.\n");
     const { moves, doubts } = moveCovers(marina(), withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [HULL_ITEM] } }));

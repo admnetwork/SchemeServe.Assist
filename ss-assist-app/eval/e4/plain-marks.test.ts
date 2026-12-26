@@ -74,6 +74,8 @@ describe("judgePlainMarks", () => {
       ["an amount as text", "P20", (set) => void (ownOf(set, "P20").controlType = "Text")],
       ["a start date that SchemeServe does not use", "Q10", (set) => void (ownOf(set, "Q10").controlType = "DatePicker")],
       ["a list with no answer that a referral names", "P4", (set) => void (ownOf(set, "P4").options = ownOf(set, "P4").options!.filter(({ value }) => !/HMO/.test(value ?? "")))],
+      ["a list that sends another answer for the one that a referral names", "P4", (set) => void (ownOf(set, "P4").options!.find(({ value }) => /HMO/.test(value ?? ""))!.value = "Other")],
+      ["a list that sends the right answer under a second label only", "P4", (set) => void ownOf(set, "P4").options!.push({ ...ownOf(set, "P4").options![0]!, key: "HMO", value: "Other" })],
       ["a question of each property that is asked once for the policy", "P10", both(remove("P10"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP10", text: "Number of storeys", controlType: "Number", required: true, options: [] })))],
       ["a question that never shows", "P26", (set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Maybe"))],
       ["a question on a page after the quote", "Q12", (set) => void (set.questionPages[1]!.isPostQuote = true)],

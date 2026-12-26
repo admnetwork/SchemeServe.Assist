@@ -185,9 +185,9 @@ describe("what the build says about a missing question of the plain specificatio
     expect(statementsOf(reasons, "Q12", "P28")).toEqual({ said: { Q12: 'The reason does not name the question: "One part is not clear."' }, silent: ["P28"] });
   });
 
-  it("does not give the reason of another section that has the same words", () => {
+  it("gives the sentence of another section only when its own section has no reason", () => {
     const other = "Is the history of subsidence for the whole site?";
-    expect(statementsOf([{ ...client, reason: other }, properties], "P28")).toEqual({ said: {}, silent: ["P28"] });
+    expect(statementsOf([{ ...client, reason: other }, properties], "P28")).toEqual({ said: { P28: `To check, another section says: "${other}"` }, silent: [] });
     expect(statementsOf([{ ...client, reason: other }, { ...properties, reason: "One part is not clear." }], "P28").said).toEqual({ P28: 'The reason does not name the question: "One part is not clear."' });
   });
 

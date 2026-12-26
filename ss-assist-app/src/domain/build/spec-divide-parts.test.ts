@@ -124,6 +124,14 @@ describe("the general sentences", () => {
     expect(textsOf(generalOf("We ask if the boat is raced"))).toEqual(["We ask if the boat is raced."]);
   });
 
+  it("refuses a quote that fits more than one sentence, and not one that has the same sentence two times", () => {
+    const twice = "Every answer is needed for a boat. The owner gives a name. Every answer is needed for a mast. Ask it once. Ask it once.\n";
+    const of = (...general: string[]) => divideParts(twice, partsToDivide(twice), [{ starts: [], general }]);
+    expect(of("Every answer is needed")).toMatchObject({ general: [], generalNotUsed: 1 });
+    expect(of("Ask it once").generalNotUsed).toBe(0);
+    expect(textsOf(of("needed for a mast"))).toEqual(["Every answer is needed for a mast."]);
+  });
+
   it("refuses a quote that is not in the text, that is in a table, or that is very long", () => {
     expect(generalOf("Each cat has a name", "needed in this table", " ")).toMatchObject({ general: [], generalNotUsed: 3 });
     const long = `Ask ${"it and ".repeat(200)}more.`;

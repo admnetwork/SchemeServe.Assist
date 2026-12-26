@@ -21,6 +21,11 @@ describe("earlySections", () => {
     expect(early(sectionsWith(true, undefined, false))).toEqual(["section-1", "section-2"]);
   });
 
+  it("gives a section that asks nothing for the model, when its text has a question mark", () => {
+    const [one, two] = sectionsWith(false, false);
+    expect(early([{ ...one!, text: "Is there a dog?\n" }, two!])).toEqual(["section-1"]);
+  });
+
   it("gives none for a specification with headings", () => {
     expect(early(specSections("1. Owner\nThe owner gives a name.\n2. Dogs\nEach dog needs a breed.\n"))).toEqual([]);
   });
@@ -121,7 +126,10 @@ describe("leftOutAsks", () => {
   });
 
   it("says that a section asks when no call read it, and is silent when the call found nothing", () => {
-    expect(asks(sectionsWith(true, true, undefined), ["section-1", "section-2", "section-3"], { "section-2": { questions: [] } })).toEqual([{ sectionId: "section-1", questions: null }]);
+    expect(asks(sectionsWith(true, true, false), ["section-1", "section-2", "section-3"], { "section-2": { questions: [] } })).toEqual([{ sectionId: "section-1", questions: null }]);
+    // A failed call that finds the sections does not say which ones ask.
+    expect(asks(sectionsWith(undefined), ["section-1"], {})).toEqual([{ sectionId: "section-1", questions: null }]);
+    expect(asks([{ ...sectionsWith(false)[0]!, text: "Is there a dog?\n" }], ["section-1"], {})).toEqual([{ sectionId: "section-1", questions: null }]);
     expect(asks(sectionsWith(true), ["section-1"], { "section-1": { failure: "The call failed." } })).toEqual([{ sectionId: "section-1", questions: null }]);
   });
 

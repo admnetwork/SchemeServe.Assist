@@ -13,8 +13,11 @@ import type { SpecBuild } from "./spec-build";
 // and it can name a question that already asks for the fact. All texts are synthetic.
 
 const listed = (quote: string, text: string, fields: Partial<ListedQuestion> = {}): ListedQuestion => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...fields });
+const divided = (...bodies: string[]) => sectionsOf(...bodies).map((section) => ({ ...section, isMadeTitle: true as const }));
 function read(bodies: string[], ...lists: ListedQuestion[][]): Checklist {
-  const sections = sectionsOf(...bodies);
+  return readOf(sectionsOf(...bodies), ...lists);
+}
+function readOf(sections: ReturnType<typeof sectionsOf>, ...lists: ListedQuestion[][]): Checklist {
   const reads = Object.fromEntries(lists.map((questions, index) => [`section-${index + 1}`, { questions }]));
   return withTextReads(specChecklist(sections), sections, Object.keys(reads), reads);
 }
@@ -31,7 +34,7 @@ describe("a question that is left out because the value can be calculated", () =
   const REASON = "The number of dogs in the last 5 years is not asked as a question, because SchemeServe can calculate it from the table.";
   const NEAR = q("DogsYN", "Have there been any dogs in the last 5 years?", "YesNo");
   const missing = (state: CorrectionState) => openFaults(state).filter(({ id }) => id.startsWith("missing:"));
-  const start = (notBuilt = REASON, operations = [NEAR]) => startCorrections(kennel({ operations, notBuilt }), read([BODY], [DOGS]));
+  const start = (notBuilt = REASON, operations = [NEAR]) => startCorrections(kennel({ operations, notBuilt }), readOf(divided(BODY), [DOGS]));
 
   it("goes to the correction one time, with the reason of the build, also when another question is near to it", () => {
     for (const operations of [[NEAR], [q("Vet", "Name of the vet")]]) {
@@ -50,6 +53,10 @@ describe("a question that is left out because the value can be calculated", () =
     expect(missing(start("The number of dogs in the last 5 years is not built, because SchemeServe already has it."))).toEqual([]);
     expect(missing(start("The number of dogs in the last 5 years is added as a question. The text also permits it to be calculated."))).toEqual([]);
     expect(missing(start(REASON, [q("Dogs", "Number of dogs in the last 5 years", "Number")]))).toEqual([]);
+  });
+
+  it("stays left out in a specification with headings", () => {
+    expect(missing(startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: REASON }), read([BODY], [DOGS])))).toEqual([]);
   });
 
   it("stays left out for a row of a table", () => {
