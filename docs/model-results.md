@@ -640,7 +640,7 @@ The reasons:
 
 E3 must run with `--effort high` to match the act route. A run with no `--effort` measures the model default `max`.
 
-Note of 2026-12-25: reason 1 does not hold now, because a streamed call does not have the time limit. The effort stays `high` for another reason: [the measure of 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open.
+Note of 2026-12-25: reason 1 does not hold now, because a streamed call does not have the time limit. The effort stays `high` for another reason: [the measure of 2026-12-25](#e3-the-size-of-a-unit-and-the-effort-2026-12-25). Nic confirmed it on 2026-12-26.
 
 ## E3 runs 4 to 7, the silent drops: 2026-11-27 and 2026-11-28
 
@@ -1722,7 +1722,7 @@ No call failed, no call got a 429, and no reply reached the output limit. The th
 **What this shows:**
 
 1. **120 questions in a unit.** The quality is as good as at 40, the wait is about the same, and the cost is lower. With no limit, the wait is about 1.6 times longer, because a submission has one unit and nothing runs at the same time. So `UNIT_MAX_QUESTIONS` is 120.
-2. **The effort `high`.** It gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost. So the two ingestion tasks run at `high` (measured 2026-12-25, the decision of Nic is open).
+2. **The effort `high`.** It gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost. So the two ingestion tasks run at `high` (Nic, 2026-12-26).
 3. **Streams work at `max`.** 16 of the 45 calls took more than 235 s, and the longest took 527 s. Each one ended normally. The longest wait of a submission was 755 s.
 
 **Limits of the test:**

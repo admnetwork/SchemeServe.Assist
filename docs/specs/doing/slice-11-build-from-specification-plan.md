@@ -946,13 +946,13 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 
 | Choice | Where | Question |
 |---|---|---|
-| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25), the decision of Nic is open: `max` gives the same quality, with about 5 times more waiting time and about 4 times more cost. |
+| Ingestion runs at the effort `high` | `MAPPING_EFFORT` in `src/worker/routes/act.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25): `max` gives the same quality, with about 5 times more waiting time and about 4 times more cost. Nic decided on 2026-12-26 that it stays at `high`. |
 | A mapping unit had at most 40 questions. Now it has at most 120 | `UNIT_MAX_QUESTIONS` in `src/domain/ingest/units.ts` | [Measured 2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25) on one question set: 120 is as good as 40 at a lower cost, and faster than no limit. |
-| Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | Is the split still right for quality and cost? |
+| Long lists go to a separate step | `src/domain/ingest/long-lists.ts` | It stays, see the decisions above. The call with the full list has [its first runs](../../model-results.md). |
 | A part of the search for personal data has 8,000 characters | `PART_CHARS` in `src/domain/privacy/find.ts` | [Measured 2026-12-25](../../model-results.md#the-other-sizes-from-the-time-limit-2026-12-25): it stays. Parts and the whole document both miss no name, and with parts the wait is half as long. |
 | A made-up section had at most 20 answers. Reversed: a section has each answer of its page | `MAX_SECTION_ITEMS` in `src/domain/synthetic/submission-items.ts` | [Measured 2026-12-25](../../model-results.md#the-other-sizes-from-the-time-limit-2026-12-25): it keeps each answer, at about half the cost. |
-| `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | Does it finish when it streams? |
-| One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Measure sections at the same time, for a shorter build. |
+| `tools` with `strict: true` is not in use | [Model Results](../../model-results.md) | It stays out of use, see the decisions above. Nobody measured it with a stream. |
+| One call for each section of a specification | `src/domain/build/` | It stays, for the check of each section and for parallel work. Task 39 measured sections at the same time: a build takes 10.2 to 12.4 minutes. |
 
 **Open point: split the work after a reply that reached the output limit.** The browser sends the same request one more time. The second reply can reach the limit again. Then the part or the unit stays open, and the page says so. A split sends the two halves instead, with whole pages for a unit. It is a task of its own, after the measures, and only if `repliesAtLimit` in a summary is above 0. Its size:
 
@@ -962,14 +962,14 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 
 **Acceptance criteria:**
 - [ ] Each row has a measure and a decision in Model Results.
-- [ ] Nic decides each change of effort.
+- [x] Nic decides each change of effort. Ingestion stays at `high` (Nic, 2026-12-26).
 
 **Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
 **Estimated scope:** M.
 
 #### Task 38: Live progress in every long model call
 
-Status: built and merged to `main` on 2026-12-25. The line of the page reading is open, see "Open" below.
+Status: done. Built and merged to `main` on 2026-12-25. The line of the page reading came on 2026-12-26.
 
 Nic decided this on 2026-12-24: "we need live progress for this", for the build from a specification and for each action like it.
 
@@ -978,15 +978,13 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 **Description:** The Worker tells the browser when the model thinks and when it writes its reply. Each screen shows it in its working line, in the same words. It never sends the reasoning or a part of the reply, because code must check the whole reply first. Assist shows no percentage and no estimate of the end, because it cannot know them.
 
 **Acceptance criteria:**
-- [ ] The working line of each long model call tells if the model thinks or writes.
+- [x] The working line of each long model call tells if the model thinks or writes.
 - [x] The build, its corrections, its suggestions, the scheme edit, the rules, and the case request show it.
-- [ ] Ingestion, page reading, personal data, and made-up submissions show it.
+- [x] Ingestion, page reading, personal data, and made-up submissions show it.
 - [x] With calls at the same time, the line counts the complete parts and the calls that work. It says "The model is working." after one call sent a part. It gives the count of the calls with no sign.
 - [x] When the model sends nothing for a time, the line says so and does not say that the model thinks.
 - [x] A screen reader hears each change of the step, and not each signal.
 - [x] An old page with a new Worker, and a new page with an old Worker, work as before.
-
-**Open:** the line of the page reading does not show the phase yet. `UnreadPagesNote.tsx` must take the progress of the calls. Another session has changes in that file. The two criteria above stay open until then.
 
 **Dependencies:** Tasks 34 and 36.
 **Estimated scope:** M.
