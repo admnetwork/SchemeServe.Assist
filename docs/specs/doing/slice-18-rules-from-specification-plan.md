@@ -89,6 +89,11 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [ ] The call streams, and has no limit on tokens or effort.
 - [ ] A stop, a failure, and "Run again" work as in slice 11.
 
+Notes from Task 4:
+
+- The call must send `sectionTitle` with each unit. A numbered rule can look like a title, and its first words are then only in the title.
+- A table of a PDF has no columns in the text. So its rows are not single units, and one unit can hold many rules.
+
 **Dependencies:** Tasks 4 and 5. **Size:** L.
 
 ### Task 7: Compare the units
