@@ -202,7 +202,7 @@ describe("divideText, with no usable place", () => {
       expectWhole(text, division);
     }
     const inside = divideText(text, [start("The list", "List"), start("One long item goes on", "Long"), start("Item 7 asks for a fact", "Seven"), start("The end part", "End")]);
-    expect(titles(inside)).toContain("Seven");
+    expect(inside.sections.find(({ title }) => title.startsWith("Seven"))!.text).toMatch(/^- Item 7 asks/);
   });
 
   // A PDF has no empty line after a list, so the next paragraph looks like more words of the last item.

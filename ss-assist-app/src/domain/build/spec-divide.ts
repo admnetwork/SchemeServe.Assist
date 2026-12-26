@@ -13,7 +13,7 @@ import { MAX_PART_CHARS } from "./spec-suggest-parts";
 
 // Add 1 for each change that can cut a text at another place or give another title. The input hash of E4 has it, so a run never mixes the
 // sections of two versions (e4InputHash in eval/prompt.ts).
-export const DIVISION_VERSION = 2;
+export const DIVISION_VERSION = 3;
 
 // A quote with more places than this names no place. It also limits the time of the search.
 const MAX_QUOTE_PLACES = 50;
@@ -97,15 +97,33 @@ function countUpTo<T>(list: readonly T[], place: number, placeOf: (item: T) => n
 
 const ABBREVIATION = /(?:^|[^\p{L}])(?:e\.g|i\.e|etc|approx|incl|no|nos|mr|mrs|ms|dr|st|vs)\.$/iu;
 
+// A PDF has no empty line after a list, so its next paragraph is in the block of the last item. The paragraph starts at a line that goes
+// back to the column of the item, starts with no small letter, and follows the end of a sentence.
+function withoutParagraph(text: string, block: SpecBlock): SpecBlock[] {
+  if (block.kind !== "item") return [block];
+  const column = block.start - (text.lastIndexOf("\n", block.start - 1) + 1);
+  const next = [...text.slice(block.start, block.end).matchAll(/[.!?]["'”’)\]]*[ \t]*\r?\n(?=([ \t]*)[^\s\p{Ll}])/gu)].find((found) => found[1]!.length <= column);
+  if (next === undefined) return [block];
+  const start = block.start + next.index + next[0].length;
+  return [{ ...block, end: start }, { ...block, kind: "text", start }];
+}
+
+const isTableRow = (block: SpecBlock | undefined) => block?.kind === "row" || block?.kind === "header" || block?.kind === "line";
+// A row with only a first cell, directly above the header of a table, is the title of the table.
+const isTitleRow = (block: SpecBlock | undefined) => block?.kind === "row" && block.cells.length > 1 && block.cells[0] !== "" && block.cells.slice(1).every((cell) => cell === "");
+
 function dividerOf(text: string) {
   const lines = linesOf(text).filter((line) => !line.mark && isContent(line.text));
-  const blocks = specBlocks(text, "");
+  const blocks = specBlocks(text, "").flatMap((block) => withoutParagraph(text, block));
   // The start of each line, and its first letter or digit.
   const lineStarts = linesOf(text).map(({ at, text: line }) => ({ at, first: at + (/[\p{L}\p{N}]/u.exec(line)?.index ?? line.length) }));
   const lineOf = (at: number) => lineStarts[countUpTo(lineStarts, at, (line) => line.at) - 1]!;
   const lineStart = (at: number) => lineOf(at).at;
   // The starts of the lines where a block can start a section. A bold line stays with the text after it.
-  const blockCuts = cutsIn(text, "", Number.POSITIVE_INFINITY);
+  const paragraphsInItems = blocks.filter(({ kind, start }, index) => kind === "text" && blocks[index - 1]?.end === start).map(({ start }) => lineStart(start));
+  // A row with no header above it has lost the meaning of its cells, so no cut is inside a table.
+  const inTable = new Set(blocks.filter((block, index) => (block.kind === "header" ? isTitleRow(blocks[index - 1]) : isTableRow(block) && isTableRow(blocks[index - 1]))).map(({ start }) => lineStart(start)));
+  const blockCuts = [...cutsIn(text, "", Number.POSITIVE_INFINITY), ...paragraphsInItems].filter((cut) => !inTable.has(cut)).sort((a, b) => a - b);
   const isBlockCut = new Set(blockCuts);
 
   // The lines with content of a part of the text. The part can start or end inside a long line.
@@ -125,17 +143,19 @@ function dividerOf(text: string) {
 
   // Each place after the end of a sentence in a block. "e.g. " does not end a sentence.
   const sentenceStarts = blocks
-    .filter(({ kind }) => kind === "text" || kind === "item")
+    .filter(({ kind }) => kind === "text")
     .flatMap(({ start, end }) => [...text.slice(start, end).matchAll(/[.!?]["'”’)\]]*\s+(?=\S)/g)].filter(({ index }) => !ABBREVIATION.test(text.slice(Math.max(start + index - 6, start), start + index + 1))).map(({ 0: found, index }) => start + index + found.length));
   const isSentenceStart = new Set(sentenceStarts);
   // A line of a PDF can start inside a sentence. It then has a small letter, and the line before it has no full stop.
   const startsLine = (at: number, block: SpecBlock) => at <= lineOf(at).first && (at <= block.start || isSentenceStart.has(lineOf(at).at) || !/^\p{Ll}/u.test(text.slice(at, at + 2)));
 
-  // The place of a section that starts at a quote, or null. A row under a header needs the header, so no section starts there.
+  // The place of a section that starts at a quote, or null for a row inside a table.
   const cutAt = (at: number): number | null => {
     const block = blocks.filter(({ start }) => start <= at).at(-1);
-    const isRow = block !== undefined && at < block.end && (block.kind === "row" || block.kind === "header" || block.kind === "line");
-    if (isRow && block.header.length > 0) return null;
+    const isRow = block !== undefined && at < block.end && isTableRow(block);
+    if (isRow && block.kind !== "header" && inTable.has(lineStart(block.start))) return null;
+    // A list item is one unit, so the section starts with the item.
+    if (block?.kind === "item" && at < block.end) at = block.start;
     // A quote inside a line starts a section when it follows the end of a sentence. If not, the section starts with its sentence.
     if (!isRow && block !== undefined && at < block.end && !startsLine(at, block)) {
       const sentence = sentenceStarts[countUpTo(sentenceStarts, at, (place) => place) - 1] ?? 0;
@@ -148,19 +168,15 @@ function dividerOf(text: string) {
   };
 
   // The places of code, in the order of preference: a paragraph, another block, a line after the short last line of a paragraph, a line
-  // after a full stop, a line, a sentence, a word.
-  // rows has the rows under a header. A cut there takes the header from the rows, so it comes last.
+  // after a full stop, a line, a sentence, a word. No place is inside a table or a list item, so a long one stays whole.
   const blockAt = new Map(blocks.map((block, index) => [lineStart(block.start), { block, before: blocks[index - 1] }]));
   const endsWithColon = (block: SpecBlock | undefined) => block !== undefined && /:\**$/.test(text.slice(block.start, block.end).trimEnd());
-  const rows = blockCuts.filter((cut) => (blockAt.get(cut)?.block.header.length ?? 0) > 0);
-  const underHeader = new Set(rows);
-  const starts = blockCuts.filter((cut) => !underHeader.has(cut));
-  const paragraphs = starts.filter((cut) => {
+  const paragraphs = blockCuts.filter((cut) => {
     const { block, before } = blockAt.get(cut) ?? {};
     return block !== undefined && block.kind !== "item" && block.kind !== "row" && !endsWithColon(before);
   });
   const inBlocks = (pattern: RegExp) =>
-    blocks.filter(({ kind }) => kind === "text" || kind === "item").flatMap(({ start, end }) => [...text.slice(start, end).matchAll(pattern)].map(({ 0: found, index }) => start + index + found.length));
+    blocks.filter(({ kind }) => kind === "text").flatMap(({ start, end }) => [...text.slice(start, end).matchAll(pattern)].map(({ 0: found, index }) => start + index + found.length));
   const [fullStopLines, linesInBlocks, sentences, spaces] = [inBlocks(/[.!?]["'”’)\]]*[ \t]*\r?\n/g), inBlocks(/\n/g), inBlocks(/[.!?]["'”’)\]]*[ \t]+(?=\S)/g), inBlocks(/(?<=[ \t])(?=\S)/g)];
   // A bold line is a block of its own, and its start is not in blockCuts when the line before it is also bold.
   const ownLines = blocks.filter(({ kind }) => kind === "text" || kind === "item" || kind === "title").map(({ start }) => lineStart(start));
@@ -172,10 +188,10 @@ function dividerOf(text: string) {
   const nextCut = (from: number, to: number): number | null => {
     const lastIn = (places: readonly number[], share: number) => places.filter((place) => place > from && place >= from + share * SAFE_SECTION_CHARS && place <= from + SAFE_SECTION_CHARS && place < to).at(-1);
     return (
-      lastIn(paragraphs, 0.5) ?? lastIn(starts, 0.5) ?? lastIn(starts, 0.25) ?? lastIn(shortEnds, 0.5) ??
+      lastIn(paragraphs, 0.5) ?? lastIn(blockCuts, 0.5) ?? lastIn(blockCuts, 0.25) ?? lastIn(shortEnds, 0.5) ??
       lastIn(fullStopLines, 0.5) ?? lastIn(allLines, 0.5) ?? lastIn(sentences, 0.5) ?? lastIn(spaces, 0.5) ??
-      lastIn(starts, 0) ?? lastIn(rows, 0) ??
-      // The next block is longer than a section, and it is one row or one word.
+      lastIn(blockCuts, 0) ??
+      // The next block is longer than a section, and it is a table, a list item, or one word.
       blockCuts.find((place) => place > from && place < to) ?? null
     );
   };
