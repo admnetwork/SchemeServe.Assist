@@ -806,7 +806,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 #### Task 27: Read and save the notes lookup
 
-**Description:** Spec [How a note is saved](slice-13-chat-and-generation.md#how-a-note-is-saved). Add `PUT /datalookups/{id}` to the write allowlist and a function that sends it. Only the notes code uses it. First, Nic tries the route on dev with a small made-up lookup and saves the result in `inputs/`.
+**Description:** Spec [How a note is saved](slice-13-chat-and-generation.md#how-a-note-is-saved). Add `PUT /datalookups/{id}` to the write allowlist and a function that sends it. Only the notes code uses it. Nic dropped the Postman probe of the route on 2026-12-26, because import already creates lookups with rows. Import does not use the `PUT` route. So the read-back after each save proves the route, and the first note edit on dev is the first real use of it.
 
 **Acceptance criteria:**
 - [ ] The allowlist permits the new route with a valid id only, and a read-only session cannot send it.
@@ -816,13 +816,13 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [ ] A lookup with the right name and wrong columns gives a refusal. Assist does not make a second lookup.
 - [ ] The conflict check uses `noteOf`. A save on a question or a page needs a question set that was read.
 - [ ] The CSV file that Assist offers has quotes around each cell.
-- [ ] The probe on dev has a cell with 4,000 characters, an emoji, `\r\n`, and spaces at the end. It has a cell with an ISO time, one with `/Date(1)/`, and one that starts with `'=`. It also shows the type name that Core sends back.
+- [ ] The read-back compares each cell of the whole table. The tests have a cell with 4,000 characters, an emoji, `\r\n`, and spaces at the end. They have a cell with an ISO time, one with `/Date(1)/`, and one that starts with `'=`. A cell that comes back changed gives a message that names the row and the column, and the full table as a file.
 - [ ] SchemeServe lets only a master user create a lookup. Another person gets a clear message when the scheme has no notes lookup.
 - [ ] Assist reads the rows after a refused save, and never the file of the lookup. By the code of Core, that file can hold the refused rows.
 
 **Verification:**
 - [ ] The client tests pass with a fake Core.
-- [ ] The probe on dev shows that a text of 4,000 characters comes back complete.
+- [ ] Nic edits a note two times on a test scheme on dev, after Task 28. The first save creates the lookup and the second replaces its table. The read-back of each save passes.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 26, Task 1
