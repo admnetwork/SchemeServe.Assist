@@ -896,7 +896,12 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Acceptance criteria:**
 - [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
-- [ ] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result.
+- [x] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result. Nic agreed to these marks on 2026-12-26, for each of three real builds:
+  1. The build has at least 57 of the 63 questions of the answer key, each one correct.
+  2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message.
+  3. No question and no condition is invented. An addition of Assist is a suggestion that the person must accept.
+  4. Each condition of the build is correct. When Assist is not sure, it asks.
+  5. A build takes at most 15 minutes.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
 - [ ] From a question or a reason, the underwriter can go to its words in the specification.
