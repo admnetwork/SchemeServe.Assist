@@ -13,10 +13,9 @@ describe("the find-personal prompt", () => {
     expect(findPersonalFixedPart()).not.toContain("Testley");
   });
 
-  it("asks for a strict form with the default effort and no token cap", () => {
+  it("asks for a strict form with the effort high and no token cap", () => {
     const request = findPersonalRequest("Jane Testley");
-    expect(request).toMatchObject({ task: "find-personal", output: { method: "response_format", strict: true } });
-    expect(request).not.toHaveProperty("effort");
+    expect(request).toMatchObject({ task: "find-personal", effort: "high", output: { method: "response_format", strict: true } });
     expect(request).not.toHaveProperty("maxTokens");
   });
 

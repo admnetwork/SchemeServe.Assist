@@ -7,7 +7,7 @@
 //   --only <names>    Document names with commas between them: presentation, notes, instruction, fleet.
 //   --part-chars <n>  The most characters of one part, from 2000, or none for the whole document in one part. The default is
 //                     the size of the product, 8000.
-//   --effort <effort> max, high, or low in place of the default effort of the product.
+//   --effort <effort> max, high, or low in place of the effort of the product. The effort of a result is null without it.
 //   --base <url>      The eval Worker on localhost. Default http://localhost:8790.
 //
 // The folder gets results.jsonl (one line for each document and run) and summary.json (the counts by kind for each run).

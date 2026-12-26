@@ -145,7 +145,7 @@ const CASES: Record<RouteTask, () => Case> = {
     step: glm({}),
   }),
   "match-options": () => ({ body: { values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] }, step: glm({}) }),
-  "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS } }),
+  "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS, effort: "high" } }),
 };
 
 const rawOf = (task: RouteTask, body: Record<string, unknown>): string => JSON.stringify({ task, ...body });
