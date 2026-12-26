@@ -197,9 +197,9 @@ describe("judgePlainMarks", () => {
       const change = both(dropCondition("Prop_FP14"), (set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP14", "Prop_FP13", "No")));
       expect(statesAfter(change)).toEqual({ conditions: "fail" });
     });
-    it("leaves a condition that is not built to check only when the build asks about it", () => {
+    it("fails a condition that is not built, also when the build asks about it, and gives the words of the build", () => {
       const reason = "Should the description of the works show only when works are declared?";
-      expect(statesAfter(dropCondition("Prop_FP14"), said(reason))).toEqual({ conditions: "to-check" });
+      expect(statesAfter(dropCondition("Prop_FP14"), said(reason))).toEqual({ conditions: "fail" });
       expect(statesAfter(dropCondition("Prop_FP14"), said("The works are described."))).toEqual({ conditions: "fail" });
     });
     it("leaves a condition to check when the wording of its control is not certain", () => {
