@@ -35,11 +35,16 @@ export function notesLookupName(schemeId: number): string {
   return `Assist notes - scheme ${schemeId}`;
 }
 
+// True for the name of a notes lookup of any scheme.
+export function isNotesLookupName(name: string): boolean {
+  return /^Assist notes - scheme [1-9]\d{0,9}$/.test(name);
+}
+
 // Cells that must not go to Core as they are.
 // FORMULA_CELL: Excel can run a cell that starts with one of these characters as a formula.
 // The mark protects the start of a cell only. It does not protect the CSV file that Core makes from the lookup: Core
 // writes each cell with no quotes (DataLookupsApi/DAL/DataLookupFileArchive.cs:80). So a comma or a line end in a note
-// starts a new cell there, and that cell can start with "=". The file that Assist offers (Task 27) must quote each cell.
+// starts a new cell there, and that cell can start with "=". The file that Assist offers quotes each cell (notesCsv in read-back.ts).
 // DATE_CELL: Core changes the text to a date. The test is wider than Newtonsoft's.
 // Such a cell gets one apostrophe in front. The apostrophes at the start of a text are part of each test. So the read
 // knows each apostrophe that the write added, and removes that one only. A text such as "'Thatched' roof" gets no mark.
@@ -152,7 +157,7 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 // The position that the column gives, or its place in the list when it gives none.
 const placeOf = (column: Record<string, unknown>, index: number) => (typeof column.position === "number" ? column.position : index + 1);
 
-function columnsIssue(columns: unknown): ColumnsIssue | undefined {
+export function columnsIssue(columns: unknown): ColumnsIssue | undefined {
   const list = (Array.isArray(columns) ? columns : []).map((column: unknown) => (isObject(column) ? column : {}));
   for (const [index, { position, name, dataType }] of NOTES_COLUMNS.entries()) {
     const column = list[index];

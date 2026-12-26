@@ -5,7 +5,7 @@ import { ENVIRONMENTS, TEMPLATE_FILE_ORIGINS, TEMPLATE_FILE_PATH } from "../envi
 // A new route needs a line here. session-log.test.ts in src/client checks each route of the allow list.
 
 export type RequestAction = "read" | "write" | "check" | "sign-in" | "model" | "convert" | "usage";
-type Method = "GET" | "POST" | "PATCH";
+type Method = "GET" | "POST" | "PUT" | "PATCH";
 
 const ROUTES = [
   ["GET", "/agents", "read"],
@@ -22,6 +22,7 @@ const ROUTES = [
   ["GET", "/datalookups/{id}", "read"],
   ["POST", "/datalookups", "write"],
   ["POST", "/datalookups/fromfile", "write"],
+  ["PUT", "/datalookups/{id}", "write"],
   ["GET", "/documents", "read"],
   ["POST", "/documents", "write"],
   ["GET", "/documenttemplates", "read"],
