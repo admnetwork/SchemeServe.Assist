@@ -57,28 +57,74 @@ const sliceOf = (text: string, { start, end }: Place) => text.slice(start, end);
 const endsWithColon = (text: string, { start, end }: Place) => COLON.test(text.slice(Math.max(end - 3, start), end));
 const isRuleLine = (text: string, block: Block | undefined) => block?.kind === "row" && RULE_LINE.test(sliceOf(text, block));
 
+const isLedTable = (text: string, top: Place) => text[top.start] === "|";
+
+// The cells of a row. The end of a cell is after its "|". isLed is true for a table whose rows start with "|".
+function cellsIn(text: string, { start, end }: Place, isLed: boolean): (Place & { isFilled: boolean })[] {
+  const signs = [...text.slice(start, end).matchAll(/(?<!\\)\|/g)].map(({ index: at }) => start + at + 1);
+  const starts = isLed ? signs : [start, ...signs];
+  const cells = starts.map((from, place) => ({ start: from, end: starts[place + 1] ?? end, isFilled: /[\p{L}\p{N}]/u.test(text.slice(from, starts[place + 1] ?? end)) }));
+  return starts.at(-1) === end ? cells.slice(0, -1) : cells;
+}
+
+// True for a row that starts a new table under another table: it is after an empty line, and a line such as "| --- |" is under
+// it. With no empty line it is a row of the same table, because some tables have a line under each row. For the same reason, a
+// row after such a line never starts a new table.
+function isNextTable(text: string, blocks: readonly Block[], index: number): boolean {
+  const block = blocks[index]!;
+  const before = blocks[index - 1];
+  return before?.kind === "row" && block.kind === "row" && /\n\s*\n/.test(text.slice(before.end, block.start)) && !isRuleLine(text, before) && !isRuleLine(text, block) && isRuleLine(text, blocks[index + 1]);
+}
+
+// The blocks of a section for the units of slice 18. A title is the title of the section or a line with "#". A bold line is a
+// text here. A header and a line are the first two rows of a table with a line such as "| --- |". cells is empty for a block that is
+// not a row, and header is empty for a row of a table with no such line.
+export type SpecBlock = Place & { kind: "title" | "header" | "line" | "row" | "item" | "text"; cells: string[]; header: string[] };
+
+export function specBlocks(text: string, title: string): SpecBlock[] {
+  const blocks = blocksOf(text, [title]);
+  let top = 0;
+  return blocks.map((block, index) => {
+    const { start, end, kind } = block;
+    const line = sliceOf(text, block);
+    const plain = { start, end, cells: [], header: [] };
+    if (kind === "heading") return { ...plain, kind: HASHES.test(line) || headingText(line) === title ? "title" : "text" };
+    if (kind !== "row") return { ...plain, kind };
+    if (blocks[index - 1]?.kind !== "row" || isNextTable(text, blocks, index)) top = index;
+    const wordsOf = (row: Block) => cellsIn(text, row, isLedTable(text, blocks[top]!)).map((cell) => sliceOf(text, cell).replace(/(?<!\\)\|$/, "").replace(/\s+/g, " ").trim());
+    if (isRuleLine(text, block)) return { ...plain, kind: "line" };
+    const hasHeader = isRuleLine(text, blocks[top + 1]);
+    return { start, end, kind: hasHeader && index === top ? "header" : "row", cells: wordsOf(block), header: hasHeader && index > top ? wordsOf(blocks[top]!) : [] };
+  });
+}
+
+// The place of the first row of the table that a row is in.
+function topOf(text: string, blocks: readonly Block[], index: number): number {
+  let top = index;
+  while (blocks[top - 1]?.kind === "row" && !isNextTable(text, blocks, top)) top -= 1;
+  return top;
+}
+
+const isTitleRow = (cells: ReturnType<typeof cellsIn>) => cells.length > 1 && cells[0]!.isFilled && cells.filter(({ isFilled }) => isFilled).length === 1;
+
 // The rows above a row that say what its empty first cells mean: the nearest filled cell, and a row with only a first cell,
 // which is a title of the rows under it.
 function groupRows(text: string, blocks: readonly Block[], index: number, top: number): Place[] {
-  const isLed = text[blocks[top]!.start] === "|";
-  const cellsOf = ({ start, end }: Block) => {
-    const signs = [...text.slice(start, end).matchAll(/(?<!\\)\|/g)].map(({ index: at }) => start + at + 1);
-    const starts = isLed ? signs : [start, ...signs];
-    const cells = starts.map((from, place) => ({ end: starts[place + 1] ?? end, isFilled: /[\p{L}\p{N}]/u.test(text.slice(from, starts[place + 1] ?? end)) }));
-    return starts.at(-1) === end ? cells.slice(0, -1) : cells;
-  };
+  const isLed = isLedTable(text, blocks[top]!);
+  const cellsOf = (row: Block) => cellsIn(text, row, isLed);
   const firstOf = (cells: ReturnType<typeof cellsOf>) => cells.findIndex(({ isFilled }) => isFilled);
-  const isTitle = (cells: ReturnType<typeof cellsOf>) => cells.length > 1 && firstOf(cells) === 0 && cells.filter(({ isFilled }) => isFilled).length === 1;
   const own = cellsOf(blocks[index]!);
   let empty = Math.max(firstOf(own), 0);
-  let hasTitle = isTitle(own);
+  let hasTitle = isTitleRow(own);
   const rows: Place[] = [];
   for (let at = index - 1; at >= top + (isRuleLine(text, blocks[top + 1]) ? 2 : 0) && (empty > 0 || !hasTitle); at -= 1) {
+    // The same header again is not a cell that a row repeats.
+    if (isNextTable(text, blocks, at)) continue;
     const row = blocks[at]!;
     const cells = cellsOf(row);
     const first = firstOf(cells);
     if (first === -1) continue;
-    const isGroup = !hasTitle && isTitle(cells);
+    const isGroup = !hasTitle && isTitleRow(cells);
     if (first >= empty && !isGroup) continue;
     rows.unshift({ start: row.start, end: isGroup ? row.end : cells[empty - 1]!.end });
     hasTitle ||= isGroup;
@@ -92,12 +138,27 @@ function leadsOf(text: string, blocks: readonly Block[], index: number): Place[]
   const { kind, indent } = blocks[index]!;
   let at = index - 1;
   if (kind === "row") {
+    let top = topOf(text, blocks, index);
+    // A table with the same header words as the one above goes on from it.
+    const wordsOf = (row: Block) => sliceOf(text, row).replace(/\s+/g, " ").replace(/ ?\| ?/g, "|");
+    while (blocks[top - 1]?.kind === "row") {
+      const above = topOf(text, blocks, top - 1);
+      if (wordsOf(blocks[above]!) !== wordsOf(blocks[top]!)) break;
+      top = above;
+    }
+    // Rows with only a first cell directly above the table can be its title, such as "Do not refer". A group of such rows starts
+    // after an empty line or at the first row. In any other group they can be ordinary rows of the table above, so only the
+    // nearest one shows.
+    const isTitleAt = (place: number) => blocks[place]?.kind === "row" && isTitleRow(cellsIn(text, blocks[place]!, isLedTable(text, blocks[place]!)));
+    const isGroupStart = (place: number) => blocks[place - 1]?.kind !== "row" || /\n\s*\n/.test(text.slice(blocks[place - 1]!.end, blocks[place]!.start));
+    let title = isTitleAt(top - 1) ? top - 1 : top;
+    for (let place = top - 1; isTitleAt(place); place -= 1) if (isGroupStart(place)) title = place;
+    // The line that introduces the first of two tables can be about both, so the second one shows it too.
     while (blocks[at]?.kind === "row") at -= 1;
-    const top = at + 1;
     const header = isRuleLine(text, blocks[top + 1]) && index > top ? [blocks[top]!] : [];
     const intro = blocks[at];
     const isIntro = intro !== undefined && (intro.kind === "text" || endsWithColon(text, intro));
-    return [...(isIntro ? [...leadsOf(text, blocks, at), intro] : []), ...header, ...groupRows(text, blocks, index, top)];
+    return [...(isIntro ? [...leadsOf(text, blocks, at), intro] : []), ...blocks.slice(title, top), ...header, ...groupRows(text, blocks, index, top)];
   }
   // An item that ends with a colon and has no item under it introduces the next items.
   const isIntro = (place: number) => endsWithColon(text, blocks[place]!) && blocks[place + 1]!.indent <= blocks[place]!.indent;
@@ -198,6 +259,8 @@ export type SpecOutline = {
   whole: (quote: Place) => Marked;
   // The titles above a section, each with its text, and the lines that introduce the section. Its own title is not here.
   above: (section: number) => string[];
+  // The sections that a section is under, the nearest first.
+  parents: (section: number) => number[];
   // The text that a piece of a section needs before it, when the piece starts at a place of cutsIn.
   before: (at: number) => string;
 };
@@ -331,6 +394,10 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
     above: (section) => {
       const index = nodes.findIndex((node) => node.section === section);
       return index === -1 ? [] : placesAbove(index).map(([node, places]) => textsOf(all, partsOf(all, places, Math.min(...places.map(({ start }) => start)), node.end)).join("\n"));
+    },
+    parents: (section) => {
+      const index = nodes.findIndex((node) => node.section === section);
+      return index === -1 ? [] : aboveNode(index).parents.filter((node) => node.isSection).map((node) => node.section);
     },
     before: (at) => {
       const index = nodeAt(at);

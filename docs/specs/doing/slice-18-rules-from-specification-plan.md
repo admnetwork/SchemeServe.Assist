@@ -34,8 +34,8 @@ Write `docs/rule-engine.md` from the table of the spec. Change the readings `ALL
 
 The plan page of a build names the parts that Assist cannot build, with counts, such as "Referral rules: 22 rows, not built yet". They come first in the list. The text "make the plan again" goes away for them.
 
-- [ ] The test specification shows referral rules, decline rules, warnings, and endorsements by name.
-- [ ] Sections that need no build, such as "Purpose", are apart from these and start closed.
+- [x] The test specification shows referral rules, decline rules, warnings, and endorsements by name.
+- [x] Sections that need no build, such as "Purpose", are apart from these and start closed.
 
 **Dependencies:** none. **Size:** S.
 
@@ -65,9 +65,9 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 
 `units.ts` gives one unit for each table row and each note, with its section and its text.
 
-- [ ] The test specification gives all 22 referral rows, 12 decline rows, 6 warnings, and 20 endorsement rows.
-- [ ] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
-- [ ] Each unit has one id that stays the same for the same text.
+- [x] The test specification gives all 22 referral rows, 12 decline rows, 6 warnings, and 20 endorsement rows.
+- [x] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
+- [x] Each unit has one id that stays the same for the same text.
 
 **Dependencies:** none. **Size:** M.
 
@@ -89,6 +89,13 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [ ] Each unit of a call has exactly one result. A missing unit runs again.
 - [ ] The call streams, and has no limit on tokens or effort.
 - [ ] A stop, a failure, and "Run again" work as in slice 11.
+
+Notes from Task 4:
+
+- The call must send `sectionTitle` with each unit. A numbered rule can look like a title, and its first words are then only in the title.
+- A table of a PDF has no columns in the text. So its rows are not single units, and one unit can hold many rules.
+- Code does not place each heading. "Unacceptable risks", "Clauses", and "Knock-out rules" stay in the normal list of the plan page. The match call must read their units too.
+- A specification with no numbers and no "#" in its headings is one section, "Start". The plan page then names no part, but the units are complete.
 
 **Dependencies:** Tasks 4 and 5. **Size:** L.
 

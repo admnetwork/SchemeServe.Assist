@@ -191,7 +191,7 @@ Sources (`ui/ingest/convention-sources.ts`):
 
 ### Mapping effort
 
-The `extract-facts` and `map-submission` tasks run at the effort `high` on GLM 5.3 (measured 2026-12-25, for Nic to confirm). The act route sends it on these two tasks only. Every other act task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
+The `extract-facts` and `map-submission` tasks run at the effort `high` on GLM 5.3 (measured 2026-12-25, agreed by Nic on 2026-12-26). The act route sends it on these two tasks only. Every other act task sends no effort, so the model default `max` applies. A body cannot set the effort, and the route gives 400 for `effort` or `reasoning_effort` in a body.
 
 The reason is the measure. With streams, `high` gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost. `max` has one run only. The time limit of about 235 s was the first reason (T9d, Nic, 2026-11-27). It is not the reason now, because a streamed call does not have that limit. At `low`, E3 found fewer destinations than at `high`. E3 must run with `--effort high` to match the act route. Model Results holds the tables of [2026-12-25](../../model-results.md#e3-the-size-of-a-unit-and-the-effort-2026-12-25) and of [2026-11-27](../../model-results.md#e3-at-the-effort-high-and-low-2026-11-27).
 

@@ -1,4 +1,5 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
+import { notBuilt, type NotBuiltPart, type PartKind } from "../../domain/build/rules/not-built";
 import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
@@ -26,7 +27,19 @@ export const SPEC_PLAN_TEXT = {
   newPage: "New page",
   oldPage: "A page of the base question set",
   notUsed: "Sections on no page",
-  notUsedLead: "Assist does not build these sections. When a section must be built, make the plan again.",
+  notUsedLead: "Assist builds questions only. When one of these sections has questions that you need, make the plan again.",
+  // After the Confirm, the panel has no button for a new plan. A new load of the file starts again.
+  notUsedLeadBuild: "Assist builds questions only. When one of these sections has questions that you need, load the specification again and make a new plan.",
+  notUsedAbove: (count: number) => `${count} of these sections ${count === 1 ? "is" : "are"} in "Not built yet".`,
+  noBuild: "Sections that probably need no build",
+  noBuildLabel: (count: number) => `the sections that probably need no build (${count})`,
+  notBuiltYet: "Not built yet",
+  notBuiltYetLead: "Assist builds questions only. It does not build these parts yet, and a new plan does not change that.",
+  kinds: { referral: "Referral rules", decline: "Decline rules", warning: "Warnings", endorsement: "Endorsements" } satisfies Record<PartKind, string>,
+  part: ({ kinds, rows, items }: NotBuiltPart) => {
+    const count = [...(rows === 0 ? [] : [plural(rows, "row", "rows")]), ...(items === 0 ? [] : [plural(items, "list item", "list items")])].join(" and ");
+    return `${kinds.map((kind) => SPEC_PLAN_TEXT.kinds[kind]).join(" and ")}: ${count === "" ? "" : `${count}, `}not built yet`;
+  },
   allUsed: "Each section is on a page.",
   confirm: "Confirm the plan and build",
   after: (titles: readonly string[]) => ` (Assist builds this section after ${titles.map((title) => `"${title}"`).join(" and ")})`,
@@ -130,14 +143,19 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
   );
 }
 
-// The sections that no page reads. The plan shows them open, because the person confirms that the build leaves them out.
-// The build shows their count, with the list closed: a specification can have many, and the built sections must stay near.
+// The parts that Assist does not build yet, and then the sections that no page reads. The plan shows the sections open, because
+// the person confirms that the build leaves them out. The build shows their count, with the list closed: a specification can
+// have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan.
 export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; closed?: boolean }) {
+  const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
-  if (plan.notUsed.length === 0) return <p className="compare__note">{SPEC_PLAN_TEXT.allUsed}</p>;
-  const list = (
-    <ul className="build-list" aria-label={SPEC_PLAN_TEXT.notUsed}>
-      {plan.notUsed.map(({ sectionId, reason }) => {
+  const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
+  const reasons = new Map(plan.notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
+  const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
+  const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
+  const listOf = (label: string, items: SpecPlan["notUsed"]) => (
+    <ul className="build-list" aria-label={label}>
+      {items.map(({ sectionId, reason }) => {
         const section = byId.get(sectionId);
         return (
           section && (
@@ -153,11 +171,58 @@ export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; se
       })}
     </ul>
   );
+  const list = open.length > 0 && listOf(SPEC_PLAN_TEXT.notUsed, open);
   return (
     <>
-      <h3 className="export-card__label">{`${SPEC_PLAN_TEXT.notUsed}: ${plan.notUsed.length}`}</h3>
-      <p className="compare__note">{SPEC_PLAN_TEXT.notUsedLead}</p>
-      {closed ? <Disclosure label="the sections on no page">{() => list}</Disclosure> : list}
+      {parts.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_PLAN_TEXT.notBuiltYet}</h3>
+          <p className="compare__note">{SPEC_PLAN_TEXT.notBuiltYetLead}</p>
+          <ul className="build-list" aria-label={SPEC_PLAN_TEXT.notBuiltYet}>
+            {parts.map((part) => (
+              <PartRow key={part.kinds.join()} part={part} byId={byId} reasons={reasons} />
+            ))}
+          </ul>
+        </>
+      )}
+      {plan.notUsed.length === 0 ? (
+        <p className="compare__note">{SPEC_PLAN_TEXT.allUsed}</p>
+      ) : (
+        <h3 className="export-card__label">{`${SPEC_PLAN_TEXT.notUsed}: ${plan.notUsed.length}`}</h3>
+      )}
+      {plan.notUsed.length > others.length && <p className="compare__note">{SPEC_PLAN_TEXT.notUsedAbove(plan.notUsed.length - others.length)}</p>}
+      {open.length > 0 && <p className="compare__note">{closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead}</p>}
+      {closed && list ? <Disclosure label="the sections on no page">{() => list}</Disclosure> : list}
+      {apart.length > 0 && <Disclosure label={SPEC_PLAN_TEXT.noBuildLabel(apart.length)}>{() => listOf(SPEC_PLAN_TEXT.noBuild, apart)}</Disclosure>}
     </>
+  );
+}
+
+// reasons has the reason of the plan for each section on no page.
+function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection>; reasons: ReadonlyMap<string, string> }) {
+  const name = SPEC_PLAN_TEXT.part(part);
+  return (
+    <li className="build-item" aria-label={name}>
+      <span className="build-item__name">{name}</span>
+      <div className="build-open">
+        {part.sectionIds.map((sectionId) => {
+          const section = byId.get(sectionId);
+          const reason = reasons.get(sectionId);
+          return (
+            section && (
+              <div key={sectionId} className="build-item">
+                <span className="mapping-row__source">{section.title}</span>
+                <SectionText section={section} />
+                {reason !== undefined && (
+                  <div className="build-open">
+                    <AssistSays text={reason} />
+                  </div>
+                )}
+              </div>
+            )
+          );
+        })}
+      </div>
+    </li>
   );
 }
