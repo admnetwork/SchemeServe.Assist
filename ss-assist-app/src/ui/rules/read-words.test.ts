@@ -73,4 +73,22 @@ describe("readWords", () => {
       `In ${ROWS_LISTED + 1} of 9 rows, the value is Flour.`,
     );
   });
+
+  it("says how many rows the condition did not read", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const some = { kind: "rows", total: 3, rows: [{ row: 1, value: "Salt" }], leftOut: 2 } as const;
+    expect(wordsText(readWords(item, "false", { ...some, rows: [...some.rows] }, new Map()))).toBe(
+      "In 1 of 3 rows, the value is not Flour: row 1 is Salt. The condition does not read 2 rows, because they have no answer.",
+    );
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [], leftOut: 1 }, new Map()))).toBe(
+      "No row of SynthStock has an answer to read, so the condition is false.",
+    );
+  });
+
+  it("names an empty cell with a fixed word", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [{ row: 0, value: "" }] }, new Map()))).toBe(
+      "In 1 of 1 row, the value is not Flour: row 0 is empty.",
+    );
+  });
 });

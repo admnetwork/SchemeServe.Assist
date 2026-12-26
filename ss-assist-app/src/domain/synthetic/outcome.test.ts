@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { answerIs, DECLINE, formulaIs, propertyOwnersSet, REFER, schemeRule, setup, smallSet } from "../../../test/outcome-scheme";
 import { makeScenario } from "../../../test/synthetic";
-import { q, page, setOf, yesNo } from "../../../test/property-owners-set";
+import { col, q, page, setOf, yesNo } from "../../../test/property-owners-set";
 import { runRuleTest } from "../rule-test/run";
 import { generateAnswers } from "./answers";
 import { syntheticCase } from "./case";
@@ -65,6 +65,17 @@ describe("reachOutcome", () => {
     const result = await reach([count], { kind: "refer" });
     expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
     expect(result.scenario.rows?.Stock).toBe(5);
+  });
+
+  // The two conditions match different rows of a table with a key column. The person fixed each cell.
+  it("names the conditions when no row of a table can match all of them", async () => {
+    const set = setOf([page("Page1", [q("Start_Date", "InceptionDate", { defaultValue: "Today" }), q("Stock", "TableControl", { columns: [col("Kind", "Text", { key: true }), col("Value", "Number")] })])]);
+    const fixed = { "Stock_Kind_Row#0": "Flour", "Stock_Value_Row#0": "1", "Stock_Kind_Row#1": "Salt", "Stock_Value_Row#1": "9" };
+    const cell = (child: string, test: string) => ({ type: "Get Table Column (by name)", values: { QuestionName: "Stock", ColumnName: child }, test });
+    const both = schemeRule(15, [cell("Kind", "Flour"), cell("Value", "9")], [REFER]);
+    const result = await reach([both], { kind: "refer" }, { set, scenario: makeScenario({ fixed, rows: { Stock: 2 } }) });
+    expect(result.state).toBe("not reached");
+    expect(result.blockers).toEqual(both.conditions.map(({ conditionId }) => ({ kind: "condition", ruleId: 15, conditionId, state: "conflict" })));
   });
 
   it("takes a lookup entry that the rule names", async () => {

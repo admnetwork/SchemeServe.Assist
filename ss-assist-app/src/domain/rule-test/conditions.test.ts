@@ -170,13 +170,10 @@ describe("evaluateCondition: multi-row by name", () => {
       const item = (operator: RuleOperator, testValue: string, child = "Value", parent = "SynthStock") =>
         condition(type, operator, testValue, { QuestionName: parent, ColumnName: child, FormulaOne: "", ColumnIndex: "" });
 
-      it("is true when every row matches, and false when no row matches", () => {
+      it("is true when one or more rows match, and false when no row matches", () => {
         expect(run(item("Equal_To", "Flour", "Kind"), data)).toEqual(TRUE);
+        expect(run(item("Greater_Than", "500"), data)).toEqual(TRUE);
         expect(run(item("Greater_Than", "5000"), data)).toEqual(FALSE);
-      });
-
-      it("does not evaluate when the any-row and every-row readings differ", () => {
-        expectNotEvaluated(run(item("Greater_Than", "500"), data), /any row .* every row/);
       });
 
       // Reading MULTI_ROW_READINGS: Nic decided on 2026-11-26 that a table with no rows makes the condition false.
@@ -192,9 +189,9 @@ describe("evaluateCondition: multi-row by name", () => {
         expectNotEvaluated(run(item("Equal_To", "Flour", "Kind", "SynthOpen"), data), /Synthetic reason/);
       });
 
-      it("compares a row with no cell answer as an empty text", () => {
+      it("leaves out a row with no stored cell answer", () => {
         expect(run(item("Equal_To", "Flour", "Missing"), data)).toEqual(FALSE);
-        expect(run(item("Equal_To", "", "Missing"), data)).toEqual(TRUE);
+        expect(run(item("Equal_To", "", "Missing"), data)).toEqual(FALSE);
       });
 
       it("does not evaluate with no ColumnName", () => {
@@ -204,7 +201,7 @@ describe("evaluateCondition: multi-row by name", () => {
   }
 
   it("does not evaluate when one row reading is open, and names the open cell", () => {
-    // Row 0 is false, so every row is false. Row 2 has a conflict, so any row is open.
+    // Row 0 does not match. Row 2 has a conflict, so it can match.
     const open: FakeCase = {
       rows: { SynthStock: [0, 2] },
       answers: { "SynthStock_Kind_Row#0": "Flour", "SynthStock_Kind_Row#2": { kind: "conflict" } },
@@ -269,9 +266,9 @@ describe("evaluateCondition: Table Row Count", () => {
     expect(run(item("Greater_Than", "0", "SynthEmptyTable"), empty)).toEqual(FALSE);
   });
 
-  it("does not evaluate a table with no row count answer, and names the quote API's walk of rows 0 to 99", () => {
+  it("does not evaluate a table with no row count answer when Assist did not read its columns", () => {
     expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /SynthNone_RowCount/);
-    expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /quote API .* 0 to 99/);
+    expectNotEvaluated(run(item("Equal_To", "0", "SynthNone"), data), /columns/);
   });
 
   // Reading EMPTY_TEST_VALUE: the count compares with an empty test value as text, so "2" is after "".
@@ -447,12 +444,11 @@ describe("condition readings", () => {
     ];
     for (const reading of readings) expect(READINGS).toContain(reading);
     expect(GET_ANSWER.reading).toMatch(/TestValueHidden/);
-    expect(MULTI_ROW_READINGS.reading).toMatch(/any row/);
-    expect(MULTI_ROW_READINGS.reading).toMatch(/every row/);
+    expect(MULTI_ROW_READINGS.reading).toMatch(/one or more rows match/);
+    expect(MULTI_ROW_READINGS.reading).toMatch(/key column/);
     expect(ROW_COUNT_MISSING.source).toMatch(/MultiRowIterator\.cs:89-90/);
     expect(COLUMN_INDEX.reading).toMatch(/first column is 0/);
     expect(COLUMN_INDEX.reading).not.toMatch(/two readings/);
-    expect(COLUMN_INDEX.basis).toBe("assumption");
     expect(COLUMN_INDEX.source).toMatch(/Nic decided on 2026-11-26/);
     expect(COLUMN_INDEX.source).toMatch(/47 of 76/);
     expect(ROW_COUNT_MISSING.basis).toBe("assumption");
