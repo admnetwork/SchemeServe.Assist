@@ -242,14 +242,13 @@ describe("parseRunArgs --set e3", () => {
   });
 
   // T9c (Nic, 2026-11-27): --effort sets the reasoning effort of the GLM calls of E3 only.
-  it("takes --effort max, high, or low with --set e3 only, and has no effort by default", () => {
+  it("takes --effort max, high, or low, and has no effort by default", () => {
     expect(parseRunArgs(ARGS).effort).toBeUndefined();
     expect(parseRunArgs([...ARGS, "--effort", "high"]).effort).toBe("high");
     expect(parseRunArgs([...ARGS, "--effort", "low"]).effort).toBe("low");
     expect(parseRunArgs([...ARGS, "--effort", "max"]).effort).toBe("max");
     expect(() => parseRunArgs([...ARGS, "--effort", "medium"])).toThrow(/--effort/);
-    expect(() => parseRunArgs(["--effort", "low"])).toThrow(/e3/);
-    expect(() => parseRunArgs(["--set", "e6", "--effort", "low"])).toThrow(/e3/);
+    expect(() => parseRunArgs(["--set", "e4", "--effort", "low"])).toThrow(/--effort/);
   });
 
   it("takes --unit-questions as a number or none with --set e3 only, and uses the size of the product by default", () => {

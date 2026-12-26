@@ -6,6 +6,7 @@
 //   --only <names>    Set names with commas between them: shop, property, long. Only long has a page of more than 20 answers.
 //   --section-items <n>  The most answers of one section, or none for each answer of the page. The default is the size of the
 //                     product. The runs before 2026-12-24 and 2026-12-25-sections-20 have 20.
+//   --effort <effort> max, high, or low in place of the default effort of the product.
 //   --base <url>      The eval Worker on localhost. Default http://localhost:8790.
 //   --out <folder>    Required. Use a folder in inputs/eval-runs/ of the repo. Git ignores it.
 //
@@ -20,9 +21,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createServer } from "vite";
 
-const { values } = parseArgs({ options: { runs: { type: "string", default: "1" }, styles: { type: "string", default: "tidy,untidy" }, only: { type: "string" }, "section-items": { type: "string" }, base: { type: "string", default: "http://localhost:8790" }, out: { type: "string" } } });
+const { values } = parseArgs({ options: { runs: { type: "string", default: "1" }, styles: { type: "string", default: "tidy,untidy" }, only: { type: "string" }, "section-items": { type: "string" }, effort: { type: "string" }, base: { type: "string", default: "http://localhost:8790" }, out: { type: "string" } } });
 const styles = values.styles.split(",");
 if (!values.out || !/^[1-9]\d?$/.test(values.runs) || !styles.every((style) => ["tidy", "untidy"].includes(style)) || !/^http:\/\/localhost:\d+$/.test(values.base)) throw new Error("Give --out, runs of 1 to 99, styles of tidy or untidy, and a base on localhost.");
+if (values.effort !== undefined && !["max", "high", "low"].includes(values.effort)) throw new Error("The effort is max, high, or low.");
 
 const server = await createServer({
   root: resolve(dirname(fileURLToPath(import.meta.url)), ".."),
@@ -40,8 +42,8 @@ try {
   for (let run = 1; run <= Number(values.runs); run += 1) {
     for (const name of names) {
       for (const style of styles) {
-        const { result, files } = await runDocument(name, style, run, sendTo(values.base), maxItems);
-        appendFileSync(join(values.out, "results.jsonl"), `${JSON.stringify(result)}\n`);
+        const { result, files } = await runDocument(name, style, run, sendTo(values.base, values.effort), maxItems);
+        appendFileSync(join(values.out, "results.jsonl"), `${JSON.stringify({ ...result, effort: values.effort ?? null })}\n`);
         for (const file of files) writeFileSync(join(values.out, file.name), file.bytes);
         const failed = result.sections.flatMap((section) => section.failed);
         const extras = result.sections.flatMap((section) => section.extras);

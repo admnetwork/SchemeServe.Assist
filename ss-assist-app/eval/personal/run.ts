@@ -37,4 +37,5 @@ export async function runDocument(name: string, run: number, send: FetchLike, pa
   return { name, run, parts: parts.length, failures: open.map(({ number, failure }) => ({ number, failure })), calls, measures: { ...costsOf(calls.map(({ usage }) => usage)), waitSeconds }, refused, items, score: scoreDocument(document, items, { refused: refused.length, notChecked: open.length }) };
 }
 
-export const sendTo = (base: string): FetchLike => (_url, init) => fetch(`${base}/personal`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });
+// effort takes the place of the default effort of the product (eval/worker.ts).
+export const sendTo = (base: string, effort?: string): FetchLike => (_url, init) => fetch(`${base}/personal${effort === undefined ? "" : `?effort=${effort}`}`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });
