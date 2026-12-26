@@ -372,7 +372,7 @@ describe("a refused save", () => {
     };
     const result = await saveNote({ api: page(fakeLookups([lookupOf([old, ...others])], { onWrite })).api, items, opened: old, note: next });
     if (result.state !== "differs") throw new Error(result.state);
-    expect(result.message.split("\n").slice(0, 2)).toEqual(["SchemeServe refused the save. The duplicate key value is (rule:1234).", SAVE_NOTE_TEXT.differs]);
+    expect(result.message.startsWith(`SchemeServe refused the save. The duplicate key value is (rule:1234).\n${SAVE_NOTE_TEXT.differs}`)).toBe(true);
     expect(result.message).toContain('Row "question:RoofAge", column "Note"');
   });
 
@@ -414,13 +414,14 @@ describe("the texts for the person", () => {
     // The saved row is the last row of the table.
     const result = await saveNote({ api: page(fakeLookups([lookupOf([...many, old])], { onWrite })).api, items, opened: old, note: next });
     if (result.state !== "differs") throw new Error(result.state);
-    expect(result.message.split("\n")[1]).toContain('Row "rule:1234", column "Note"');
+    expect(result.message.split("\n").find((line) => line.startsWith("The note on "))).toContain("The note on the rule 1234, ");
     expect(result.differences).toHaveLength(13);
     expect(result.differences[0]).toMatchObject({ row: "rule:1234" });
   });
 
-  it("say what the file holds, and what an import of it removes", () => {
-    for (const part of ["the table that Assist tried to save", "does not have a newer change of another person", "An import of the file removes that change", "Load the notes again before you save"]) expect(SAVE_NOTE_TEXT.differs).toContain(part);
+  it("say what to do first, and what the file does not have, in the words of an author", () => {
+    for (const part of ["1. Download the file. It holds all notes as Assist sent them.", "does not have a newer change of another person", "2. Load the notes again"]) expect(SAVE_NOTE_TEXT.differs).toContain(part);
+    expect(SAVE_NOTE_TEXT.differs).not.toMatch(/\b(row|table|import)/i);
   });
 
   it.each([
@@ -437,8 +438,8 @@ describe("the texts for the person", () => {
     const result = await saveNote({ api: page(fakeLookups([lookupOf([old, ...many])], { onWrite })).api, items, opened: old, note: next });
     if (result.state !== "differs") throw new Error(result.state);
     const texts = result.message.split("\n");
-    expect(texts.filter((line) => line.startsWith("Row "))).toHaveLength(shownLines);
-    expect(texts.slice(1 + shownLines)).toEqual(rest === null ? [] : [rest]);
+    expect(texts.filter((line) => line.startsWith("The note on "))).toHaveLength(shownLines);
+    expect(texts.slice(texts.findLastIndex((line) => line.startsWith("The note on ")) + 1)).toEqual(rest === null ? [] : [rest]);
     expect(result.differences).toHaveLength(count);
   });
 });

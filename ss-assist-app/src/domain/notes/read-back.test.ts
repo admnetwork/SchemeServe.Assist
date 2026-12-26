@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "./note";
-import { differenceText, notesCsv, notesFileName, sameRows, tableDifferences } from "./read-back";
+import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences } from "./read-back";
 import { NOTES_COLUMNS, notesTable, type NotesTable } from "./table";
 
 // All data here is made up.
@@ -36,7 +36,9 @@ describe("tableDifferences", () => {
     const [difference, ...more] = tableDifferences(wanted, withCell("question:RoofAge", column, "changed"));
     expect(more).toEqual([]);
     expect(difference).toMatchObject({ kind: "cell", row: "question:RoofAge", column, found: "changed" });
-    expect(differenceText(difference)).toContain(`Row "question:RoofAge", column "${column}"`);
+    expect(differenceTexts([difference], [])).toEqual([
+      column.startsWith("Note") ? "The note on the question RoofAge has another text in SchemeServe." : "The note on the question RoofAge has another name, author, or date in SchemeServe.",
+    ]);
   });
 
   it.each([
@@ -48,25 +50,27 @@ describe("tableDifferences", () => {
     const rows = [{ rowNumber: 1, items: table.rows[0].items.map((cell, index) => (index === 3 ? found : cell)) }];
     const [difference] = tableDifferences(table, { columns: table.columns, rows });
     expect(difference).toEqual({ kind: "cell", row: "rule:1234", column: "Note", wanted: sent, found, at });
-    expect(differenceText(difference)).toContain(`from character ${at}`);
   });
 
-  it("shows the two texts where they differ, with the line ends as text", () => {
-    const table = tableOf(makeNote({ text: "one\r\ntwo" }));
-    const rows = [{ rowNumber: 1, items: table.rows[0].items.map((cell, index) => (index === 3 ? "one\ntwo" : cell)) }];
-    expect(differenceText(tableDifferences(table, { columns: table.columns, rows })[0])).toBe(
-      'Row "rule:1234", column "Note": the text differs from character 4. Assist sent "\\r\\ntwo" there (8 characters in the cell). SchemeServe has "\\ntwo" there (7 characters in the cell).',
-    );
+  it("gives one line for each note, with its name when the name is known", () => {
+    const note = makeNote({ item: { kind: "rule", id: "1234" }, name: "Refer a thatched roof", text: "one" });
+    const cell = (column: string) => ({ kind: "cell", row: "rule:1234", column, wanted: "a", found: "b", at: 1 }) as const;
+    const name = 'the rule 1234, "Refer a thatched roof",';
+    expect(differenceTexts([cell("Author"), cell("Note"), cell("Note 2"), { kind: "row-missing", row: "scheme:410" }], [note])).toEqual([
+      `The note on ${name} has another text in SchemeServe.`,
+      "The note on the scheme is missing in SchemeServe.",
+    ]);
+    expect(differenceTexts([{ kind: "row-missing", row: "nothing" }], [])).toEqual(['The note on the item "nothing" is missing in SchemeServe.']);
   });
 
   it("names a row that is missing, a row that is new, a row that came twice, and a row with too few cells", () => {
     const [question, rule] = wanted.rows;
     const extra = { rowNumber: 3, items: ["rule:9", ...rule.items.slice(1)] };
-    const read = (rows: unknown[]) => tableDifferences(wanted, { columns: wanted.columns, rows }).map(differenceText);
-    expect(read([question])).toEqual(['Row "rule:1234": SchemeServe does not have this row.']);
-    expect(read([question, rule, extra])).toEqual(['Row "rule:9": SchemeServe has this row, but Assist did not send it.']);
-    expect(read([question, rule, rule])).toEqual(['Row "rule:1234": SchemeServe has this row more than one time.']);
-    expect(read([question, { rowNumber: 2, items: ["rule:1234"] }])).toEqual(['Row "rule:1234": the row has 1 cell. Assist sent 9.']);
+    const read = (rows: unknown[]) => differenceTexts(tableDifferences(wanted, { columns: wanted.columns, rows }), []);
+    expect(read([question])).toEqual(["The note on the rule 1234 is missing in SchemeServe."]);
+    expect(read([question, rule, extra])).toEqual(["SchemeServe has a note on the rule 9 that Assist did not send."]);
+    expect(read([question, rule, rule])).toEqual(["SchemeServe has the note on the rule 1234 more than one time."]);
+    expect(read([question, { rowNumber: 2, items: ["rule:1234"] }])).toEqual(["The note on the rule 1234 is not complete in SchemeServe."]);
   });
 
   it("sees a key in another case as another row", () => {
@@ -75,11 +79,12 @@ describe("tableDifferences", () => {
   });
 
   it("names a lookup that has no table, and a column that differs", () => {
-    expect(tableDifferences(wanted, { columns: [], rows: [] }).map(differenceText)).toEqual(["The lookup has no columns and no rows. SchemeServe can have lost its table."]);
+    expect(differenceTexts(tableDifferences(wanted, { columns: [], rows: [] }), [])).toEqual(["SchemeServe has no notes of this scheme now. It can have lost them."]);
     const columns = wanted.columns.map((column) => (column.position === 4 ? { ...column, name: "Text" } : column));
     const [difference, ...more] = tableDifferences(wanted, { columns, rows: wanted.rows });
     expect(more).toEqual([]);
-    expect(differenceText(difference)).toContain('Column 4 has the name "Text"');
+    expect(difference).toMatchObject({ kind: "columns" });
+    expect(differenceTexts([difference], [])).toEqual(["The lookup of the notes has another form in SchemeServe, so Assist cannot read the notes there."]);
   });
 
   it("names rows that are not a list", () => {

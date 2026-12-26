@@ -261,6 +261,37 @@ describe("the notes and the other work of the page", () => {
     expect(await editor().findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
   });
 
+  // The own login has Sign out. It cannot write on live, but the person can have a text there.
+  describe("Sign out", () => {
+    const signOut = () => fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const signedOut = () => screen.queryByRole("heading", { name: "Sign in" }) !== null;
+
+    async function startOwn() {
+      await startOnLive("own", server([]));
+      await openScheme();
+      fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    }
+
+    it("asks first while the note has a text that is not saved", async () => {
+      await startOwn();
+      writeNote("Why.");
+      signOut();
+      expect(signedOut()).toBe(false);
+      const ask = () => within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
+      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
+      expect((editor().getByRole("textbox") as HTMLTextAreaElement).value).toBe("Why.");
+      signOut();
+      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+      expect(signedOut()).toBe(true);
+    });
+
+    it("does not ask with no new text", async () => {
+      await startOwn();
+      signOut();
+      expect(signedOut()).toBe(true);
+    });
+  });
+
   it("lets one microphone record at a time, in the two directions", async () => {
     const chatOff = turnChatOn();
     try {
