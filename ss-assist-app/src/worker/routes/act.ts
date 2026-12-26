@@ -663,7 +663,7 @@ function readSubmission(value: unknown): string | ActResult {
   return value;
 }
 
-// The reasoning effort of the extract-facts and map-submission tasks, measured 2026-12-25, for Nic to confirm. In E3, high
+// The reasoning effort of the extract-facts and map-submission tasks, Nic, 2026-12-26. In E3, high
 // gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
 // (docs/model-results.md). max has one run. Every other act task sends no effort. A body cannot set the effort.
 const MAPPING_EFFORT: ReasoningEffort = "high";

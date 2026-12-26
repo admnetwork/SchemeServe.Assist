@@ -140,7 +140,7 @@ describe("POST /apps/assist/api/act, task extract-facts", () => {
     expect(ai.calls).toEqual([]);
   });
 
-  // Measured 2026-12-25, for Nic to confirm: the route sets the effort high. A body cannot set the effort.
+  // Nic, 2026-12-26: the route sets the effort high. A body cannot set the effort.
   it.each([
     ["effort", { effort: "low" }],
     ["reasoning_effort", { reasoning_effort: "low" }],
