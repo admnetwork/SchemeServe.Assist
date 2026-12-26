@@ -197,7 +197,7 @@ export type BuildSuggestReply = { reply: SuggestReply | null; model: string; dur
 
 // The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
 // issue. The Worker does not look for the quotes in the text. The browser does.
-export type BuildSectionsReply = { starts: SubjectStart[] | null; model: string; durationMs: number; issues: Issue[] };
+export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the build-checklist task. questions is null when the model reply does not parse, and issues then holds one blocking
 // issue. The Worker does not look for the quotes in the text. The browser does.
@@ -926,7 +926,7 @@ async function buildSuggestTask(body: Record<string, unknown>, model: Model): Pr
   return { status: 200, body: result };
 }
 
-// The build-sections task. The body holds exactly task and text, so a file name gives 400. The route sends no effort and no token
+// The build-sections task. The body holds task, text, and part for a part of a long text only, so a file name gives 400. The route sends no effort and no token
 // cap. It keeps no copy and logs no field.
 async function buildSectionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildSectionsInput(body, ["task"]);
@@ -939,7 +939,7 @@ async function buildSectionsTask(body: Record<string, unknown>, model: Model): P
   if ("status" in reply) return reply;
 
   const parsed = parseSubjects(reply.value);
-  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
+  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, general: parsed.ok ? parsed.general : [], model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
   return { status: 200, body: result };
 }
 

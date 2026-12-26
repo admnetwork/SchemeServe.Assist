@@ -32,6 +32,8 @@ export type CorrectionInput = {
   // The questions that the build has, when a fault is about a question that a model read in the text. Without them, the call can add a
   // question that the build asks in other words. It has the questions of the section, and those of the other sections while they are few.
   asked?: { name: string; text: string }[];
+  // The sentences about more than one subject that are not in the section (spec-general.ts). The caller adds them.
+  general?: string[];
 };
 
 // The most characters of the questions of all sections in asked. Above it, asked has the questions of the section only.

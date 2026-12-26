@@ -19,6 +19,7 @@ import { MAX_PAGE_TITLE_CHARS, MAX_PLAN_SECTIONS, MAX_SECTION_TITLE_CHARS } from
 import { promptRules } from "../../domain/build/schemeserve-rules";
 import { PLAN_SCHEMA, planSchema, type PlanSection } from "../../domain/build/spec-plan";
 import type { ChatMessage, ModelRequest } from "../model";
+import { generalBlock, readGeneral } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_PLAN_OUTPUT_NAME = "build_plan";
@@ -32,7 +33,8 @@ export const MAX_PAGE_TITLES = 500;
 const SECTION_ID = /^section-[1-9]\d*$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-export type BuildPlanInput = { sections: PlanSection[]; pageTitles: string[] };
+// general has the sentences about more than one subject (spec-general.ts). It is absent when there is none.
+export type BuildPlanInput = { sections: PlanSection[]; pageTitles: string[]; general?: string[] };
 
 const TASK = [
   "You plan the build of an insurance question set in SchemeServe Assist from a specification.",
@@ -68,7 +70,7 @@ export function buildPlanMessages(input: BuildPlanInput): ChatMessage[] {
   const sections = input.sections.map((section) => JSON.stringify({ id: section.id, title: section.title })).join("\n");
   return [
     { role: "system", content: buildPlanFixedPart() },
-    { role: "user", content: `${pages}\n\nThe sections of the specification:\n${sections}` },
+    { role: "user", content: `${pages}\n\n${generalBlock(input.general, "Use them to choose the page of each section and its needs.")}The sections of the specification:\n${sections}` },
   ];
 }
 
@@ -97,7 +99,7 @@ function isTitle(value: unknown, limit: number): value is string {
 // - pageTitles: at most MAX_PAGE_TITLES titles, each not blank, of at most MAX_PAGE_TITLE_CHARS characters, with no
 //   control character. The list can be empty.
 export function readBuildPlanInput(body: Record<string, unknown>, extra: readonly string[]): BuildPlanInput | string {
-  const keys = ["sections", "pageTitles", ...extra];
+  const keys = ["sections", "pageTitles", "general", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-plan body can hold only ${keys.join(", ")}.`;
   const { sections, pageTitles } = body;
   if (!Array.isArray(sections) || sections.length === 0 || sections.length > MAX_PLAN_SECTIONS)
@@ -115,5 +117,6 @@ export function readBuildPlanInput(body: Record<string, unknown>, extra: readonl
   }
   if (!Array.isArray(pageTitles) || pageTitles.length > MAX_PAGE_TITLES) return `pageTitles must be a list of no more than ${MAX_PAGE_TITLES} titles.`;
   if (!pageTitles.every((title) => isTitle(title, MAX_PAGE_TITLE_CHARS))) return `Each page title must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
-  return { sections: read, pageTitles: [...pageTitles] as string[] };
+  const general = readGeneral(body.general);
+  return typeof general === "string" ? general : { sections: read, pageTitles: [...pageTitles] as string[], ...general };
 }

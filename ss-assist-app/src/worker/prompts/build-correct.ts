@@ -13,6 +13,7 @@ import type { ControlQuestion, CorrectionInput, FaultyQuestion } from "../../dom
 import { CORRECTION_REPLY_SCHEMA, correctionReplySchema } from "../../domain/build/spec-correct";
 import { MAX_PAGE_TITLE_CHARS } from "../../domain/build/spec-index";
 import type { ChatMessage, ModelRequest } from "../model";
+import { generalBlock, readGeneral } from "./general-sentences";
 import { RESERVED_JOINED, RESERVED_SINGLE, hasExactly, isTitle, readIndex, readSection } from "./build-page";
 
 // The name of the schema for the response_format method.
@@ -66,7 +67,7 @@ const FROM_TEXT = [
 ].join("\n");
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildCorrectMessages({ pageTitle, pageId, section, faults, questions, controls, index, asked }: CorrectionInput): ChatMessage[] {
+export function buildCorrectMessages({ pageTitle, pageId, section, faults, questions, controls, index, asked, general }: CorrectionInput): ChatMessage[] {
   return [
     { role: "system", content: buildCorrectFixedPart() },
     {
@@ -75,6 +76,7 @@ export function buildCorrectMessages({ pageTitle, pageId, section, faults, quest
         `The pages of the set, in order:\n${JSON.stringify(index.pages)}\n\n` +
         `The other form names in use:\n${JSON.stringify(index.otherNames)}\n\n` +
         `The page of the section:\n${JSON.stringify({ title: pageTitle, id: pageId })}\n\n` +
+        generalBlock(general, "Use them to correct the faults of the section below. They are no fault themselves.") +
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}\n\n` +
         `The questions that a condition can need:\n${JSON.stringify(controls)}\n\n` +
         `The questions that have a fault:\n${JSON.stringify(questions)}\n\n` +
@@ -118,7 +120,7 @@ const isAsked = (value: unknown): value is { name: string; text: string } => has
 // extra only. The limits of the section and the index are those of build-page. The faults and the questions have no limit of
 // their own, because the body limit and the token estimate of the act route apply to them.
 export function readBuildCorrectInput(body: Json, extra: readonly string[]): CorrectionInput | string {
-  const keys = ["pageTitle", "pageId", "section", "faults", "questions", "controls", "index", "asked", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "faults", "questions", "controls", "index", "asked", "general", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-correct body can hold only ${keys.join(", ")}.`;
   const { pageTitle, pageId, faults, questions, controls, asked } = body;
   if (!isTitle(pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
@@ -131,5 +133,7 @@ export function readBuildCorrectInput(body: Json, extra: readonly string[]): Cor
   if (!Array.isArray(questions) || !questions.every(isFaulty)) return "Each item of questions must have only name, text, type, options, conditions, and controls.";
   if (!Array.isArray(controls) || !controls.every(isControlQuestion)) return "Each item of controls must have only name, text, type, and options.";
   if (asked !== undefined && !(Array.isArray(asked) && asked.every(isAsked))) return "Each item of asked must have only name and text.";
-  return { pageTitle, pageId: pageId as string | null, section, faults, questions, controls, index, ...(asked === undefined ? {} : { asked }) };
+  const general = readGeneral(body.general);
+  if (typeof general === "string") return general;
+  return { pageTitle, pageId: pageId as string | null, section, faults, questions, controls, index, ...(asked === undefined ? {} : { asked }), ...general };
 }

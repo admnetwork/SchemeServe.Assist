@@ -115,7 +115,8 @@ const unreadParts = ({ notRead }: ChecklistSection) => notRead.filter(({ kind })
 // The text that no call reads and that no table gives, for the person. It is empty for a section that gets a call.
 export const textNotChecked = (section: ChecklistSection): string[] => (section.model !== undefined || section.items.length === 0 || needsRead(section) ? [] : unreadParts(section));
 
-export type ListInput = { section: { title: string; text: string }; known: string[] };
+// general has the sentences about more than one subject that are not in the section (spec-general.ts). The caller adds them.
+export type ListInput = { section: { title: string; text: string }; known: string[]; general?: string[] };
 
 // The input of the call of one section: the whole text, or the parts that code did not read with the questions that code has.
 export function listInput(checklist: Checklist, sections: readonly SpecSection[], sectionId: string): ListInput {
