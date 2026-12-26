@@ -208,6 +208,19 @@ export function coverIsForItems(checklist: Checklist, { text, sectionId }: Cover
   return subject.size > 0 && sayForItems(textsOf(checklist.sections.filter((section) => section.sectionId === sectionId)), tableText, subject);
 }
 
+// Words of a table text that name no item, such as "Property details".
+const ABOUT_TABLE = contentWords("detail list schedule table information");
+
+// True when the words say that a question is for each item, and these are the items of the table: "For each dog" and the table "Dogs", or a table
+// with the words "each dog" in its text. A table such as "Dog visits" has other items, so the answer is then false.
+export function isForItemsOf(words: string, tableText: string): boolean {
+  const eachIn = (text: string) => [...plainWords(text).matchAll(EACH)].map(([, noun]) => stem(noun!)).filter((noun) => !NO_ITEM.has(noun));
+  const nouns = eachIn(words);
+  const own = [...contentWords(tableText)].filter((word) => !ABOUT_TABLE.has(word)).map(stem);
+  const isItem = (noun: string) => eachIn(tableText).includes(noun) || (own.length === 1 && stem(own[0]!.replace(/ie$/, "y")) === noun);
+  return nouns.length > 0 && nouns.every(isItem) && sentencesOf(words).every((clauses) => readSentence(clauses, new Set(nouns), new Set()) === "each");
+}
+
 // True when the words name the cover, such as "where hull cover is selected".
 export function namesCover(words: string, cover: string): boolean {
   const [subject, own] = [subjectOf(cover), contentWords(words)];

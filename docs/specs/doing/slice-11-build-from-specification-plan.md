@@ -957,6 +957,9 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - The parts that Assist cannot check are in two groups (`spec-not-checked.ts`). The title and the status show the count of each group.
         - The parts to decide are open, because the build can be wrong there. Each part that code cannot sort for certain is here.
         - The parts to compare are closed. Each one has the condition of the specification and the condition of the build. They do not block the import.
+        - Words that the model read, that Assist did not use, and that say nothing about the build are in one closed row.
+        - A note in brackets that the build has, or that only repeats the answers of a yes/no question, has no line.
+        - Words such as "for each item" have no line when the question is a column of the table of these items.
         - A question has one row. Columns of a table with the same words and the same condition also share a row.
         - A type or a required setting that the specification does not give is one closed line with the count.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.

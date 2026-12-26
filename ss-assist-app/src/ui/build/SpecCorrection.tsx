@@ -68,6 +68,7 @@ export const CORRECTION_TEXT = {
   decide: "Parts to decide",
   decideLead: "The build can be wrong here. Read each one, and compare it with the specification. These points do not block the import.",
   decideShows: (shows: string) => `The build shows it only when ${shows}.`,
+  notUsedLabel: (count: number) => `the ${plural(count, "group", "groups")} of words that Assist did not use`,
   compareLabel: (count: number) => `the ${plural(count, "part", "parts")} to compare`,
   compareLead: "Each question has a condition in the specification and in the build. Assist cannot read if they say the same.",
   asked: (words: readonly string[]) => `Specification: ${words.join(" ")}`,
@@ -378,6 +379,17 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
               <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>
               <CompareRows rows={parts.compare} titleOf={titleOf} />
             </>
+          )}
+        </Disclosure>
+      )}
+      {parts.notUsedClosed.length > 0 && (
+        <Disclosure label={CORRECTION_TEXT.notUsedLabel(parts.notUsedClosed.length)} of={CORRECTION_TEXT.title}>
+          {() => (
+            <ul className="build-limits">
+              {parts.notUsedClosed.map((row) => (
+                <li key={`${row.part} ${row.text}`}>{notUsedText(row, titleOf)}</li>
+              ))}
+            </ul>
           )}
         </Disclosure>
       )}

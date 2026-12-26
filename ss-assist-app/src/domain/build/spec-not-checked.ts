@@ -1,6 +1,9 @@
 import type { Checklist } from "./spec-checklist";
 import { conditionRecords, type SpecBuild } from "./spec-build";
 import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked } from "./spec-compare";
+import { answerType } from "./spec-answer-types";
+import { isMultiRow } from "../question-set/control-types";
+import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
 // The parts of a build that code cannot check, in an order that helps the person (slice 11 Task 35).
@@ -9,10 +12,14 @@ import { conditionWords } from "./spec-fault-words";
 //   compares two texts.
 // - decide: each other part. The build can be wrong there. A question with one such line has all its lines here, and so has each line that
 //   code cannot sort for certain.
-// - notUsed: the parts that the model read in a text and that code did not use. The person decides on these too. The same words come one time.
+// - notUsed: the parts that the model read in a text, that code did not use, and that the build can have wrong. The person decides on these too.
+//   The same words come one time.
+// - notUsedClosed: the same for words that say nothing about the build: a required setting that no words support, and words for a place that do
+//   not say "each" or "policy".
 // - notSaid: the settings that the specification does not give. unused has the words that the model gave for the setting and code did not use.
 //
-// No line goes away. A line only joins another one, or it is in the list of the left out conditions already (leftOutConditions).
+// Only a certain match removes a line: the words for the place name the items of the table that has the question. Each other line joins another
+// one, is in a closed list, or is in the list of the left out conditions already (leftOutConditions).
 
 // lines has the lines of compareBuild. asked has only the words of the specification for the condition. shows is the built condition in words, or null.
 // columns has the texts of the columns of the table with the same words and the same condition.
@@ -24,6 +31,7 @@ export type PartsNotChecked = {
   decide: DecideRow[];
   compare: CompareRow[];
   notUsed: NotUsed[];
+  notUsedClosed: NotUsed[];
   notSaid: { sectionId: string; what: "type" | "required"; questions: { text: string; unused: string | null }[] }[];
   // The numbers for the title and the status. decide has the rows of decide and of notUsed.
   counts: { decide: number; compare: number };
@@ -38,11 +46,16 @@ function leftOutOf(checklist: Checklist, build: SpecBuild): LeftOutCondition[] {
   }
 }
 
+// The words for the place that say "for each" or "for the policy". Only such words can show that the build is wrong.
+const SAYS_PLACE = /\b(?:each|every|per|all|polic(?:y|ies)|whole|overall|once)\b/i;
+
 export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNotChecked {
   const texts = new Map<string, string>();
+  const multiRow = new Set<string>();
   const tableOf = new Map<string, string>();
-  for (const { formName, text, columns } of build.set.questionPages.flatMap(({ questions }) => questions)) {
+  for (const { formName, text, columns, controlType } of build.set.questionPages.flatMap(({ questions }) => questions)) {
     texts.set(formName ?? "", text ?? "");
+    if (isMultiRow(controlType)) multiRow.add(formName ?? "");
     for (const column of columns) {
       texts.set(`${formName ?? ""}_${column.formName ?? ""}`, column.text ?? "");
       tableOf.set(`${formName ?? ""}_${column.formName ?? ""}`, formName ?? "");
@@ -57,9 +70,18 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
   const comparisons = compareBuild(checklist, build);
   const decide: DecideRow[] = [];
   const compare: CompareRow[] = [];
+  const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
+  const inTable: { sectionId: string; name: string; type: string }[] = [];
   for (const { sectionId, notChecked } of comparisons) {
     const byName = new Map<string, NotChecked[]>();
+    // The type "table" of two or more questions that are columns of one table says only that they are in a table. Their own type is then not given.
+    const isTableType = ({ itemId, name, what }: NotChecked) => what === "type" && tableOf.has(name) && answerType(itemById.get(itemId)?.type ?? "").kind === "table";
+    const isInTable = (one: NotChecked) => isTableType(one) && notChecked.some((other) => isTableType(other) && other.itemId !== one.itemId && other.name !== one.name && tableOf.get(other.name) === tableOf.get(one.name));
     for (const one of notChecked) {
+      if (isInTable(one)) {
+        inTable.push({ sectionId, name: one.name, type: itemById.get(one.itemId)?.type ?? "" });
+        continue;
+      }
       if (one.what === "condition" && leftOut.has(`${one.itemId}\n${one.text}`)) continue;
       byName.set(one.name, [...(byName.get(one.name) ?? []), one]);
     }
@@ -87,28 +109,51 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
   const used = new Set<Dropped>();
   const droppedOf = new Map(checklist.sections.map(({ sectionId, model }) => [sectionId, model?.state === "read" ? model.dropped : []]));
   const notSaid = comparisons.flatMap(({ sectionId, matches, notSaid: lists }) =>
-    lists.map(({ what, names }) => ({
-      sectionId,
-      what,
-      questions: names.map((name) => {
+    (["type", "required"] as const).flatMap((what) => {
+      const questions = (lists.find((list) => list.what === what)?.names ?? []).map((name) => {
         const ids = matches.filter((match) => match.name === name).map(({ itemId }) => itemId);
         const words = what === "required" ? (droppedOf.get(sectionId) ?? []).filter(({ part, itemId }) => part === "required" && ids.includes(itemId)) : [];
         words.forEach((one) => used.add(one));
         return { text: texts.get(name) ?? "", unused: words.length === 0 ? null : words.map(({ text }) => text).join(" ") };
-      }),
-    })),
+      });
+      const ofTable = what === "required" ? [] : inTable.filter((one) => one.sectionId === sectionId).map(({ name, type }) => ({ text: texts.get(name) ?? "", unused: type }));
+      return questions.length + ofTable.length === 0 ? [] : [{ sectionId, what, questions: [...questions, ...ofTable] }];
+    }),
   );
-  const notUsed = new Map<string, NotUsed>();
+  const [notUsed, closed] = [new Map<string, NotUsed>(), new Map<string, NotUsed>()];
   for (const { sectionId, items } of checklist.sections) {
+    const matches = comparisons.find((one) => one.sectionId === sectionId)?.matches ?? [];
     for (const one of droppedOf.get(sectionId) ?? []) {
       if (used.has(one)) continue;
+      const item = items.find(({ id }) => id === one.itemId);
+      const names = matches.filter(({ itemId }) => itemId === one.itemId).map(({ name }) => name);
+      const table = names.length === 1 ? tableOf.get(names[0]!) : undefined;
+      if (one.part === "place" && table !== undefined && multiRow.has(table) && isForItemsOf(one.text, texts.get(table) ?? "")) continue;
+      if ((one.part === "options" || one.part === "condition") && names.length === 1) {
+        const [name = ""] = names;
+        const line = `Assist did not use these words of the specification for the ${one.part === "options" ? "answers" : "condition"}: "${one.text}".`;
+        const row = decide.find((other) => other.name === name && other.sectionId === sectionId);
+        const shows = showsOf(name);
+        if (row !== undefined) {
+          row.lines.push(line);
+          continue;
+        }
+        if (one.part === "condition" && shows !== null) {
+          const other = compare.find((other) => other.name === name && other.sectionId === sectionId);
+          if (other === undefined) compare.push({ sectionId, name, text: texts.get(name) ?? "", asked: [one.text], shows, columns: [] });
+          else other.asked.push(one.text);
+          continue;
+        }
+      }
+      const saysNothing = (one.part === "required" && item?.required === null) || (one.part === "place" && !SAYS_PLACE.test(one.text));
+      const rows = saysNothing ? closed : notUsed;
       const key = `${one.part}\n${one.text}`;
-      const row = notUsed.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };
+      const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };
       // A sentence about all questions has only the first question of its section.
-      if (one.part !== "general") row.questions.push(items.find(({ id }) => id === one.itemId)?.text ?? "");
+      if (one.part !== "general") row.questions.push(item?.text ?? "");
       if (!row.sectionIds.includes(sectionId)) row.sectionIds.push(sectionId);
-      notUsed.set(key, row);
+      rows.set(key, row);
     }
   }
-  return { decide, compare, notUsed: [...notUsed.values()], notSaid, counts: { decide: decide.length + notUsed.size, compare: compare.length } };
+  return { decide, compare, notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + notUsed.size, compare: compare.length } };
 }
