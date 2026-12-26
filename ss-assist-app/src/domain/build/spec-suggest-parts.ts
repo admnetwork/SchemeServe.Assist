@@ -1,6 +1,6 @@
 import { cutsIn, specOutline } from "./spec-rule-text";
 import { runPool, type CallEnd } from "./spec-schedule";
-import type { SpecSection } from "./spec-sections";
+import { ownTitle, type SpecSection } from "./spec-sections";
 
 // The parts of a specification for the calls that suggest questions (slice 11 Task 34), and the order of these calls. The
 // browser and E4 use the same parts and the same calls in flight.
@@ -23,9 +23,10 @@ export type PartPiece = { key: string; title: string; above: string[]; text: str
 // start and end are the place of the part in the text of all the sections. id names the first and the last piece.
 export type SuggestPart = { id: string; start: number; end: number; pieces: PartPiece[] };
 
-function piecesOf({ id, title, text }: SpecSection, above: string[], leadOf: (start: number) => string): PartPiece[] {
+function piecesOf(section: SpecSection, above: string[], leadOf: (start: number) => string): PartPiece[] {
+  const { id, title, text } = section;
   if (text.length <= LONG_SECTION_CHARS) return [{ key: id, title, above, text, lead: "" }];
-  const cuts = cutsIn(text, title, MAX_PART_CHARS);
+  const cuts = cutsIn(text, ownTitle(section), MAX_PART_CHARS);
   const starts = [0];
   for (let from = 0; text.length - from > MAX_PART_CHARS; from = starts.at(-1)!) {
     const next = cuts.filter((cut) => cut > from);

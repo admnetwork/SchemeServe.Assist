@@ -1,6 +1,6 @@
 import { convertMarks } from "../ingest/convert-marks";
 import { answerType } from "./spec-answer-types";
-import { headingText, isContent, type SpecSection } from "./spec-sections";
+import { headingText, isContent, ownTitle, type SpecSection } from "./spec-sections";
 import { resolveCondition } from "./spec-condition-text";
 import { answersInNote, plainWords, readAnswers, type AnswerList } from "./spec-texts";
 
@@ -52,6 +52,7 @@ export type ChecklistItem = {
 // - table: a table that is not a clear list of questions.
 // - row: a row of a list of questions with no clear question, such as the heading of a group or a row with too many cells.
 export type NotRead = { kind: "text" | "table" | "row"; text: string };
+// title is in the words of the specification, or empty (ownTitle in spec-sections.ts), because the compare reads conditions in it.
 export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[] };
 // One entry for each section of the specification, in order.
 export type Checklist = { sections: ChecklistSection[] };
@@ -274,8 +275,9 @@ function isAboutOthers(table: Table, tables: readonly Table[]): boolean {
   return own.length > 0 && own.filter((text) => typed.has(text)).length * 2 >= own.length;
 }
 
-function readSection({ id: sectionId, title }: SpecSection, lines: readonly string[]): ChecklistSection {
-  const heading = lines.findIndex((line) => headingText(line) === title);
+function readSection(section: SpecSection, lines: readonly string[]): ChecklistSection {
+  const [sectionId, title] = [section.id, ownTitle(section)];
+  const heading = title === "" ? -1 : lines.findIndex((line) => headingText(line) === title);
   const items: ChecklistItem[] = [];
   const notRead: NotRead[] = [];
   const parts = partsOf(lines.filter((_, index) => index !== heading));

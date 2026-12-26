@@ -1,5 +1,5 @@
 import { specOutline } from "../spec-rule-text";
-import { headingText, START_TITLE, type SpecSection } from "../spec-sections";
+import { headingText, ownTitle, START_TITLE, type SpecSection } from "../spec-sections";
 import { specUnits, type SpecUnit } from "./units";
 
 // What a specification build does not build yet (slice 18 Task 2). Code finds the referral rules, the decline rules, the warnings,
@@ -106,7 +106,7 @@ export function notBuilt(sections: readonly SpecSection[]): NotBuilt {
 
   // A row or an item can ask for something, so only paragraphs can need no build.
   const isProse = (index: number) => {
-    const paragraphs = inside[index]!.filter(({ text }) => headingText(text) !== sections[index]!.title);
+    const paragraphs = inside[index]!.filter(({ text }) => headingText(text) !== ownTitle(sections[index]!));
     return paragraphs.length > 0 && paragraphs.every(({ source, text }) => source === "text" && asksForNothing(text));
   };
   const noBuild = sections.filter(({ title }, index) => placed[index]!.length === 0 && NO_BUILD_TITLE.test(plainTitle(title)) && isProse(index));

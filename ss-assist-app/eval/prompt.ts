@@ -37,6 +37,7 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
+import { DIVISION_VERSION } from "../src/domain/build/spec-divide";
 import { startOnly } from "../src/domain/build/spec-sections";
 import { buildSectionsRequest } from "../src/worker/prompts/build-sections";
 import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
@@ -248,8 +249,8 @@ export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | 
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
-// The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections.
+// The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections, and the version of the cut.
 export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }): Promise<string> {
   const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}` : ""}`);
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${DIVISION_VERSION}` : ""}`);
 }

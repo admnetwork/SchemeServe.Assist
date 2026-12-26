@@ -1,4 +1,4 @@
-import { IMAGE_MARK } from "../ingest/convert-marks";
+import { withoutImages } from "../ingest/convert-marks";
 import { MAX_PLAN_SECTIONS } from "./spec-index";
 import { specQuotePlaces } from "./spec-quote";
 import { cutsIn, specBlocks, type SpecBlock } from "./spec-rule-text";
@@ -11,6 +11,15 @@ import { MAX_PART_CHARS } from "./spec-suggest-parts";
 //
 // Every character of the text is in exactly one section, as in spec-sections.ts. The same input gives the same sections.
 
+// Add 1 for each change that can cut a text at another place or give another title. The input hash of E4 has it, so a run never mixes the
+// sections of two versions (e4InputHash in eval/prompt.ts).
+export const DIVISION_VERSION = 2;
+
+// A quote with more places than this names no place. It also limits the time of the search.
+const MAX_QUOTE_PLACES = 50;
+// The last line of a paragraph of a PDF is mostly shorter than this share of the longest line.
+const SHORT_LINE = 0.85;
+
 // The size of a piece that code cuts. The longest section of the specification that the gate runs of E4 measured has 3,493
 // characters, so a longer section has no measured result. A much smaller piece would cut a subject in more parts.
 export const SAFE_SECTION_CHARS = 4000;
@@ -21,6 +30,8 @@ export const LAST_PIECE_CHARS = 1.25 * SAFE_SECTION_CHARS;
 export const LONG_SUBJECT_CHARS = MAX_PART_CHARS;
 
 export const MAX_SUBJECT_TITLE_CHARS = 100;
+// A section with more subjects names them all, up to this size. The plan call takes at most 500 characters, and a part adds its first words.
+const MAX_JOINED_TITLE_CHARS = 3 * MAX_SUBJECT_TITLE_CHARS;
 const FIRST_WORDS_CHARS = 60;
 
 // The first words of a place where a new subject starts, and the title of the subject.
@@ -59,8 +70,9 @@ export function parseSubjects(value: unknown): { ok: true; starts: SubjectStart[
   return { ok: true, starts: value.subjects.map(({ quote, title }) => ({ quote, title })) };
 }
 
-// by is "model" when at least one place of the model is in use. notPlaced counts the places that code refused, because the quote
-// is not at one clear place, or is in a table under its header.
+// by is "model" when at least one place of the model is in use. notPlaced counts the places with no section of their own: the quote is
+// not at one clear place, it is in a table under its header, or it is in the same sentence as the place before it. When code knows the
+// place, the title of the section also names that subject, so no text has only the title of an earlier subject.
 export type Division = { sections: SpecSection[]; by: "model" | "code"; notPlaced: number };
 
 type Cut = { at: number; title: string };
@@ -72,10 +84,26 @@ const cutWords = (text: string, most: number) => {
 };
 const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
 
+// The count of the items at or before a place, in a list in the order of the places.
+function countUpTo<T>(list: readonly T[], place: number, placeOf: (item: T) => number): number {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (placeOf(list[middle]!) <= place) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const ABBREVIATION = /(?:^|[^\p{L}])(?:e\.g|i\.e|etc|approx|incl|no|nos|mr|mrs|ms|dr|st|vs)\.$/iu;
+
 function dividerOf(text: string) {
   const lines = linesOf(text).filter((line) => !line.mark && isContent(line.text));
   const blocks = specBlocks(text, "");
-  const lineStart = (at: number) => (at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1);
+  // The start of each line, and its first letter or digit.
+  const lineStarts = linesOf(text).map(({ at, text: line }) => ({ at, first: at + (/[\p{L}\p{N}]/u.exec(line)?.index ?? line.length) }));
+  const lineOf = (at: number) => lineStarts[countUpTo(lineStarts, at, (line) => line.at) - 1]!;
+  const lineStart = (at: number) => lineOf(at).at;
   // The starts of the lines where a block can start a section. A bold line stays with the text after it.
   const blockCuts = cutsIn(text, "", Number.POSITIVE_INFINITY);
   const isBlockCut = new Set(blockCuts);
@@ -89,23 +117,38 @@ function dividerOf(text: string) {
     let found = "";
     for (const line of contentIn(from, to)) {
       if (found.length > FIRST_WORDS_CHARS) break;
-      found = `${found} ${oneLine(headingText(line).replace(IMAGE_MARK, "").replace(/^\s*[-*+•‣◦▪–]\s+/, "").replace(/\|/g, " "))}`.trim();
+      found = `${found} ${oneLine(withoutImages(headingText(line)).replace(/^\s*[-*+•‣◦▪–]\s+/, "").replace(/\|/g, " "))}`.trim();
     }
     const short = cutWords(found, FIRST_WORDS_CHARS);
     return short.endsWith("…") ? short : `${short}…`;
   };
+
+  // Each place after the end of a sentence in a block. "e.g. " does not end a sentence.
+  const sentenceStarts = blocks
+    .filter(({ kind }) => kind === "text" || kind === "item")
+    .flatMap(({ start, end }) => [...text.slice(start, end).matchAll(/[.!?]["'”’)\]]*\s+(?=\S)/g)].filter(({ index }) => !ABBREVIATION.test(text.slice(Math.max(start + index - 6, start), start + index + 1))).map(({ 0: found, index }) => start + index + found.length));
+  const isSentenceStart = new Set(sentenceStarts);
+  // A line of a PDF can start inside a sentence. It then has a small letter, and the line before it has no full stop.
+  const startsLine = (at: number, block: SpecBlock) => at <= lineOf(at).first && (at <= block.start || isSentenceStart.has(lineOf(at).at) || !/^\p{Ll}/u.test(text.slice(at, at + 2)));
 
   // The place of a section that starts at a quote, or null. A row under a header needs the header, so no section starts there.
   const cutAt = (at: number): number | null => {
     const block = blocks.filter(({ start }) => start <= at).at(-1);
     const isRow = block !== undefined && at < block.end && (block.kind === "row" || block.kind === "header" || block.kind === "line");
     if (isRow && block.header.length > 0) return null;
+    // A quote inside a line starts a section when it follows the end of a sentence. If not, the section starts with its sentence.
+    if (!isRow && block !== undefined && at < block.end && !startsLine(at, block)) {
+      const sentence = sentenceStarts[countUpTo(sentenceStarts, at, (place) => place) - 1] ?? 0;
+      if (sentence > block.start) return sentence;
+      at = block.start;
+    }
     const line = lineStart(isRow ? block.start : at);
     if (block !== undefined && line > lineStart(block.start)) return line;
     return isBlockCut.has(line) ? line : (blockCuts.filter((cut) => cut < line).at(-1) ?? 0);
   };
 
-  // The places of code, in the order of preference: a paragraph, another block, a line after a full stop, a line, a sentence, a word.
+  // The places of code, in the order of preference: a paragraph, another block, a line after the short last line of a paragraph, a line
+  // after a full stop, a line, a sentence, a word.
   // rows has the rows under a header. A cut there takes the header from the rows, so it comes last.
   const blockAt = new Map(blocks.map((block, index) => [lineStart(block.start), { block, before: blocks[index - 1] }]));
   const endsWithColon = (block: SpecBlock | undefined) => block !== undefined && /:\**$/.test(text.slice(block.start, block.end).trimEnd());
@@ -118,12 +161,18 @@ function dividerOf(text: string) {
   });
   const inBlocks = (pattern: RegExp) =>
     blocks.filter(({ kind }) => kind === "text" || kind === "item").flatMap(({ start, end }) => [...text.slice(start, end).matchAll(pattern)].map(({ 0: found, index }) => start + index + found.length));
-  const [fullStopLines, allLines, sentences, spaces] = [inBlocks(/[.!?]["'”’)\]]*[ \t]*\r?\n/g), inBlocks(/\n/g), inBlocks(/[.!?]["'”’)\]]*[ \t]+(?=\S)/g), inBlocks(/[ \t]+(?=\S)/g)];
+  const [fullStopLines, linesInBlocks, sentences, spaces] = [inBlocks(/[.!?]["'”’)\]]*[ \t]*\r?\n/g), inBlocks(/\n/g), inBlocks(/[.!?]["'”’)\]]*[ \t]+(?=\S)/g), inBlocks(/(?<=[ \t])(?=\S)/g)];
+  // A bold line is a block of its own, and its start is not in blockCuts when the line before it is also bold.
+  const ownLines = blocks.filter(({ kind }) => kind === "text" || kind === "item" || kind === "title").map(({ start }) => lineStart(start));
+  const allLines = [...new Set([...linesInBlocks, ...ownLines])].sort((a, b) => a - b);
+  // A PDF has no empty line between two paragraphs.
+  const longest = lines.reduce((most, line) => Math.max(most, line.text.trimEnd().length), 0);
+  const shortEnds = fullStopLines.filter((cut) => cut - lineStart(cut - 1) - 1 <= SHORT_LINE * longest);
 
   const nextCut = (from: number, to: number): number | null => {
     const lastIn = (places: readonly number[], share: number) => places.filter((place) => place > from && place >= from + share * SAFE_SECTION_CHARS && place <= from + SAFE_SECTION_CHARS && place < to).at(-1);
     return (
-      lastIn(paragraphs, 0.5) ?? lastIn(starts, 0.5) ?? lastIn(starts, 0.25) ??
+      lastIn(paragraphs, 0.5) ?? lastIn(starts, 0.5) ?? lastIn(starts, 0.25) ?? lastIn(shortEnds, 0.5) ??
       lastIn(fullStopLines, 0.5) ?? lastIn(allLines, 0.5) ?? lastIn(sentences, 0.5) ?? lastIn(spaces, 0.5) ??
       lastIn(starts, 0) ?? lastIn(rows, 0) ??
       // The next block is longer than a section, and it is one row or one word.
@@ -146,13 +195,13 @@ function dividerOf(text: string) {
     return kept.length === 0 ? cuts.slice(0, 1) : kept.map((cut, index) => (index === 0 ? { ...cut, at: cuts[0]!.at } : cut));
   };
 
-  return { cutAt, firstWords, piecesOf, withContent, isLineStart: (at: number) => !/[\p{L}\p{N}]/u.test(text.slice(lineStart(at), at)) };
+  return { cutAt, firstWords, piecesOf, withContent, isLineStart: (at: number) => at <= lineOf(at).first };
 }
 
 // The places of the quotes in the text, in the order of the reply, or null for a quote with no clear place. A quote with more places
 // takes the one between the clear places of the subjects before it and after it. A place at the start of a line comes first.
 function placesOf(text: string, starts: readonly SubjectStart[], isLineStart: (at: number) => boolean): (number | null)[] {
-  const find = specQuotePlaces(text);
+  const find = specQuotePlaces(text, MAX_QUOTE_PLACES);
   const all = starts.map(({ quote }) => {
     const places = find(quote).map(({ start }) => start);
     const atLine = places.filter(isLineStart);
@@ -170,18 +219,24 @@ function placesOf(text: string, starts: readonly SubjectStart[], isLineStart: (a
 // starts is null when there is no reply of the model that code can read.
 export function divideText(text: string, starts: readonly SubjectStart[] | null): Division {
   const { cutAt, firstWords, piecesOf, withContent, isLineStart } = dividerOf(text);
-  const subjects = new Map<number, string>();
+  // The titles of each section, in the order of the text. A place in a table has no section of its own.
+  const subjects = new Map<number, string[]>();
+  const inTables: { place: number; title: string }[] = [];
   let notPlaced = 0;
-  placesOf(text, starts ?? [], isLineStart).forEach((place, index) => {
-    const at = place === null ? null : cutAt(place);
-    if (at === null) notPlaced += 1;
-    else if (!subjects.has(at)) subjects.set(at, cutWords(oneLine(starts![index]!.title), MAX_SUBJECT_TITLE_CHARS));
-  });
+  const placed = placesOf(text, starts ?? [], isLineStart).flatMap((place, index) => (place === null ? [] : [{ place, title: cutWords(oneLine(starts![index]!.title), MAX_SUBJECT_TITLE_CHARS) }]));
+  notPlaced += (starts?.length ?? 0) - placed.length;
+  for (const { place, title } of placed.sort((a, b) => a.place - b.place)) {
+    const at = cutAt(place);
+    if (at === null) inTables.push({ place, title });
+    else if (subjects.has(at)) subjects.get(at)!.push(title);
+    else subjects.set(at, [title]);
+  }
+  const joined = (titles: readonly string[]) => cutWords([...new Set(titles.filter((title) => title !== ""))].join(" and "), MAX_JOINED_TITLE_CHARS);
 
   const sectionsOf = (cuts: readonly Cut[]): SpecSection[] =>
     cuts.map(({ at, title }, index) => {
       const end = cuts[index + 1]?.at ?? text.length;
-      return { id: `section-${index + 1}`, title, start: at, end, text: text.slice(at, end) };
+      return { id: `section-${index + 1}`, title, start: at, end, text: text.slice(at, end), isMadeTitle: true };
     });
   // The title of a piece has the count of the pieces. So the plan call does not take the first piece for a short introduction.
   const piecesWith = (from: number, to: number, title: string): Cut[] => {
@@ -191,8 +246,14 @@ export function divideText(text: string, starts: readonly SubjectStart[] | null)
   };
 
   if (subjects.size > 0) {
-    const found = [...subjects].map(([at, title]) => ({ at, title })).sort((a, b) => a.at - b.at);
-    const cuts = withContent(found[0]!.at === 0 ? found : [{ at: 0, title: "" }, ...found], text.length);
+    const found = [...subjects].map(([at, titles]) => ({ at, titles })).sort((a, b) => a.at - b.at);
+    const kept = withContent(found[0]!.at === 0 ? found : [{ at: 0, titles: [] }, ...found], text.length);
+    const cuts = kept.map(({ at, titles }, index) => {
+      const to = kept[index + 1]?.at ?? text.length;
+      const inside = inTables.filter(({ place }) => place >= at && place < to).map(({ title }) => title);
+      return { at, title: joined([...titles, ...inside]) };
+    });
+    notPlaced = starts!.length - kept.filter(({ titles }) => titles.length > 0).length;
     const sections = cuts.flatMap(({ at, title }, index) => {
       const to = cuts[index + 1]?.at ?? text.length;
       return to - at > LONG_SUBJECT_CHARS ? piecesWith(at, to, title) : [{ at, title: title === "" ? firstWords(at, to) : title }];

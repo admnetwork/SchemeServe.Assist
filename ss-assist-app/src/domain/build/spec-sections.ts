@@ -1,4 +1,4 @@
-import { convertMarks, IMAGE_MARK } from "../ingest/convert-marks";
+import { convertMarks, withoutImages } from "../ingest/convert-marks";
 
 // The sections of a specification (slice 11 Task 19). Code splits the text of a specification into sections by
 // heading. Each section is a source unit of the specification build.
@@ -62,7 +62,14 @@ export type SpecSection = {
   start: number;
   end: number;
   text: string;
+  // True for a title that a model or code made (divideText in spec-divide.ts). It is not in the text, so it is not a statement of the
+  // specification. Code shows it, and gives it to the calls as the title only.
+  isMadeTitle?: true;
 };
+
+// The title in the words of the specification, or an empty text for a title that a model or code made. Use it for each compare of the title with
+// the text, and for each decision about a question.
+export const ownTitle = ({ title, isMadeTitle }: Pick<SpecSection, "title" | "isMadeTitle">): string => (isMadeTitle ? "" : title);
 
 export const START_TITLE = "Start";
 
@@ -145,7 +152,7 @@ function markdownHeadings(lines: readonly Line[]): Start[] {
 
 // True when a line that the convert route did not add has a letter or a digit outside an image mark, and is not a page mark.
 export function isContent(line: string): boolean {
-  return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(line.replace(IMAGE_MARK, ""));
+  return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(withoutImages(line));
 }
 
 // True when the lines have a letter or a digit outside the lines that carry no content.
@@ -194,7 +201,7 @@ export function specSections(text: string): SpecSection[] {
 }
 
 // True when a text of more than START_ONLY_NOTE_CHARACTERS characters gives only the section Start. Such a text gets
-// its sections from divideText (spec-divide.ts).
+// its sections from divideText (spec-divide.ts). A text with the heading "# Start" has a heading, so it does not.
 export function startOnly(text: string, sections: readonly SpecSection[]): boolean {
-  return text.length > START_ONLY_NOTE_CHARACTERS && sections.length === 1 && sections[0]!.title === START_TITLE;
+  return text.length > START_ONLY_NOTE_CHARACTERS && sections.length === 1 && sections[0]!.title === START_TITLE && markdownHeadings(linesOf(text)).length === 0;
 }

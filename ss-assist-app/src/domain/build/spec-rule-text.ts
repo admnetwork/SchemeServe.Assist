@@ -1,4 +1,4 @@
-import { headingText, type SpecSection } from "./spec-sections";
+import { headingText, ownTitle, type SpecSection } from "./spec-sections";
 
 // The text of the specification around the words that a model quoted (slice 11 Task 34). A part of a rule can say the opposite:
 // "refer a kennel over 20 dogs" is in "Do not refer a kennel over 20 dogs". Code does not judge if a line changes a rule, and
@@ -23,7 +23,7 @@ const HASHES = /^ {0,3}(#{1,6})\s/;
 const BOLD = /^\s*(\*\*|__)[^*_]+\1\s*$/;
 const ITEM = /^\s*(?:[-*+•‣◦▪–]|\d{1,3}(?:\.\d{1,3}){2,}[.)]?|\(?(?:\d{1,3}|[a-z]|[ivx]{1,5})[.)])\s+\S/i;
 const PAGE_LINE = /^\s*Page[ \t]+\d+\s*$/;
-const RULE_LINE = /^[\s|:-]*-[\s|:-]*$/;
+const RULE_LINE = /^(?=[^-]*-)[\s|:-]*$/;
 const COLON = /:\**$/;
 
 function blocksOf(text: string, titles: readonly string[]): Block[] {
@@ -205,7 +205,9 @@ const [BOLD_LEVEL, PLAIN_LEVEL] = [7, 8];
 // section. depth is the count of the groups of the number, or the level. blocks has the text without the title.
 type Node = Place & { section: number; title: Block | null; isSection: boolean; number: string; level: number; depth: number; blocks: Block[] };
 
-function nodesOf({ title, text }: SpecSection, section: number, offset: number): Node[] {
+function nodesOf(own: SpecSection, section: number, offset: number): Node[] {
+  const { text } = own;
+  const title = ownTitle(own);
   const nodes: Node[] = [];
   for (const block of blocksOf(text, [title])) {
     const place = { ...block, start: block.start + offset, end: block.end + offset };
@@ -215,7 +217,7 @@ function nodesOf({ title, text }: SpecSection, section: number, offset: number):
       continue;
     }
     const line = sliceOf(text, block);
-    const isSection = isTitle && nodes.length === 0 && headingText(line) === title;
+    const isSection = isTitle && title !== "" && nodes.length === 0 && headingText(line) === title;
     const level = HASHES.exec(line)?.[1]!.length ?? (isSection ? PLAIN_LEVEL : BOLD_LEVEL);
     const number = isSection ? (NUMBER.exec(title)?.[1] ?? "") : "";
     nodes.push({ start: place.start, end: 0, section, title: isTitle ? place : null, isSection, number, level: isTitle ? level : PLAIN_LEVEL + 1, depth: number === "" ? level : number.split(".").length, blocks: isTitle ? [] : [place] });
