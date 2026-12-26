@@ -19,7 +19,9 @@
 // choose-option act task. The value is { option, score }.
 // A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
-// takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
+// takes no effort. Each /e3 result records the effort, or null when the call sent none.
+// /e1, /e5, /e6, and the tasks of the act route take the effort in the address, as in /e1?effort=high, and so does /chat. With
+// no effort there, the request is the request of the product. Another path refuses it.
 // POST /e4 takes { caseId: "plan", method, strict, sections, pageTitles } for the plan call of a specification build, and
 // { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index, others } for the call of one section
 // (slice 11 Tasks 18 and 28). The Worker reads the body with the checks of the build-plan and build-page act tasks, and
@@ -129,6 +131,16 @@ export type EvalEnv = ModelEnv;
 // The paths that take one task of the act route.
 const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options" };
 
+// The paths that take the effort in the address, beside /chat. The effort goes on the request at the binding, so that the code
+// of the product stays as it is.
+const EFFORT_PATHS: readonly string[] = ["/e1", "/e5", "/e6", ...Object.keys(ACT_PATHS)];
+
+function withEffort(env: EvalEnv, effort: ReasoningEffort | undefined): EvalEnv {
+  const ai = env.AI;
+  if (ai === undefined || effort === undefined) return env;
+  return { ...env, AI: { run: (model, inputs) => ai.run(model, { ...inputs, reasoning_effort: effort }) } };
+}
+
 export type E1Method = ModelOutput["method"];
 
 export const E1_METHODS: readonly E1Method[] = ["tools", "response_format", "json"];
@@ -141,7 +153,7 @@ export type EvalMethod = E1Method | "clef" | "clef-flash";
 // no model id. value is present only for a reply that the adapter reads. error is present only for a ModelError.
 // For the method "clef" of E6: value is the label of Clef's choice, confidence is Clef's confidence, and promptTokens is the
 // input token count of Clef. Clef gives no completion tokens.
-// effort is present only for /e3: the reasoning effort that the call sent, or null when it sent none.
+// effort is present for /e1, /e3, /e5, and /e6: the reasoning effort that the call sent, or null when it sent none.
 export type E1CallResult = {
   caseId: string;
   method: EvalMethod;
@@ -521,9 +533,10 @@ async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Pro
   }
 }
 
-async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest, observer: ModelObserver): Promise<Response> {
-  const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
+async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest, observer: ModelObserver, effort: ReasoningEffort | undefined): Promise<Response> {
+  const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash(), effort: effort ?? null };
   if (method === "clef") {
+    if (effort !== undefined) return json({ error: "bad_request", message: "The clef method takes no effort." }, 400);
     if (evalSet.decision === undefined) return json({ error: "bad_request", message: `The clef method is not part of ${evalSet.name}.` }, 400);
     return callClef(env, evalSet.decision(c), base);
   }
@@ -551,8 +564,13 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
 }
 
 const routes = {
-  async fetch(request: Request, env: EvalEnv, observer: ModelObserver): Promise<Response> {
+  async fetch(request: Request, plainEnv: EvalEnv, observer: ModelObserver): Promise<Response> {
     const url = new URL(request.url);
+    const effort = url.searchParams.get("effort") ?? undefined;
+    if (effort !== undefined && !isReasoningEffort(effort)) return json({ error: "bad_request", message: `effort must be ${REASONING_EFFORTS.join(", ")}.` }, 400);
+    const takesEffort = EFFORT_PATHS.includes(url.pathname);
+    if (effort !== undefined && !takesEffort && url.pathname !== "/chat") return json({ error: "bad_request", message: "This path takes no effort in the address." }, 400);
+    const env = takesEffort ? withEffort(plainEnv, effort) : plainEnv;
     if (url.pathname === "/read-page") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       let pageBody: unknown;
@@ -566,8 +584,6 @@ const routes = {
     // E7: the chat route of the product, with no access check. The request must have the origin of this local Worker.
     if (url.pathname === "/chat") {
       // The effort of an E7 run in place of the effort of the mode (slice 13 Task 19).
-      const effort = url.searchParams.get("effort") ?? undefined;
-      if (effort !== undefined && !isReasoningEffort(effort)) return json({ error: "bad_request", message: `effort must be ${REASONING_EFFORTS.join(", ")}.` }, 400);
       const model = workersAiModel(env);
       const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", effort === undefined ? model : { ...model, chat: (call, listener) => model.chat({ ...call, effort }, listener) });
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
@@ -631,7 +647,7 @@ const routes = {
     }
     const read = readBody(body, evalSet);
     if (typeof read === "string") return json({ error: "bad_request", message: read }, 400);
-    return callModel(env, evalSet, read, observer);
+    return callModel(env, evalSet, read, observer, effort);
   },
 };
 

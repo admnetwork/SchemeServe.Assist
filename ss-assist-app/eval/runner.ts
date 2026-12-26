@@ -168,6 +168,8 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
 };
 
 export type RunOptions = {
+  // The effort in the address of each call (E1, E5, and E6).
+  effort?: ReasoningEffort;
   baseUrl: string;
   configurations: readonly Configuration[];
   cases: readonly { id: string }[];
@@ -290,11 +292,15 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
   const maxRetries = options.maxRetries ?? 4;
   const backoffMs = options.backoffMs ?? 15_000;
   const maxSetupErrors = options.maxSetupErrors ?? DEFAULT_MAX_SETUP_ERRORS;
-  const url = `${options.baseUrl.replace(/\/+$/, "")}/${evalSet}`;
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/${evalSet}${options.effort === undefined ? "" : `?effort=${options.effort}`}`;
   const lines = [...options.existing];
   const done = donePairs(lines);
   if (lines.some((line) => line.promptHash !== options.promptHash)) {
     throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
+  }
+  // E3 has its effort in the hash. A line of a run before 2026-12-26 has no effort, and its call sent none.
+  if (evalSet !== "e3" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
+    throw new Error("The results file holds lines of another effort. Use a new output folder.");
   }
   // The start time of the next call. Each call takes its start before it waits, so calls in flight keep the interval.
   let nextStart: number | undefined;
@@ -342,7 +348,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
         attemptDurationsMs.push(durationMs);
         options.progress(`${evalSet} ${config.key}: the eval Worker gave no answer${isLast ? "" : ", second and last try"}`);
         if (!isLast) continue;
-        result = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash, durationMs, error: "unavailable" };
+        result = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash, durationMs, error: "unavailable", ...(options.effort === undefined ? {} : { effort: options.effort }) };
         usage = usageOf(null);
         break;
       }
@@ -647,7 +653,7 @@ export type RunArgs = {
   // E3 only: the question set file, and the file of saved lookups. run-e1.mjs gives the defaults in inputs/.
   questionSet?: string;
   lookups?: string;
-  // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
+  // E1, E3, E5, and E6: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
   // E3 only: the most questions of a unit. Absent means the size of the product (UNIT_MAX_QUESTIONS).
   unitQuestions?: number;
@@ -691,7 +697,7 @@ function readConfigurations(value: string): Configuration[] {
 }
 
 // Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>, and for E3 --question-set, --lookups, and --effort. With no --methods, the configurations are the defaults of the set.
+// --max-setup-errors <n>, --out <folder>, --effort, and for E3 --question-set and --lookups. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;
@@ -780,13 +786,14 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
     if (args.caseIds.some((id) => !known.has(id))) throw new Error("--cases has a case that E3 does not have.");
   }
   if (args.score !== undefined && args.set !== "e3") throw new Error("--score needs --set e3.");
-  if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
+  if (args.effort !== undefined && (args.set === "e4" || args.path !== undefined)) throw new Error("--effort needs --set e1, e3, e5, or e6, with no --path.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
   if (args.path !== undefined && args.set === "e6" && methods !== undefined) throw new Error("--path chat with --set e6 takes no --methods.");
   if (args.cases !== undefined && args.set !== "e1") throw new Error("--cases parts needs --set e1.");
   // The chat path uses the method of the act route.
   args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
+  if (args.effort !== undefined && args.set === "e6" && args.configurations.includes(CLEF_CONFIGURATION)) throw new Error("--effort with --set e6 needs --methods with no clef.");
   if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   return args;
 }
@@ -883,6 +890,8 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       concurrency,
       recordRefusals,
       caseHashOf,
+      // E3 sends its effort in the body.
+      ...(args.effort === undefined || args.set === "e3" ? {} : { effort: args.effort }),
     };
     return runSet(args.set, options);
   };

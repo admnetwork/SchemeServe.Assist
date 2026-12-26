@@ -156,4 +156,5 @@ export async function runDocument(name: string, style: WritingStyle, run: number
   };
 }
 
-export const sendTo = (base: string): FetchLike => (_url, init) => fetch(`${base}/submission`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });
+// effort takes the place of the default effort of the product (eval/worker.ts).
+export const sendTo = (base: string, effort?: string): FetchLike => (_url, init) => fetch(`${base}/submission${effort === undefined ? "" : `?effort=${effort}`}`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });
