@@ -90,7 +90,7 @@ describe("judgePlainMarks", () => {
     const reportAfter = (change: (set: QuestionSet) => void, reasons = said()) => {
       const set = perfectBuild();
       change(set);
-      return plainReport(scoreKey(set, reasons, FORM), reasons);
+      return plainReport(scoreKey(set, reasons, FORM));
     };
 
     it.each<[string, string, (set: QuestionSet) => void]>([

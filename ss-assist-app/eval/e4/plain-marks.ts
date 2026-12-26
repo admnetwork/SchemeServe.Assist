@@ -2,37 +2,38 @@
 // three real builds (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 35). They are apart from PASS_MARKS, which is
 // for the first specification.
 //
-// "Correct", for a question, uses the measures of the key scorer (score-key.ts). A question is correct when all of these are true:
-// - Its wording is that of the key, or one that the expert accepted.
-// - Its type, place, options, columns, and required flag pass, where the measure applies to it.
-// - It shows in the cases of the key only. A question with no condition in the key always shows.
-// - Each label of its list is the answer.
-// A question is wrong when a measure fails. It is to check when no measure fails, but the wording or a label is not certain, or the
-// scorer could not judge a measure. A question that is found by words only and fails a measure is wrong: it is a wrong build of the
-// requirement, or it is an invented question.
+// On the same day Nic changed mark 1: "as long as the misses on a build are explained well then the number built is essentially
+// irrelevant as long as nothing basic is missed". So the count of the built questions is information only. basic.ts says which
+// questions are basic. That list is a proposal, and Nic did not approve it yet.
+//
+// - A missing basic question fails mark 1, also when the build gives a reason.
+// - A basic question that cannot do its job counts as missing, such as a list with no options (jobProblem in score-key.ts). This rule
+//   is also a proposal.
+// - Each other fault of a built question fails no mark. plainReport lists it for a person to read. But a condition has mark 4.
 //
 // Where the words of a mark have two meanings, the judge uses the stricter one. README.md lists each choice for Nic.
 
 import { ANSWER_KEY } from "./answer-key";
+import { BASIC_QUESTIONS, isBasic } from "./basic";
 import type { RunFacts } from "./pass-marks";
 import { conditionAsked } from "./plain-form";
+import { PLAIN_QUOTES } from "./plain-trace";
 import type { E4KeyScore, KeyMeasure, SectionReason } from "./score-key";
 import { NO_CONDITION } from "./shown";
 
-export type PlainMarkId = "built" | "named" | "invented" | "conditions" | "minutes";
+export type PlainMarkId = "basic" | "named" | "invented" | "conditions" | "minutes";
 export type PlainMarkState = "pass" | "fail" | "to-check";
-export const MIN_CORRECT = 57;
 export const MAX_MINUTES = 15;
 
 export const PLAIN_MARKS: readonly { id: PlainMarkId; name: string }[] = [
-  { id: "built", name: `At least ${MIN_CORRECT} of the ${ANSWER_KEY.length} questions, each one correct` },
+  { id: "basic", name: "Basic questions that are missing" },
   { id: "named", name: "Questions that are not built, each one with a right reason or a clear question" },
   { id: "invented", name: "Invented questions and conditions" },
   { id: "conditions", name: "Conditions that are wrong or not certain" },
   { id: "minutes", name: `Minutes, at most ${MAX_MINUTES}` },
 ];
 
-// found is the number of correct questions for built, the time for minutes, and the number of items of about for the others.
+// found is the time for minutes, and the number of items of about for the others.
 // to-check: a person reads each item of about and decides.
 export type PlainMarkResult = { id: PlainMarkId; name: string; state: PlainMarkState; found: number | null; about: string[] };
 
@@ -40,13 +41,43 @@ type Finding = { state: "fail" | "to-check"; text: string };
 const wrong = (text: string): Finding => ({ state: "fail", text });
 const open = (text: string): Finding => ({ state: "to-check", text });
 
-const MEASURES = ["type", "options", "columns", "required", "condition", "alwaysShown", "place"] as const satisfies readonly (keyof E4KeyScore)[];
+const FAULT_MEASURES = ["type", "options", "columns", "required", "place"] as const satisfies readonly (keyof E4KeyScore)[];
 const refOf = (ref: string) => ref.split(":")[0]!;
+const itemOf = new Map(ANSWER_KEY.map((item) => [item.ref, item]));
+
+export type PlainFault = { ref: string; question: string; basic: boolean; what: (typeof FAULT_MEASURES)[number] | "wording" | "label"; text: string };
+// asked is the words of the plain specification. says is what the build says, or null.
+export type PlainMiss = { ref: string; question: string; basic: boolean; asked: string; says: string | null };
+export type PlainReport = {
+  // For information. withNoFault is the number of built questions with no fault in the list and with a right condition.
+  built: { of: number; passed: number; withNoFault: number };
+  // For a person to read. No mark uses them. The basic questions come first.
+  faults: PlainFault[];
+  misses: PlainMiss[];
+};
+
+const basicFirst = <T extends { basic: boolean }>(items: readonly T[]): T[] => [...items.filter(({ basic }) => basic), ...items.filter(({ basic }) => !basic)];
+
+export function plainReport(score: E4KeyScore): PlainReport {
+  const about = (ref: string) => ({ ref, question: itemOf.get(ref)!.text, basic: isBasic(ref) });
+  const faults: PlainFault[] = [
+    ...score.toCheck.map(({ ref, text }) => ({ ...about(ref), what: "wording" as const, text: `The build asks "${text}". Read if it has the same meaning.` })),
+    ...FAULT_MEASURES.flatMap((what) => score[what].failed.map(({ ref, why }) => ({ ...about(refOf(ref)), what, text: ref.includes(":") ? `${why} (${ref.split(": ")[1]})` : why }))),
+    ...score.otherLabels.map(({ ref, labels }) => ({ ...about(ref), what: "label" as const, text: `The label is not the answer: ${labels.join(", ")}.` })),
+  ];
+  const withFault = new Set([...faults, ...score.condition.failed, ...score.alwaysShown.failed].map(({ ref }) => ref));
+  const says = new Map(score.missingWithReason.map(({ ref, statement }) => [ref, statement]));
+  const missing = [...score.missingWithReason, ...score.missingWithoutReason].map(({ ref }) => ref);
+  return {
+    built: { of: ANSWER_KEY.length, passed: score.matches.length, withNoFault: score.matches.filter(({ ref }) => !withFault.has(ref)).length },
+    faults: basicFirst(faults),
+    misses: basicFirst(ANSWER_KEY.filter(({ ref }) => missing.includes(ref)).map(({ ref }) => ({ ...about(ref), asked: [PLAIN_QUOTES[ref] ?? ""].flat().join(" "), says: says.get(ref) ?? null }))),
+  };
+}
 
 export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, durationMs, suggestionsProblem = null }: RunFacts, sections: readonly SectionReason[]): PlainMarkResult[] {
   const built = new Set(score.matches.map(({ ref }) => ref));
   const inOtherWords = new Set(score.toCheck.map(({ ref }) => ref));
-  const itemOf = new Map(ANSWER_KEY.map((item) => [item.ref, item]));
   // The findings of a measure about the built questions only.
   const findingsOf = ({ failed, notJudged }: KeyMeasure, name: string): (Finding & { ref: string })[] => [
     ...failed.map(({ ref, why }) => {
@@ -56,12 +87,6 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
     ...notJudged.filter(({ ref }) => built.has(refOf(ref))).map(({ ref, why }) => ({ ref: refOf(ref), ...open(`${ref}, ${name}, not judged: ${why}`) })),
   ];
   const wordings = score.toCheck.map(({ ref, text, why }) => ({ ref, ...open(`${ref}: ${why} Built "${text}".`) }));
-
-  // Mark 1.
-  const ofQuestions = [...MEASURES.flatMap((name) => findingsOf(score[name], name)), ...wordings, ...score.otherLabels.map(({ ref, labels }) => ({ ref, ...open(`${ref}: a label is not the answer: ${labels.join(", ")}.`) }))];
-  const notCorrect = new Set(ofQuestions.map(({ ref }) => ref));
-  const correct = [...built].filter((ref) => !notCorrect.has(ref)).length;
-  const isTooFew = built.size < MIN_CORRECT ? [wrong(`Only ${built.size} questions are built.`)] : [];
 
   // Mark 2.
   const named = [
@@ -85,6 +110,21 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
     ...wordings,
   ];
 
+  // Mark 1. A question with no match can be a missing basic question in other words. But with fewer such questions than missing basic
+  // ones, at least one is missing. A question that is found by words only is not certain.
+  const missingBasic = missing.filter(isBasic);
+  const canBeOther = missingBasic.length > 0 && missingBasic.length <= unknown.length;
+  const whyBasic = (ref: string) => `Why it is basic: ${BASIC_QUESTIONS[ref]!.why}`;
+  const unusable = (score.unusable ?? []).filter(({ ref }) => isBasic(ref));
+  const basic = [
+    ...missingBasic.map((ref) => {
+      const text = `${ref} ${itemOf.get(ref)!.text} ${whyBasic(ref)}`;
+      return canBeOther ? open(`${text} The build can have it in other words: ${unknown.map((one) => `"${one.text}"`).join(", ")}.`) : wrong(text);
+    }),
+    ...unusable.map(({ ref, why }) => wrong(`${ref} ${itemOf.get(ref)!.text} The build has it, but it cannot do its job. ${why} ${whyBasic(ref)}`)),
+    ...score.toCheck.filter(({ ref }) => isBasic(ref) && !unusable.some((one) => one.ref === ref)).map(({ ref, text }) => open(`${ref} ${itemOf.get(ref)!.text} The build asks "${text}". Read if it has the same meaning.`)),
+  ];
+
   // Mark 4. A condition that passes is certain only when the wordings of its question and of each control are.
   const conditions = [...findingsOf(score.condition, "condition"), ...findingsOf(score.alwaysShown, "condition")];
   const judged = new Set(conditions.map(({ ref }) => ref));
@@ -98,11 +138,11 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
   const minutes = durationMs === null ? null : durationMs / 60_000;
   const time = minutes === null || minutes > MAX_MINUTES ? [wrong("The time is not known, or it is more than the limit.")] : [...(complete ? [] : [open("The run is not complete.")]), ...(suggestionsProblem === null ? [] : [open(suggestionsProblem)])];
 
-  const findings: Record<PlainMarkId, readonly Finding[]> = { built: [...isTooFew, ...ofQuestions], named, invented, conditions, minutes: time };
+  const findings: Record<PlainMarkId, readonly Finding[]> = { basic, named, invented, conditions, minutes: time };
   return PLAIN_MARKS.map(({ id, name }): PlainMarkResult => {
     const own = findings[id];
     const failures = own.filter(({ state }) => state === "fail");
     const about = [...failures, ...own.filter(({ state }) => state === "to-check")].map(({ state, text }) => (state === "to-check" && failures.length > 0 ? `To check: ${text}` : text));
-    return { id, name, state: failures.length > 0 ? "fail" : own.length > 0 ? "to-check" : "pass", found: id === "built" ? correct : id === "minutes" ? minutes : own.length, about };
+    return { id, name, state: failures.length > 0 ? "fail" : own.length > 0 ? "to-check" : "pass", found: id === "minutes" ? minutes : own.length, about };
   });
 }
