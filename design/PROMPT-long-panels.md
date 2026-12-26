@@ -32,7 +32,7 @@ The specification has 41 sections. The window was 1920 by 1080. The browser tool
 
 An import moves a scheme from one environment to another, for example from `LABS` to `DEV`. The ids are different on each environment. So the person must decide what each insurer, lookup, and template becomes on the target. **These decisions are the main work.**
 
-1. **The decisions are in many sections of one page.** The sections with decisions are the target scheme, the mappings, the rule match, the question names, the new pages, and the proposal.
+1. **The decisions are in many sections of one page.** Three of them are the target scheme, the mappings, and the proposal. An import into an existing scheme adds the rule match, the question names, and the new pages.
 2. **Open decisions are mixed with finished ones.** The mappings are in groups by kind, such as insurers and lookups. A row that needs a choice sits between rows that match. A row that matches still shows its picker and buttons.
 3. **The count goes nowhere.** The text says "2 mappings not resolved, and 3 choices open". It does not go to them.
 4. **The section links have no state.** Links at the top go to each section. They do not say which section has open decisions, and they scroll out of view.
