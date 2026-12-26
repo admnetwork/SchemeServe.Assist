@@ -65,6 +65,9 @@ export type SpecSection = {
   // True for a title that a model or code made (divideText in spec-divide.ts). It is not in the text, so it is not a statement of the
   // specification. Code shows it, and gives it to the calls as the title only.
   isMadeTitle?: true;
+  // If the model that found the sections says that this one asks the broker for something (divideParts in spec-divide.ts). Absent when that is
+  // not known. It only chooses the first calls that list questions. No question is left out because of it.
+  asks?: boolean;
 };
 
 // The title in the words of the specification, or an empty text for a title that a model or code made. Use it for each compare of the title with

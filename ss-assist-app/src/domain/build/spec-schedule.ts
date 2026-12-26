@@ -6,9 +6,10 @@ import type { SpecPlan } from "./spec-plan";
 //
 // Code never trusts the needs of the model. When they are not usable, the sections run one after the other, in the order of the plan.
 
-// The calls in flight at one time, for the sections and for the suggestions. The account has about 20 calls of the model in a
-// minute, and other work uses them too.
-export const CALLS_IN_FLIGHT = 3;
+// The calls in flight at one time, for each step of a build. The account has about 20 calls of the model in a minute, and other work uses
+// them too. A call takes 20 seconds to 5 minutes, so 5 at one time start about 4 to 8 in a minute. A browser on HTTP/1.1 has 6
+// connections to one host, so one stays free for the rest of the page. The result of a build does not depend on this number.
+export const CALLS_IN_FLIGHT = 5;
 
 // The build stops after this count of calls in a row that failed, in the browser and in E4. The cause is then probably not
 // the section, and one call can take more than 5 minutes.

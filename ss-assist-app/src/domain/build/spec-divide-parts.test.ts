@@ -59,7 +59,10 @@ describe("divideParts", () => {
     const text = `${paragraph(0)}\n\nThe next subject.\n\n${Array.from({ length: 20 }, (_, index) => paragraph(index + 1)).join("\n\n")}\n\nThe next subject.\n\n${paragraph(40)}`;
     const own = partsToDivide(text);
     const replies = own.map((_, index) => (index === 0 || index === own.length - 1 ? reply({ quote: "The next subject", title: `Next ${index}` }) : reply()));
-    expect(divideParts(text, own, replies).sections.map(({ title }) => title)).toEqual([expect.any(String), "Next 0", `Next ${own.length - 1}`]);
+    const { sections, notPlaced } = divideParts(text, own, replies);
+    const firsts = [`Next 0, part 1 of`, `Next ${own.length - 1}`].map((words) => sections.find(({ title }) => title.startsWith(words))!.start);
+    expect(notPlaced).toBe(0);
+    expect(firsts).toEqual([text.indexOf("The next subject."), text.lastIndexOf("The next subject.")]);
   });
 
   it("cuts only the part of a failed call with code, and says how many failed", () => {

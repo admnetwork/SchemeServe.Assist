@@ -67,7 +67,7 @@ describe("runPool", () => {
   function pool(ids: string[], options: Parameters<typeof runPool<string>>[2] = {}) {
     const started: string[] = [];
     const ends = new Map<string, (end: CallEnd) => void>();
-    const done = runPool(ids, (id) => (started.push(id), new Promise<CallEnd>((resolve) => ends.set(id, resolve))), options);
+    const done = runPool(ids, (id) => (started.push(id), new Promise<CallEnd>((resolve) => ends.set(id, resolve))), { limit: 3, ...options });
     const end = async (id: string, how: CallEnd = "next") => {
       ends.get(id)!(how);
       await new Promise((resolve) => setTimeout(resolve));
@@ -75,7 +75,7 @@ describe("runPool", () => {
     return { started, end, done };
   }
 
-  it("has at most 3 calls in flight, and starts the next one in order when one ends", async () => {
+  it("has at most limit calls in flight, 5 with no limit, and starts the next one in order when one ends", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d", "e"]);
     expect(CALLS_IN_FLIGHT).toBe(5);
     expect(started).toEqual(["a", "b", "c"]);
@@ -83,6 +83,7 @@ describe("runPool", () => {
     expect(started).toEqual(["a", "b", "c", "d"]);
     for (const id of ["a", "c", "d", "e"]) await end(id);
     expect(await done).toEqual({ left: [], stopped: null });
+    expect(pool(["a", "b", "c", "d", "e", "f"], { limit: undefined }).started).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("holds an item that is not ready, starts the ones after it, and gives the items that never got ready", async () => {
@@ -151,7 +152,7 @@ describe("runPool", () => {
     expect(started).toEqual(["a", "b", "c"]);
     expect(await done).toEqual({ left: ["d"], stopped: "stop" });
     let calls = 0;
-    await expect(runPool(["a", "b", "c", "d"], async () => { calls += 1; throw new Error("a fault"); })).rejects.toThrow("a fault");
+    await expect(runPool(["a", "b", "c", "d"], async () => { calls += 1; throw new Error("a fault"); }, { limit: 3 })).rejects.toThrow("a fault");
     expect(calls).toBe(3);
   });
 });

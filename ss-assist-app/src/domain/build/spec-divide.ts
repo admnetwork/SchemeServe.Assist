@@ -1,5 +1,6 @@
 import { withoutImages } from "../ingest/convert-marks";
 import { MAX_PLAN_SECTIONS } from "./spec-index";
+import { generalSentences, type GeneralSentence } from "./spec-general";
 import { specQuotePlaces } from "./spec-quote";
 import { cutsIn, specBlocks, type SpecBlock } from "./spec-rule-text";
 import { headingText, isContent, linesOf, type SpecSection } from "./spec-sections";
@@ -8,6 +9,7 @@ import { MAX_PART_CHARS } from "./spec-suggest-parts";
 // The sections of a long specification with no heading (slice 11 Task 35). specSections gives one section, Start, for such a
 // text (startOnly). A model then gives the places where a new subject starts, each as a quote with a title. Code finds each quote
 // and cuts there. The model never gives a copy of the text, so no word can change. With no usable place, code cuts at paragraphs.
+// A long text goes to the model in parts, with calls at the same time (partsToDivide). One join makes the sections (divideParts).
 //
 // Every character of the text is in exactly one section, as in spec-sections.ts. The same input gives the same sections.
 
@@ -34,8 +36,19 @@ export const MAX_SUBJECT_TITLE_CHARS = 100;
 const MAX_JOINED_TITLE_CHARS = 3 * MAX_SUBJECT_TITLE_CHARS;
 const FIRST_WORDS_CHARS = 60;
 
-// The first words of a place where a new subject starts, and the title of the subject.
-export type SubjectStart = { quote: string; title: string };
+// The size of a part for the call that finds the sections. One call for 24,600 characters took 202 seconds, because the model thinks about
+// each subject. The parts of a text have about the same size.
+export const DIVIDE_PART_CHARS = 10_000;
+// Each part also shows this much of the text before it and after it, so the model sees a subject at the edge with the text around it.
+export const OVERLAP_CHARS = 800;
+// A cut between two parts can move this far to the start of a paragraph.
+const EDGE_CHARS = 1500;
+
+// The first words of a place where a new subject starts, and the title of the subject. asks says if the subject asks the broker for
+// something. It is absent in a reply from before this key.
+export type SubjectStart = { quote: string; title: string; asks?: boolean };
+// general has the quotes of the sentences about more than one subject (spec-general.ts).
+export type SubjectsReply = { starts: SubjectStart[]; general: string[] };
 
 const words = (description: string) => ({ type: "string", minLength: 1, description });
 export const SUBJECTS_SCHEMA: Record<string, unknown> = {
@@ -48,32 +61,41 @@ export const SUBJECTS_SCHEMA: Record<string, unknown> = {
       items: {
         type: "object",
         description: "One subject.",
-        properties: { quote: words("The exact first words of the subject in the text."), title: words("A short title that says what the part holds.") },
-        required: ["quote", "title"],
+        properties: {
+          quote: words("The exact first words of the subject in the text."),
+          title: words("A short title that says what the part holds."),
+          asks: { type: "boolean", description: "True when a sentence of the subject asks the client or the broker for a fact." },
+        },
+        required: ["quote", "title", "asks"],
         additionalProperties: false,
       },
     },
+    general: { type: "array", description: "The exact words of each sentence that says how to ask the questions of more than one subject. Empty when there is none.", items: words("One sentence, copied exactly.") },
   },
-  required: ["subjects"],
+  required: ["subjects", "general"],
   additionalProperties: false,
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function isStart(value: unknown): value is SubjectStart {
-  return isObject(value) && Object.keys(value).length === 2 && typeof value.quote === "string" && typeof value.title === "string";
+  return isObject(value) && Object.keys(value).every((key) => key === "quote" || key === "title" || key === "asks") && typeof value.quote === "string" && typeof value.title === "string" && (value.asks === undefined || typeof value.asks === "boolean");
 }
 
-// Reads the shape of a reply strictly. divideText checks each quote and each title.
-export function parseSubjects(value: unknown): { ok: true; starts: SubjectStart[] } | { ok: false } {
-  if (!isObject(value) || Object.keys(value).length !== 1 || !Array.isArray(value.subjects) || !value.subjects.every(isStart)) return { ok: false };
-  return { ok: true, starts: value.subjects.map(({ quote, title }) => ({ quote, title })) };
+// Reads the shape of a reply strictly. divideParts checks each quote and each title. A saved reply can be from before asks and general.
+export function parseSubjects(value: unknown): ({ ok: true } & SubjectsReply) | { ok: false } {
+  if (!isObject(value) || Object.keys(value).some((key) => key !== "subjects" && key !== "general") || !Array.isArray(value.subjects) || !value.subjects.every(isStart)) return { ok: false };
+  const general = value.general ?? [];
+  if (!Array.isArray(general) || !general.every((quote) => typeof quote === "string")) return { ok: false };
+  return { ok: true, starts: value.subjects.map(({ quote, title, asks }) => ({ quote, title, ...(asks === undefined ? {} : { asks }) })), general };
 }
 
 // by is "model" when at least one place of the model is in use. notPlaced counts the places with no section of their own: the quote is
 // not at one clear place, it is in a table under its header, or it is in the same sentence as the place before it. When code knows the
 // place, the title of the section also names that subject, so no text has only the title of an earlier subject.
-export type Division = { sections: SpecSection[]; by: "model" | "code"; notPlaced: number };
+// failedParts counts the parts of the text with no usable reply. Code cut these parts at paragraphs. tooMany is true when the places gave more
+// sections than a plan can have. generalNotUsed counts the general quotes that code did not use.
+export type Division = { sections: SpecSection[]; by: "model" | "code"; notPlaced: number; failedParts: number; tooMany?: true; general: GeneralSentence[]; generalNotUsed: number };
 
 type Cut = { at: number; title: string };
 
@@ -211,7 +233,37 @@ function dividerOf(text: string) {
     return kept.length === 0 ? cuts.slice(0, 1) : kept.map((cut, index) => (index === 0 ? { ...cut, at: cuts[0]!.at } : cut));
   };
 
-  return { cutAt, firstWords, piecesOf, withContent, isLineStart: (at: number) => at <= lineOf(at).first };
+  // The best place near another one, by the same order of preference, or null.
+  const placeNear = (at: number, most: number): number | null => {
+    for (const places of [paragraphs, blockCuts, shortEnds, fullStopLines, allLines, sentences, spaces]) {
+      const near = places.filter((place) => Math.abs(place - at) <= most);
+      if (near.length > 0) return near.reduce((best, place) => (Math.abs(place - at) < Math.abs(best - at) ? place : best));
+    }
+    return null;
+  };
+
+  return { cutAt, firstWords, piecesOf, withContent, placeNear, hasContent: (from: number, to: number) => contentIn(from, to).length > 0, isLineStart: (at: number) => at <= lineOf(at).first };
+}
+
+// A part of the text for one call. The call sees the text from "from" to "to". It decides only about the text from start to end, so each
+// place in the text has one call that decides about it.
+export type TextPart = { from: number; to: number; start: number; end: number };
+
+// The parts of the text for the calls that find the sections. A long table is in one part, also when it is longer than a part.
+export function partsToDivide(text: string): TextPart[] {
+  const count = Math.ceil(text.length / DIVIDE_PART_CHARS);
+  if (count <= 1) return [{ from: 0, to: text.length, start: 0, end: text.length }];
+  const { placeNear } = dividerOf(text);
+  const cuts = [0];
+  for (let index = 1; index < count; index += 1) {
+    const cut = placeNear((text.length * index) / count, EDGE_CHARS);
+    if (cut !== null && cut > cuts.at(-1)! && cut < text.length) cuts.push(cut);
+  }
+  const edgeOf = (at: number) => Math.min(Math.max(placeNear(at, OVERLAP_CHARS / 2) ?? at, 0), text.length);
+  return cuts.map((start, index) => {
+    const end = cuts[index + 1] ?? text.length;
+    return { from: index === 0 ? 0 : edgeOf(start - OVERLAP_CHARS), to: end === text.length ? end : edgeOf(end + OVERLAP_CHARS), start, end };
+  });
 }
 
 // The places of the quotes in the text, in the order of the reply, or null for a quote with no clear place. A quote with more places
@@ -234,13 +286,48 @@ function placesOf(text: string, starts: readonly SubjectStart[], isLineStart: (a
 
 // starts is null when there is no reply of the model that code can read.
 export function divideText(text: string, starts: readonly SubjectStart[] | null): Division {
-  const { cutAt, firstWords, piecesOf, withContent, isLineStart } = dividerOf(text);
+  return divideParts(text, [{ from: 0, to: text.length, start: 0, end: text.length }], [starts === null ? null : { starts: [...starts], general: [] }]);
+}
+
+// What a reply says about the text from one of its subjects to the next one.
+type Said = { from: number; to: number; asks: boolean | undefined };
+
+function saidOf(places: readonly (number | null)[], starts: readonly SubjectStart[], to: number): Said[] {
+  const said: { at: number; asks: boolean | undefined }[] = [];
+  places.forEach((place, index) => {
+    const { asks } = starts[index]!;
+    if (place !== null) said.push({ at: place, asks });
+    // The words of a subject with no place are in the section of the subject before it.
+    else if (asks !== false && said.at(-1)?.asks === false) said.at(-1)!.asks = undefined;
+  });
+  said.sort((a, b) => a.at - b.at);
+  return said.map(({ at, asks }, index) => ({ from: at, to: said[index + 1]?.at ?? to, asks }));
+}
+
+// The one join of the replies. replies has one item for each part, and null for a call with no reply that code can read. A place counts only when
+// it is in the text that its part decides about. So a subject in the overlap of two parts is there one time, and the first words of a
+// part are not a subject.
+export function divideParts(text: string, parts: readonly TextPart[], replies: readonly (SubjectsReply | null)[]): Division {
+  const { cutAt, firstWords, piecesOf, withContent, hasContent, isLineStart } = dividerOf(text);
   // The titles of each section, in the order of the text. A place in a table has no section of its own.
   const subjects = new Map<number, string[]>();
   const inTables: { place: number; title: string }[] = [];
-  let notPlaced = 0;
-  const placed = placesOf(text, starts ?? [], isLineStart).flatMap((place, index) => (place === null ? [] : [{ place, title: cutWords(oneLine(starts![index]!.title), MAX_SUBJECT_TITLE_CHARS) }]));
-  notPlaced += (starts?.length ?? 0) - placed.length;
+  const said: Said[] = [];
+  const placed: { place: number; title: string }[] = [];
+  const failed = parts.filter((_, index) => (replies[index] ?? null) === null);
+  // The places that the parts decide about, and the quotes with no place.
+  let given = 0;
+  parts.forEach(({ from, to, start, end }, index) => {
+    const reply = replies[index];
+    if (reply === null || reply === undefined) return;
+    const places = placesOf(text.slice(from, to), reply.starts, (at) => isLineStart(from + at)).map((place) => (place === null ? null : from + place));
+    said.push(...saidOf(places, reply.starts, to));
+    places.forEach((place, at) => {
+      if (place !== null && (place < start || place >= end)) return;
+      given += 1;
+      if (place !== null) placed.push({ place, title: cutWords(oneLine(reply.starts[at]!.title), MAX_SUBJECT_TITLE_CHARS) });
+    });
+  });
   for (const { place, title } of placed.sort((a, b) => a.place - b.place)) {
     const at = cutAt(place);
     if (at === null) inTables.push({ place, title });
@@ -249,10 +336,21 @@ export function divideText(text: string, starts: readonly SubjectStart[] | null)
   }
   const joined = (titles: readonly string[]) => cutWords([...new Set(titles.filter((title) => title !== ""))].join(" and "), MAX_JOINED_TITLE_CHARS);
 
+  // True when a subject of the section asks for something. False only when the replies say it about all its text.
+  const asksIn = (from: number, to: number): { asks?: boolean } => {
+    const own = said.filter((one) => one.from < to && one.to > from && hasContent(Math.max(one.from, from), Math.min(one.to, to))).sort((a, b) => a.from - b.from);
+    if (own.some(({ asks }) => asks === true)) return { asks: true };
+    let known = from;
+    for (const one of own) {
+      if (one.asks === undefined || (one.from > known && hasContent(known, one.from))) return {};
+      known = Math.max(known, one.to);
+    }
+    return known < to && hasContent(known, to) ? {} : { asks: false };
+  };
   const sectionsOf = (cuts: readonly Cut[]): SpecSection[] =>
     cuts.map(({ at, title }, index) => {
       const end = cuts[index + 1]?.at ?? text.length;
-      return { id: `section-${index + 1}`, title, start: at, end, text: text.slice(at, end), isMadeTitle: true };
+      return { id: `section-${index + 1}`, title, start: at, end, text: text.slice(at, end), isMadeTitle: true, ...asksIn(at, end) };
     });
   // The title of a piece has the count of the pieces. So the plan call does not take the first piece for a short introduction.
   const piecesWith = (from: number, to: number, title: string): Cut[] => {
@@ -261,20 +359,19 @@ export function divideText(text: string, starts: readonly SubjectStart[] | null)
     return pieces.map(({ at }, index) => ({ at, title: `${title === "" ? "Part" : `${title}, part`} ${index + 1} of ${pieces.length}: ${firstWords(at, pieces[index + 1]?.at ?? to)}` }));
   };
 
-  if (subjects.size > 0) {
-    const found = [...subjects].map(([at, titles]) => ({ at, titles })).sort((a, b) => a.at - b.at);
-    const kept = withContent(found[0]!.at === 0 ? found : [{ at: 0, titles: [] }, ...found], text.length);
-    const cuts = kept.map(({ at, titles }, index) => {
-      const to = kept[index + 1]?.at ?? text.length;
-      const inside = inTables.filter(({ place }) => place >= at && place < to).map(({ title }) => title);
-      return { at, title: joined([...titles, ...inside]) };
-    });
-    notPlaced = starts!.length - kept.filter(({ titles }) => titles.length > 0).length;
-    const sections = cuts.flatMap(({ at, title }, index) => {
-      const to = cuts[index + 1]?.at ?? text.length;
-      return to - at > LONG_SUBJECT_CHARS ? piecesWith(at, to, title) : [{ at, title: title === "" ? firstWords(at, to) : title }];
-    });
-    if (sections.length <= MAX_PLAN_SECTIONS) return { sections: sectionsOf(sections), by: "model", notPlaced };
-  }
-  return { sections: sectionsOf(piecesWith(0, text.length, "")), by: "code", notPlaced };
+  const { general, notUsed: generalNotUsed } = generalSentences(text, replies.flatMap((reply) => reply?.general ?? []), failed);
+  const rest = { failedParts: failed.length, general, generalNotUsed };
+  if (subjects.size === 0) return { sections: sectionsOf(piecesWith(0, text.length, "")), by: "code", notPlaced: given, ...rest };
+  // The text of a failed part starts its own section, so it does not go under the title of the subject before it.
+  const byCode = new Set(failed.map(({ start }) => start).filter((start) => !subjects.has(start)));
+  const found = [...[...subjects].map(([at, titles]) => ({ at, titles })), ...[...byCode].map((at) => ({ at, titles: [] as string[] }))].sort((a, b) => a.at - b.at);
+  const kept = withContent(found[0]!.at === 0 ? found : [{ at: 0, titles: [] }, ...found], text.length);
+  const notPlaced = given - kept.filter(({ titles }) => titles.length > 0).length;
+  const cuts = kept.flatMap(({ at, titles }, index): Cut[] => {
+    const to = kept[index + 1]?.at ?? text.length;
+    const title = joined([...titles, ...inTables.filter(({ place }) => place >= at && place < to).map((one) => one.title)]);
+    return byCode.has(at) || to - at > LONG_SUBJECT_CHARS ? piecesWith(at, to, title) : [{ at, title: title === "" ? firstWords(at, to) : title }];
+  });
+  if (cuts.length <= MAX_PLAN_SECTIONS) return { sections: sectionsOf(cuts), by: "model", notPlaced, ...rest };
+  return { sections: sectionsOf(piecesWith(0, text.length, "")), by: "code", notPlaced, tooMany: true, ...rest };
 }

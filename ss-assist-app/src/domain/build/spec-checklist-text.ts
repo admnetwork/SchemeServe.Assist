@@ -99,7 +99,7 @@ const isLead = ({ text }: { text: string }) => !text.includes("?") && text.lengt
 // - code read no question in it, or
 // - it has questions from a table, and also another table or more text than an introduction.
 // A row with no clear question gives no call, because the compare shows each such row.
-function needsRead({ items, notRead }: ChecklistSection): boolean {
+export function needsRead({ items, notRead }: ChecklistSection): boolean {
   return items.length === 0 ? notRead.length > 0 : notRead.some((part) => part.kind === "table" || (part.kind === "text" && !isLead(part)));
 }
 
@@ -134,13 +134,13 @@ const shares = (a: string, b: string) => {
 };
 
 const NEGATIVE = /\b(no|not|never|none|without|unless|except|nor)\b|n['’]t\b/i;
-const MUST = /\b(must|requir(e|es|ed)|mandatory|compulsory|needs?|needed|necessary|essential|always|ha(ve|s) to)\b/i;
-const NEED_NOT = /\b(optional(ly)?|not (be )?(required|mandatory|compulsory|needed|necessary|essential)|need not|do(es)? not (need|have)|no need|(can|may) be (left )?(empty|blank))\b|\bif (it is |they are )?(known|available)\b/i;
+export const MUST = /\b(must|requir(e|es|ed)|mandatory|compulsory|needs?|needed|necessary|essential|always|ha(ve|s) to)\b/i;
+export const NEED_NOT = /\b(optional(ly)?|not (be )?(required|mandatory|compulsory|needed|necessary|essential)|need not|do(es)? not (need|have)|no need|(can|may) be (left )?(empty|blank))\b|\bif (it is |they are )?(known|available)\b/i;
 // "The optional legal cover" says nothing about the answer, so a word must not follow "optional" there.
 const OPTIONAL_WORD = /\boptional(ly)?\b(?!\s+(?!(and|but|or|for|unless|when|if|here|too|also|in|on|questions?|answers?|fields?|details?)\b)\p{L})/iu;
 // "Every answer is needed, except where we say that it is optional" is about each question, also about the ones that it does not mean. So
 // it supports no setting.
-const ABOUT_ALL = /\b(every|each|all)( of)?( (the|these|those))? (answers?|questions?|facts?|fields?|details)\b/i;
+export const ABOUT_ALL = /\b(every|each|all)( of)?( (the|these|those))? (answers?|questions?|facts?|fields?|details)\b/i;
 // "We do not need the date of birth". With a condition, the text can ask for the fact in the other cases.
 const NOT_ASKED = /\b(do(es)? not|do(es)?n['\u2019]t|never|no longer|need not|no need to)\s+(need|ask|want|require|collect|record|capture)\b/i;
 const CLAUSE = /[,;]\s+|\bbut\b|\band (?=(we|you|they|it) )/i;
@@ -156,7 +156,7 @@ type Place = { start: number; end: number };
 // sentencesAt gives the sentences that the place touches, and more of the next ones. An item of a list and a row of a table end a sentence.
 type Finder = { find: (quote: string) => Place[]; wordsAt: (place: Place) => string; sentencesAt: (place: Place, more?: number) => Place[] };
 
-const SENTENCE_END = /[.!?]["'\u2019)\]]?\s+(?=[^\sa-z])|\n[ \t]*\n\s*|\n(?=[ \t]*([-*\u2022]|\d+[.)]|\|)\s?)/g;
+export const SENTENCE_END = /[.!?]["'\u2019)\]]?\s+(?=[^\sa-z])|\n[ \t]*\n\s*|\n(?=[ \t]*([-*\u2022]|\d+[.)]|\|)\s?)/g;
 
 // Finds a quote in the text of the section that no table of questions holds.
 function finderOf(section: SpecSection, read: ChecklistSection): Finder {
