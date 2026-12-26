@@ -140,7 +140,7 @@ function leadsOf(text: string, blocks: readonly Block[], index: number): Place[]
   if (kind === "row") {
     let top = topOf(text, blocks, index);
     // A table with the same header words as the one above goes on from it.
-    const wordsOf = (row: Block) => sliceOf(text, row).replace(/\s+/g, " ");
+    const wordsOf = (row: Block) => sliceOf(text, row).replace(/\s+/g, " ").replace(/ ?\| ?/g, "|");
     while (blocks[top - 1]?.kind === "row") {
       const above = topOf(text, blocks, top - 1);
       if (wordsOf(blocks[above]!) !== wordsOf(blocks[top]!)) break;
@@ -149,6 +149,9 @@ function leadsOf(text: string, blocks: readonly Block[], index: number): Place[]
     // Rows with only a first cell directly above the table can be its title, such as "Do not refer".
     let title = top;
     while (blocks[title - 1]?.kind === "row" && isTitleRow(cellsIn(text, blocks[title - 1]!, isLedTable(text, blocks[title - 1]!)))) title -= 1;
+    // With no empty line above them, they can be ordinary rows of the table above. Then only the nearest one shows.
+    const above = blocks[title - 1];
+    if (title < top && above?.kind === "row" && !/\n\s*\n/.test(text.slice(above.end, blocks[title]!.start))) title = top - 1;
     // The line that introduces the first of two tables can be about both, so the second one shows it too.
     while (blocks[at]?.kind === "row") at -= 1;
     const header = isRuleLine(text, blocks[top + 1]) && index > top ? [blocks[top]!] : [];
