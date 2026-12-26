@@ -26,25 +26,35 @@ const answer = (state: CorrectionState, fields: object) => {
 const setting = (state: { build: SpecBuild }, name: string) => fieldOf(state.build, name)!.required;
 
 describe("a question that is left out because the value can be calculated", () => {
-  const BODY = "We ask the number of dogs. It can be calculated from the table or entered. We ask the name of the vet.\n";
-  const DOGS = listed("We ask the number of dogs", "Number of dogs", { type: "number" });
-  const REASON = "The number of dogs is not asked as a question, because SchemeServe can calculate it from the table.";
-  const start = (notBuilt = REASON) => startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt }), read([BODY], [DOGS]));
+  const BODY = "We ask the number of dogs in the last 5 years. It can be calculated from the table or entered.\n";
+  const DOGS = listed("We ask the number of dogs in the last 5 years", "Number of dogs in the last 5 years", { type: "number" });
+  const REASON = "The number of dogs in the last 5 years is not asked as a question, because SchemeServe can calculate it from the table.";
+  const NEAR = q("DogsYN", "Have there been any dogs in the last 5 years?", "YesNo");
+  const missing = (state: CorrectionState) => openFaults(state).filter(({ id }) => id.startsWith("missing:"));
+  const start = (notBuilt = REASON, operations = [NEAR]) => startCorrections(kennel({ operations, notBuilt }), read([BODY], [DOGS]));
 
-  it("goes to the correction one time, with the reason of the build", () => {
-    let state = start();
-    const input = correctionInputOf(state, sectionsOf(BODY))!;
-    expect(input.faults).toMatchObject([{ id: "missing:section-1/item:1" }]);
-    expect(input.faults[0]!.text).toContain(REASON);
-    state = answer(state, { reasons: [{ fault: "missing:section-1/item:1", reason: "The text says that it is only calculated." }] });
-    expect(state.next).toBeNull();
-    expect(openFaults(state)).toMatchObject([{ reason: "The text says that it is only calculated." }]);
+  it("goes to the correction one time, with the reason of the build, also when another question is near to it", () => {
+    for (const operations of [[NEAR], [q("Vet", "Name of the vet")]]) {
+      let state = start(REASON, operations);
+      const input = correctionInputOf(state, sectionsOf(BODY))!;
+      expect(input.faults).toMatchObject([{ id: "missing:section-1/item:1" }]);
+      expect(input.faults[0]!.text).toContain(REASON);
+      state = answer(state, { reasons: [{ fault: "missing:section-1/item:1", reason: "The text says that it is only calculated." }] });
+      expect(state.next).toBeNull();
+      expect(missing(state)).toMatchObject([{ reason: "The text says that it is only calculated." }]);
+    }
+    expect(missing(start("The number of dogs in the last 5 years is calculated by SchemeServe."))).toHaveLength(1);
   });
 
-  it("stays left out for each other reason, and for a row of a table", () => {
-    expect(start("The number of dogs is not asked, because SchemeServe already has it.").next).toBeNull();
+  it("stays as it is for each other reason, and when the build has the question", () => {
+    expect(missing(start("The number of dogs in the last 5 years is not built, because SchemeServe already has it."))).toEqual([]);
+    expect(missing(start("The number of dogs in the last 5 years is added as a question. The text also permits it to be calculated."))).toEqual([]);
+    expect(missing(start(REASON, [q("Dogs", "Number of dogs in the last 5 years", "Number")]))).toEqual([]);
+  });
+
+  it("stays left out for a row of a table", () => {
     const table = specChecklist(sectionsOf(rows("K1 | Number of dogs | Number | Yes | ")));
-    expect(startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: "The number of dogs is calculated." }), table).next).toBeNull();
+    expect(missing(startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: "The number of dogs is calculated." }), table))).toEqual([]);
   });
 });
 
