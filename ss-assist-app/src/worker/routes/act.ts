@@ -50,6 +50,9 @@
 //   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
 //   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
 //   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
+// - task "build-rules": the route calls GLM 5.3 once, at its default effort, for the rules in a group of units of a specification (slice
+//   18 Task 6). The body holds the units, the questions of the set, and the conditions that show them. The browser checks each
+//   result with checkResult (src/domain/build/rules/result.ts), and it sends the units with a fault one more time.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
@@ -97,6 +100,8 @@ import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
 import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain/build/spec-build";
 import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
 import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
+import { parseRulesReply, type RulesReply } from "../../domain/build/rules/match-reply";
+import { buildRulesRequest, readBuildRulesInput } from "../prompts/build-rules";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
 import { buildSuggestRequest, readBuildSuggestInput } from "../prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
@@ -183,6 +188,10 @@ export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; 
 // The reply of the build-suggest task. reply is null when the model reply does not parse, and issues then holds one blocking
 // issue.
 export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-rules task. reply is null when the model reply does not parse, and issues then holds one blocking issue. A unit
+// with a wrong form has the results null, and the browser sends it again.
+export type BuildRulesReply = { reply: RulesReply | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
@@ -336,6 +345,13 @@ const UNREADABLE_BUILD_SUGGEST: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_RULES: Issue = {
+  id: "act:unreadable-build-rules",
+  title: "The model did not give rules that Assist can read",
+  reason: "The reply of the model is not one list of units in the expected form. This part of the specification has no rules. Run it again.",
+  blocking: true,
+};
+
 const UNREADABLE_SUBMISSION: Issue = {
   id: "act:unreadable-submission",
   title: "The model did not give a text that Assist can read",
@@ -426,10 +442,11 @@ export async function act(
   if (body.task === "build-page") return buildPageTask(body, model);
   if (body.task === "build-correct") return buildCorrectTask(body, model);
   if (body.task === "build-suggest") return buildSuggestTask(body, model);
+  if (body.task === "build-rules") return buildRulesTask(body, model);
   if (body.task === "write-submission") return writeSubmission(body, model);
   if (body.task === "find-personal") return findPersonalTask(body, model, observer);
   if (body.task === "match-options") return matchOptionsTask(body, model);
-  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, write-submission, find-personal, or match-options.");
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-rules, write-submission, find-personal, or match-options.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
@@ -888,6 +905,23 @@ async function buildSuggestTask(body: Record<string, unknown>, model: Model): Pr
 
   const parsed = parseSuggestReply(reply.value);
   const result: BuildSuggestReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SUGGEST] };
+  return { status: 200, body: result };
+}
+
+// The build-rules task. The body holds exactly task, units, pages, and shownWhen. The route sends no effort and no token cap. It keeps no
+// copy and logs no field.
+async function buildRulesTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildRulesInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildRulesRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "This part of the specification and the question set are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseRulesReply(reply.value);
+  const result: BuildRulesReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_RULES] };
   return { status: 200, body: result };
 }
 

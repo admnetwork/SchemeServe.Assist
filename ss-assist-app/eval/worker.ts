@@ -35,6 +35,8 @@
 // (eval/personal/run.ts) sends made-up documents, and scores the list against the key.
 // POST /options is the match-options task of the act route, in the same way (slice 13 Task 49). The runner (eval/options/run.ts)
 // sends made-up lists and values, and scores the matches against the key.
+// POST /rules is the build-rules task of the act route, in the same way (slice 18 Task 6). The address can have an effort, such as
+// /rules?effort=high, to compare the efforts. With no effort, the model default max applies, as in the product.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
 // POST /transcribe-probe sends one made-up recording to Whisper (slice 13 Task 24). See eval/transcribe-probe.ts.
 // The runner sends the E3 context and submission, because the question set of E3 is in inputs/, which git ignores.
@@ -127,7 +129,7 @@ import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "
 export type EvalEnv = ModelEnv;
 
 // The paths that take one task of the act route.
-const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options" };
+const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options", "/rules": "build-rules" };
 
 export type E1Method = ModelOutput["method"];
 
@@ -582,9 +584,13 @@ const routes = {
         // The check below refuses it.
       }
       if ((body as { task?: unknown } | null)?.task !== actTask) return json({ error: "bad_request", message: `The task must be ${actTask}.` }, 400);
+      const effort = url.searchParams.get("effort") ?? undefined;
+      if (effort !== undefined && (actTask !== "build-rules" || !isReasoningEffort(effort))) return json({ error: "bad_request", message: `Only /rules takes an effort: ${REASONING_EFFORTS.join(", ")}.` }, 400);
+      const adapter = workersAiModel(env, Date.now, observer);
+      const model: Model = effort === undefined ? adapter : { ...adapter, run: (call, ...rest) => adapter.run({ ...call, effort }, ...rest) };
       // A new request with the same text: Workers locks the body of a request after a clone.
       const whole = new Request(request.url, { method: request.method, headers: request.headers, ...(request.method === "POST" ? { body: raw } : {}) });
-      const reply = await act(whole, { ...env, DEPLOYMENT_ENV: "dev" }, "local", workersAiModel(env, Date.now, observer), workersAiDecider(env));
+      const reply = await act(whole, { ...env, DEPLOYMENT_ENV: "dev" }, "local", model, workersAiDecider(env));
       return json(reply.body, reply.status);
     }
     if (url.pathname === "/chat-probe") {

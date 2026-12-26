@@ -47,7 +47,7 @@ function messageOf(reply: ActReply | null): string | undefined {
 
 // The failure of a call that gave no usable reply. Each message of the route is fixed text (docs/coding-standards.md, "Error
 // Handling").
-function callFailure(reply: ActReply | null): CallFailure {
+export function callFailure(reply: ActReply | null): CallFailure {
   const { kind, code } = failureOf(reply, 0);
   const message = kind === "session-ended" ? CALL_TEXT.ended : kind === "forbidden" ? CALL_TEXT.forbidden : (messageOf(reply) ?? (reply === null ? CALL_TEXT.noAnswer : CALL_TEXT.status(reply.status)));
   return { error: reply?.status === 400 ? "bad_request" : kind, message, ...(code === undefined ? {} : { code }) };

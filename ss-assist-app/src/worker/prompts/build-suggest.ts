@@ -90,7 +90,7 @@ function isField(value: unknown, more: readonly string[]): value is Json & SetFi
 
 const isQuestion = (value: unknown) => isField(value, ["options", "moreOptions", "columns"]) && (value.columns === undefined || (Array.isArray(value.columns) && value.columns.every((column) => isField(column, ["options", "moreOptions"]))));
 
-function isPage(value: unknown): value is SetPage {
+export function isPage(value: unknown): value is SetPage {
   return isObject(value) && hasExactly(value, ["id", "title", "questions"]) && isIndexName(value.id) && isText(value.title) && value.title.length <= MAX_PAGE_TITLE_CHARS && Array.isArray(value.questions) && value.questions.every(isQuestion);
 }
 

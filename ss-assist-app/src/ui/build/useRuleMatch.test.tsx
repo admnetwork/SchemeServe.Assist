@@ -8,6 +8,7 @@ import { MAX_GROUP_UNITS, matchCounts } from "../../domain/build/rules/match";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { CALLS_IN_FLIGHT, MAX_FAILED_CALLS } from "../../domain/build/spec-schedule";
 import { specSections, type SpecSection } from "../../domain/build/spec-sections";
+import type { QuestionSet } from "../../domain/question-set/types";
 import { CALL_TEXT } from "./spec-calls";
 import { useRuleMatch } from "./useRuleMatch";
 
@@ -29,7 +30,7 @@ const partOf = ({ units }: RulesInput) => units[0]!.sectionTitle;
 function open(answer: (body: RulesInput) => Response | Promise<Response>, sections: SpecSection[] = LONG) {
   const api = fakeFetch((_url, init) => answer(bodyOf(init)));
   const [ended, onCall] = [vi.fn(), vi.fn()];
-  const hook = renderHook((props: { sections: SpecSection[] }) => useRuleMatch({ send: api.fetch, onCall, onSessionEnded: ended, sections: props.sections, set }), { initialProps: { sections } });
+  const hook = renderHook((props: { sections: SpecSection[]; set: QuestionSet }) => useRuleMatch({ send: api.fetch, onCall, onSessionEnded: ended, ...props }), { initialProps: { sections, set } });
   const now = () => hook.result.current;
   const start = () => act(() => now().start());
   const idle = () => waitFor(() => expect(now().work).toBeUndefined());
@@ -147,7 +148,22 @@ it("starts one run only, and drops a late reply after a new specification", asyn
   start();
   start();
   expect(api.calls).toHaveLength(1);
-  hook.rerender({ sections: LONG });
+  hook.rerender({ sections: LONG, set });
   await act(async () => gate.resolve(good(bodies(api)[0]!)));
   expect(now()).toMatchObject({ units: [], groups: [], work: undefined, canGoOn: false });
+});
+
+it("reads a reply with the set of its call, and shows the results for the set of now", async () => {
+  const sections = kennelSections();
+  const gate = deferred<Response>();
+  const { api, hook, now, start, idle } = open(() => gate.promise, sections);
+  start();
+  const noDogs = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Dogs") })) };
+  hook.rerender({ sections, set: noDogs });
+  await act(async () => gate.resolve(good(bodies(api)[0]!)));
+  await idle();
+  expect(api.calls).toHaveLength(1);
+  expect(matchCounts(now().units)).toMatchObject({ notBuilt: 1, failed: 0, waiting: 0 });
+  hook.rerender({ sections, set });
+  expect(matchCounts(now().units)).toMatchObject({ notBuilt: 0 });
 });

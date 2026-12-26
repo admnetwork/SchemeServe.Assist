@@ -41,7 +41,7 @@ function fieldOf(name: string, { text: words, controlType, options }: Question |
 const isAnswered = ({ controlType }: Question | TableColumn) => controlType !== null && takesAnswer(controlType);
 
 // Core's own pages are not in the list, because no new question can go there. The check of the suggestions reads them.
-function pagesOf(set: QuestionSet): SetPage[] {
+export function pagesOf(set: QuestionSet): SetPage[] {
   return set.questionPages.flatMap(({ questionPageId: id, pageTitle, isPostQuote, questions }) => {
     if (id === null || id.trim() === "" || isPostQuote || RESERVED_PAGE_IDS.includes(id)) return [];
     const list = questions.filter(isAnswered).map((question) => {
@@ -54,15 +54,19 @@ function pagesOf(set: QuestionSet): SetPage[] {
 
 const MAX_REPEAT_CHARS = 100;
 
-// The input of the call of one part. A text above goes with the first section that needs it. The next sections get only its
-// first line, so that the input does not grow with the number of the sections. The model gets the titles of the other sections, so that it knows what it does not see.
-export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+// Gives a text whole the first time, and then only its first line, so that the input does not grow with the number of its places.
+export function firstWhole(): (words: string) => string {
   const sent = new Set<string>();
-  const once = (words: string) => {
+  return (words) => {
     if (!sent.has(words)) return sent.add(words), words;
     const line = words.split("\n")[0]!.slice(0, MAX_REPEAT_CHARS);
     return line === words ? words : `${line}\n[…]`;
   };
+}
+
+// The input of the call of one part. A text above goes whole with the first section that needs it (firstWhole). The model gets the titles of the other sections, so that it knows what it does not see.
+export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+  const once = firstWhole();
   const own = new Set(pieces.map(({ key }) => key.replace(/\..*$/, "")));
   return {
     sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),
