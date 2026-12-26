@@ -369,6 +369,7 @@ On 2026-12-03 Nic added slice 2a for the feedback of the first user who is not a
 On 2026-12-04 Nic added slice 14, usage and cost logging, for the CTO's request. It gates the deploy to labs and beta, so its work comes before that deploy. The number gives no order.
 On 2026-12-14 Nic added slice 15, the system id change, because scheme builders change system ids often.
 On 2026-12-24 Nic added slice 16, payments.
+On 2026-12-26 Nic put slice 18 before the rating generator of slice 12 part B, because the rules inform the ratings.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -392,6 +393,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 15. System id change | Change the system ids of questions and columns. One proposal updates each reference in the set, the rules, the ratings, the rates, the email templates, and the endorsements. A failed write continues from the failed step. See [the spec](specs/doing/slice-15-system-id-change.md). | Scheme builders do this often, during the build and on schemes in use. Nic added it on 2026-12-14. |
 | 16. Payments | An own provider layer in place of Spreedly, with Opayo and Stripe behind it, and a first test payment on dev. See [the idea](specs/idea/slice-16-payments.md). | Nic added it on 2026-12-24. A broker can have to prove a payment before a case goes on cover. It has no spec yet. |
 | 17. Faster export and import | An export that can leave out old rules, continues after a failure, and finds the fastest safe pace. An import that writes only the difference to a scheme that exists. See [the idea](specs/idea/slice-17-faster-export-import.md). | Nic asked for the stub on 2026-12-24. It has no spec yet. |
+| 18. Rules, warnings, and endorsements from a specification | The referral rules, decline rules, warnings, and endorsements of a specification, on top of the question set of slice 11. See [the spec](specs/doing/slice-18-rules-from-specification.md). | Nic expected them in the build on 2026-12-25. It comes before slice 12 part B. The spec is a draft. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ## Open decisions

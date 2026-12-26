@@ -42,7 +42,7 @@ Part A is Nic's priority. The bundle holds every live rating of the scheme. The 
 Until the Core fix R21 is on the target, the import posts only the First Premium ratings. It gives one mapped CSV file for each other rating, for a manual upload.
 The bundle also holds the rates of the scheme: the values of the Rates & Fees panel, such as Insurer Commission. An AdmSuperUser import writes them.
 
-Part B comes after Part A. The model drafts ratings from the rating section of a specification document. Nic checks the first drafts.
+Part B comes after Part A, and after [Slice 18](slice-18-rules-from-specification.md), because the rules inform the ratings (Nic, 2026-12-26). The model drafts ratings from the rating section of a specification document. Nic checks the first drafts.
 
 Success for Part A: Nic exports a scheme from one labs site and imports it on another labs site. The import posts the First Premium ratings and writes the rates. He downloads the other rating files and uploads them in the admin screens. The new scheme then quotes with the same premium as the source scheme.
 
