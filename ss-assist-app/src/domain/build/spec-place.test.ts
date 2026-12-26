@@ -427,14 +427,59 @@ describe("the correction", () => {
   });
 });
 
-it("moves no cover for a question that a model read in the text, and gives a doubt", () => {
-  const listed = (quote: string, text: string) => ({ quote, text, type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" });
-  const sections = sectionsOf(BOATS, "We ask if hull cover is required. We ask if they want hull cover on the boat.\n");
-  // The second question has other words than the one of the build, so it is only a doubt of the compare.
-  for (const questions of [[listed("We ask if hull cover is required", "Hull cover required?")], [listed("We ask if they want hull cover on the boat", "Do they want hull cover?")]]) {
-    const { build, moves, doubts } = moveCovers(marina(), withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions } }));
-    expect(moves).toEqual([]);
-    expect(columnsOf(build)).not.toContain("HullYN");
-    expect(doubts.filter(({ name }) => name !== "HullYN")).toEqual([]);
-  }
+// A model read these questions in the text (slice 11 Task 35), so each check of a row of a table applies to them, and one more: the text must
+// say that the covers are for each item.
+describe("a cover that a model read in the text", () => {
+  const ASKED = "We ask if hull cover is required.";
+  const EACH = "Cover is arranged boat by boat, with some optional covers at policy level where we say so.";
+  const listed = (quote: string, text: string, fields: object = {}) => ({ quote, text, type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...fields });
+  const HULL_ITEM = listed("We ask if hull cover is required", "Hull cover required?");
+  const moved = (text: string, questions = [HULL_ITEM], build = marina(), boatRows = BOATS) => {
+    const sections = sectionsOf(boatRows, `${text}\n`);
+    return moveCovers(build, withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions } }));
+  };
+  const whyOf = ({ doubts }: ReturnType<typeof moved>, name = "HullYN") => doubts.filter((one) => one.name === name).map(({ why }) => why);
+
+  it("goes in the table when an amount depends on it and the text arranges the covers for each item", () => {
+    const { build, moves } = moved(`${EACH} ${ASKED}`);
+    expect(moves).toMatchObject([{ from: "HullYN", name: "Boats_HullYN", because: "Hull sum insured", isClear: false }]);
+    expect(columnsOf(build)).toContain("HullYN");
+    expect(moved(`Each cover is chosen for each boat. ${ASKED}`).moves).toHaveLength(1);
+  });
+
+  it("also goes there when the build asks it in other words, and only one question can be it", () => {
+    const other = moved(`${EACH} We ask if they want hull cover on the boat.`, [listed("We ask if they want hull cover on the boat", "Do they want hull cover?")]);
+    expect(other.moves.map(({ from }) => from)).toEqual(["HullYN"]);
+  });
+
+  it("stays with a doubt when no words say that the covers are for each item", () => {
+    for (const text of [ASKED, `Some optional covers are at policy level where we say so. ${ASKED}`, `Cover is not arranged boat by boat. ${ASKED}`, `The excess is set boat by boat. ${ASKED}`, `Trailer cover is arranged boat by boat. ${ASKED}`]) {
+      const result = moved(text);
+      expect([text, result.moves]).toEqual([text, []]);
+      expect([text, whyOf(result)]).toEqual([text, ["not-clear"]]);
+    }
+  });
+
+  it("stays with a doubt when the list has a missing question that depends on it", () => {
+    const more = rows("B1 | Boat name | Text | Yes | ", "B2 | Hull sum insured | Money | Conditional | Required if hull cover required is yes", "B4 | Name of the surveyor | Text | Conditional | Required if hull cover required is yes");
+    for (const text of [ASKED, `${EACH} ${ASKED}`]) {
+      const result = moved(text, [HULL_ITEM], marina(), more);
+      expect(result.moves).toEqual([]);
+      expect(whyOf(result)).toEqual(["missing-dependent"]);
+    }
+  });
+
+  it("stays with a doubt when the words of a missing question name it, also when code is not certain of the condition", () => {
+    const surveyor = listed("Where hull cover is selected, we need the name of the surveyor", "Name of the surveyor", { type: "text", conditionQuote: "Where hull cover is selected" });
+    expect(whyOf(moved(`${EACH} ${ASKED} Where hull cover is selected, we need the name of the surveyor.`, [HULL_ITEM, surveyor]))).toEqual(["missing-dependent"]);
+  });
+
+  it("stays with a doubt when the text can limit when to ask it", () => {
+    const item = listed("Hull cover is only available where the boat is moored", "Hull cover required?", { conditionQuote: "only available where the boat is moored" });
+    expect(whyOf(moved(`${EACH} Hull cover is only available where the boat is moored.`, [item]))).toEqual(["used-elsewhere"]);
+  });
+
+  it("stays when the text gives it to the policy", () => {
+    expect(moved(`${EACH} ${ASKED} Hull cover is for the whole policy.`).moves).toEqual([]);
+  });
 });
