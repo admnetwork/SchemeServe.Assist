@@ -71,7 +71,7 @@ function cellsIn(text: string, { start, end }: Place, isLed: boolean): (Place & 
 // text here. A header and a line are the first two rows of a table with a line such as "| --- |". cells is empty for a block that is
 // not a row, and header is empty for a row of a table with no such line.
 // A row after an empty line starts a new table when such a line is under it. With no empty line it is a row of the same table,
-// because some tables have a line under each row.
+// because some tables have a line under each row. For the same reason, a row after such a line never starts a new table.
 export type SpecBlock = Place & { kind: "title" | "header" | "line" | "row" | "item" | "text"; cells: string[]; header: string[] };
 
 export function specBlocks(text: string, title: string): SpecBlock[] {
@@ -84,7 +84,7 @@ export function specBlocks(text: string, title: string): SpecBlock[] {
     if (kind === "heading") return { ...plain, kind: HASHES.test(line) || headingText(line) === title ? "title" : "text" };
     if (kind !== "row") return { ...plain, kind };
     const before = blocks[index - 1];
-    const isNewTable = before !== undefined && /\n\s*\n/.test(text.slice(before.end, start)) && !isRuleLine(text, block) && isRuleLine(text, blocks[index + 1]);
+    const isNewTable = before !== undefined && /\n\s*\n/.test(text.slice(before.end, start)) && !isRuleLine(text, before) && !isRuleLine(text, block) && isRuleLine(text, blocks[index + 1]);
     if (before?.kind !== "row" || isNewTable) top = index;
     const wordsOf = (row: Block) => cellsIn(text, row, isLedTable(text, blocks[top]!)).map((cell) => sliceOf(text, cell).replace(/(?<!\\)\|$/, "").replace(/\s+/g, " ").trim());
     if (isRuleLine(text, block)) return { ...plain, kind: "line" };

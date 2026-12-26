@@ -74,10 +74,10 @@ export function specUnits(sections: readonly SpecSection[]): SpecUnits {
       const isFile = fromFile.has(all.lastIndexOf("\n", offset + block.start - 1) + 1);
       return { ...block, isFile, isEmpty: !text.slice(block.start, block.end).split("\n").some(isContent) };
     });
-    // "1. Decline if the dog bites" and then "and has no vet" is one rule on two lines.
+    // "1. Decline if the dog bites" and then "and has no vet" is one rule on two lines. A line with "#" or in bold is a heading.
     const own = blocks.findIndex(({ kind, start, end, isFile }) => kind === "title" && !isFile && headingText(text.slice(start, end)) === sectionTitle);
     const [title, rest] = [blocks[own], blocks[own + 1]];
-    if (title !== undefined && rest?.kind === "text" && !text.startsWith("#", title.start) && /^\r?\n[ \t]*$/.test(text.slice(title.end, rest.start)) && /^\p{Ll}/u.test(text.slice(rest.start))) {
+    if (title !== undefined && rest?.kind === "text" && !/^(#|\*\*|__)/.test(text.slice(title.start, title.end)) && /^\r?\n[ \t]*$/.test(text.slice(title.end, rest.start)) && /^\p{Ll}/u.test(text.slice(rest.start))) {
       blocks.splice(own, 2, { ...rest, start: title.start });
     }
     // A title with nothing under it is a unit.

@@ -25,23 +25,30 @@ const KIND_WORDS: Readonly<Record<PartKind, RegExp>> = {
 // A form that can also be about the past of the client, such as "Declined".
 const PAST_FORMS = /\b(declined|referred)\b/;
 // The words for a rule or its text.
-const RULE_WORDS = /\b(rules?|criteria|triggers?|risks?|conditions?|reasons?|points?|matrix|limits?|lists?|tables?|schedules?|wordings?|library|texts?|messages?|clauses?|actions?)\b/g;
-const FILL_WORDS = /\b(the|an?|of|for|to|if|on|by|with|when|in|scheme|policy|underwriting|underwriters?|automatic|validation|standard|general|apply|applicable)\b/g;
+const RULE_WORDS = /\b(rules?|criteria|triggers?|risks?|conditions?|reasons?|points?|matrix|limits?|lists?|tables?|schedules?|wordings?|library|texts?|messages?|clauses?|actions?|thresholds?)\b/g;
+const FILL_WORDS = /\b(the|an?|of|for|to|if|on|by|with|when|in|scheme|policy|underwriting|underwriters?|automatic|validation|standard|general|apply|applicable|we|soft|hard|mandatory|special)\b/g;
+// Words that code knows only beside a rule word: "Broker referral rules" are rules, but "Broker referrals" can be about the client.
+const SUBJECT_WORDS = /\b(property|properties|brokers?|auto)\b/g;
 // A heading that names no subject of its own, so it can only be about the heading above it.
-const NO_SUBJECT = /^((the|and|or|of|for|rules?|criteria|triggers?|wordings?|texts?|messages?|clauses?|actions?|lists?|tables?)\b[\s,&/]*)+$/;
+const NO_SUBJECT = /^((the|and|or|of|for|rules?|criteria|triggers?|wordings?|texts?|messages?|clauses?|actions?|thresholds?|lists?|tables?)\b[\s,&/]*)+$/;
 const JOINS = /\s*(?:,|&|\/|\band\b|\bor\b)\s*/;
 
-const NUMBER = /^\d[\d.]*\s+/;
+// The number of a heading: "7.1 ", "VII. ", "Section 7: ", or "Appendix B - ".
+const NUMBER = /^(?:\d[\d.]*\s+|[IVXLC]+[.)]\s+)?(?:(?:appendix|annex|section|part|APPENDIX|ANNEX|SECTION|PART|Appendix|Annex|Section|Part)\s+(?:\d[\d.]*|[A-Za-z]|[IVXLC]+)(?:\s*[-:.)\u2013\u2014]\s*|\s+))?/;
+const hasNumber = (title: string) => NUMBER.exec(title)![0] !== "";
 const plainTitle = (title: string) => title.replace(NUMBER, "").replace(/[*_]/g, "").trim().toLowerCase();
 
 // The kinds that a heading names. Code must know each word of the heading, because one other word can make it a section of
-// questions: "Existing endorsements", "Endorsements requested", "Cover sections and endorsements". Such a heading has no kind.
+// questions: "Existing endorsements", "Optional endorsements", or the "Endorsement codes" of a driving licence. Each part of a
+// heading with "and" must have a word for a kind or a rule: "Policy and endorsements" can hold questions. Other headings have no kind.
 function kindsOf(title: string): PartKind[] {
   const plain = plainTitle(title);
   const found = PART_KINDS.filter((kind) => KIND_WORDS[kind].test(plain));
   const isKnown = plain.split(JOINS).every((words) => {
-    const rest = found.reduce((left, kind) => left.replace(new RegExp(KIND_WORDS[kind], "g"), ""), words).replace(FILL_WORDS, "").replace(RULE_WORDS, "");
-    return !/[\p{L}\p{N}?]/u.test(rest) && (!PAST_FORMS.test(words) || words.search(RULE_WORDS) !== -1);
+    const hasRule = words.search(RULE_WORDS) !== -1;
+    const known = found.reduce((left, kind) => left.replace(new RegExp(KIND_WORDS[kind], "g"), ""), words).replace(FILL_WORDS, "").replace(RULE_WORDS, "");
+    const rest = hasRule ? known.replace(SUBJECT_WORDS, "") : known;
+    return !/[\p{L}\p{N}?]/u.test(rest) && (hasRule || (!PAST_FORMS.test(words) && found.some((kind) => KIND_WORDS[kind].test(words))));
   });
   return isKnown ? found : [];
 }
@@ -79,7 +86,7 @@ export function notBuilt(sections: readonly SpecSection[]): NotBuilt {
   const inside = sections.map(({ id }) => units.filter(({ sectionId }) => sectionId === id));
   // The title of the document is the first heading, with no number and with sections under it. It says nothing about them.
   const first = sections.findIndex(({ title }) => title !== START_TITLE);
-  const isDocumentTitle = first !== -1 && !NUMBER.test(sections[first]!.title) && first + 1 < sections.length && outline.parents(first + 1).includes(first);
+  const isDocumentTitle = first !== -1 && !hasNumber(sections[first]!.title) && first + 1 < sections.length && outline.parents(first + 1).includes(first);
   const own = sections.map(({ title }, index) => (isDocumentTitle && index === first ? [] : kindsOf(title)));
   // A section takes the kinds of the heading above it only when its own heading names no subject, such as "8.1 Triggers".
   const placed = own.map((kinds, index) => {
