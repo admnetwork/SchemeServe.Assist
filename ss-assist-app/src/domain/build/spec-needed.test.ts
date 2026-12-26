@@ -11,11 +11,11 @@ import { withNeeded } from "./spec-needed";
 
 const HEAD = "| Question | Answer type | Notes |\n| --- | --- | --- |\n";
 const TABLE = `${HEAD}| Name of the beekeeper | Text | |\n| Colour of the hive | Text | |\n`;
-const CERTAIN = "Every answer is needed before we can quote, except where we say that something is optional.";
+const CERTAIN = "The keeper must answer all questions, unless the text calls one optional.";
 
 function check(sentence: string, body = TABLE) {
   const sections = sectionsOf(body, `${sentence}\n`);
-  return withNeeded(specChecklist(sections), sections, [{ text: sentence, start: 0, end: 0 }]);
+  return withNeeded(specChecklist(sections), sections, [{ text: sentence }]);
 }
 const optional = { required: false };
 const build = (fields: object, ...more: object[]) => kennel({ operations: [q("Keeper", "Name of the beekeeper"), q("Colour", "Colour of the hive", "Text", fields), ...more] });
@@ -42,7 +42,7 @@ describe("a sentence that needs each answer", () => {
     expect(requiredFaults(CERTAIN, optional, body)).toEqual([]);
   });
 
-  it.each(["Every answer in this part is needed.", "All answers are required if the keeper has staff.", "Most questions matter, but not all answers are needed."])("gives a row to decide and no fault when it is not certain: %s", (sentence) => {
+  it.each(["Every answer in this part is needed.", "All answers are required if the keeper has staff.", "Each question here must have an answer."])("gives a row to decide and no fault when it is not certain: %s", (sentence) => {
     expect(requiredFaults(sentence, optional)).toEqual([]);
     const parts = partsNotChecked(check(sentence), build(optional));
     expect(parts.optional).toEqual([{ sentence, questions: ["Colour of the hive"] }]);
