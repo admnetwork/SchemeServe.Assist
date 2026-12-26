@@ -8,6 +8,10 @@ import { headingText, isContent, type SpecSection } from "../spec-sections";
 //
 // Each word of the text is in exactly one unit or in one left-out item, so nothing drops silently.
 //
+// A rule can start in the title of its section, because an item of a numbered list can look like a title. The unit has the words of
+// the title only when the title has nothing under it, or when the next line goes on with a small letter. So the match call of Task 6
+// must also send sectionTitle with each unit.
+//
 // Limit: the text of a PDF has no "|" between its columns. A table of a PDF is then a paragraph, not one unit for each row.
 
 // start and end are the place of the text in the text of all the sections, as in specOutline (spec-rule-text.ts).
@@ -70,7 +74,13 @@ export function specUnits(sections: readonly SpecSection[]): SpecUnits {
       const isFile = fromFile.has(all.lastIndexOf("\n", offset + block.start - 1) + 1);
       return { ...block, isFile, isEmpty: !text.slice(block.start, block.end).split("\n").some(isContent) };
     });
-    // An item of a numbered list can look like the title of a section. So a title with nothing under it is a unit.
+    // "1. Decline if the dog bites" and then "and has no vet" is one rule on two lines.
+    const own = blocks.findIndex(({ kind, start, end, isFile }) => kind === "title" && !isFile && headingText(text.slice(start, end)) === sectionTitle);
+    const [title, rest] = [blocks[own], blocks[own + 1]];
+    if (title !== undefined && rest?.kind === "text" && !text.startsWith("#", title.start) && /^\r?\n[ \t]*$/.test(text.slice(title.end, rest.start)) && /^\p{Ll}/u.test(text.slice(rest.start))) {
+      blocks.splice(own, 2, { ...rest, start: title.start });
+    }
+    // A title with nothing under it is a unit.
     const isTitleOnly = !blocks.some(({ kind, isFile, isEmpty }) => !isFile && !isEmpty && kind !== "title");
     let after = 0;
     blocks.forEach(({ kind, cells, header, start, end, isFile, isEmpty }) => {

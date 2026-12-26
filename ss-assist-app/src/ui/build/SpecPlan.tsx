@@ -31,7 +31,8 @@ export const SPEC_PLAN_TEXT = {
   // After the Confirm, the panel has no button for a new plan. A new load of the file starts again.
   notUsedLeadBuild: "Assist builds questions only. When one of these sections has questions that you need, load the specification again and make a new plan.",
   notUsedAbove: (count: number) => `${count} of these sections ${count === 1 ? "is" : "are"} in "Not built yet".`,
-  noBuild: "Sections that need no build",
+  noBuild: "Sections that probably need no build",
+  noBuildLabel: (count: number) => `the sections that probably need no build (${count})`,
   notBuiltYet: "Not built yet",
   notBuiltYetLead: "Assist builds questions only. It does not build these parts yet, and a new plan does not change that.",
   kinds: { referral: "Referral rules", decline: "Decline rules", warning: "Warnings", endorsement: "Endorsements" } satisfies Record<PartKind, string>,
@@ -149,6 +150,7 @@ export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; se
   const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
+  const reasons = new Map(plan.notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
   const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
   const listOf = (label: string, items: SpecPlan["notUsed"]) => (
@@ -178,7 +180,7 @@ export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; se
           <p className="compare__note">{SPEC_PLAN_TEXT.notBuiltYetLead}</p>
           <ul className="build-list" aria-label={SPEC_PLAN_TEXT.notBuiltYet}>
             {parts.map((part) => (
-              <PartRow key={part.kinds.join()} part={part} byId={byId} />
+              <PartRow key={part.kinds.join()} part={part} byId={byId} reasons={reasons} />
             ))}
           </ul>
         </>
@@ -191,12 +193,13 @@ export function NotUsed({ plan, sections, closed = false }: { plan: SpecPlan; se
       {plan.notUsed.length > others.length && <p className="compare__note">{SPEC_PLAN_TEXT.notUsedAbove(plan.notUsed.length - others.length)}</p>}
       {open.length > 0 && <p className="compare__note">{closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead}</p>}
       {closed && list ? <Disclosure label="the sections on no page">{() => list}</Disclosure> : list}
-      {apart.length > 0 && <Disclosure label={`the sections that need no build (${apart.length})`}>{() => listOf(SPEC_PLAN_TEXT.noBuild, apart)}</Disclosure>}
+      {apart.length > 0 && <Disclosure label={SPEC_PLAN_TEXT.noBuildLabel(apart.length)}>{() => listOf(SPEC_PLAN_TEXT.noBuild, apart)}</Disclosure>}
     </>
   );
 }
 
-function PartRow({ part, byId }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection> }) {
+// reasons has the reason of the plan for each section on no page.
+function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection>; reasons: ReadonlyMap<string, string> }) {
   const name = SPEC_PLAN_TEXT.part(part);
   return (
     <li className="build-item" aria-label={name}>
@@ -204,11 +207,17 @@ function PartRow({ part, byId }: { part: NotBuiltPart; byId: ReadonlyMap<string,
       <div className="build-open">
         {part.sectionIds.map((sectionId) => {
           const section = byId.get(sectionId);
+          const reason = reasons.get(sectionId);
           return (
             section && (
               <div key={sectionId} className="build-item">
                 <span className="mapping-row__source">{section.title}</span>
                 <SectionText section={section} />
+                {reason !== undefined && (
+                  <div className="build-open">
+                    <AssistSays text={reason} />
+                  </div>
+                )}
               </div>
             )
           );

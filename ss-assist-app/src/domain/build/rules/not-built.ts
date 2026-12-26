@@ -1,6 +1,6 @@
 import { specOutline } from "../spec-rule-text";
-import type { SpecSection } from "../spec-sections";
-import { specUnits } from "./units";
+import { headingText, START_TITLE, type SpecSection } from "../spec-sections";
+import { specUnits, type SpecUnit } from "./units";
 
 // What a specification build does not build yet (slice 18 Task 2). Code finds the referral rules, the decline rules, the warnings,
 // and the endorsements by the headings of the specification, so the plan page can name them with their counts. A heading that code
@@ -10,70 +10,98 @@ export const PART_KINDS = ["referral", "decline", "warning", "endorsement"] as c
 export type PartKind = (typeof PART_KINDS)[number];
 
 // A part has more than one kind when one heading names them, such as "Referral and decline rules". rows and items count the
-// rows of the tables and the items of the lists. Both are 0 for a part with paragraphs only, such as a PDF gives.
+// rows of the tables and the items of the lists. A row that is only a title of other rows does not count. Both are 0 for a part with paragraphs only, such as a PDF gives.
 export type NotBuiltPart = { kinds: PartKind[]; rows: number; items: number; sectionIds: string[] };
 
-// noBuild has the ids of the sections that ask for nothing.
+// noBuild has the ids of the sections that probably ask for nothing. Code cannot be sure, so the page says "probably".
 export type NotBuilt = { parts: NotBuiltPart[]; noBuild: string[] };
 
-const KIND_WORDS: Readonly<Record<PartKind, { any: RegExp; plural: RegExp }>> = {
-  referral: { any: /\b(refer|refers|referred|referrals?|referable)\b/, plural: /\breferrals\b/ },
-  decline: { any: /\b(declin(e|es|ed|able)|declinatures?)\b/, plural: /\b(declines|declinatures)\b/ },
-  warning: { any: /\bwarnings?\b/, plural: /\bwarnings\b/ },
-  endorsement: { any: /\bendorsements?\b/, plural: /\bendorsements\b/ },
+const KIND_WORDS: Readonly<Record<PartKind, RegExp>> = {
+  referral: /\b(refer|refers|referred|referrals?|referable)\b/,
+  decline: /\b(declin(e|es|ed|able)|declinatures?)\b/,
+  warning: /\bwarnings?\b/,
+  endorsement: /\bendorsements?\b/,
 };
+// A form that can also be about the past of the client, such as "Declined".
+const PAST_FORMS = /\b(declined|referred)\b/;
 // The words for a rule or its text.
-const RULE_WORDS = /\b(rules?|criteria|triggers?|risks?|conditions?|reasons?|points?|matrix|limits?|lists?|tables?|schedules?|wordings?|library|texts?|messages?|clauses?)\b/;
-const FILL_WORDS = /\b(the|an?|of|for|to|if|on|by|with|when|in|scheme|policy|underwriting|underwriters?|automatic|validation|standard)\b/g;
-// The heading is about questions, tests, or the past of the client, or it uses the word with another meaning.
-const OTHER_MEANING = /\?|\b(questions?|history|previous(ly)?|prior|past|flood|weather|storm|mid[- ]?term|mta|tests?|testing|scenarios?|(other|another|last) insurers?)\b/;
+const RULE_WORDS = /\b(rules?|criteria|triggers?|risks?|conditions?|reasons?|points?|matrix|limits?|lists?|tables?|schedules?|wordings?|library|texts?|messages?|clauses?|actions?)\b/g;
+const FILL_WORDS = /\b(the|an?|of|for|to|if|on|by|with|when|in|scheme|policy|underwriting|underwriters?|automatic|validation|standard|general|apply|applicable)\b/g;
+// A heading that names no subject of its own, so it can only be about the heading above it.
+const NO_SUBJECT = /^((the|and|or|of|for|rules?|criteria|triggers?|wordings?|texts?|messages?|clauses?|actions?|lists?|tables?)\b[\s,&/]*)+$/;
 const JOINS = /\s*(?:,|&|\/|\band\b|\bor\b)\s*/;
 
-const plainTitle = (title: string) => title.replace(/^\d[\d.]*\s+/, "").replace(/[*_]/g, "").trim().toLowerCase();
+const NUMBER = /^\d[\d.]*\s+/;
+const plainTitle = (title: string) => title.replace(NUMBER, "").replace(/[*_]/g, "").trim().toLowerCase();
 
-// The kinds that a heading names, an empty list for a heading with none, or null for a heading that has another meaning. Each part of
-// a heading with "and" must be about rules: "Cover sections and endorsements" can hold questions, so it has no kind.
-function kindsOf(title: string): PartKind[] | null {
+// The kinds that a heading names. Code must know each word of the heading, because one other word can make it a section of
+// questions: "Existing endorsements", "Endorsements requested", "Cover sections and endorsements". Such a heading has no kind.
+function kindsOf(title: string): PartKind[] {
   const plain = plainTitle(title);
-  if (OTHER_MEANING.test(plain)) return null;
-  const found = new Set<PartKind>();
-  for (const words of plain.split(JOINS).filter((part) => part !== "")) {
-    const kinds = PART_KINDS.filter((kind) => KIND_WORDS[kind].any.test(words));
-    const rest = kinds.reduce((left, kind) => left.replace(new RegExp(KIND_WORDS[kind].any, "g"), ""), words).replace(FILL_WORDS, "");
-    const isBare = !/[\p{L}\p{N}]/u.test(rest.replace(new RegExp(RULE_WORDS, "g"), ""));
-    const isKind = kinds.length > 0 && (isBare || RULE_WORDS.test(rest) || kinds.some((kind) => KIND_WORDS[kind].plural.test(words)));
-    if (!isKind && !isBare) return [];
-    for (const kind of kinds) found.add(kind);
-  }
-  return PART_KINDS.filter((kind) => found.has(kind));
+  const found = PART_KINDS.filter((kind) => KIND_WORDS[kind].test(plain));
+  const isKnown = plain.split(JOINS).every((words) => {
+    const rest = found.reduce((left, kind) => left.replace(new RegExp(KIND_WORDS[kind], "g"), ""), words).replace(FILL_WORDS, "").replace(RULE_WORDS, "");
+    return !/[\p{L}\p{N}?]/u.test(rest) && (!PAST_FORMS.test(words) || words.search(RULE_WORDS) !== -1);
+  });
+  return isKnown ? found : [];
 }
 
 // The headings of a section that asks for nothing. The list is short, because a wrong one hides a section that the person needs.
 // "Contents" is not here: it is also a cover.
 const NO_BUILD_TITLE = /^(purpose|introduction|(purpose of|introduction to|about) (this|the) (document|specification|spec|scheme|product))$/;
+// The words of a rule, or of something to ask. A number can be a limit.
+const ASK_WORDS = /\d|\b(refer(s|red|rals?)?|declin\w*|warn\w*|must|shall|should|needs?|needed|required?|ask(s|ed)?|questions? (is|are)|capture[sd]?|collect(s|ed)?|enter(s|ed)?|provide[sd]?|confirm(s|ed)?|check(s|ed)?|exclud\w*|accept\w*|unacceptable|cannot|never|only|unless|if|each|every|any|all)\b/i;
+// "It describes which risks should refer" says what the document holds. It is not a rule.
+const ABOUT_DOCUMENT = /^\s*(it|(this|the) (document|specification|spec)) (describes|sets out|explains|outlines)\b/i;
+const INDIRECT = /\b(what|which|how|when|whether)\b[^,;]*/gi;
+// A shorter line that is not the last one of its paragraph can be an item of a list or a field of a form.
+const MIN_LINE = 50;
+
+function asksForNothing(paragraph: string): boolean {
+  const lines = paragraph.trim().split("\n").map((line) => line.trim());
+  const sentences = lines.join(" ").split(/(?<=\.)\s+/);
+  return lines.at(-1)!.endsWith(".") && lines.slice(0, -1).every((line) => line.length >= MIN_LINE) && !paragraph.includes("?") && !sentences.some((sentence) => ASK_WORDS.test(ABOUT_DOCUMENT.test(sentence) ? sentence.replace(INDIRECT, "") : sentence));
+}
+
+// The rows that can be a rule. A row with only its first cell is a title when the next row of its table has more cells.
+function countRows(units: readonly SpecUnit[]): number {
+  const filled = ({ cells }: SpecUnit) => cells.filter((cell) => /[\p{L}\p{N}]/u.test(cell)).length;
+  return units.filter((unit, index) => {
+    const next = units[index + 1];
+    const isTitle = unit.cells.length > 1 && filled(unit) === 1 && unit.cells[0] !== "" && next?.source === "row" && next.header.join("|") === unit.header.join("|") && filled(next) > 1;
+    return unit.source === "row" && !isTitle;
+  }).length;
+}
 
 export function notBuilt(sections: readonly SpecSection[]): NotBuilt {
   const { units } = specUnits(sections);
   const outline = specOutline(sections);
-  const own = sections.map(({ title }) => kindsOf(title));
-  // A section with no such word takes the kinds of the nearest heading above it that has them.
-  const placed = own.map((kinds, index) => (kinds === null ? [] : ([kinds, ...outline.parents(index).map((parent) => own[parent]!)].find((one) => one === null || one.length > 0) ?? [])));
+  const inside = sections.map(({ id }) => units.filter(({ sectionId }) => sectionId === id));
+  // The title of the document is the first heading, with no number and with sections under it. It says nothing about them.
+  const first = sections.findIndex(({ title }) => title !== START_TITLE);
+  const isDocumentTitle = first !== -1 && !NUMBER.test(sections[first]!.title) && first + 1 < sections.length && outline.parents(first + 1).includes(first);
+  const own = sections.map(({ title }, index) => (isDocumentTitle && index === first ? [] : kindsOf(title)));
+  // A section takes the kinds of the heading above it only when its own heading names no subject, such as "8.1 Triggers".
+  const placed = own.map((kinds, index) => {
+    const parent = kinds.length === 0 && NO_SUBJECT.test(plainTitle(sections[index]!.title)) ? outline.parents(index)[0] : undefined;
+    return parent === undefined ? kinds : own[parent]!;
+  });
 
   const parts = new Map<string, NotBuiltPart>();
   sections.forEach(({ id }, index) => {
     const kinds = placed[index]!;
     if (kinds.length === 0) return;
     const part = parts.get(kinds.join()) ?? { kinds, rows: 0, items: 0, sectionIds: [] };
-    const count = (source: "row" | "item") => units.filter((unit) => unit.sectionId === id && unit.source === source).length;
-    parts.set(kinds.join(), { ...part, rows: part.rows + count("row"), items: part.items + count("item"), sectionIds: [...part.sectionIds, id] });
+    const items = inside[index]!.filter(({ source }) => source === "item").length;
+    parts.set(kinds.join(), { ...part, rows: part.rows + countRows(inside[index]!), items: part.items + items, sectionIds: [...part.sectionIds, id] });
   });
   const orderOf = ({ kinds }: NotBuiltPart) => PART_KINDS.indexOf(kinds[0]!) * 10 + kinds.length;
 
-  // A question, a row, or an item can ask for something, so only paragraphs with no "?" need no build.
-  const isProse = ({ id, title, text }: SpecSection) => {
-    const inside = units.filter(({ sectionId }) => sectionId === id);
-    return inside.some(({ text: words }) => !words.includes(title)) && inside.every(({ source }) => source === "text") && !text.includes("?");
+  // A row or an item can ask for something, so only paragraphs can need no build.
+  const isProse = (index: number) => {
+    const paragraphs = inside[index]!.filter(({ text }) => headingText(text) !== sections[index]!.title);
+    return paragraphs.length > 0 && paragraphs.every(({ source, text }) => source === "text" && asksForNothing(text));
   };
-  const noBuild = sections.filter((section, index) => placed[index]!.length === 0 && NO_BUILD_TITLE.test(plainTitle(section.title)) && isProse(section));
+  const noBuild = sections.filter(({ title }, index) => placed[index]!.length === 0 && NO_BUILD_TITLE.test(plainTitle(title)) && isProse(index));
   return { parts: [...parts.values()].sort((a, b) => orderOf(a) - orderOf(b)), noBuild: noBuild.map(({ id }) => id) };
 }
