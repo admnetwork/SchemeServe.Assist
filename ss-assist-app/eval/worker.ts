@@ -118,7 +118,7 @@ import { buildCorrectRequest, readBuildCorrectInput } from "../src/worker/prompt
 import { buildChecklistRequest, readBuildChecklistInput } from "../src/worker/prompts/build-checklist";
 import { buildSectionsRequest, readBuildSectionsInput } from "../src/worker/prompts/build-sections";
 import { listedSection } from "./e4/list-id";
-import { E4_SECTIONS_ID } from "./e4/sections-id";
+import { isSectionsId } from "./e4/sections-id";
 import { buildSuggestRequest, readBuildSuggestInput } from "../src/worker/prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
@@ -476,6 +476,12 @@ async function callReadPage(env: EvalEnv, body: unknown, observer: ModelObserver
 }
 
 const E4_KEYS = ["caseId", "method", "strict"];
+// The calls that can have an effort of the run (E4Efforts). The product sends none.
+const E4_EFFORT_KEYS = [...E4_KEYS, "effort"];
+const withEffort = (request: ModelRequest, effort: unknown): ModelRequest | string => {
+  if (effort === undefined) return request;
+  return isReasoningEffort(effort) ? { ...request, effort } : `effort must be ${REASONING_EFFORTS.join(", ")}.`;
+};
 const E4_SECTION = /^page-[1-9]\d*~section-[1-9]\d*(~again)?$/;
 const E4_FIX = /^fix-[1-9]\d*~round-[1-9]\d*~section-[1-9]\d*$/;
 
@@ -485,23 +491,23 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildPlanInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildPlanRequest(input);
   }
-  if (body.caseId === E4_SECTIONS_ID) {
-    const input = readBuildSectionsInput(body, E4_KEYS);
-    return typeof input === "string" ? input : buildSectionsRequest(input);
+  if (isSectionsId(body.caseId)) {
+    const input = readBuildSectionsInput(body, E4_EFFORT_KEYS);
+    return typeof input === "string" ? input : withEffort(buildSectionsRequest(input), body.effort);
   }
   if (listedSection(body.caseId) !== null) {
-    const input = readBuildChecklistInput(body, E4_KEYS);
-    return typeof input === "string" ? input : buildChecklistRequest(input);
+    const input = readBuildChecklistInput(body, E4_EFFORT_KEYS);
+    return typeof input === "string" ? input : withEffort(buildChecklistRequest(input), body.effort);
   }
   if (isSuggestId(body.caseId)) {
-    const input = readBuildSuggestInput(body, E4_KEYS);
-    return typeof input === "string" ? input : buildSuggestRequest(input);
+    const input = readBuildSuggestInput(body, E4_EFFORT_KEYS);
+    return typeof input === "string" ? input : withEffort(buildSuggestRequest(input), body.effort);
   }
   if (typeof body.caseId === "string" && E4_FIX.test(body.caseId)) {
     const input = readBuildCorrectInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildCorrectRequest(input);
   }
-  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "sections", "plan", "list~section-<m>", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
+  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "sections", "sections~<n>", "plan", "list~section-<m>", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
   return typeof input === "string" ? input : buildPageRequest(input);
 }
@@ -513,7 +519,7 @@ async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Pro
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
   const request = readE4Request(body);
   if (typeof request === "string") return refuse(request);
-  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (body.caseId === E4_SECTIONS_ID ? e4SectionsPromptHash() : listedSection(body.caseId) !== null ? e4ChecklistPromptHash() : isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSectionsId(body.caseId) ? e4SectionsPromptHash() : listedSection(body.caseId) !== null ? e4ChecklistPromptHash() : isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()), ...(request.effort === undefined ? {} : { effort: request.effort }) };
   const started = Date.now();
   const { model: adapter, times } = timedModel(env, observer);
   try {

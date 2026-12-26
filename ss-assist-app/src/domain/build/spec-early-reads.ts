@@ -28,8 +28,13 @@ export function startEarly<R>(sectionIds: readonly string[], call: (sectionId: s
     async (sectionId) => {
       const own = call(sectionId);
       inFlight.set(sectionId, own);
-      const result = await own.finally(() => inFlight.delete(sectionId));
-      return isClosed ? "stop" : onEnd(sectionId, result);
+      try {
+        const result = await own;
+        // onEnd gets the result in the same step as the end of the call, so close never misses it.
+        return isClosed ? "stop" : onEnd(sectionId, result);
+      } finally {
+        inFlight.delete(sectionId);
+      }
     },
     { limit, isReady: () => !isClosed, ...(maxFailed === undefined ? {} : { maxFailed }) },
   );

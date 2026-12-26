@@ -1,17 +1,21 @@
 // Score a saved run of E4 again, with no model call. eval/score-e4.mjs gives it the text of e4.jsonl.
 
-import { e4InputHash } from "../prompt";
+import { e4InputHash, type E4Efforts } from "../prompt";
 import { isDone, readLines, readSpec } from "../runner";
 import { E4_SPECS, dividedInput, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import { BASIC_APPROVAL } from "./basic";
 import { judgePlainMarks, plainReport, type PlainMarkResult, type PlainReport } from "./plain-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
-import { savedSuggestions, suggestFileOf, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
+import { listedSection } from "./list-id";
+import { isSectionsId } from "./sections-id";
+import { effortOf, savedSuggestions, suggestFileOf, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
 export type SavedScore = {
   // Absent for the default specification.
   spec?: E4SpecName;
+  // The efforts that the run set. Absent for the efforts of the product.
+  efforts?: E4Efforts;
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
   sameInputs: boolean;
   complete: boolean;
@@ -51,7 +55,14 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
   const input = dividedInput(loaded, lines);
-  const hash = await e4InputHash(loaded);
+  // Each line has the effort that the run set for its call.
+  const efforts: E4Efforts = {
+    sections: effortOf(lines.filter(({ caseId }) => isSectionsId(caseId))),
+    list: effortOf(lines.filter(({ caseId }) => listedSection(caseId) !== null)),
+    suggest: suggestText === undefined ? undefined : effortOf(readLines(suggestText)),
+  };
+  const hasEffort = Object.values(efforts).some((effort) => effort !== undefined);
+  const hash = await e4InputHash(loaded, efforts);
   const { complete, failedSections, keyScore, firstKeyScore, correction, again, sections } = summarizeE4(lines, input, isDone, null);
   const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
   const againTexts = (again ?? []).map(({ sectionId, needs, result }) => `${titleOf(sectionId)}: it needs ${needs.map(titleOf).join(" and ")}. ${AGAIN_TEXT[result]}`);
@@ -62,7 +73,7 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
   const facts = { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) };
   const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items);
-  return { ...(input.spec === undefined ? {} : { spec: input.spec }), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
+  return { ...(input.spec === undefined ? {} : { spec: input.spec }), ...(hasEffort ? { efforts } : {}), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
@@ -114,13 +125,14 @@ function plainText({ built, faults, misses }: PlainReport): string[] {
 }
 
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ spec, sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, plain, suggestions }: SavedScore): string {
+export function savedScoreText({ spec, efforts, sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, plain, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
   const named = ({ name, text, copyOf }: { name: string; text: string; copyOf?: string }) => `${name}: ${text}${copyOf === undefined ? "" : ` (a second copy of ${copyOf})`}`;
   return [
     ...(spec === undefined ? [] : [`Specification: ${spec}`]),
+    ...(efforts === undefined ? [] : [`Efforts of the run: ${Object.entries(efforts).flatMap(([kind, effort]) => (effort === undefined ? [] : [`${kind} ${effort}`])).join(", ")}`]),
     score.approved ? `Key: approved by ${score.approved.by} on ${score.approved.date}` : "Key: a draft that no expert approved",
     ...(sameInputs ? [] : ["The prompts or the inputs changed after this run."]),
     ...(complete ? [] : ["The run is not complete."]),
