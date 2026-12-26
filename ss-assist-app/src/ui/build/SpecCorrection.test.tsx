@@ -241,6 +241,16 @@ it("gives one closed line with the count of the questions that the specification
   expect(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notSaidLabel.type(2)) })).toBeTruthy();
 });
 
+it("keeps the words that say nothing about a question in one closed row with the count", () => {
+  const body = "| Question | Answer type |\n| --- | --- |\n| Kennel name | Text |\n";
+  const checklist = checklistOf(body);
+  const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "place" as const, text: "On the kennel itself" }] } })) };
+  showState(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), read), body);
+  expect(screen.queryByText(/On the kennel itself/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notUsedLabel(1)) }));
+  expect(screen.getByText(/On the kennel itself/)).toBeTruthy();
+});
+
 it("shows the parts to decide open, and the parts to compare closed, with both counts in the title", () => {
   const body = rows("K1 | Kennel size | Dropdown | Yes | Small, big", "K2 | Licence number | Text | Conditional | Required where many dogs stay", "K3 | Vet name | Text | Yes | ");
   const build = kennel({ operations: [q("Size", "Kennel size", "DropDown", list("Small", "big")), q("Licence", "Licence number"), q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Licence", "Vet")] });

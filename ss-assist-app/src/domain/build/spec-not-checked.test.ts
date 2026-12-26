@@ -40,10 +40,16 @@ describe("partsNotChecked", () => {
     expect(found.decide[0]!.lines.join(" ")).toMatch(/If "Number of dogs kept" is the question/);
   });
 
-  it("puts a doubt with more than one possible question in the rows to decide", () => {
+  it("puts a doubt with more than one possible question in the rows to decide, when one of them always shows", () => {
+    const found = partsNotChecked(checklistOf(rows(SIZE, LICENCE)), kennel({ operations: [size, licence, q("Second", "Licence number")], conditions: [when("Size", ["big"], "Licence")] }));
+    expect(found.compare.map(({ name }) => name)).not.toContain("Licence");
+    expect(found.decide.map(({ name }) => name)).toContain("Licence");
+  });
+
+  it("puts a doubt with more than one possible question in the rows to compare, when each of them has a condition", () => {
     const found = partsNotChecked(checklistOf(rows(SIZE, LICENCE)), kennel({ operations: [size, licence, q("Second", "Licence number")], conditions: [when("Size", ["big"], "Licence", "Second")] }));
-    expect(found.compare).toEqual([]);
-    expect(found.decide.map(({ name }) => name).sort()).toEqual(["Licence", "Second"]);
+    expect(found.decide).toEqual([]);
+    expect(found.compare.map(({ name }) => name).sort()).toEqual(["Licence", "Second"]);
   });
 
   it("joins the columns that have the same words and the same condition as their table", () => {
@@ -64,6 +70,23 @@ describe("partsNotChecked", () => {
     const all = [...found.decide, ...found.compare].filter(({ name }) => name !== "Visits");
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ text: "Day of the visit", columns: ["Who came"] });
+  });
+
+  it("gives a line for a note in brackets only when the build does not have its fact", () => {
+    const linesOf = (asked: string, type: string, built: ReturnType<typeof q>) => partsNotChecked(checklistOf(rows(SIZE, `K2 | ${asked} | ${type} | Yes | `)), kennel({ operations: [size, built] })).decide.flatMap(({ lines }) => lines);
+    expect(linesOf("Heated kennel (yes or no)", "Yes/No", q("Heated", "Heated kennel", "YesNo"))).toEqual([]);
+    expect(linesOf("Vet name (the full name of the vet)", "Text", q("Vet", "Vet name (Full name of vet)"))).toEqual([]);
+    expect(linesOf("Vet name (the full name of the vet)", "Text", q("Vet", "Vet name"))).toHaveLength(1);
+    expect(linesOf("Vet name (yes or no)", "Text", q("Vet", "Vet name"))).toHaveLength(1);
+  });
+
+  it("puts the words of another sentence in the rows to compare only when they name the question of the built condition", () => {
+    const find = (note: string) => {
+      const checklist = checklistOf(`${rows(SIZE, "K2 | Vet name | Text | Yes | ")}\n${note}\n`);
+      return partsNotChecked(checklist, kennel({ operations: [size, q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Vet")] }));
+    };
+    expect(find("Where the kennel size matters we ask for more.").compare.map(({ name }) => name)).toEqual(["Vet"]);
+    expect(find("Tell us when the roof leaks.").decide.map(({ name }) => name)).toEqual(["Vet"]);
   });
 
   it("counts the questions whose type or required setting the specification does not give", () => {
@@ -89,7 +112,7 @@ describe("partsNotChecked", () => {
 
     it("gives a required setting with the question that has none, and not a second time", () => {
       const found = withDropped(([first]) => [{ itemId: first!, part: "required", text: "We want the name" }]);
-      expect(found.notUsed).toEqual([]);
+      expect([found.notUsed, found.notUsedClosed]).toEqual([[], []]);
       expect(found.counts).toEqual({ decide: 0, compare: 0 });
       expect(found.notSaid).toEqual([{ sectionId: "section-1", what: "required", questions: [{ text: "Kennel name", unused: "We want the name" }, { text: "Vet name", unused: null }] }]);
     });
@@ -102,8 +125,31 @@ describe("partsNotChecked", () => {
 
     it("keeps different words, and a sentence about all questions, in their own rows", () => {
       const found = withDropped(([first, second]) => [{ itemId: first!, part: "options", text: "Small" }, { itemId: second!, part: "place", text: "Small" }, { itemId: first!, part: "general", text: "Each answer is needed." }]);
-      expect(found.notUsed.map(({ part }) => part)).toEqual(["options", "place", "general"]);
-      expect(found.counts.decide).toBe(3);
+      expect(found.notUsed.map(({ part }) => part)).toEqual(["options", "general"]);
+      expect(found.notUsedClosed.map(({ part }) => part)).toEqual(["place"]);
+      expect(found.counts.decide).toBe(2);
+    });
+
+    it("keeps the words for a place that say nothing about each item in the closed row", () => {
+      const found = withDropped(([first]) => [{ itemId: first!, part: "place", text: "On the kennel itself" }]);
+      expect(found.notUsedClosed).toEqual([{ part: "place", text: "On the kennel itself", questions: ["Kennel name"], sectionIds: ["section-1"] }]);
+      expect(found.counts.decide).toBe(0);
+    });
+
+    it.each([
+      ["Dogs", "For each dog", 0],
+      ["For each dog, give us the details.", "For each dog", 0],
+      ["Dog visits", "For each dog", 1],
+      ["Dogs", "For each boat", 1],
+      ["Dogs", "Not for each dog", 1],
+    ])("compares the place of a column of the table %s with the words %s", (tableText, text, count) => {
+      const checklist = checklistOf("| Question | Answer type |\n| --- | --- |\n| Breed | Text |\n");
+      const dogs = addTable("PageKennel", "Dogs", [], { text: tableText, controlType: "MultiPage", columns: [item("Breed", { text: "Breed" })] });
+      const itemId = checklist.sections[0]!.items[0]!.id;
+      const withPlace = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId, part: "place" as const, text }] } })) };
+      const found = partsNotChecked(withPlace, kennel({ operations: [dogs] }));
+      expect(found.notUsed).toHaveLength(count);
+      expect(found.notUsedClosed).toEqual([]);
     });
   });
 });
