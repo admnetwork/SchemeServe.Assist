@@ -274,3 +274,22 @@ describe("the stored format and the place of Publish", () => {
     expect(parsed && continueKind(parsed)).toBe("continue");
   });
 });
+
+// Slice 13 Task 29.
+describe("the stored step of the notes", () => {
+  const move = { kind: "note", n: 1, from: "question:Shop", to: "question:Trading", hash: "h-1" } as const;
+  const plan = () => storedWritePlan(buildWritePlan({ schemeId: SCHEME, renames: [], ruleEdits: [], noteMoves: [move] }), "dev", USER, () => true);
+
+  it("comes back from the storage", () => {
+    const storage = fakeStorage();
+    expect(saveWritePlan(storage, plan())).toBe(true);
+    expect(loadWritePlan(storage, "dev", USER, SCHEME)?.steps[1]).toMatchObject({ operation: "notes.move", records: [move] });
+  });
+
+  it("is refused with the text of a note in it", () => {
+    const stored = plan();
+    Object.assign(stored.steps[1].records[0], { text: "Why." });
+    expect(parseStoredWritePlan(JSON.stringify(stored))).toBeUndefined();
+    expect(saveWritePlan(fakeStorage(), stored)).toBe(false);
+  });
+});
