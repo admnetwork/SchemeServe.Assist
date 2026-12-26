@@ -49,7 +49,7 @@ export const SPEC_PLAN_TEXT = {
   calls: (count: number, atOnce: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, ${atOnce === 1 ? "one at a time" : `at most ${atOnce} at the same time`}. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
   readCalls: (count: number) => `Assist also makes ${plural(count, "call", "calls")} that ${count === 1 ? "reads" : "read"} the questions in the text of ${plural(count, "section", "sections")}, because no table lists them. Assist compares the build with these questions.`,
   general: "Sentences about more than one subject",
-  generalLead: "The model found these sentences. Assist gives them to the calls that plan the pages and that read, build, or correct another section, because they can say how to ask its questions. The calls that suggest questions do not get them. Check that none is missing.",
+  generalLead: "The model found these sentences. They can say how to ask the questions of another section. So Assist gives them to the calls that plan the pages, and that read, build, or correct a section. The calls that suggest questions do not get them. Check that none is missing.",
   generalNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} of the model, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
   placedTitle: "Sections that Assist put on a page",
   placed: (count: number) => `The model left out ${plural(count, "section", "sections")} that ${count === 1 ? "has" : "have"} questions. Assist put ${count === 1 ? "it" : "each one"} on the page of the section beside it. Check the page.`,
