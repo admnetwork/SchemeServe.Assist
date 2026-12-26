@@ -161,6 +161,12 @@
   "sequentialId": 9920,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9920"
  },
+ "core:R26": {
+  "cardId": "1fdbb4afffeff04aed082487",
+  "parent": "core-group:QuoteApi",
+  "sequentialId": 9998,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9998"
+ },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
   "parent": "core-group:RulesApi",
@@ -244,6 +250,24 @@
   "parent": "Sch-9288",
   "sequentialId": 9815,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9815"
+ },
+ "slice:16": {
+  "cardId": "03ee804fd2633595f095396b",
+  "parent": "Sch-9288",
+  "sequentialId": 9995,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9995"
+ },
+ "slice:17": {
+  "cardId": "89b1d029098c7fb43f8eacd2",
+  "parent": "Sch-9288",
+  "sequentialId": 9996,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9996"
+ },
+ "slice:18": {
+  "cardId": "6935ec8cf079293336ecd9f9",
+  "parent": "Sch-9288",
+  "sequentialId": 9997,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9997"
  },
  "slice:2": {
   "cardId": "ef922833226480bcb36870a5",
@@ -408,6 +432,24 @@
   "path": "docs/specs/doing/slice-15-system-id-change.md",
   "sequentialId": 9816,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9816"
+ },
+ "spec:slice-18-rules-from-specification-plan.md": {
+  "cardId": "301483ceef8f24de865a9d69",
+  "column": "Doing",
+  "deps": [],
+  "hash": "7200b00f0afc1d42",
+  "path": "docs/specs/doing/slice-18-rules-from-specification-plan.md",
+  "sequentialId": 10000,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10000"
+ },
+ "spec:slice-18-rules-from-specification.md": {
+  "cardId": "b4f34fbacf213f36c0487f4d",
+  "column": "Doing",
+  "deps": [],
+  "hash": "d54ae90375e8d378",
+  "path": "docs/specs/doing/slice-18-rules-from-specification.md",
+  "sequentialId": 9999,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9999"
  },
  "spec:slice-2-scheme-edit.md": {
   "cardId": "bbdfba3a36472bd156e9dde4",
