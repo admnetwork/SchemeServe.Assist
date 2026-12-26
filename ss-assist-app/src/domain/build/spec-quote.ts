@@ -100,29 +100,38 @@ function withoutEnds(quote: string): string {
 }
 
 // The compare of facts.ts for the white space and for the marker of a definition list, and then the compare of the signs.
-function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Place | null {
+function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Generator<Place> {
   const first = foldQuoteText(text, fold);
   const all = foldAll(first.folded);
   const inside = insideOf(all.text);
-  return (quote) => {
+  return function* (quote) {
     const folded = foldAll(foldQuoteText(quote, fold).folded).text;
     const words = withoutEnds(folded);
-    if (!/[\p{L}\p{N}]/u.test(words)) return null;
+    if (!/[\p{L}\p{N}]/u.test(words)) return;
     for (let at = all.text.indexOf(words); at !== -1; at = all.text.indexOf(words, at + 1)) {
       const end = at + words.length;
-      if (inside[at] === 0 && inside[end] === 0) return { start: first.offsets[all.starts[at]!]!, end: first.offsets[all.ends[end - 1]! - 1]! + 1 };
+      if (inside[at] === 0 && inside[end] === 0) yield { start: first.offsets[all.starts[at]!]!, end: first.offsets[all.ends[end - 1]! - 1]! + 1 };
     }
+  };
+}
+
+// The first place of a quote, or null.
+export function specQuoteFinder(text: string): (quote: string) => Place | null {
+  const finders = QUOTE_FOLDS.map((fold) => finderFor(text, fold));
+  return (quote) => {
+    for (const find of finders) for (const place of find(quote)) return place;
     return null;
   };
 }
 
-export function specQuoteFinder(text: string): (quote: string) => Place | null {
+// Each place of a quote, in text order, by the first compare that finds one.
+export function specQuotePlaces(text: string): (quote: string) => Place[] {
   const finders = QUOTE_FOLDS.map((fold) => finderFor(text, fold));
   return (quote) => {
     for (const find of finders) {
-      const place = find(quote);
-      if (place !== null) return place;
+      const places = [...find(quote)];
+      if (places.length > 0) return places;
     }
-    return null;
+    return [];
   };
 }

@@ -47,7 +47,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e5PromptHash, e6PromptHash } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
@@ -89,7 +89,7 @@ import {
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
-import { E4_PLAN_ID, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
+import { E4_PLAN_ID, E4_SECTIONS_ID, dividedInput, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, sectionsBody, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
 import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
@@ -944,8 +944,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     summary = summarizeE3(lines, args.configurations, input, plan);
     if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open), notOffered: Object.fromEntries(clean.notOffered) };
   } else if (args.set === "e4") {
-    const input = loadE4();
-    const hash = await e4InputHash(input);
+    const loaded = loadE4();
+    let input = dividedInput(loaded, existing);
+    const hash = await e4InputHash(loaded);
     const workerHash = await e4PromptHash();
     let lines = existing;
     // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
@@ -961,7 +962,13 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       return line!;
     };
     try {
-      lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
+      // A specification with no heading first gets its sections (slice 11 Task 35). A resume keeps the sections that a plan call used.
+      const body = sectionsBody(loaded);
+      if (body !== null && !lines.some(({ caseId }) => caseId === E4_PLAN_ID)) {
+        lines = await run([{ id: E4_SECTIONS_ID }], hash, args.configurations, lines, () => body, await e4SectionsPromptHash());
+        input = dividedInput(loaded, lines);
+      }
+      lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => planBody(input), workerHash);
       const read = planOf(lines, input);
       if (read.ok) {
         lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, (id, body, runAt) => timed(files.resultsFile, id, body, hash, workerHash, runAt));
@@ -982,7 +989,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       const kept = readLines(io.read(files.resultsFile) ?? "");
       if (kept.every((line) => line.promptHash === hash)) {
         const reason = error instanceof Error ? error.message : "The run failed.";
-        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, input, isDone, reason), null, 2)}\n`);
+        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, dividedInput(loaded, kept), isDone, reason), null, 2)}\n`);
         io.progress(`e4: wrote an incomplete ${files.summaryFile}`);
       }
       throw error;

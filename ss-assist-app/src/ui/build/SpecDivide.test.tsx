@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openAct } from "../../../test/act-stream";
 import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { SPEC, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, startsReply, type ActBody } from "../../../test/spec-build";
 import { actPhaseLine } from "../../domain/act-stream";
+import { newSchemeSet } from "../../domain/build/new-scheme-set";
+import type { LoadedReference } from "../../domain/build/reference-bundle";
+import { specSections } from "../../domain/build/spec-sections";
 import { PHASE_TEXT } from "../parts/model-progress";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 import { SPEC_READ_TEXT } from "./spec-read";
+import { useSpecBuild, type SpecSource } from "./useSpecBuild";
 
 // The build of a long specification with no heading (slice 11 Task 35): the model first finds the sections. Synthetic values only.
 
@@ -21,7 +25,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const FILLER = "It also says why the fact is needed. ".repeat(60).trim();
+const FILLER = "It also says why the fact is needed. ".repeat(90).trim();
 const TEXT = `The owner gives a name and an address. ${FILLER}\n\nEach dog needs a breed. ${FILLER}\n`;
 const STARTS = [{ quote: "The owner gives a name", title: "Owner" }, { quote: "Each dog needs a breed", title: "Dogs" }];
 
@@ -118,7 +122,7 @@ describe("a specification with no heading", () => {
   it.each<[string, () => Response, RegExp]>([
     ["a failed call", () => modelFailure(3046), /Workers AI error 3046/],
     ["a reply that Assist cannot read", () => startsReply(null), /cannot read/],
-    ["places that are not in the text", () => startsReply([{ quote: "Each cat needs", title: "Cats" }]), /no place that is in the text/],
+    ["places that are not in the text", () => startsReply([{ quote: "Each cat needs", title: "Cats" }]), /one clear place in the text/],
   ])("cuts the text itself and says why after %s, and a new plan asks the model again", async (_name, answer, why) => {
     let isGood = false;
     const api = specAct({ divide: () => (isGood ? startsReply(STARTS) : answer()), plan: planOfAll });
@@ -157,6 +161,18 @@ describe("a specification with no heading", () => {
     expect(screen.getByText(/^4 sections,/)).toBeTruthy();
     expect(api.bodies("build-plan")).toEqual([]);
   });
+});
+
+it("keeps the sections of the text when the person loads a reference scheme", async () => {
+  const api = specAct({ divide: () => startsReply(STARTS), plan: planOfAll });
+  const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text: TEXT, sections: specSections(TEXT), startOnly: true, unread: [] } };
+  const reference: LoadedReference = { file: "synth.zip", set: newSchemeSet() } as unknown as LoadedReference;
+  const hook = renderHook((given: { reference?: LoadedReference }) => useSpecBuild({ send: api.fetch, onSessionEnded: vi.fn(), source, reference: given.reference }), { initialProps: {} });
+  act(() => hook.result.current.makePlan());
+  await waitFor(() => expect(hook.result.current.plan).toBeDefined());
+  hook.rerender({ reference });
+  expect(hook.result.current.plan).toBeUndefined();
+  expect(hook.result.current.sections.map(({ title }) => title)).toEqual(["Owner", "Dogs"]);
 });
 
 it("makes no call for the sections of a specification with headings", async () => {

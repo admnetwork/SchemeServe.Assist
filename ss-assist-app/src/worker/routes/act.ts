@@ -50,6 +50,10 @@
 //   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
 //   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
 //   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
+// - task "build-sections": the route calls GLM 5.3 once, at its default effort, for the places where a new subject starts in a
+//   specification with no heading (slice 11 Task 35). The body holds the text of the specification only. The reply has the first
+//   words of each subject and a title, never a copy of the text. The browser finds the words and cuts the text
+//   (src/domain/build/spec-divide.ts). A specification with headings makes no such call.
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
@@ -98,6 +102,8 @@ import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain
 import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
 import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
+import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
+import { buildSectionsRequest, readBuildSectionsInput } from "../prompts/build-sections";
 import { buildSuggestRequest, readBuildSuggestInput } from "../prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
 import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
@@ -183,6 +189,10 @@ export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; 
 // The reply of the build-suggest task. reply is null when the model reply does not parse, and issues then holds one blocking
 // issue.
 export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
+// issue. The Worker does not look for the quotes in the text. The browser does.
+export type BuildSectionsReply = { starts: SubjectStart[] | null; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
 // holds one blocking issue. The browser reads the blocks again and proves them.
@@ -336,6 +346,13 @@ const UNREADABLE_BUILD_SUGGEST: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_SECTIONS: Issue = {
+  id: "act:unreadable-build-sections",
+  title: "The model did not give sections that Assist can read",
+  reason: "The reply of the model is not one list of subjects in the expected form. Assist cuts the text at paragraphs.",
+  blocking: true,
+};
+
 const UNREADABLE_SUBMISSION: Issue = {
   id: "act:unreadable-submission",
   title: "The model did not give a text that Assist can read",
@@ -426,10 +443,11 @@ export async function act(
   if (body.task === "build-page") return buildPageTask(body, model);
   if (body.task === "build-correct") return buildCorrectTask(body, model);
   if (body.task === "build-suggest") return buildSuggestTask(body, model);
+  if (body.task === "build-sections") return buildSectionsTask(body, model);
   if (body.task === "write-submission") return writeSubmission(body, model);
   if (body.task === "find-personal") return findPersonalTask(body, model, observer);
   if (body.task === "match-options") return matchOptionsTask(body, model);
-  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, write-submission, find-personal, or match-options.");
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-sections, write-submission, find-personal, or match-options.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
@@ -888,6 +906,23 @@ async function buildSuggestTask(body: Record<string, unknown>, model: Model): Pr
 
   const parsed = parseSuggestReply(reply.value);
   const result: BuildSuggestReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SUGGEST] };
+  return { status: 200, body: result };
+}
+
+// The build-sections task. The body holds exactly task and text, so a file name gives 400. The route sends no effort and no token
+// cap. It keeps no copy and logs no field.
+async function buildSectionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildSectionsInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildSectionsRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The specification is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSubjects(reply.value);
+  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
   return { status: 200, body: result };
 }
 

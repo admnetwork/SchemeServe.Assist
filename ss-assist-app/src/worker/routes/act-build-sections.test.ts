@@ -43,10 +43,7 @@ function post(site: string, raw: string, options: { origin?: string; token?: str
   return new Request(`${site}${ACT}`, { method: "POST", headers, body: new TextEncoder().encode(raw) });
 }
 
-const INPUT = { text: "The owner gives a name.
-
-Each dog needs a breed.
-" };
+const INPUT = { text: "The owner gives a name.\n\nEach dog needs a breed.\n" };
 const body = (overrides: object = {}) => JSON.stringify({ task: "build-sections", ...INPUT, ...overrides });
 const REPLY = { subjects: [{ quote: "Each dog needs", title: "Dogs" }] };
 const step = (value: unknown): FakeAiStep => ({ reply: choicesReply(typeof value === "string" ? value : JSON.stringify(value)) });

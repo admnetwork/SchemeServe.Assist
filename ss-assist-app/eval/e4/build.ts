@@ -11,7 +11,8 @@ import type { CorrectionInput } from "../../src/domain/build/spec-correct-input"
 import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionOutcome, type CorrectionState, type OpenFault } from "../../src/domain/build/spec-correct-loop";
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
-import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
+import { divideText, parseSubjects, type Division } from "../../src/domain/build/spec-divide";
+import { specSections, startOnly, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import type { ModelErrorKind } from "../../src/worker/model";
@@ -19,6 +20,7 @@ import type { BuildPageInput } from "../../src/worker/prompts/build-page";
 import type { BuildPlanInput } from "../../src/worker/prompts/build-plan";
 import type { E1Line } from "../runner";
 import expectedJson from "./expected-set.json";
+import { E4_SECTIONS_ID } from "./sections-id";
 import { scoreSet, type E4Score } from "./score";
 import { scoreKey, type E4KeyScore } from "./score-key";
 import type { E4Suggestions } from "./suggest";
@@ -32,6 +34,28 @@ export function loadE4(): E4Input {
 }
 
 export const E4_PLAN_ID = "plan";
+export { E4_SECTIONS_ID };
+
+// The body of the call that finds the sections, or null for a specification with headings, which makes no such call.
+export function sectionsBody({ sections }: E4Input): { text: string } | null {
+  const text = sections.map((section) => section.text).join("");
+  return startOnly(text, sections) ? { text } : null;
+}
+
+// The sections from the line of that call, as the browser makes them. A failed call gives the sections of code.
+function divisionOf(input: E4Input, lines: readonly E1Line[]): Division | null {
+  const body = sectionsBody(input);
+  const line = lines.filter(({ caseId }) => caseId === E4_SECTIONS_ID).at(-1);
+  if (body === null || line === undefined) return null;
+  const parsed = line.error === undefined ? parseSubjects(line.value) : { ok: false as const };
+  return divideText(body.text, parsed.ok ? parsed.starts : null);
+}
+
+// The input of each call after that one. With headings, it is the same input.
+export function dividedInput(input: E4Input, lines: readonly E1Line[]): E4Input & { division?: Pick<Division, "by" | "notPlaced"> } {
+  const division = divisionOf(input, lines);
+  return division === null ? input : { ...input, sections: division.sections, division: { by: division.by, notPlaced: division.notPlaced } };
+}
 
 // One section call: the page of the plan and the section. The case id is "page-1~section-7": the number of the page in
 // the plan, from 1, and the id of the section.
@@ -286,6 +310,8 @@ export type E4Summary = {
   stopped: string | null;
   models: string[];
   promptHashes: string[];
+  // How the sections of a specification with no heading were made. Absent for one with headings.
+  division?: Pick<Division, "by" | "notPlaced">;
   // The last build against the answer key of the specification. It decides the quality.
   keyScore: E4KeyScore;
   // The build of the first replies, before the changes of code and the correction.
@@ -367,7 +393,7 @@ function withAnswers(items: readonly E4SectionRecord[], correction: E4Correction
   });
 }
 
-export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
+export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof dividedInput>, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
   const read = planOf(lines, input);
   const plan = read.ok ? read.plan : null;
   const first = plan === null ? null : buildOf(plan, lines, input);
@@ -388,6 +414,7 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
     stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
+    ...(input.division === undefined ? {} : { division: input.division }),
     keyScore: scoreKey(build?.set ?? input.base, items),
     firstKeyScore: scoreKey(first?.set ?? input.base, firstItems),
     correction,

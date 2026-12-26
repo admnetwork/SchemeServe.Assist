@@ -9,7 +9,7 @@ import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { SPEC_READ_TEXT } from "./spec-read";
-import type { SpecSource } from "./useSpecBuild";
+import type { SpecDivision, SpecSource } from "./useSpecBuild";
 
 // The first steps of a specification build (slice 11 Task 22): the sections of the specification, and the page plan of the
 // model. The person confirms the plan before the first section call. The Confirm starts model calls only.
@@ -19,6 +19,8 @@ export const SPEC_PLAN_TEXT = {
   sections: (count: number, characters: number) => `${plural(count, "section", "sections")}, ${characters.toLocaleString("en-GB")} characters. Each section is one unit of the build.`,
   unread: "Assist could not read these pages of the PDF, so the build does not have their text:",
   makeNote: "The model gets the titles of the sections and the page titles of the base question set. It does not get the text of a section. The plan can take 2 minutes or more.",
+  // For a specification with no heading, before the model found its sections (Task 35).
+  makeNoteDivide: "The model first gets the whole text of the specification, to find where each subject starts. Assist then cuts the text into sections. After that, the model gets the titles of the sections and the page titles of the base question set. The two calls can take 4 minutes or more.",
   make: "Make the page plan",
   again: "Make the plan again",
   problems: "Assist cannot use the plan, and it built nothing.",
@@ -49,16 +51,19 @@ export const SPEC_PLAN_TEXT = {
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
 } as const;
 
-export function SpecReadView({ source: { read } }: { source: SpecSource }) {
+// division is absent for a specification with headings, and before the call that finds the sections.
+export function SpecReadView({ source: { read }, division }: { source: SpecSource; division?: SpecDivision }) {
   const id = useId();
-  const { sections, text, startOnly, unread } = read;
+  const { text, startOnly, unread } = read;
+  const sections = division?.sections ?? read.sections;
+  const note = division === undefined ? SPEC_READ_TEXT.startOnly : division.by === "model" ? SPEC_READ_TEXT.byModel(division.notPlaced) : SPEC_READ_TEXT.byCode(division.why ?? SPEC_READ_TEXT.noPlace);
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
         {SPEC_PLAN_TEXT.readTitle}
       </h2>
       <p className="compare__note">{SPEC_PLAN_TEXT.sections(sections.length, text.length)}</p>
-      {startOnly && <p className="banner banner--unknown-outcome">{SPEC_READ_TEXT.startOnly}</p>}
+      {startOnly && <p className="banner banner--unknown-outcome">{note}</p>}
       {unread.length > 0 && (
         <div className="error" role="alert">
           <p>{SPEC_PLAN_TEXT.unread}</p>

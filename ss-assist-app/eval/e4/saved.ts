@@ -2,7 +2,7 @@
 
 import { e4InputHash } from "../prompt";
 import { isDone, readLines } from "../runner";
-import { loadE4, summarizeE4, waitOf, type E4Correction } from "./build";
+import { dividedInput, loadE4, summarizeE4, waitOf, type E4Correction } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 import { savedSuggestions, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
@@ -28,10 +28,11 @@ export type SavedScore = {
 // suggestText is the text of e4-suggest.jsonl. The person waits for the suggestions too, so durationMs has the
 // time from the first start to the last end of these calls. They run at the same time, so it is not their sum.
 export async function scoreSavedRun(text: string, suggestText?: string): Promise<SavedScore> {
-  const input = loadE4();
+  const loaded = loadE4();
   const lines = readLines(text);
   if (lines.length === 0) throw new Error("The file has no line of a run.");
-  const hash = await e4InputHash(input);
+  const input = dividedInput(loaded, lines);
+  const hash = await e4InputHash(loaded);
   const { complete, failedSections, keyScore, firstKeyScore, correction, again } = summarizeE4(lines, input, isDone, null);
   const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
   const againTexts = (again ?? []).map(({ sectionId, needs, result }) => `${titleOf(sectionId)}: it needs ${needs.map(titleOf).join(" and ")}. ${AGAIN_TEXT[result]}`);

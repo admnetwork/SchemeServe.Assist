@@ -1,10 +1,12 @@
 import type { FetchLike } from "../../client/auth";
+import { MAX_PLAN_SECTIONS } from "../../domain/build/spec-index";
 import { specSections, startOnly, type SpecSection } from "../../domain/build/spec-sections";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, convertKind, CONVERT_MAX_BYTES, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
 import { loadPdfJs } from "../ingest/pdf-js";
 import type { PdfJsLib } from "../ingest/pdf-text";
+import { plural } from "../text";
 
 // The read of a specification in the browser (slice 11 Task 19). The browser turns the file into text, and code splits
 // the text into sections (spec-sections.ts). Each section is a source unit.
@@ -12,11 +14,21 @@ import type { PdfJsLib } from "../ingest/pdf-text";
 // - A DOCX goes to the slice 5 convert route (convertFile). The request carries the bytes only, never the file name.
 // - A PDF goes to the slice 5 pdf.js reader (convertFile). It never leaves the browser. unread lists the pages that
 //   code could not read. Their text is not in the sections.
-// startOnly is true when a long text gives only the section Start. The UI shows SPEC_READ_TEXT.startOnly then.
+// startOnly is true when a long text gives only the section Start. The first step of the plan then makes the sections (slice 11 Task
+// 35, useSpecBuild.ts). The UI shows one text of SPEC_READ_TEXT: startOnly before that step, and byModel or byCode after it.
 // The text and the sections go to React state only. Nothing is logged or stored.
 
 export const SPEC_READ_TEXT = {
-  startOnly: "Assist found no heading in this specification, so it is one section. Number the headings, such as \"1. Cover\", or mark them as headings.",
+  startOnly:
+    "Assist found no heading in this specification, so it is one section now. When you make the page plan, the model first finds the places where a new subject starts, and Assist cuts the text there. To choose the sections yourself, number the headings, such as \"1. Cover\", or mark them as headings. Then load the file again.",
+  // notPlaced counts the places that Assist did not use.
+  byModel: (notPlaced: number) =>
+    `Assist found no heading in this specification. The model found the places where a new subject starts, and it wrote the titles. Assist cut the text there, and also inside a very long subject. No text is lost.${notPlaced === 0 ? "" : ` Assist did not use ${plural(notPlaced, "place", "places")} of the model, because the words are not at one clear place in the text, or the place is inside a table.`} Read the sections before you confirm the plan. To ask the model for other sections, load the file again.`,
+  byCode: (why: string) =>
+    `Assist found no heading in this specification, and the model gave no sections that Assist can use. ${why} So Assist cut the text at paragraphs. No text is lost, but a section can have more than one subject, or a part of one. Each title has the first words of its section. To ask the model for the sections again, make the plan again.`,
+  // Why the places of the model gave no section.
+  noPlace: "No place of the model is one clear place in the text.",
+  tooMany: `The model gave more than ${MAX_PLAN_SECTIONS} sections.`,
 } as const;
 
 export type SpecKind = "text" | "pdf" | "docx";

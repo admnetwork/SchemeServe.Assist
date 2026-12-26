@@ -11,7 +11,7 @@ import { scoreSavedRun } from "./saved";
 // The specification of this file is synthetic, and the AI binding is a fake.
 
 const { TEXT } = vi.hoisted(() => {
-  const filler = "It also says why the fact is needed. ".repeat(60).trim();
+  const filler = "It also says why the fact is needed. ".repeat(90).trim();
   return { TEXT: `The owner gives a name. ${filler}\n\nEach dog needs a breed. ${filler}\n` };
 });
 vi.mock("./specification.txt?raw", () => ({ default: TEXT }));

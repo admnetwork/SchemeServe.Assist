@@ -24,7 +24,8 @@
 // { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index, others } for the call of one section
 // (slice 11 Tasks 18 and 28). The Worker reads the body with the checks of the build-plan and build-page act tasks, and
 // sends the same request. The method is response_format with strict true, as in the act route. It takes no effort, so the
-// model default applies.
+// model default applies. For a specification with no heading, { caseId: "sections", method, strict, text } gives its sections
+// (slice 11 Task 35).
 // POST /read-page takes { caseId, image, options } for one PDF page that the layout could not read, with caseId
 // "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
 // read-page act task, and sends the same request: the messages, the schema, the vision model, and max_tokens
@@ -89,6 +90,7 @@ import {
   e3Messages,
   e3PromptHash,
   e4PromptHash,
+  e4SectionsPromptHash,
   e4SuggestPromptHash,
   E5_OUTPUT_NAME,
   e5Messages,
@@ -112,6 +114,8 @@ import e3CasesJson from "./e3/cases.json";
 import { clefItems, type E3Cases } from "./e3/score";
 import type { Fact } from "../src/domain/ingest/facts";
 import { buildCorrectRequest, readBuildCorrectInput } from "../src/worker/prompts/build-correct";
+import { buildSectionsRequest, readBuildSectionsInput } from "../src/worker/prompts/build-sections";
+import { E4_SECTIONS_ID } from "./e4/sections-id";
 import { buildSuggestRequest, readBuildSuggestInput } from "../src/worker/prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
@@ -478,6 +482,10 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildPlanInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildPlanRequest(input);
   }
+  if (body.caseId === E4_SECTIONS_ID) {
+    const input = readBuildSectionsInput(body, E4_KEYS);
+    return typeof input === "string" ? input : buildSectionsRequest(input);
+  }
   if (isSuggestId(body.caseId)) {
     const input = readBuildSuggestInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildSuggestRequest(input);
@@ -486,7 +494,7 @@ function readE4Request(body: Record<string, unknown>): ModelRequest | string {
     const input = readBuildCorrectInput(body, E4_KEYS);
     return typeof input === "string" ? input : buildCorrectRequest(input);
   }
-  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "plan", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
+  if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "sections", "plan", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
   return typeof input === "string" ? input : buildPageRequest(input);
 }
@@ -498,7 +506,7 @@ async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Pro
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
   const request = readE4Request(body);
   if (typeof request === "string") return refuse(request);
-  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (body.caseId === E4_SECTIONS_ID ? e4SectionsPromptHash() : isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()) };
   const started = Date.now();
   const { model: adapter, times } = timedModel(env, observer);
   try {

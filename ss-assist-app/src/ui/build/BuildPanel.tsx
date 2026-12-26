@@ -43,7 +43,7 @@ export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",
   dropTitle: "Drop an Acturis workbook or a written specification here",
   dropLead:
-    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. It gets them only after you start each step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
+    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. When the specification has no heading, the model first gets the whole text, to find the sections. It gets each of these only after you start the step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
   choose: "Choose a workbook",
   chooseSpec: "Choose a specification",
   kinds: "An Acturis data-capture workbook (.xlsx), or a written specification (.txt, .md, .docx, or .pdf).",
@@ -194,7 +194,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     }
     return spec.result && specSource && { set: spec.result.build.set, file: specSource.file, fileKind: "specification", state: progressText(spec) };
   }
-  const stages: Stage[] = specSource !== undefined ? specStages(specSource, spec) : [
+  const stages: Stage[] = specSource !== undefined ? specStages(spec) : [
     {
       name: "Load",
       status: reading ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",

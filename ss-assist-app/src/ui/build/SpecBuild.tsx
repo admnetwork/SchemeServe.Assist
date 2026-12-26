@@ -35,6 +35,7 @@ import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from 
 export const SPEC_BUILD_TEXT = {
   statusLabel: "State of the build",
   noPlan: "No plan yet. Load a reference scheme first if you want one, then make the page plan.",
+  dividing: "The model finds the sections of the specification.",
   planning: "Assist makes the page plan.",
   noUsablePlan: "There is no usable plan.",
   planReady: "The plan is ready. Check it, then confirm it.",
@@ -124,13 +125,13 @@ function countsOf(spec: SpecBuildState): Counts {
 }
 
 // The loop strip of the panel for a specification.
-export function specStages(source: SpecSource, spec: SpecBuildState): Stage[] {
+export function specStages(spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
   const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const act = work?.step === "divide" ? "finding the sections" : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
-    { name: "Load", status: `${plural(source.read.sections.length, "section", "sections")} read`, done: true, current: false },
+    { name: "Load", status: `${plural(spec.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
     { name: "Apply", status: "nothing to apply", done: false, current: false },
   ];
@@ -151,8 +152,9 @@ type Props = {
 };
 
 export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
-  const { plan, planProblems, build, work, result, base } = spec;
-  const { sections } = source.read;
+  const { plan, planProblems, build, work, result, base, sections, division } = spec;
+  // The next plan first needs the call that finds the sections.
+  const needsSections = source.read.startOnly && division?.by !== "model";
   // The person can use the build while the last calls only suggest questions.
   const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
@@ -202,7 +204,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
   return (
     <div ref={top} className="build-steps">
       <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onSuggestions={() => goTo("[data-suggestions]")} />
-      <SpecReadView source={source} />
+      <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
           <p>{SPEC_BUILD_TEXT.baseFails}</p>
@@ -235,7 +237,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
               </ul>
             </div>
           )}
-          <p className="compare__note">{SPEC_PLAN_TEXT.makeNote}</p>
+          <p className="compare__note">{needsSections ? SPEC_PLAN_TEXT.makeNoteDivide : SPEC_PLAN_TEXT.makeNote}</p>
           <div className="export-row">
             <button type="button" className={plan === undefined ? "primary-button primary-button--small" : "small-button"} disabled={off} onClick={then(spec.makePlan)}>
               {plan === undefined && planProblems.length === 0 ? SPEC_PLAN_TEXT.make : SPEC_PLAN_TEXT.again}
@@ -296,7 +298,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
               startedAt={work.startedAt}
               progress={progress}
               phaseBelow
-              stop={work.step === "plan" ? "only" : "keeps"}
+              stop={work.step === "plan" || work.step === "divide" ? "only" : "keeps"}
               text={(atWork) => `${workText(spec, work, sections, atWork, reasons)}${spec.tryingAgain ? ` ${SPEC_BUILD_TEXT.tryingAgain(spec.tryingAgain)}` : ""}`}
             />
           ) : (
@@ -333,6 +335,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
 
 function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0): string {
   const { suggest } = spec;
+  if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);

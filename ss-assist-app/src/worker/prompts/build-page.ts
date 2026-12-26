@@ -33,7 +33,7 @@ export const MAX_SECTION_TEXT_CHARS = 200_000;
 export const MAX_INDEX_PAGES = 500;
 export const MAX_INDEX_NAMES = 50_000;
 
-// The highest count of sections of a plan (MAX_PLAN_SECTIONS in build-plan.ts), and the ids that spec-sections.ts gives.
+// The highest count of sections of a plan (MAX_PLAN_SECTIONS in spec-index.ts), and the ids that spec-sections.ts gives.
 export const MAX_OTHER_SECTIONS = 300;
 const SECTION_ID = /^section-[1-9]\d*$/;
 

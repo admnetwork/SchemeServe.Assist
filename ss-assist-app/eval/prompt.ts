@@ -37,6 +37,8 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
+import { startOnly } from "../src/domain/build/spec-sections";
+import { buildSectionsRequest } from "../src/worker/prompts/build-sections";
 import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
 import type { SuggestInput } from "../src/domain/build/spec-suggest";
 import { buildPageRequest } from "../src/worker/prompts/build-page";
@@ -232,6 +234,12 @@ export async function e4SuggestPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", above: ["Above"], text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }] })));
 }
 
+// The SHA-256, as hex, of the request that finds the sections of a specification with no heading (slice 11 Task 35). It is apart
+// from e4PromptHash, because a specification with headings makes no such call.
+export async function e4SectionsPromptHash(): Promise<string> {
+  return sha256Hex(JSON.stringify(buildSectionsRequest({ text: "Text" })));
+}
+
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
 // for that build. The case id of a line names its part.
 export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | "pages">): Promise<string> {
@@ -240,6 +248,8 @@ export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | 
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
+// The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections.
 export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }): Promise<string> {
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}`);
+  const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}` : ""}`);
 }

@@ -5,14 +5,15 @@ import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
+import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
 import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../../domain/build/spec-suggest";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { failureOf, sendAct, type ActReply } from "../ingest/mapping-run";
 
-// The four model calls of a specification build (slice 11 Tasks 22, 33, and 34): the plan call, the call of one section, the
-// call that corrects the faults of one section, and the call that suggests questions. Each goes
+// The five model calls of a specification build (slice 11 Tasks 22, 33, 34, and 35). One call finds the sections of a text with no
+// heading, and one makes the plan. One builds a section, one corrects the faults of a section, and one suggests questions. Each goes
 // to the act route of the Worker, which stores nothing. The browser reads each reply again with the domain code, and it
 // never trusts a plan or an operation that the domain code did not read.
 
@@ -24,6 +25,7 @@ export const CALL_TEXT = {
   code: (code: number) => `Workers AI error ${code}.`,
   shortenHeadings: `A heading of the specification has more than ${MAX_SECTION_TITLE_CHARS} characters. Shorten it, and load the file again.`,
   shortenPages: `A page title of the reference scheme has more than ${MAX_PAGE_TITLE_CHARS} characters. Shorten it in the reference scheme, and export the scheme again.`,
+  unreadableSections: "The model gave a reply that Assist cannot read.",
   unreadablePlan: "The model gave a plan that Assist cannot read.",
   pageTitle: (places: readonly number[]) =>
     `The model gave a page title of more than ${MAX_PAGE_TITLE_CHARS} characters, or a title with a line end. The calls of that page would fail. ${places.length === 1 ? "The page" : "The pages"} in the plan: ${places.map((place) => place + 1).join(", ")}.`,
@@ -88,6 +90,17 @@ function advice(sections: readonly SpecSection[], pageTitles: readonly string[])
     ...(sections.some(({ title }) => title.length > MAX_SECTION_TITLE_CHARS) ? [CALL_TEXT.shortenHeadings] : []),
     ...(pageTitles.some((title) => title.length > MAX_PAGE_TITLE_CHARS) ? [CALL_TEXT.shortenPages] : []),
   ];
+}
+
+// The call that finds the places where a new subject starts, for a specification with no heading (spec-divide.ts). why says why there
+// is no list of places.
+export type SectionsOutcome = { ok: true; starts: SubjectStart[] } | { ok: false; ended: boolean; why: string };
+
+export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: string): Promise<SectionsOutcome> {
+  const reply = await sendAct(send, { task: "build-sections", text }, signal);
+  if (reply === null || reply.status !== 200) return { ok: false, ended: reply?.status === 401, why: callFailureText(callFailure(reply)) };
+  const parsed = parseSubjects({ subjects: bodyOf(reply).starts });
+  return parsed.ok ? parsed : { ok: false, ended: false, why: CALL_TEXT.unreadableSections };
 }
 
 export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet): Promise<PlanOutcome> {

@@ -158,6 +158,14 @@ The report gives these lists:
 
 The report gives the time of each call, their sum, and the time that the person waits. The saved score adds the time that the person waits to the time of the build for the 15-minute mark. The person can use the build before these calls end.
 
+## A specification with no heading
+
+When code finds no heading in the specification, the run first makes the call with the case id `sections` (slice 11 Task 35). The product has the same call and the same code (`src/domain/build/spec-divide.ts`).
+
+- When this call fails, code cuts the text at paragraphs, and the run goes on. The report has `division`, with who made the sections.
+- A second run with the same folder keeps the sections when the file has a line of the plan call.
+- The specification of today has headings. So it makes no such call, and its hashes do not change.
+
 ## The compare with the expected set
 
 This compare is information only. It is not the gate, because a right build can have other words and names than one finished scheme.

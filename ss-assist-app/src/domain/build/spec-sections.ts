@@ -43,7 +43,8 @@ import { convertMarks, IMAGE_MARK } from "../ingest/convert-marks";
 // - In the plain form, a numbered list item at the first column whose number continues the outline is a heading. An
 //   example is "2. Year built" directly under heading "1.". A PDF transcript cannot tell the two apart.
 // - A PDF heading that wraps to a second line gives only its first line as the title.
-// - A specification whose headings have no number and no "#" mark is one section, Start. startOnly() tells the UI.
+// - A specification whose headings have no number and no "#" mark is one section, Start. startOnly() tells the UI, and
+//   divideText (spec-divide.ts) then gives the sections.
 //
 // The part of the text before the first heading is the section "Start". When that part has no content, it joins the
 // first section, so that no section is empty of content. Content is a letter or a digit outside blank lines, "Page N"
@@ -65,7 +66,7 @@ export type SpecSection = {
 
 export const START_TITLE = "Start";
 
-// A text of more characters than this that gives only the section Start needs a note to the person (startOnly).
+// A text of more characters than this that gives only the section Start needs other sections (startOnly).
 export const START_ONLY_NOTE_CHARACTERS = 2_000;
 
 const MAX_HEADING_LENGTH = 100;
@@ -81,7 +82,8 @@ const PAGE_MARKER = /^Page[ \t]+\d+$/;
 
 type Form = "atx" | "bold" | "plain";
 
-type Line = { at: number; text: string; mark: boolean };
+// mark is true for a line that the convert route added.
+export type Line = { at: number; text: string; mark: boolean };
 
 type Candidate = { at: number; form: Form; number: number[]; title: string };
 
@@ -157,7 +159,7 @@ export function headingText(line: string): string {
 }
 
 // The lines of the text, with no line end, each with its offset and whether the convert route added it.
-function linesOf(text: string): Line[] {
+export function linesOf(text: string): Line[] {
   const raw = text.split("\n");
   const marks = convertMarks(raw.map((line) => line.replace(/\r$/, "")));
   const lines: Line[] = [];
@@ -191,8 +193,8 @@ export function specSections(text: string): SpecSection[] {
   });
 }
 
-// True when a text of more than START_ONLY_NOTE_CHARACTERS characters gives only the section Start. The UI then tells
-// the person that Assist found no heading.
+// True when a text of more than START_ONLY_NOTE_CHARACTERS characters gives only the section Start. Such a text gets
+// its sections from divideText (spec-divide.ts).
 export function startOnly(text: string, sections: readonly SpecSection[]): boolean {
   return text.length > START_ONLY_NOTE_CHARACTERS && sections.length === 1 && sections[0]!.title === START_TITLE;
 }
