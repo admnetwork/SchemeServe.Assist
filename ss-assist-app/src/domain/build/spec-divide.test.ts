@@ -309,8 +309,8 @@ describe("the title of a divided section", () => {
 
 describe("parseSubjects", () => {
   it("reads the reply", () => {
-    expect(parseSubjects({ subjects: [{ quote: "a", title: "b" }] })).toEqual({ ok: true, starts: [{ quote: "a", title: "b" }] });
-    expect(parseSubjects({ subjects: [] })).toEqual({ ok: true, starts: [] });
+    expect(parseSubjects({ subjects: [{ quote: "a", title: "b" }] })).toEqual({ ok: true, starts: [{ quote: "a", title: "b" }], general: [] });
+    expect(parseSubjects({ subjects: [] })).toEqual({ ok: true, starts: [], general: [] });
   });
 
   it.each([["no object", null], ["another key", { subjects: [], more: 1 }], ["no list", { subjects: {} }], ["an item with another key", { subjects: [{ quote: "a", title: "b", text: "c" }] }], ["an item with no title", { subjects: [{ quote: "a" }] }], ["a quote that is not a text", { subjects: [{ quote: 1, title: "b" }] }]])("refuses %s", (_name, value) => {

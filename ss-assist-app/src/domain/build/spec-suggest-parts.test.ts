@@ -82,7 +82,7 @@ describe("runParts", () => {
       now -= 1;
       return "next";
     });
-    expect(CALLS_IN_FLIGHT).toBe(3);
+    expect(CALLS_IN_FLIGHT).toBe(5);
     expect(most).toBe(CALLS_IN_FLIGHT);
     expect(started).toEqual(many.map(({ id }) => id));
   });

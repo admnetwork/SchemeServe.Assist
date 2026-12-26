@@ -77,7 +77,7 @@ describe("runPool", () => {
 
   it("has at most 3 calls in flight, and starts the next one in order when one ends", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d", "e"]);
-    expect(CALLS_IN_FLIGHT).toBe(3);
+    expect(CALLS_IN_FLIGHT).toBe(5);
     expect(started).toEqual(["a", "b", "c"]);
     await end("b");
     expect(started).toEqual(["a", "b", "c", "d"]);
