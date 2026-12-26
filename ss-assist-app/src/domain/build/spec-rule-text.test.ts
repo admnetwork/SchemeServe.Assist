@@ -101,6 +101,18 @@ describe("around", () => {
     expect(lined).toContain("| Ref | Dogs |");
   });
 
+  it("keeps a title row that can turn the meaning of the next table", () => {
+    const table = "| Ref | Dogs |\n|---|---|\n";
+    // The title is a row of its own before the table.
+    const titled = shown(`1. Rules\n${MORE}| Do not refer | |\n\n${table}| R1 | Old |\n| R2 | Loud |\n`, "Loud");
+    expect(titled).toContain("| Do not refer | |\n| Ref | Dogs |");
+    // The table goes on after an empty line with the same header.
+    const goesOn = shown(`1. Rules\n${MORE}${table}| Never refer | |\n| R1 | Old |\n\n| Ref | Dogs |\n|---|---|\n| R2 | Loud |\n|  | Big |\n`, "Big");
+    expect(goesOn).toContain("| Never refer | |");
+    expect(goesOn).toContain("| R2 |");
+    expect(goesOn.split("| Ref | Dogs |")).toHaveLength(2);
+  });
+
   it("shows the whole row of a table, its header, and the line before the table", () => {
     const text = `Do not use these:\n\n| Ref | Trigger | Action |\n| --- | --- | --- |\n| R1 | Cats | Refer |\n| R2 | Over 20 dogs | Never decline |\n| R3 | Birds | Refer |\n${MORE}`;
     expect(shown(text, "Over 20 dogs")).toBe("Do not use these:\n| Ref | Trigger | Action |\n[…]\n| R2 | Over 20 dogs | Never decline |\n[…]");
