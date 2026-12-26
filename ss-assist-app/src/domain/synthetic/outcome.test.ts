@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { answerIs, DECLINE, formulaIs, propertyOwnersSet, REFER, schemeRule, setup, smallSet } from "../../../test/outcome-scheme";
 import { makeScenario } from "../../../test/synthetic";
 import { col, q, page, setOf, yesNo } from "../../../test/property-owners-set";
-import { runRuleTest } from "../rule-test/run";
+import { columnsOf, keyColumnsOf, runRuleTest } from "../rule-test/run";
 import { generateAnswers } from "./answers";
 import { syntheticCase } from "./case";
 import { reachOutcome, type OutcomeSetup } from "./outcome";
@@ -279,6 +279,18 @@ describe("syntheticCase", () => {
     // No rating ran, so the matrix is not read. A new case has no endorsement.
     expect(matrix).toBeNull();
     expect(endorsements).toEqual([]);
+  });
+
+  // Core stores each cell of each row, with a null value when it has no answer and no default (CRS:1371-1433, :2063-2126).
+  it("stores each cell of a row, so a condition on an empty cell fires", () => {
+    const set = setOf([page("Page1", [q("Stock", "TableControl", { columns: [col("Kind", "Text", { key: true }), col("Note", "Text"), col("Use", "Text")] })])]);
+    const cells = Object.entries({ "Stock_Kind_Row#0": "Flour", "Stock_Use_Row#0": "Shop", "Stock_Kind_Row#1": "Salt", "Stock_Note_Row#1": "ok", "Stock_Use_Row#1": "Home" });
+    const read = syntheticCase(set, cells.map(([questionName, value]) => ({ questionName, value })), makeScenario(), "Quotation");
+    expect(read.answers).toContainEqual({ questionName: "Stock_Note_Row#0", value: null });
+    const note = (test: string, operator: "Equal_To" | "Not_Equal_To") => ({ type: "Get Table Column (by name)", values: { QuestionName: "Stock", ColumnName: "Note" }, operator, test });
+    const rules = [schemeRule(1, [note("", "Equal_To")], [REFER]), schemeRule(2, [note("ok", "Not_Equal_To")], [REFER])];
+    const { trace } = runRuleTest(rules, read, { status: "Quotation", insurerId: null, insurerName: null, now: new Date("2026-12-26T00:00:00Z"), columns: columnsOf(set), hasKeyColumn: keyColumnsOf(set) });
+    expect(trace.map(({ outcome }) => outcome.kind)).toEqual(["fired", "fired"]);
   });
 
   it("does not know the endorsements of an earlier record", () => {

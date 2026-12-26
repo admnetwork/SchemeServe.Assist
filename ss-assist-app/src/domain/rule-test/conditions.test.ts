@@ -190,8 +190,9 @@ describe("evaluateCondition: multi-row by name", () => {
       });
 
       it("leaves out a row with no stored cell answer", () => {
-        expect(run(item("Equal_To", "Flour", "Missing"), data)).toEqual(FALSE);
-        expect(run(item("Equal_To", "", "Missing"), data)).toEqual(FALSE);
+        const context = { columns: () => ["Kind", "Value", "Missing"] };
+        expect(run(item("Equal_To", "Flour", "Missing"), data, context)).toEqual(FALSE);
+        expect(run(item("Equal_To", "", "Missing"), data, context)).toEqual(FALSE);
       });
 
       it("does not evaluate with no ColumnName", () => {

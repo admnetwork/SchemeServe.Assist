@@ -147,7 +147,15 @@ describe("a row with no stored answer", () => {
   });
 
   it("does not fire when no row has a stored answer", () => {
-    expect(outcome([roof("")], table("Property", { Address: ["A"] })).kind).toBe("did not fire");
+    const columns = () => ["Address", "Roof", "Use"];
+    expect(outcome([roof("")], table("Property", { Address: ["A"] }), { columns, hasKeyColumn: KEY }).kind).toBe("did not fire");
+  });
+
+  it("is not evaluated when no row has an answer and Assist did not read the columns, because the case of the name can differ", () => {
+    expect(outcome([cell("Property", "roof", "Slate")], table("Property", { Address: ["A"], Roof: ["Slate"] }))).toEqual({
+      kind: "not evaluated",
+      reason: expect.stringMatching(/did not read the columns/),
+    });
   });
 
   it("compares a stored answer with no value as an empty text", () => {
@@ -195,6 +203,43 @@ describe("conditions on two tables", () => {
   });
 });
 
+describe("a condition on rows that Assist cannot read", () => {
+  // Claim has no key column and no match. Vehicle has one, and only its last row matches. When the engine reads Vehicle
+  // first, the key of that row stays in the list, and the rule fires.
+  const answers = [...table("Claim", { Cause: ["Fire", "Fire"] }), ...table("Vehicle", { Plate: ["P", "Q", "R"], Fuel: ["Oil", "Oil", "Gas"] })];
+  const noMatch = cell("Claim", "Cause", "Theft");
+  const odd = condition("Get Table Column (by name)", { QuestionName: "Vehicle", ColumnName: "Fuel", Odd: "1" }, "Gas");
+
+  it("stops a false outcome when its table can have a key column", () => {
+    expect(outcome([noMatch, odd], answers).kind).toBe("not evaluated");
+    expect(outcome([odd, noMatch], answers).kind).toBe("not evaluated");
+    const total = condition("Table Column Total", { QuestionName: "Vehicle", ColumnIndex: "1" }, "0", "Greater_Than");
+    expect(outcome([noMatch, total], answers).kind).toBe("not evaluated");
+  });
+
+  it("stops a false outcome on the same table with a key column", () => {
+    const oneTable = table("Vehicle", { Plate: ["P", "Q", "R"], Fuel: ["Oil", "Oil", "Gas"], Kind: ["Van", "Van", undefined] });
+    expect(outcome([cell("Vehicle", "Kind", "Car"), odd], oneTable).kind).toBe("not evaluated");
+  });
+
+  it("does not stop a false outcome when no table has a key column, or when one value decides", () => {
+    expect(outcome([noMatch, odd], answers, { hasKeyColumn: () => false }).kind).toBe("did not fire");
+    expect(outcome([cell("Claim", "Cause", "Theft"), odd], [...table("Claim", { Cause: ["Fire"] }), ...answers.slice(3)]).kind).toBe("did not fire");
+  });
+});
+
+describe("the order of the conditions and the count of the keys", () => {
+  it("is not evaluated when only another order of the conditions gives a different outcome", () => {
+    const answers = table("Property", { Address: ["A", "B", "C"], Roof: ["Slate", "Slate", undefined], Use: ["Home", "Home", "Shop"] });
+    expect(outcome([roof("Thatch"), use("Shop")], answers).kind).toBe("not evaluated");
+  });
+
+  it("is not evaluated when a table has more values than the engine has keys, because the engine fails", () => {
+    const answers = [...table("Property", { Address: ["A"], Roof: ["Slate"] }), ...table("Claim", { Cause: ["Fire", "Fire"] })];
+    expect(outcome([roof("Slate"), cell("Claim", "Cause", "Fire")], answers).kind).toBe("not evaluated");
+  });
+});
+
 describe("deleted rows", () => {
   // The case read gives the count of the deleted rows and not their answers. The engine reads them.
   const answers = [...table("Property", { Address: ["A"], Roof: ["Slate"] }), { questionName: "Property_DeletedRowCount", value: "1" }];
@@ -204,12 +249,35 @@ describe("deleted rows", () => {
     expect(outcome([roof("Thatch")], answers)).toEqual({ kind: "not evaluated", reason: expect.stringMatching(/deleted row/) });
   });
 
-  it("is not evaluated when the conditions read different rows, because the deleted row can be at any position", () => {
-    // Without the deleted row, each order of the engine gives a match.
-    const cells = table("Property", { Address: ["A", "B"], Roof: [undefined, "Slate"], Use: ["Shop", "Shop"] });
-    const withDeleted = [...cells, { questionName: "Property_DeletedRowCount", value: "1" }];
-    expect(outcome([roof("Slate"), use("Shop")], cells).kind).toBe("fired");
-    expect(outcome([roof("Slate"), use("Shop")], withDeleted).kind).toBe("not evaluated");
+  // The answers of a table with 3 rows, where one row is deleted. The case read gives no answer of that row.
+  const withDeleted = (cells: Cells) => [
+    ...table("Property", cells).filter(({ questionName }) => questionName !== "Property_RowCount"),
+    { questionName: "Property_RowCount", value: "2" },
+    { questionName: "Property_DeletedRowCount", value: "1" },
+  ];
+
+  it("is not evaluated when a deleted row can move the values of one condition to other rows", () => {
+    // When row 0 has a Roof answer and no Use answer, the engine gives the Use of row 1 to row 0.
+    const answers = withDeleted({ Address: [undefined, "B", "C"], Roof: [undefined, "Thatch", "Slate"], Use: [undefined, "Shop", "Home"] });
+    expect(outcome([roof("Thatch"), use("Shop")], answers).kind).toBe("not evaluated");
+  });
+
+  it("fires when the outcome is the same for each possible answer of the deleted row", () => {
+    const last = withDeleted({ Address: ["A", "B", undefined], Roof: ["Slate", "Thatch", undefined], Use: ["Home", "Shop", undefined] });
+    expect(outcome([roof("Thatch"), use("Shop")], last).kind).toBe("fired");
+    const each = withDeleted({ Address: [undefined, "B", "C"], Roof: [undefined, "Thatch", "Thatch"], Use: [undefined, "Shop", "Shop"] });
+    expect(outcome([roof("Thatch"), use("Shop")], each).kind).toBe("fired");
+  });
+
+  it("is not evaluated with no count answer, because the walk can go on after the deleted row", () => {
+    const columns = () => ["Address", "Roof", "Use"];
+    const noCount = withDeleted({ Address: ["A", undefined, "C"], Roof: ["Slate", undefined, "Thatch"] }).filter(({ questionName }) => questionName !== "Property_RowCount");
+    expect(outcome([roof("Thatch")], noCount, { columns, hasKeyColumn: KEY }).kind).toBe("not evaluated");
+  });
+
+  it("counts a deleted row apart from a row with no answer", () => {
+    const answers = withDeleted({ Address: [undefined, "B", "C"], Roof: [undefined, "Thatch", undefined] });
+    expect(test([roof("Thatch")], answers).conditions[0]!.read).toEqual({ kind: "rows", rows: [{ row: 1, value: "Thatch" }], total: 2, leftOut: 1, deleted: 1 });
   });
 
   it("is not evaluated for Get Table Column with a match, because one deleted row makes it false", () => {

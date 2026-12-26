@@ -95,6 +95,17 @@ describe("readWords", () => {
     );
   });
 
+  it("says that a row is deleted, and does not call it a row with no answer", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const read = { kind: "rows" as const, total: 2, rows: [{ row: 1, value: "Flour" }], leftOut: 1, deleted: 1 };
+    expect(wordsText(readWords(item, "true", read, new Map()))).toBe(
+      "In 1 of 2 rows, the value is Flour: row 1 is Flour. The condition does not read 1 row, because it has no answer. The table also has 1 deleted row, and Assist does not know its answers.",
+    );
+    expect(wordsText(readWords(item, "true", { kind: "rows", total: 1, rows: [{ row: 0, value: "Flour" }], deleted: 2 }, new Map()))).toBe(
+      "In 1 of 1 row, the value is Flour: row 0 is Flour. The table also has 2 deleted rows, and Assist does not know their answers.",
+    );
+  });
+
   it("names an empty cell with a fixed word", () => {
     const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
     expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [{ row: 0, value: "" }] }, new Map()))).toBe(
