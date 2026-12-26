@@ -225,6 +225,8 @@ export type SpecOutline = {
   whole: (quote: Place) => Marked;
   // The titles above a section, each with its text, and the lines that introduce the section. Its own title is not here.
   above: (section: number) => string[];
+  // The sections that a section is under, the nearest first.
+  parents: (section: number) => number[];
   // The text that a piece of a section needs before it, when the piece starts at a place of cutsIn.
   before: (at: number) => string;
 };
@@ -358,6 +360,10 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
     above: (section) => {
       const index = nodes.findIndex((node) => node.section === section);
       return index === -1 ? [] : placesAbove(index).map(([node, places]) => textsOf(all, partsOf(all, places, Math.min(...places.map(({ start }) => start)), node.end)).join("\n"));
+    },
+    parents: (section) => {
+      const index = nodes.findIndex((node) => node.section === section);
+      return index === -1 ? [] : aboveNode(index).parents.filter((node) => node.isSection).map((node) => node.section);
     },
     before: (at) => {
       const index = nodeAt(at);
