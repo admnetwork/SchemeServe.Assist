@@ -68,11 +68,14 @@ describe("eval:e4 --spec", () => {
     const text = files.get("/out/e4-plain-pdf.jsonl")!;
     const saved = await scoreSavedRun(text, undefined, "plain-pdf");
     expect(saved).toMatchObject({ spec: "plain-pdf", sameInputs: true, complete: true });
-    expect(saved.passMarks.map(({ id, state }) => [id, state])).toEqual([["built", "fail"], ["named", "to-check"], ["invented", "pass"], ["conditions", "pass"], ["minutes", "pass"]]);
+    expect(saved.passMarks.map(({ id, state }) => [id, state])).toEqual([["basic", "fail"], ["named", "to-check"], ["invented", "pass"], ["conditions", "pass"], ["minutes", "pass"]]);
     expect(saved.keyScore.missingWithReason.find(({ ref }) => ref === "Q11")?.statement).toBe(REPLY.notBuilt);
     const report = savedScoreText(saved);
     expect(report).toContain("Specification: plain-pdf");
-    expect(report).toMatch(/FAIL\. At least 57 of the 63 questions, each one correct: 1\./);
+    expect(report).toMatch(/FAIL\. Basic questions that are missing: 49\./);
+    expect(report).toContain("Nobody approved the list of the basic questions yet.");
+    expect(report).toContain("Built: 1 of 63, for information. 1 of them have no fault.");
+    expect(report).toContain(`| Q11 Policy term | Yes | The term of the policy should be picked from a list, and 12 months is our standard. | ${REPLY.notBuilt} |`);
     // The scorer does not take the lines for a run of the first specification.
     expect((await scoreSavedRun(text)).sameInputs).toBe(false);
   });

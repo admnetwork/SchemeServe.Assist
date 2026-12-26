@@ -105,7 +105,9 @@ function reworded(refs: readonly string[]): QuestionSet {
 
 describe("the answer key with a build of the plain specification", () => {
   it("gives a build with the wordings of the key the same score as for the first specification", () => {
-    expect(scoreKey(perfectBuild(), BUILT, FORM)).toEqual(scoreKey(perfectBuild(), PERFECT_REASONS));
+    const first = scoreKey(perfectBuild(), PERFECT_REASONS);
+    expect(first).not.toHaveProperty("unusable");
+    expect(scoreKey(perfectBuild(), BUILT, FORM)).toEqual({ ...first, unusable: [] });
   });
 
   it("finds each requirement in other words, and leaves each one to check", () => {
