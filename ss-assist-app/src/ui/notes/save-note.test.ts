@@ -268,7 +268,7 @@ describe("the read-back", () => {
     ["an ISO time", 2, () => "24/12/2026 10:15:30"],
     ["a /Date()/ text", 3, () => "01/01/1970 00:00:00"],
     ["the mark of a formula", 4, (cell: string) => cell.slice(1)],
-  ])("names the row and the column of another note when Core changes %s, and offers the whole table", async (_name, index, change) => {
+  ])("names another note when Core changes %s, and offers the whole table", async (_name, index, change) => {
     const key = `rule:${index + 1}`;
     const onWrite = (apply: () => Response, [lookup]: FakeLookup[]) => {
       const reply = apply();
@@ -279,7 +279,8 @@ describe("the read-back", () => {
     const result = await saveNote({ api: page(core).api, items, opened: old, note: next });
     if (result.state !== "differs") throw new Error(result.state);
     expect(result.differences).toHaveLength(1);
-    expect(result.message).toContain(`Row "${key}", column "Note"`);
+    expect(result.differences[0]).toMatchObject({ row: key, column: "Note" });
+    expect(result.message).toMatch(new RegExp(`The note on the rule ${index + 1}.* has another text in SchemeServe\\.`));
     const csv = textOf(result.file);
     for (const cell of rowsOf([next, ...hard]).flat()) expect(csv).toContain(`"${cell.replaceAll('"', '""')}"`);
     expect(writes(core)).toHaveLength(1);
@@ -373,7 +374,7 @@ describe("a refused save", () => {
     const result = await saveNote({ api: page(fakeLookups([lookupOf([old, ...others])], { onWrite })).api, items, opened: old, note: next });
     if (result.state !== "differs") throw new Error(result.state);
     expect(result.message.startsWith(`SchemeServe refused the save. The duplicate key value is (rule:1234).\n${SAVE_NOTE_TEXT.differs}`)).toBe(true);
-    expect(result.message).toContain('Row "question:RoofAge", column "Note"');
+    expect(result.message).toMatch(/The note on the question RoofAge.* has another text in SchemeServe\./);
   });
 
   it("gives the refusal and its reason first when the read-back fails", async () => {
@@ -439,7 +440,7 @@ describe("the texts for the person", () => {
     if (result.state !== "differs") throw new Error(result.state);
     const texts = result.message.split("\n");
     expect(texts.filter((line) => line.startsWith("The note on "))).toHaveLength(shownLines);
-    expect(texts.slice(texts.findLastIndex((line) => line.startsWith("The note on ")) + 1)).toEqual(rest === null ? [] : [rest]);
+    expect(texts.slice(texts.lastIndexOf(texts.filter((line) => line.startsWith("The note on "))[shownLines - 1]) + 1)).toEqual(rest === null ? [] : [rest]);
     expect(result.differences).toHaveLength(count);
   });
 });
