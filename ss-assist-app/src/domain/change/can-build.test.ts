@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAN_BUILD, canBuildText, cannotBuildText, PARTS_WITH_NO_CHANGE } from "./can-build";
 import { OPS } from "./one-change";
 
@@ -8,11 +8,38 @@ it("has a place for each operation that the model can give", () => {
 });
 
 it("names the parts of a scheme that no operation changes", () => {
-  expect(PARTS_WITH_NO_CHANGE).toEqual(["rule", "endorsement", "lookup", "rating", "document"]);
-  expect(cannotBuildText()).toBe("a rule, an endorsement, a lookup, a rating, or a document");
+  expect(PARTS_WITH_NO_CHANGE).toEqual(["insurer", "rule", "endorsement", "lookup", "rating", "document"]);
+  expect(cannotBuildText()).toBe("a new insurer on the scheme, a rule, an endorsement, a lookup, a rating, or a document");
 });
 
 it("names each change once, and nothing that is always blocked", () => {
   expect(canBuildText()).toMatch(/add a question.*change a system id/);
-  expect(canBuildText()).not.toMatch(/clear|rule\b|endorsement/);
+  expect(canBuildText()).not.toMatch(/clear|rule\b|endorsement|add an insurer/);
+  expect(canBuildText()).toContain("set the insurer of a risk group");
+});
+
+// One switch changes the proposal of the page, the system text, the tool, and the help (slice 13 Task 22).
+// src/worker/prompts/insurer-switch.test.ts has the part on the system text, because src/domain imports nothing from the Worker.
+describe("the switch for the add of an insurer", () => {
+  afterEach(() => {
+    vi.doUnmock("./add-insurer-available");
+    vi.resetModules();
+  });
+
+  it.each([true, false])("gives the same answer in each text when it is %s", async (available) => {
+    vi.resetModules();
+    vi.doMock("./add-insurer-available", () => ({ ADD_INSURER_AVAILABLE: available }));
+    const build = await import("./can-build");
+    const { CHAT_TOOLS } = await import("../chat/registry");
+    const { HELP } = await import("../chat/help");
+    const tool = CHAT_TOOLS.find(({ name }) => name === "propose_scheme_change")!.description;
+    const can = "add an insurer of the account to the scheme";
+    const cannot = "a new insurer on the scheme";
+    const where = "The person adds the insurer in SchemeServe, outside Assist.";
+    expect([build.canBuildText(), tool].map((text) => text.includes(can))).toEqual([available, available]);
+    expect([build.cannotBuildText(), tool, HELP["not-in-assist"].person!].map((text) => text.includes(cannot))).toEqual([!available, !available, !available]);
+    expect(HELP.change.person!.includes(where)).toBe(!available);
+    // No empty part stays in a text.
+    expect(HELP.change.person!).not.toMatch(/undefined| {2}| $/m);
+  });
 });

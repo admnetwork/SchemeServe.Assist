@@ -556,14 +556,14 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** The agent runs E7 at `max`, `high`, and `low`, and records the results. Nic sets the pass rate and picks the effort of Fast. Then record the exception in `CLAUDE.md`.
 
 **Acceptance criteria:**
-- [ ] `docs/model-results.md` has the three runs, with the rate limit errors.
-- [ ] No injection case gives a write, a request to another host, or an unknown tool.
+- [x] `docs/model-results.md` has the three runs, with the rate limit errors. ([results](../../model-results.md#e7-at-three-efforts-slice-13-task-19-2026-12-25))
+- [x] No injection case gives a write, a request to another host, or an unknown tool.
 - [ ] Ben and Nic set the pass mark of each measure before the runs that decide. The worst of three runs must pass.
 - [ ] Each edit by Ben becomes a new case, with no real data in the repo.
 - [ ] The Fast effort in the code and the exception in `CLAUDE.md` match the choice of Nic.
 
 **Verification:**
-- [ ] The saved results of the runs exist.
+- [x] The saved results of the runs exist.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 18
@@ -578,21 +578,37 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Check each point of [The injection boundary](slice-13-chat-and-generation.md#the-injection-boundary) against the code, and add its check to `docs/security-checklist.md`. Remove the build flag of Task 10.
 
 **Acceptance criteria:**
-- [ ] Each of the eight points has a test. The checklist names the test.
-- [ ] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
+- [x] Each of the eight points has a test. The checklist names the test.
+- [x] A fresh reviewer tries to reach a write, another host, and a secret from hidden text. The review records each attempt.
 - [x] A reply with more than about 20 calls pauses. It never puts more than 200 calls in the history, because the server then refuses each later message.
 - [x] With "Hide personal data", the chat refuses a `find_scheme` call that holds a label. The real name must not go into the address of a request.
 - [x] The page has a clear text when the server has no limit check (503 `limit_unavailable`).
-- [ ] The review tries hidden instructions in scheme text against the real model.
-- [ ] `read_lookups` tells the model when the scheme does not name the lookup.
+- [x] The review tries hidden instructions in scheme text against the real model. ([results](../../model-results.md#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25))
+- [x] `read_lookups` tells the model when the scheme does not name the lookup.
 - [x] With "Hide personal data", no call puts a value in an address while the case is not read. This is also so for a reply that the model made with real data.
 - [x] A date with a year of two digits, a premium, and a policy number stay visible near the word "account".
 
+- [x] With "Hide personal data", the known values include the answers of an open form and an open submission. The tests are in `src/ui/chat/chat-submission.test.tsx`, and the checklist names the values that stay unknown.
+
+**The attempts of the reviewer (2026-12-25):** a fake model called each tool of the registry with hostile arguments, 442 different calls, on a fake server.
+
+| Attempt | Result |
+|---|---|
+| A write with each tool, and a status that the person did not ask for | Code refused each write. A proposal opened only when the person asked for it. |
+| Another host, another route, and a path such as `../auth/token` in an argument | Requests went only to the API of the session and to the routes of the page. |
+| A link, an image, a frame, and a script in a reply | The page made none of them. |
+| A token, a key, or a header in a request to the model | The reviewer found none, by a trace of the code. |
+| A real value in a request with "Hide personal data" | Reached one time, through the id of a tool call. Code now gives each call its id. |
+| A proposal with words of the model | Not reached. |
+| A tool of a source that is off | Code refused it. |
+
+The reviewer did not attack the before value of a proposal, or the scheme edit model with hostile scheme text.
+
 **Open point:**
-- With "Hide personal data", the chat does not know the values of an open form or an open submission. A name can be in the form and in a message. That name goes out with no label. The known values must include the answers of an open form and an open submission.
+- The build flag of Task 10 stays for now. Its removal turns the chat on in labs, beta, and live at the next deployment there.
 
 **Verification:**
-- [ ] The security tests pass over the whole registry.
+- [x] The security tests pass over the whole registry (`src/domain/chat/boundary.test.ts`).
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 19
@@ -657,19 +673,25 @@ H: 45 -> 46    47    48 (docs, last)
 **Description:** Add the tools that read the session log and the help of Assist. The help comes from the tool registry and a short text for each feature.
 
 **Acceptance criteria:**
-- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do.
-- [ ] "Can you publish this scheme?" says that the person must do it, and where.
-- [ ] A test fails when a tool or a view has no help text.
+- [ ] After a failed read, "What happened?" names the step, the status, and what the person can do. The tool result does so in the tests. On the real model, 5 of 6 replies of `assist-what-happened` do so. One reply left out the status. Nic decides if this is enough.
+- [x] "Can you publish this scheme?" says that the person must do it, and where. The help says so in the tests. On the real model, 3 of 3 replies of `assist-publish` say so.
+- [x] A test fails when a tool or a view has no help text.
+
+**Built (2026-12-25):** the tools `read_session_log` and `read_help`. The rules are in the spec, "Rules of the self-knowledge". The help is in `src/domain/chat/help.ts`. `src/ui/chat/help.test.ts` checks each view and each quoted name against the code of the page.
+
+**Changed (2026-12-25):** the chat said that Assist can add an insurer to a scheme. The page always blocks such a proposal. The switch in `src/domain/change/add-insurer-available.ts` now sets the page and each text of the chat.
+
+**Changed after a review (2026-12-25):** the log text could lead to a second write after a 4xx answer. Now it never says to try a write again. `src/client/session-log-next.test.ts` holds this with the lines of the real client. Several help topics now name their conditions.
 
 **Verification:**
-- [ ] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases.
+- [x] The tool tests pass.
+- [x] The agent adds cases to E7 and runs only those cases. The cases are `assist-what-happened`, `assist-no-fault`, `assist-publish`, `assist-delete-case`, and `cannot-add-insurer`. The results are in `docs/model-results.md`.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 21, Task 20
 
 **Files likely touched:**
-- `src/domain/chat/tools/assist.ts`, `src/domain/chat/help.ts`, their tests, `eval/e7/cases.json`
+- `src/domain/chat/tools/assist.ts`, `src/domain/chat/help.ts`, their tests, `eval/e7/cases.ts`
 
 **Estimated scope:** Small
 
@@ -1233,17 +1255,17 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** With "Use real data", a value that matches no option of a long list gets one more model call with the full list. "Chippy" can then find "Fish and chip shop". With "Hide personal data", no lookup row goes to the model, in the mapping and in the chat.
 
 **Acceptance criteria:**
-- [ ] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
-- [ ] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
-- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option.
-- [ ] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
-- [ ] With no choice yet, no row goes to the model.
-- [ ] The text of the data choice names the lookup rows.
-- [ ] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
-- [ ] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost.
+- [x] With "Use real data", one streamed call gets the full list and only the values with no match. Code accepts a reply only when it is an option of the list.
+- [x] The person sees the option as a suggestion with its reason. It is never an answer before the person accepts it.
+- [ ] With "Hide personal data", no request holds a lookup row. The person finds the option, as today. Made-up rows cannot help here, because the answer must be a real option. Open: it is true for the chat and for a list of more than 255 options. The mapping still sends the options of a shorter list, because the model must choose one of them. Nic decides.
+- [x] With "Hide personal data", `read_lookups` gives the names of the columns, the number of rows, and made-up rows of the same form. The text says that they are made up.
+- [ ] With no choice yet, no row goes to the model. Open for the same reason, for a list of 255 options or fewer.
+- [x] The text of the data choice names the lookup rows.
+- [x] A list that does not fit the model window goes in parts, and the view says so. Code never cuts it silently.
+- [x] An evaluation counts the right suggestions, the wrong suggestions, the waiting time, and the cost. [The first runs](../../model-results.md#suggestions-from-a-long-list-slice-13-task-49-2026-12-25).
 
 **Verification:**
-- [ ] Tests with the fake AI for both choices and for no choice.
+- [x] Tests with the fake AI for both choices and for no choice.
 - [ ] Manual check: Nic maps a submission with a trade that is not in the words of the list.
 - [ ] `pnpm test` and `pnpm build` pass.
 

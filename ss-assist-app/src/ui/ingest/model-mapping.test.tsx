@@ -80,6 +80,9 @@ const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n$
 const TRADE_LOOKUP_ID = 9060;
 const TRADE_LOOKUP_PATH = `/datalookups/${TRADE_LOOKUP_ID}`;
 
+// The units of these tests have at most 40 questions, so that a job has more than one unit.
+vi.mock("../../domain/ingest/units", async (original) => ({ ...(await original<typeof import("../../domain/ingest/units")>()), UNIT_MAX_QUESTIONS: 40 }));
+
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
 // With late, the extra page also has a required gate, a kind that the gate shows with the default "Shop", and a shop
@@ -1135,6 +1138,22 @@ describe("the vision model for the pages not read", () => {
     await proposalPanel().findByRole("list", { name: "Pages not read" });
     await settle(50);
     expect(actBodies(api, "read-page")).toHaveLength(0);
+  });
+
+  it("goes on to the mapping without a page that hangs, says why the page is not read, and ignores its late reply", async () => {
+    const held = deferred<Response>();
+    const api = await dropPdf(pdfRoutes((page) => (page === 4 ? held.promise : visionReply(PAGE_FIVE_LINES))));
+    await waitFor(() => expect(notePages()[1]).toContain("read by the vision model"));
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Go on without the open page" }));
+    await waitFor(() => expect(actBodies(api, "extract-facts")).toHaveLength(1));
+    const text = String(actBodies(api, "extract-facts")[0]!.submission);
+    expect(text).toContain(PAGE_FIVE_LINES.join("\n"));
+    held.resolve(visionReply(SCAN_LINES));
+    await waitFor(() => expect(notePages()[0]).toBe("Page 4: The page has no text layer. The vision model did not read it: you went on without it."));
+    expect(text).not.toContain(SCAN_LINES.join("\n"));
+    expect(proposalPanel().queryByRole("button", { name: /^Go on without/ })).toBeNull();
+    expect(actBodies(api, "extract-facts")).toHaveLength(1);
   });
 
   // Review O4: Remove during a vision call stops the job. No mapping starts after the late reply.

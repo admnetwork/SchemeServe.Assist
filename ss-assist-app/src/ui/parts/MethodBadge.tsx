@@ -8,6 +8,7 @@ const TASK_PHRASE: Readonly<Record<string, string>> = {
   "extract-facts": "read the facts",
   "map-submission": "mapped the facts",
   "choose-option": "chose an option",
+  "match-options": "looked for the options",
   "write-submission": "wrote the section",
   "find-personal": "listed the personal data",
   echo: "replied",

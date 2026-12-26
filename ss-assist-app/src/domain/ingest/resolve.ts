@@ -7,6 +7,7 @@ import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
+import { optionOf } from "./match-options";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
 import { NOT_TICKED, TICKED } from "./tick-box";
@@ -61,8 +62,10 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // by "model": the model's value of a tick box whose column code cannot prove (Task 9v), or a value with a conversion that
 // code cannot prove (Task 9l). computed is then null. The person's accept gives the person's answer, because code proved
 // nothing.
+// by "list": the option of a long list that the model suggests (slice 13 Task 49). note is the reason of the model. It is also the
+// person's answer after the accept.
 // parts holds the model's value of each part of a composite question that code cannot prove (review of Task 9l).
-export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model"; parts?: { name: string; value: string }[] };
+export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" | "list"; parts?: { name: string; value: string }[] };
 
 // convention: the person accepted a scheme convention (Task 9u).
 export type ClosedBy = "clef" | "person" | "derived" | "convention";
@@ -150,6 +153,8 @@ export type ResolveOptions = {
   draft?: QuoteDraft;
   // Clef's proposals, by decision key.
   clef?: ReadonlyMap<string, ClefProposal>;
+  // The suggestions of the model from a full list, by listKey (slice 13 Task 49).
+  listed?: ReadonlyMap<string, ListSuggestion>;
   // The result of Core's validation check.
   dryRun?: DryRun | null;
   // The date of today as yyyy-MM-dd. A derived value counts to it when no inception date is known.
@@ -239,6 +244,26 @@ export function wantsClef(decision: Decision): boolean {
   // A value that code derived needs no Clef call (T9f). A misfit value of tick marks only gets none either (Task 9t).
   if (decision.kind === "misfit" && isTickMarks(decision.value)) return false;
   return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
+}
+
+// The suggestion of the model from the full list of a long list (slice 13 Task 49).
+export type ListSuggestion = { option: string; reason: string };
+
+// The key of a suggestion: the decision and its value. A second try of a unit can give another value, and the old suggestion then
+// does not count.
+export const listKey = ({ key, value }: { key: string; value: string }): string => `${key}\n${value}`;
+
+// True for a misfit of a long list with a value that the model can match. The caller checks the data choice.
+export function wantsList(decision: Decision): decision is Extract<Decision, { kind: "misfit" }> {
+  if (decision.kind !== "misfit" || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
+  return decision.control.kind === "options" && isLongList(decision.control.options) && decision.value.trim() !== "" && !isTickMarks(decision.value);
+}
+
+// Check the suggestion against the list again. Code keeps the list's own value of the option.
+function listedOf(control: DecisionControl, suggestion: ListSuggestion | undefined): DerivedView | null {
+  if (suggestion === undefined || control.kind !== "options") return null;
+  const option = optionOf(suggestion.option, control.options);
+  return option === undefined ? null : { value: option, computed: null, note: suggestion.reason, preselected: true, by: "list" };
 }
 
 // Check Clef's proposal against the control. Code keeps the list's own value of the option.
@@ -568,7 +593,8 @@ export function resolveDecisions(
         picks,
       };
     }
-    const own = derivedOf(item, facts, reference, labels);
+    const byCode = derivedOf(item, facts, reference, labels);
+    const own = byCode.derived === null && item.detail.kind === "misfit" ? { ...byCode, derived: listedOf(control, options.listed?.get(listKey({ key: item.key, value: item.detail.value }))) } : byCode;
     const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
     let closed = closedOf(draft, item.shape.parts);
     // A cover date goes to the request only as yyyy-MM-dd, so any other answer keeps the decision open (review O5).
@@ -577,7 +603,7 @@ export function resolveDecisions(
     if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
     // A value of the fact that code offers for a model's value that failed a form check always waits (Task 9ai).
-    if (closed === null && own.derived !== null && own.derived.by !== "model" && item.detail.kind !== "conversion" && !needsAccept && item.shape.parts.length === 1) {
+    if (closed === null && own.derived !== null && own.derived.by === undefined && item.detail.kind !== "conversion" && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
     const convention = conventionFor(
@@ -835,8 +861,8 @@ export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResul
   }
   if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
-  // A model's value of a tick box is the person's answer once the person accepts it (Task 9v).
-  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, decision.derived.by === "model" ? "person" : "derived") };
+  // A value or a suggestion of the model is the person's answer once the person accepts it (Task 9v, slice 13 Task 49).
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, decision.derived.by === undefined ? "derived" : "person") };
 }
 
 // The person's answer to a decision, or to one part of it. It replaces any answer of Clef. part names the answer name

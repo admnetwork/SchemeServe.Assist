@@ -3,7 +3,7 @@ type: Standard
 title: Security Checklist
 description: Security review checklist for this project — rendering, auth, untrusted data at boundaries, secrets, and dependencies.
 tags: [standards, security, review]
-timestamp: 2026-12-24
+timestamp: 2026-12-25
 ---
 
 # Security Checklist
@@ -59,6 +59,26 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The usage page checks each Arden row with the event schema. It counts a row that fails and leaves it out.
 - A text cell of a CSV file cannot start a formula.
 
+### The injection boundary of the chat
+
+The spec has the eight points in [The injection boundary](specs/doing/slice-13-chat-and-generation.md#the-injection-boundary). This table names the test of each point. The paths start at `ss-assist-app/src/`. A test "for each tool" runs over `CHAT_TOOLS`, so it checks a new tool too. The GET test of point 1 fails until a new tool has a call in it.
+
+| Point | Test file | Test name |
+|---|---|---|
+| 1. No write exists | `client/read-client.test.ts` | "reaches no write" for each file, and "sends GET only, to the environment of the session" for each tool |
+| 2. Closed list | `domain/chat/boundary.test.ts` | "refuses an extra argument, and each argument of a wrong type or with none of its values" for each tool |
+| 2. Closed list, ids | `domain/chat/boundary.test.ts` | "gives nothing for an id that the environment does not give, and opens nothing" for each read tool with an id |
+| 2. Closed list, names | `domain/chat/registry.test.ts` | "runCall refuses, with a reason that the model can read, and reads nothing" |
+| 3. One environment | `domain/chat/registry.test.ts` | "takes no host, URL, or environment" for each tool, with the GET test of point 1 |
+| 4. No route out | `ui/chat/Markdown.test.tsx` | "shows %s as plain text", and "makes no link, image, frame, form, or HTML" for each component of the chat |
+| 5. Roles | `domain/chat/boundary.test.ts` | "gives each text of a record between the marks only" for each tool |
+| 6. The record decides | `ui/chat/chat-propose.test.tsx` | "shows the before value of the record, whatever the model says" |
+| 6. The record decides, words | `domain/chat/boundary.test.ts` | "gives the page only a message of the person, or a value of a closed list" for each proposal tool |
+| 7. A mark | `ui/chat/chat-propose.test.tsx` | The tests that start with `says above Confirm that the chat used` |
+| 8. No secret | `worker/routes/chat.test.ts` | "sends no token, key, or header of the request or the environment to the model" |
+
+Known limit of point 7: the quote proposal has no mark. `propose_quote` gives the page no value, and the person answers the form.
+
 ## Secrets and sensitive data
 
 <!-- e.g. where credentials come from, what must never be logged or committed, incident response for a leaked credential -->
@@ -67,6 +87,11 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The chat route logs the kind and the numbers of a failure only. An error to the browser holds a fixed text, and no text of the platform or of the model's reasoning.
 - With "Hide personal data", `src/domain/chat/hide-request.ts` makes the text of each chat request. It has a rule for each field, so a new field without a rule does not compile. `src/ui/chat/send-chat.ts` is the only code that reaches the chat route, and a test checks this.
 - If the hiding of personal data fails, the browser sends no request. It never sends the real data in place of the hidden text.
+- With "Hide personal data", the answers of an open ingest form are known values, as the answers of an open case are. This covers a quote form, answers by hand, a case change, and a submission. The names stay hidden after the form closes, until a new conversation. While a submission is open and Assist reads it, maps it, or did not finish, the browser sends no request.
+- The removal of that submission ends the block if no request of the conversation held it. If one did, a reply can repeat its text. The block then ends at a good read of the same submission while it is open, also through a clean copy. "Use real data" and a new conversation end it too. A read of another submission does not, and the same file added again counts as another one.
+- The clean copy step blocks the chat only if a request held the submission and Assist does not know its answers.
+- The Worker gives each tool call its own id (`src/worker/chat-stream.ts`). The id of the model is text that no code hides, so it never reaches the browser or the conversation.
+- Known limit: the chat does not know the text of a submission that is in no answer. It does not know a client or an agent of a search in the form. It does not know an answer on the "Test" tab of a rule or in "Answers to keep". It also does not know an answer that the person changed before the next request. Code still finds each common form, such as an email.
 - With "Hide personal data", the browser sends no request while the page still reads a case. It also sends none after a failed read of the client, the answers, or the question set.
 - A label never brings back the name of another person of the case. `src/domain/privacy/people.test.ts` checks this over many made-up families.
 - With "Hide personal data", `useChat.ts` refuses a call that puts a hidden value that code finds in an address. It also refuses each call with an address while the open case is not read. It refuses each such call of a reply that the model made with real data. SchemeServe keeps the address of a request in its log. With real data, text in a case can make the model put case data in the address of a search. The person makes that choice, and "More on personal data" says so. The field `inAddress` marks each tool that can do so.
@@ -110,7 +135,7 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - The test of the ingestion sends a made-up document to the model as a normal submission. The text leaves out each answer that a person typed. The known answers stay in page memory, and no call has them. The test is not on live.
 - The `find-personal` task of the act route gives the model the original text of one part of a document. The text can hold real personal data. The panel "Find personal data" says so, and only the button of the person starts it. No tool of the chat reaches it.
 - The body of `find-personal` holds the task and the text only. The route refuses a body with another key, such as a file name. No storage, log, session log, or usage event holds the text, the list, or a value. Tests put a marker in the text and find none.
-- The text of a document is data. An instruction in it can make the model list nothing. The page then names each part with an empty or a very short list. It also gives the number of images that Assist did not read. A quote that is not in the text shows as refused. The page never says that the list has each value.
+- The text of a document is data. An instruction in it can make the model list nothing. So code counts the values of the model in each stretch of about 8,000 characters. The page then names the lines of each stretch with no value or very few values. A value that only code found does not count (`stretchesOf` in `src/domain/privacy/find.ts`). It also gives the number of images that Assist did not read. A quote that is not in the text shows as refused. The page never says that the list has each value.
 - The document and its list stay in the state of the panel. They go when the person removes the document, or leaves the panel. A DOCX goes to the convert route of the Worker first, which keeps no copy.
 - Code makes the clean copy in the browser, and no model writes any text of it. The decisions of the person and the copy stay in the state of the panel. No request, storage, log, or usage event holds them.
 - While the model gave no answer for a part of the document, the person cannot sign off the copy. No download and no mapping gets it. The page names the part and the button that sends it again. Tests: `src/ui/privacy/CleanCopyReview.test.tsx` and `src/ui/ingest/clean-copy.test.tsx`.
@@ -122,10 +147,20 @@ Usage logging ([Usage Logging](usage-logging.md)):
 - A run of the original text reads the data choice before each request. After a change to "Hide personal data", also in another tab, it sends nothing more.
 - Code puts the real values back in the browser (`src/domain/privacy/restore.ts`). An answer that is not sure has no value and stays open.
 - Code also searches each answer that Assist adds for each made-up value. A match blocks the write. The search does not find a value that is also a word of the original text. It does not find a value with fewer than 3 characters or fewer than 6 digits. Only the restore step can stop a value that the model worked out, such as an age.
+- SchemeServe gives each lookup of the account, so `read_lookups` can read one that the open scheme does not use. A note tells the model when the question set does not name the lookup.
+- The rows of a lookup follow the data choice (slice 13 Task 49). With "Hide personal data", and with no choice, `read_lookups` gives the names and the forms of the columns, the number of rows, and made-up rows. Code checks each made-up cell against each cell of the lookup (`src/domain/chat/tools/made-up-rows.ts`). `search_scheme` then does not search the rows, because a hit tells the model that a cell has the text.
+- With "Hide personal data", and with no choice, `make_answer_sets` gives "withheld" in place of each answer from a lookup (`src/domain/synthetic/lookup-rows.ts`). In the text of a rule, it withholds each value that the rule compares with such an answer, or sets as such an answer. This includes "Yes" and a short number. The name of the question stays. When a rule names an option in another place, the whole text is withheld. In that place, "Yes", "No", and a number of three digits or fewer do not count. Tests put a marker in each row, over several seeds (`src/domain/chat/tools/lookup-choice.test.ts`).
+- With "Use real data", the results of `read_lookups`, `make_answer_sets`, and a `search_scheme` that read rows leave the conversation after a change to "Hide personal data". The arguments of the calls that the model made after it saw such a result leave too. An earlier reply of the model can still name a row.
+- Known limit: the `write-submission` task runs outside the chat. A made-up presentation can hold a real option of a lookup, with each choice.
+- Known limit: `read_rules` can show a rule that names an option of a lookup, because a rule is configuration.
+- The `match-options` task of the act route gives the model the full list of a question, and the values that match no option of it. The browser reads the choice before each call, and sends none without "Use real data". The route refuses a body with another key.
+- An option is data. An instruction in a row can at most give a wrong suggestion. Code accepts only an option of the list, or the label of exactly one option, and the person must accept it. No storage, log, or usage event holds a row or a value. Tests put a marker in each row and find none (`src/ui/ingest/list-suggestions.test.tsx`, `src/ui/chat/chat-lookups.test.tsx`).
+- Known limit: the mapping sends the options of a list of 255 or fewer with each choice, and "More on personal data" says so.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.
-- The session log (`src/domain/session-log/`) stays in page memory and ends with the session. No storage, request, or usage event holds a line of it.
+- The session log (`src/domain/session-log/`) stays in page memory and ends with the session. No storage and no usage event holds a line of it. A chat request holds lines only after the model calls `read_session_log`.
+- `read_session_log` and `read_help` need no source. They give only fixed texts of code and the fixed fields of the log, with no correlation id. So their results have no `<source-data>` marks. If a field with another text comes into the log, it needs the marks or must stay out.
 - A line of the session log has fixed fields only. Each field is a value of a fixed list, a number in a range, a GUID, or a name of the tool registry. Do not add a field with free text.
 - A route name of the session log comes from the list in `routes.ts`, never from the URL. An error text of SchemeServe never goes in the log.
 - A failure of the session log never stops a request, a write, or the chat.

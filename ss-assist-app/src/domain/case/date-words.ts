@@ -9,3 +9,10 @@ export const dateWords = (date: string): string => DATE.format(at(date));
 
 // With the day of the week, such as "Thursday 24 December 2026".
 export const dayAndDate = (date: string): string => `${DAY.format(at(date))} ${dateWords(date)}`;
+
+// The Monday on or before a date, as YYYY-MM-DD. A week starts on Monday.
+export function mondayOf(date: string): string {
+  const day = at(date);
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}

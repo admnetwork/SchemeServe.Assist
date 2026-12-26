@@ -125,19 +125,19 @@ const schemeReply: FetchHandler = (url) => {
 // The page gives the views, so a view tool sends nothing by itself.
 const views: ChatViews = {
   ...NO_VIEWS,
-  showRules: async () => ({ ok: true, data: { total: 0, read: 0, shown: 0, choices: { insurers: [], recordTypes: [], statuses: [] }, comparison: { title: "", notes: [], counts: "", rows: [] } } }),
+  showRules: async () => ({ ok: true, data: { total: 0, read: 0, shown: 0, choices: { insurers: [], recordTypes: [], statuses: [] }, comparison: { title: "", counts: { sides: [] }, notes: [], rows: [] } } }),
   testRules: async () => ({ ok: true, data: { caseId: 620001, status: null, insurer: null, coverage: "", refused: null, fired: [], notEvaluated: [], notApplied: [], questions: [], notRead: [] } }),
   compareVersions: async () => ({ ok: true, data: { changes: [], earlier: [] } }),
   listCases: async () => ({ ok: true, data: { shown: 0, total: 0, notReadable: 0 } }),
   searchClients: async () => ({ ok: true, data: { shown: 0, total: 0, notReadable: 0 } }),
   openCase: async () => ({ ok: true, data: { schemeId: 13 } }),
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
-  proposeScheme: async () => ({ ok: true, data: { proposal: 2, changes: [], blocked: false, canConfirm: true } }),
+  proposeScheme: async () => ({ ok: true, data: { proposal: 2, n: 1, changes: [], blocked: false, canConfirm: true } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
   openFeedback: async () => ({ ok: true, data: {} }),
   proposeStatus: async () => ({ ok: true, data: { proposal: 3, warnings: 0, blocked: false } }),
   mapSubmission: async () => ({ ok: true, data: {} }),
-  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", waits: false, confirmed: false } }),
+  proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
 };
 
 // One valid call of each tool. A new tool needs a line here.
@@ -175,9 +175,11 @@ const CALLS: Record<string, unknown> = {
   propose_status_change: { status: "Declined" },
   map_submission: {},
   propose_quote: {},
+  read_session_log: {},
+  read_help: {},
 };
-// The page has the open scheme and the submission in memory, so these tools read nothing.
-const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem"]);
+// The page has the open scheme, the submission, and the session log in memory, so these tools read nothing.
+const NO_READ: ReadonlySet<string> = new Set(["read_open_scheme", "read_submission", "read_submission_facts", "report_problem", "read_session_log", "read_help"]);
 const readsNothing = (name: string) => NO_READ.has(name) || (name !== "compare_schemes" && CHAT_TOOLS.some((tool) => tool.name === name && tool.class !== "read" && tool.class !== "generate"));
 // The case and the submission of the page (slice 13 Task 14).
 const RECORD = { caseRecordId: 790001, schemeId: 13, riskGroupIds: [], values: { CaseId: 620001 } };

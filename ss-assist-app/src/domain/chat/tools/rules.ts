@@ -1,9 +1,10 @@
+import { NO_RULE_CONTROL_SHORT } from "../../change/can-build";
 import { runRuleChecks, warningsOnRules, type RuleWarning } from "../../checks/rules/run-rule-checks";
 import { insurerLabel, scopeGroupText } from "../../rules/insurer-label";
 import { ALL_CONDITIONS, NO_DELETED_MARKER } from "../../rules/readings";
 import { isAnyInsurer, rulesInRunOrder } from "../../rules/run-order";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../../rules/types";
-import { actionWords, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
+import { actionWords, conditionSubject, conditionWords, ruleSummary, wordsText, type Words } from "../../rules/words";
 import { groupsOf, pageFrom, tally, WHOLE_LIST_CHARS } from "../index-text";
 import { sourceText } from "../source-text";
 import type { ChatTool, SchemeRules } from "../tool";
@@ -55,11 +56,12 @@ function onOff(group: readonly Rule[]) {
   return { rules: group.length, on, off: group.length - on };
 }
 
+export const actionTypesOf = ({ actions }: Rule): string[] => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))];
+
 // A rule counts one time for each type of action that it has.
 function byAction(group: readonly Rule[]) {
-  const typesOf = ({ actions }: Rule) => [...new Set(actions.map((item) => item.actionTypeName ?? `Type ${item.actionTypeId}`))];
-  const names = Object.keys(tally(group.flatMap(typesOf)));
-  return Object.fromEntries(names.map((name) => [name, onOff(group.filter((rule) => typesOf(rule).includes(name)))]));
+  const names = Object.keys(tally(group.flatMap(actionTypesOf)));
+  return Object.fromEntries(names.map((name) => [name, onOff(group.filter((rule) => actionTypesOf(rule).includes(name)))]));
 }
 
 // The different endorsements that the rules include, with the first and the last code in the order of the text. EndorsementValue splits on
@@ -71,13 +73,92 @@ function includedEndorsements(group: readonly Rule[]): { different: number; firs
   return codes.length === 0 ? undefined : { different: codes.length, first: codes[0]!, last: codes.at(-1)! };
 }
 
+function byRecordType(group: readonly Rule[]) {
+  const typeOf = ({ caseRecordType }: Rule) => caseRecordType ?? "no record type";
+  return Object.fromEntries(Object.keys(tally(group.map(typeOf))).map((type) => [type, onOff(group.filter((rule) => typeOf(rule) === type))]));
+}
+
 function countsOf(group: readonly Rule[]) {
   return {
     ...onOff(group),
     rulesWithAction: byAction(group),
     includedEndorsements: includedEndorsements(group),
+    recordType: byRecordType(group),
     status: tally(group.map(({ caseRecordStatus }) => caseRecordStatus ?? "no status")),
   };
+}
+
+// The most questions of an insurer, values of a question, and characters of a value in tests. chars is for the tests of all insurers: each later
+// model call of the conversation sends the result again.
+const TESTS_MOST = { questions: 8, values: 8, value: 40, chars: 20_000 } as const;
+
+// The condition types that compare the answer to a question that they name. Other types name a question too, but compare a count of rows, a
+// number of years, or a column that has only an index.
+const COMPARES_ANSWER: ReadonlySet<string | null> = new Set(["Get Answer", "Get Multipage Child (by name)", "Get Table Column (by name)"]);
+
+// The question whose answer a condition compares, or undefined. A column has the name of its table before it.
+function questionOf(condition: RuleCondition): string | undefined {
+  // No subject: a name is missing, or the condition has a parameter that Assist cannot read.
+  if (!COMPARES_ANSWER.has(condition.conditionTypeName) || conditionSubject(condition, new Map()) === null) return undefined;
+  const valuesOf = (wanted: string) => condition.parameters.flatMap(({ name, value }) => (name === wanted && value !== null && value.trim() !== "" ? [value] : [])).slice(0, 1);
+  return [...valuesOf("QuestionName"), ...valuesOf("ColumnName")].join("_");
+}
+
+const HELD_BACK = Symbol("held back");
+
+const mostFirst = <Item extends { ids: ReadonlySet<number> }>(items: Iterable<Item>): Item[] => [...items].sort((a, b) => b.ids.size - a.ids.size);
+
+// The questions and the values that the rules of a group test, for the rules that are on. ids has the rules, so a rule counts one time.
+function testsOf(group: readonly Rule[], choices: SchemeRules["choiceQuestions"]) {
+  type Value = { text: string; isShown: boolean; ids: Set<number> };
+  const questions = new Map<string, { question: string; ids: Set<number>; values: Map<string | symbol, Value> }>();
+  const others = new Set<number>();
+  for (const { rule, withheld } of group.filter(({ enabled }) => enabled).map((item) => safeRule(item, choices))) {
+    for (const condition of rule.conditions) {
+      const question = questionOf(condition);
+      if (question === undefined) {
+        others.add(rule.ruleId);
+        continue;
+      }
+      const { operator, testValue } = condition;
+      const name = operator.known ? operator.name : operator.text;
+      const value = testValue === null || testValue.trim() === "" ? "(empty)" : testValue;
+      const text = name === "Equal_To" ? value : `${name} ${value}`;
+      const entry = questions.get(question) ?? { question, ids: new Set(), values: new Map<string | symbol, Value>() };
+      // A value that code held back is empty here. So it has its own key, which no text of a record can have.
+      const isHeld = withheld.has(condition);
+      const key = isHeld ? HELD_BACK : text;
+      const found = entry.values.get(key) ?? { text, isShown: value.length <= TESTS_MOST.value && !isHeld, ids: new Set() };
+      questions.set(question, entry);
+      entry.values.set(key, found);
+      entry.ids.add(rule.ruleId);
+      found.ids.add(rule.ruleId);
+    }
+  }
+  const tests = mostFirst(questions.values()).slice(0, TESTS_MOST.questions).map(({ question, values }) => {
+    const shown = mostFirst(values.values()).filter(({ isShown }) => isShown).slice(0, TESTS_MOST.values);
+    return { question, values: Object.fromEntries(shown.map(({ text, ids }) => [text, ids.size])), ...(values.size > shown.length ? { valuesNotShown: values.size - shown.length } : {}) };
+  });
+  return {
+    tests,
+    ...(questions.size > tests.length ? { questionsNotShown: questions.size - tests.length } : {}),
+    ...(others.size > 0 ? { otherConditions: others.size } : {}),
+  };
+}
+
+// The counts of read_rules: those of ruleCounts, and what the rules of each insurer test.
+function indexCounts(data: SchemeRules) {
+  const counts = ruleCounts(data);
+  let size = 0;
+  const insurers = counts.insurers.map((item) => {
+    if (item.rules === 0) return item;
+    const found = testsOf(data.rules.filter(({ insurerId }) => insurerId === (item.id ?? 0)), data.choiceQuestions);
+    const length = JSON.stringify(found).length;
+    if (size + length > TESTS_MOST.chars) return { ...item, testsNotShown: true };
+    size += length;
+    return { ...item, ...found };
+  });
+  return { ...counts, insurers };
 }
 
 // The counts of the whole list, and of each insurer. A model that counts a long list makes errors, so code counts. An
@@ -155,25 +236,33 @@ const NO_WORDS = "noWords is true where code has no words for the rule or the pa
 
 // The rules engine is not in Core, so this is the reading of Assist (RULES_THAT_APPLY and ANY_INSURER in rules/readings.ts).
 export const ANY_INSURER_NOTE = 'A rule for "Any insurer" also runs for each named insurer. So an insurer with 0 rules of its own can still get these rules.';
+// The reading RULES_THAT_APPLY in rules/readings.ts.
+const RECORD_TYPE_NOTE = "A rule with the record type All runs for each record type, also for a renewal and an adjustment. The status Quotation is a stage of a case of each record type, and does not mean new business only.";
 // How to read the counts of the rules.
-export const COUNTS_NOTE = "rulesWithAction has the rules with each action. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.";
+export const COUNTS_NOTE = `${RECORD_TYPE_NOTE} rulesWithAction has the rules with each action, and recordType those of each record type. status also counts the rules that are off. A rule that is off does not run, so use on for what happens to a case. includedEndorsements has the different endorsements that these rules include, on or off, with the first and the last code.`;
+
+const TESTS_NOTE = "tests has the questions in the conditions of the own rules of the insurer that are on. values has each tested value with the count of these rules, and an operator only when it is not Equal_To. questionsNotShown and valuesNotShown count what is left out, and testsNotShown is true for an insurer with no list. The held-back values of a question count as one in valuesNotShown. otherConditions counts the rules with a condition that compares no answer by its name, such as a formula or a count of rows. Make no other count from these. Say that two insurers have the same rules only after compare_insurers.";
 
 const INDEX_NOTE = [
   "counts is about each rule of the scheme, also the rules that are not on this page. Code counted them. Give a number or a range only from counts, and do not count the list yourself. For the number of rules with a condition, call search_scheme with the text of the condition: code counts them. counts.insurers also has each insurer of the scheme with no rule of its own. Name such an insurer when you describe the insurers.",
   COUNTS_NOTE,
+  TESTS_NOTE,
   "withheld is true for a rule with a part that code held back. The part can hold a password or a key, or Assist does not know its type. The list has no words for the rule. Read the rule by its id for its other parts.",
   "The order is not the run order.",
   "The words leave out the reason of a Refer or a Decline. The list also leaves out the parameters, the place in the run order, and the warnings. Read one rule by its id for them.",
   NO_WORDS,
+  NO_RULE_CONTROL_SHORT,
 ].join(" ");
 
 const RULE_NOTE = [
   `Assumption of Assist: ${ALL_CONDITIONS.reading}`,
   NO_DELETED_MARKER.reading,
+  RECORD_TYPE_NOTE,
   "run is the place of the rule among the rules that are switched on at its status, as Assist reads the order. A rule that is switched off does not run.",
   "A parameter with no value is not in the list.",
   NO_WORDS,
   WITHHELD_NOTE,
+  NO_RULE_CONTROL_SHORT,
   `The result leaves out ${Object.values(RULE_LEFT_OUT).join("; ")}.`,
 ].join(" ");
 
@@ -235,7 +324,7 @@ export const readRules: ChatTool<{ ruleId?: number; from?: number }> = {
     if (!page) return pastEnd(data.rules.length);
     return {
       state: "done",
-      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}${data.rules.some(isAnyInsurer) ? ` ${ANY_INSURER_NOTE}` : ""}`, data: { counts: ruleCounts(data), rules: page.items } }),
+      text: sourceText({ source: SOURCE, environment, scheme, note: `${rulesNote(data)} ${page.note} ${RULES_VERSION} ${INDEX_NOTE}${data.rules.some(isAnyInsurer) ? ` ${ANY_INSURER_NOTE}` : ""}`, data: { counts: indexCounts(data), rules: page.items } }),
       line: `${readLine(page, "rule")}${parts(data)}`,
     };
   }),

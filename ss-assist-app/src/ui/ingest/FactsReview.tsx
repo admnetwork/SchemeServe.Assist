@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, t
 import type { DecisionKind } from "../../domain/ingest/resolve";
 import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
+import { WorkingLine } from "../parts/WorkingLine";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
@@ -19,6 +20,7 @@ export const REVIEW_TEXT = {
   decisions: "Decisions",
   keyboard: "Keyboard: Up and Down move between decisions. Enter accepts the selected option.",
   noneOpen: "None open.",
+  readingList: (count: number) => `The model reads the full list for ${plural(count, "value", "values")}`,
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
   issueNote: "Resolve this fact before Confirm. Mark it as not needed, or comment to get a new mapping.",
@@ -208,7 +210,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`];
   });
   const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
-  const derivedChoices = open.filter((item) => item.decision.derived !== null && item.decision.derived.by !== "model").length;
+  const derivedChoices = open.filter((item) => item.decision.derived !== null && item.decision.derived.by === undefined).length;
   const conventionChoices = open.filter((item) => item.decision.convention !== null).length;
   const pageCount = review.pages.length;
   // The facts of the group that no question takes and that the person did not mark (Task 9n).
@@ -293,6 +295,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       </h3>
       <div className="review-decisions__bar">
         <span className="review-decisions__open">{open.length === 0 ? REVIEW_TEXT.noneOpen : `${open.length} open: ${byKind.join(", ")}`}</span>
+        {ingest.listsAsked > 0 && <WorkingLine text={(atWork) => `${REVIEW_TEXT.readingList(ingest.listsAsked)}${atWork}.`} progress={ingest.jobs.progress} size="small" />}
         {clefChoices > 0 && (
           <button type="button" className="small-button" onClick={ingest.acceptAllClef}>
             {`Accept the ${clefChoices} ${clefChoices === 1 ? "choice" : "choices"} Clef made`}

@@ -43,9 +43,11 @@ export type SubmissionPlan = {
   withheld: string[];
 };
 
-// The most answers of one section. It is a first value, to keep one call of the model below the time limit of the platform.
-// The rows of one table stay together, so a long table gives a larger section.
-export const MAX_SECTION_ITEMS = 20;
+// The most answers of one section. No number is set. Measured on 2026-12-25 (docs/model-results.md, pnpm eval:submission
+// --section-items): one section for each page costs about half as much as sections of 20, and it leaves out no answer. A
+// section for each page has a reason of its own: the sections run at the same time, and code proves each
+// section alone. The rows of one table stay together, so a long table gives a larger section than the number.
+export const MAX_SECTION_ITEMS = Number.POSITIVE_INFINITY;
 
 const words = (name: string) => name.replace(/_/g, " ").replace(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2").trim();
 const plain = (text: string | null | undefined) => plainText(text ?? "").replace(/\s+/gu, " ").trim();
@@ -62,7 +64,7 @@ function kindOf(type: string | null, value: string): Pick<SubmissionItem, "kind"
 
 type Draft = Omit<SubmissionItem, "id"> & { page: string; name: string; typed: boolean };
 
-export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "lookups">, made: Pick<MadeSet, "answers">, request: { quoteType: QuoteType; fixed?: Record<string, string> }): SubmissionPlan {
+export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "lookups">, made: Pick<MadeSet, "answers">, request: { quoteType: QuoteType; fixed?: Record<string, string> }, maxItems = MAX_SECTION_ITEMS): SubmissionPlan {
   const scope = quoteScope(data.set, request.quoteType);
   const { shown, isHeldText } = answerGuard(data);
   // The words of a question set go to the model too. A text that has a held value of the scheme gives its system id only.
@@ -148,7 +150,7 @@ export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "look
     const parts: SubmissionItem[][] = [];
     for (const group of groups) {
       const last = parts.at(-1);
-      if (last !== undefined && last.length + group.length <= MAX_SECTION_ITEMS) last.push(...group);
+      if (last !== undefined && last.length + group.length <= maxItems) last.push(...group);
       else parts.push([...group]);
     }
     parts.forEach((part, index) => sections.push({ title: parts.length > 1 ? `${title}, part ${index + 1}` : title, items: part }));

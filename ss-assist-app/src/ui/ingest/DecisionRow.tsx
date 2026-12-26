@@ -178,8 +178,21 @@ export const DECISION_TEXT = {
   clefHad: (option: string) => `Clef had chosen ${option}.`,
   accept: "Accept",
   acceptClef: (option: string) => `Accept Clef's choice ${option}`,
-  // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
+  // A long list gets no Clef call (Nic, 2026-11-27). The row says this when no call with the full list goes out. MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
+  // Slice 13 Task 49: with "Use real data", the model gets the full list and the value.
+  listMark: "Model",
+  listChose: "The model suggests this option of the list. Not accepted yet.",
+  acceptList: (value: string) => `Accept the suggestion of the model, ${value}`,
+  listReason: (reason: string) => (reason === "" ? "The model gave no reason." : `Reason of the model: ${reason}`),
+  listHad: (value: string) => `The model had suggested ${value}.`,
+  listAsking: "The model reads the full list for an option that fits. You can choose the option now.",
+  listNone: (reason: string) => `The model found no option in the list that fits.${reason === "" ? "" : ` Reason of the model: ${reason}`} Choose the option.`,
+  listRefused: "The model gave a text that is not an option of the list, so Assist shows no suggestion. Choose the option.",
+  listFailed: "The model call for the list failed, so this decision has no suggestion. Choose the option.",
+  listTooLarge: "One option of the list, or the value, is too large for a model call, so this decision has no suggestion. Choose the option.",
+  listParts: (parts: number) => `The list does not fit in one model call, so it went in ${parts} parts.`,
+  listMissed: (missed: number) => `The model gave no answer for ${missed} of the parts, so the list can have a better option.`,
   // Task 9t: a value of tick marks only gets no Clef call.
   tickMarks: "The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.",
   // Task 9s: the line that says which answers put the question in play.
@@ -340,6 +353,7 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
 
 // The status text of a row. The model's value that code cannot prove has its own text (Task 9v, Task 9l).
 export function statusText(row: Pick<DecisionView, "status" | "kind" | "derived">): string {
+  if (row.status === "derived-chose" && row.derived?.by === "list") return DECISION_TEXT.listChose;
   if (row.status !== "derived-chose" || row.derived?.by !== "model") return STATUS_TEXT[row.status];
   return row.kind === "conversion" ? DECISION_TEXT.unprovenChose : DECISION_TEXT.modelChose;
 }
@@ -379,6 +393,7 @@ type Proposal = { option: string; preselected: boolean; mark: string; accept: (s
 function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
   if (row.derived?.by === "model" && row.kind === "conversion") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
   if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
+  if (row.derived?.by === "list") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.listMark, accept: DECISION_TEXT.acceptList };
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
   if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
   // A convention shows like a preselected Clef option (Task 9u). It is not an answer until the person accepts it.
@@ -790,7 +805,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </div>
       )}
       {row.status === "changed" && row.derived && row.derived.value !== chosen && (
-        <p className="decision-row__note">{DECISION_TEXT.derivedHad(row.labels?.get(row.derived.value) ?? tickText(row.derived.value))}</p>
+        <p className="decision-row__note">{(row.derived.by === "list" ? DECISION_TEXT.listHad : DECISION_TEXT.derivedHad)(row.labels?.get(row.derived.value) ?? tickText(row.derived.value))}</p>
       )}
       {row.status === "changed" && !row.derived && row.clef !== null && row.clef.option !== chosen && (
         <p className="decision-row__note">

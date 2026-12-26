@@ -1,4 +1,4 @@
-import { ACT_ACCEPT, wholeActReply } from "../../src/domain/act-stream";
+import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
 import { generateAnswers } from "../../src/domain/synthetic/answers";
 import { documentDocx, documentFileName, documentMarkdown, isWhole, type Presentation } from "../../src/domain/synthetic/document";
@@ -9,6 +9,7 @@ import type { QuestionSet } from "../../src/domain/question-set/types";
 import { writePresentation } from "../../src/ui/synthetic/presentation-run";
 import { col, page, propertyOwnersSet, q, setOf, yesNo } from "../../test/property-owners-set";
 import { makeScenario } from "../../test/synthetic";
+import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
 
 // The runner of the presentation evaluation (slice 13 Task 38). It uses the plan, the calls, the proof, and the files of the
 // product. The question sets and the answers are made up.
@@ -79,30 +80,55 @@ function shopSet(): QuestionSet {
   ]);
 }
 
-const SETS: Readonly<Record<string, () => QuestionSet>> = { shop: shopSet, property: propertyOwnersSet };
+// One page of 48 questions, so that a run can compare the sizes of a section.
+function longSet(): QuestionSet {
+  const things = ["forklift", "boiler", "oven", "kiln", "crane", "generator", "compressor", "lathe", "printer", "freezer", "mixer", "conveyor", "chiller", "saw", "press", "pump"];
+  return setOf([
+    page(
+      "Plant",
+      things.flatMap((thing, index) => [
+        q(`Value${index + 1}`, "Money", { required: true, text: `Value of the ${thing}` }),
+        q(`Age${index + 1}`, "Number", { required: true, text: `Age of the ${thing} in years` }),
+        q(`Hired${index + 1}`, "Radio", { required: true, text: `Is the ${thing} on hire?`, options: yesNo() }),
+      ]),
+      [],
+      { pageTitle: "Plant and machinery" },
+    ),
+  ]);
+}
+
+const SETS: Readonly<Record<string, () => QuestionSet>> = { shop: shopSet, property: propertyOwnersSet, long: longSet };
+export { costText } from "../measures";
 export const SET_NAMES = Object.keys(SETS);
 
 const dataOf = (set: QuestionSet): GeneratorData => ({ set, lookups: new Map(), notRead: [], rules: { rules: [], problems: [], insurerNames: new Map(), questionTexts: new Map(), choiceQuestions: new Set(), checkSources: {} } }) as unknown as GeneratorData;
 
-export function planOf(name: string, seed: string): SubmissionPlan {
-  const set = SETS[name]!();
-  const answers = generateAnswers(set, makeScenario({ seed }));
-  return submissionPlan(dataOf(set), { answers }, { quoteType: "FirstPremium" });
+// The size of --section-items: a number, or none for each answer of the page in one section.
+export function readSectionItems(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (value !== "none" && !/^[1-9]\d*$/.test(value)) throw new Error("--section-items takes a whole number of 1 or more, or none.");
+  return value === "none" ? Number.POSITIVE_INFINITY : Number(value);
 }
 
-type Call = { section: string; second: boolean; status: number; seconds: number };
+// maxItems is the size of the product when it is absent.
+export function planOf(name: string, seed: string, maxItems?: number): SubmissionPlan {
+  const set = SETS[name]!();
+  const answers = generateAnswers(set, makeScenario({ seed }));
+  return submissionPlan(dataOf(set), { answers }, { quoteType: "FirstPremium" }, maxItems);
+}
 
-export async function runDocument(name: string, style: WritingStyle, run: number, send: FetchLike) {
-  const plan = planOf(name, `eval-${run}`);
+type Call = { section: string; second: boolean } & MeasuredCall;
+
+export async function runDocument(name: string, style: WritingStyle, run: number, send: FetchLike, maxItems?: number) {
+  const plan = planOf(name, `eval-${run}`, maxItems);
   const calls: Call[] = [];
-  const timed: FetchLike = async (url, init) => {
-    const started = Date.now();
-    const response = await send(url, init);
+  const timed: FetchLike = (url, init) => {
     const { section, again } = JSON.parse(String(init.body)) as { section: string; again: unknown };
-    calls.push({ section, second: again !== null, status: response.status, seconds: Math.round((Date.now() - started) / 100) / 10 });
-    return response;
+    return measuredCall(send, url, init, (call) => calls.push({ section, second: again !== null, ...call }));
   };
+  const started = Date.now();
   const sections = await writePresentation({ send: timed, signal: new AbortController().signal, current: () => true, plan, style, onProgress: () => undefined });
+  const waitSeconds = seconds(Date.now() - started);
   const document: Presentation = { schemeId: 40001, setNumber: run, style, created: new Date(), sections, typed: plan.typed, withheld: plan.withheld.length };
   const labels = new Map(plan.sections.flatMap(({ items }) => items.map(({ id, label, values }) => [id, { label, values }] as const)));
   return {
@@ -113,6 +139,7 @@ export async function runDocument(name: string, style: WritingStyle, run: number
       passed: isWhole(document),
       answers: labels.size,
       calls,
+      measures: { ...costsOf(calls.map(({ usage }) => usage)), waitSeconds },
       sections: sections.map(({ title, items, state, failure, failed, extras }) => ({
         title,
         answers: items.length,
@@ -129,4 +156,4 @@ export async function runDocument(name: string, style: WritingStyle, run: number
   };
 }
 
-export const sendTo = (base: string): FetchLike => async (_url, init) => wholeActReply(await fetch(`${base}/submission`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } }));
+export const sendTo = (base: string): FetchLike => (_url, init) => fetch(`${base}/submission`, { ...init, headers: { "content-type": "application/json", accept: ACT_ACCEPT, origin: base } });

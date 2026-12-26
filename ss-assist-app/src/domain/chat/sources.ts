@@ -57,15 +57,16 @@ export function forSubjects(state: SourceState, subjects: Subjects, byTool = fal
 // hide all of its personal data.
 export type Stamp = Readonly<{ shares: Readonly<Partial<Record<SourceName, number>>>; canHide: boolean }>;
 
-// Each source that a tool needs. Its first source comes first.
-export const sourcesOf = ({ source, alsoNeeds = [] }: Readonly<{ source: SourceName; alsoNeeds?: readonly SourceName[] }>): readonly SourceName[] => [source, ...alsoNeeds];
+// Each source that a tool needs. Its first source comes first. A tool about Assist itself has none.
+export const sourcesOf = ({ source, alsoNeeds = [] }: Readonly<{ source?: SourceName; alsoNeeds?: readonly SourceName[] }>): readonly SourceName[] => (source === undefined ? alsoNeeds : [source, ...alsoNeeds]);
 
 // True when the person still shares each source of a result, with no change since the tool ran.
 const stillShared = ({ shares }: Stamp, now: Shares): boolean => SOURCE_NAMES.every((name) => shares[name] === undefined || shares[name] === now[name]);
 
 // What the model could see when it made the calls of a reply: the shares of the request, and if the request had labels. The
 // arguments of a call can hold a value of each source of that time, whatever its tool is and whatever its result is.
-export type CallStamp = Readonly<{ shares: Shares; hidden: boolean }>;
+// sawRows is true when a request of the conversation had a result that must go with "Hide personal data", such as the rows of a lookup.
+export type CallStamp = Readonly<{ shares: Shares; hidden: boolean; sawRows?: boolean }>;
 
 type Of<Value> = Readonly<Pick<WeakMap<ChatTurnMessage, Value>, "get">>;
 export type Stamps = Readonly<{ results: Of<Stamp>; calls: Of<CallStamp> }>;
@@ -75,9 +76,9 @@ const REMOVED = {
   hide: "Assist removed this result, because it cannot hide all the personal data in it. Do not use an earlier text about it as a fact.",
 } as const;
 
-// True when the model made the calls with the real data of a case or a submission. Code finds a personal value of a case by
+// True when the model made the calls with the real data of a case or a submission, or after it saw the rows of a lookup. Code finds a personal value of a case by
 // the parts of the case that it knows, so it cannot check the arguments of these calls.
-const sawRealData = ({ shares, hidden }: CallStamp): boolean => !hidden && (shares.case !== 0 || shares.submission !== 0);
+const sawRealData = ({ shares, hidden, sawRows }: CallStamp): boolean => !hidden && (sawRows === true || shares.case !== 0 || shares.submission !== 0);
 
 // True when the arguments can hold a value that must not go out now.
 function mustGo(stamp: CallStamp, now: Shares, hide: boolean): boolean {

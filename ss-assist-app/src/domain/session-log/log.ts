@@ -11,7 +11,7 @@ export const MAX_LINES = 500;
 // The longest time of a line: one day. A larger number is not a time of a request.
 const MAX_MS = 86_400_000;
 
-const ERROR_CODES = [
+export const ERROR_CODES = [
   // The failures of the SchemeServe client (ApiFailureKind in src/client/api.ts).
   "signed-out", "unknown-base", "bad-path", "auth-route", "read-only", "no-token", "network", "unauthorized", "unauthorized-after-send",
   "timeout", "session-ended", "http", "bad-json", "bad-request",

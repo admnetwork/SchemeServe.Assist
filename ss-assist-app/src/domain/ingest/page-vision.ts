@@ -33,10 +33,6 @@ import { unreadBlock, type PdfPageText, type PdfTextItem, type UnreadPage, type 
 // refuses a larger image. The browser renders a page at 1600 pixels on its long side as a JPEG, far under it.
 export const PAGE_IMAGE_MAX_CHARS = 6 * 1024 * 1024;
 
-// The time limit of one page call: 240 s, just above the limit of about 235 s of a Workers AI call
-// (docs/model-results.md). The browser and the vision runner of eval/ stop a call past it (reviews O3 and O-c).
-export const VISION_CALL_LIMIT_MS = 240_000;
-
 // A box and a text item are on one row when their centres are within this many text heights. It is wider than the
 // band of the layout (0.5), so that a box on a line of its own still finds its option.
 const ROW_BAND = 1;

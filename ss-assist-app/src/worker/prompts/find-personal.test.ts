@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PART_LIMIT_CHARS } from "../../domain/privacy/find";
+import { SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { findPersonalFixedPart, findPersonalRequest, readFindPersonalInput } from "./find-personal";
 
 // The prompt that lists the personal data of one part of a document (slice 13 Task 42). Each value is made up.
@@ -32,7 +32,9 @@ describe("the find-personal prompt", () => {
 
   it("reads a body with the text only", () => {
     expect(readFindPersonalInput({ task: "find-personal", text: "Jane" }, ["task"])).toEqual({ text: "Jane" });
-    for (const body of [{ task: "find-personal" }, { task: "find-personal", text: " " }, { task: "find-personal", text: 3 }, { task: "find-personal", text: "Jane", name: "file.pdf" }, { task: "find-personal", text: "x".repeat(PART_LIMIT_CHARS + 1) }]) {
+    // A part can be the longest document that the page takes. An emoji counts as one character, as on the page.
+    for (const text of ["x".repeat(SUBMISSION_MAX_CHARACTERS), "😀".repeat(SUBMISSION_MAX_CHARACTERS)]) expect(readFindPersonalInput({ task: "find-personal", text }, ["task"])).toEqual({ text });
+    for (const body of [{ task: "find-personal" }, { task: "find-personal", text: " " }, { task: "find-personal", text: 3 }, { task: "find-personal", text: "Jane", name: "file.pdf" }, { task: "find-personal", text: "x".repeat(SUBMISSION_MAX_CHARACTERS + 1) }]) {
       const read = readFindPersonalInput(body, ["task"]);
       expect(typeof read).toBe("string");
       expect(read).not.toContain("Jane");

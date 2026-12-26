@@ -835,7 +835,7 @@ describe("workersAiModel chat", () => {
 
   it("gives one call", async () => {
     const { reply } = start(fakeStream([sse(firstPart()), sse(FIND), SSE_DONE]));
-    expect(await reply).toMatchObject({ end: "complete", text: "", calls: [{ id: "call-a", name: "find_scheme", arguments: '{"text": "Shops"}' }] });
+    expect(await reply).toMatchObject({ end: "complete", text: "", calls: [{ id: expect.any(String), name: "find_scheme", arguments: '{"text": "Shops"}' }] });
   });
 
   it("gives several calls with text", async () => {
@@ -845,8 +845,8 @@ describe("workersAiModel chat", () => {
       end: "complete",
       text: "I will look.",
       calls: [
-        { id: "call-a", name: "find_scheme", arguments: "{}" },
-        { id: "call-b", name: "find_scheme", arguments: "{}" },
+        { id: expect.any(String), name: "find_scheme", arguments: "{}" },
+        { id: expect.any(String), name: "find_scheme", arguments: "{}" },
       ],
     });
   });

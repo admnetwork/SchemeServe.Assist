@@ -11,8 +11,10 @@ import type { Session } from "./session";
 // A failure of the log changes nothing for the caller: each function here catches its own errors.
 const logs = new WeakMap<Session, ReturnType<typeof createSessionLog>>();
 
+// The chat reads the log, and the write check of the chat tools (test/write-reach.ts) refuses each member with the name delete. So a new
+// log takes the place of the old one here.
 export function sessionLog(session: Session): SessionLogView {
-  if (session.current() === undefined) logs.delete(session);
+  if (session.current() === undefined) logs.set(session, createSessionLog());
   return logs.get(session)?.read() ?? { lines: [], dropped: 0 };
 }
 

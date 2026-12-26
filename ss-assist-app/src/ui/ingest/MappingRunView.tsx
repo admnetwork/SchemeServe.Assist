@@ -184,6 +184,14 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
       </li>
     );
   }
+  if (call.kind === "list") {
+    return (
+      <li className="mapping-run__call">
+        <span className="mapping-run__label">{`List of ${plural(call.options, "option", "options")}: ${plural(call.values, "value", "values")}`}</span>
+        <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} />
+      </li>
+    );
+  }
   return (
     <li className="mapping-run__call">
       <span className="mapping-run__label">{`Clef: ${call.name}`}</span>
@@ -251,7 +259,7 @@ export function MappingRunDetails({ run, onRetry, retrying, progress }: { run: M
           <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
             {run.calls.map((call) => (
               <CallItem
-                key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"}
+                key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : call.kind === "list" ? `list-${call.number}` : "extract"}
                 call={call}
                 titles={run.titles}
                 onRetry={run.units === undefined ? undefined : onRetry}

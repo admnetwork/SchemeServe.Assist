@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, PART_LIMIT_CHARS, type ModelItem } from "./find";
+import { documentParts, findPersonal, imageCount, isListWhole, isShortList, OVERLAP_CHARS, parsePersonalItems, PART_CHARS, partsCover, lineRanges, STRETCH_CHARS, stretchesOf, type ModelItem } from "./find";
 
 // The personal data of a document (slice 13 Task 42). Each value is made up.
 
 const values = (text: string, items: ModelItem[] = []) => findPersonal(text, items).values.map(({ kind, by, places }) => [kind, by, ...places.map(({ start, end }) => text.slice(start, end))]);
 
 describe("documentParts", () => {
+  const SIZE = 8000;
   const texts: [string, string][] = [
     ["a short text", "Jane Testley"],
     ["paragraphs", "A line of the proposal.\nAnother line.\n\n".repeat(1200)],
@@ -16,20 +17,20 @@ describe("documentParts", () => {
   ];
 
   it.each(texts)("covers each character, with an overlap: %s", (_name, text) => {
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     expect(partsCover(parts, text)).toBe(true);
     expect(parts.map(({ number }) => number)).toEqual(parts.map((_, index) => index + 1));
     for (const [index, part] of parts.entries()) {
-      expect(part.end - part.start).toBeLessThanOrEqual(PART_LIMIT_CHARS);
+      expect(part.end - part.start).toBeLessThanOrEqual(SIZE);
       expect(text.slice(part.start, part.end)).not.toMatch(/\p{Surrogate}/u);
       if (index > 0) expect(parts[index - 1]!.end - part.start).toBeGreaterThanOrEqual(OVERLAP_CHARS);
     }
-    if (text.length > PART_LIMIT_CHARS) expect(parts.length).toBeGreaterThan(1);
+    if (text.length > SIZE) expect(parts.length).toBeGreaterThan(1);
   });
 
   it("holds each value of up to the overlap whole in one part, also at an edge", () => {
     const text = "Some words of the text.\n".repeat(1500);
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     for (let start = 0; start + OVERLAP_CHARS <= text.length; start += 7) expect(parts.some((part) => part.start <= start && part.end >= start + OVERLAP_CHARS)).toBe(true);
   });
 
@@ -39,15 +40,18 @@ describe("documentParts", () => {
 
   it("sees a gap, a part that is not there, and an end that is too early", () => {
     const text = "Some words of the text.\n".repeat(1500);
-    const parts = documentParts(text);
+    const parts = documentParts(text, SIZE);
     expect(partsCover(parts.filter(({ number }) => number !== 2), text)).toBe(false);
     expect(partsCover(parts.slice(1), text)).toBe(false);
     expect(partsCover(parts.slice(0, -1), text)).toBe(false);
     expect(partsCover([], text)).toBe(false);
   });
 
-  it("keeps the part small enough for one call", () => {
-    expect(PART_CHARS).toBeLessThanOrEqual(PART_LIMIT_CHARS);
+  // Measured on 2026-12-25 (docs/model-results.md): the parts run at the same time, so a person waits half as long.
+  it("gives parts of at most 8,000 characters when no size is given, and one part for a short text", () => {
+    expect(PART_CHARS).toBe(8000);
+    for (const [, text] of texts) expect(documentParts(text)).toEqual(documentParts(text, 8000));
+    expect(documentParts("Jane Testley")).toHaveLength(1);
   });
 });
 
@@ -155,6 +159,73 @@ describe("isListWhole", () => {
 describe("imageCount", () => {
   it.each<[string, number]>([["![]()", 1], ["Text ![logo](a.png) and ![](data:image/png;base64,AAAA)", 2], ["<img src='a.png'>", 1], ["Wow! [a link](x)", 0], ["No image", 0]])("counts the image marks in %j", (text, count) => {
     expect(imageCount(text)).toBe(count);
+  });
+});
+
+describe("stretchesOf", () => {
+  const filler = "Made up words.\n";
+  const names = Array.from({ length: 8 }, (_, n) => `Jane Testley${String.fromCharCode(97 + n)}`);
+  const WHOLE = Number.POSITIVE_INFINITY;
+  // One part of about 30,000 characters. The model listed the names of the start only.
+  const text = `${names.join("\n")}\n${filler.repeat(1000)}Zed Quillby\n${filler.repeat(1000)}`;
+  const count = (items: ModelItem[]) => stretchesOf(text, documentParts(text, WHOLE), findPersonal(text, items).listed);
+
+  it("counts the values of the model in each stretch of a long part, so that a stretch with none shows", () => {
+    const stretches = count(names.map((quote) => ({ kind: "Person", quote })));
+    expect(stretches.length).toBeGreaterThan(3);
+    expect(stretches.map(({ listed }) => listed)).toEqual([8, ...stretches.slice(1).map(() => 0)]);
+    expect(stretches.filter(({ characters }) => characters > STRETCH_CHARS)).toEqual([]);
+    expect([stretches[0]!.fromLine, stretches.at(-1)!.toLine]).toEqual([1, 2009]);
+  });
+
+  it("counts a value that code found too when the model listed it, and never a value of code alone", () => {
+    const short = "Call 07700 900123 or write to a@example.test.";
+    const listed = (items: ModelItem[]) => stretchesOf(short, documentParts(short, WHOLE), findPersonal(short, items).listed)[0]!.listed;
+    expect(listed([])).toBe(0);
+    expect(listed([{ kind: "Other", quote: "07700 900123" }])).toBe(1);
+    expect(listed([{ kind: "Person", quote: "Nobody Here" }])).toBe(0);
+  });
+
+  it("joins a short last stretch to the one before it, and keeps a document that is short as a whole", () => {
+    const linesFor = (characters: number) => "Made up words.\n".repeat(Math.ceil(characters / 15));
+    const all = (doc: string) => stretchesOf(doc, documentParts(doc, WHOLE), []);
+    // About 300 new characters after the first stretch, and then about 2,000.
+    expect(all(linesFor(8300)).map(({ fromLine, toLine }) => [fromLine, toLine])).toEqual([[1, 554]]);
+    expect(all(linesFor(8300))[0]!.characters).toBe(linesFor(8300).length);
+    expect(all(linesFor(10_000))).toHaveLength(2);
+    expect(all("Jane Testley")).toEqual([{ fromLine: 1, toLine: 1, characters: 12, listed: 0 }]);
+    // A value in the joined end counts in the joined stretch.
+    const named = `${linesFor(8300)}Zed Quillby`;
+    expect(stretchesOf(named, documentParts(named, WHOLE), findPersonal(named, [{ kind: "Person", quote: "Zed Quillby" }]).listed).map(({ listed }) => listed)).toEqual([1]);
+  });
+
+  it("joins a short last part to the part before it, and never over a part with no answer", () => {
+    // About 8,140 characters: the second part has a few new lines only.
+    const doc = `${names.slice(0, 6).join("\n")}\n${filler.repeat(537)}`;
+    const parts = documentParts(doc);
+    expect(parts).toHaveLength(2);
+    const { listed } = findPersonal(doc, names.slice(0, 6).map((quote) => ({ kind: "Person", quote })));
+    expect(stretchesOf(doc, parts, listed)).toEqual([{ fromLine: 1, toLine: 543, characters: doc.length, listed: 6 }]);
+    expect(stretchesOf(doc, parts.slice(1), listed).map((one) => one.listed)).toEqual([0]);
+    const long = documentParts(text);
+    const open = stretchesOf(text, long.filter(({ number }) => number !== 2), []);
+    expect(open.map(({ fromLine }) => fromLine)).toEqual(long.filter(({ number }) => number !== 2).map(({ fromLine }) => fromLine));
+  });
+
+  it("starts again at each part, with the lines of the document", () => {
+    const parts = documentParts(text, 12_000);
+    const stretches = stretchesOf(text, parts, []);
+    expect(stretches.filter(({ fromLine }) => parts.some((part) => part.fromLine === fromLine)).length).toBeGreaterThanOrEqual(parts.length);
+    expect(stretches.at(-1)!.toLine).toBe(parts.at(-1)!.toLine);
+  });
+});
+
+describe("lineRanges", () => {
+  it("joins the ranges that touch or overlap, and keeps a gap", () => {
+    const ranges = [[1, 10], [8, 20], [21, 30], [32, 40]].map(([fromLine, toLine]) => ({ fromLine: fromLine!, toLine: toLine! }));
+    expect(lineRanges(ranges)).toEqual([{ fromLine: 1, toLine: 30 }, { fromLine: 32, toLine: 40 }]);
+    expect(lineRanges([{ fromLine: 1, toLine: 9 }, { fromLine: 2, toLine: 3 }])).toEqual([{ fromLine: 1, toLine: 9 }]);
+    expect(lineRanges([])).toEqual([]);
   });
 });
 

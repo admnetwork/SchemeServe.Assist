@@ -60,11 +60,12 @@ import { useForms } from "./chat/useForms";
 import { problemReport } from "../domain/session-log/report";
 import { BUILD_VERSION } from "./build-version";
 import { chatViews, type ChatPage } from "./chat/tool-handlers";
-import { useChat, type KnownCase } from "./chat/useChat";
+import { useChat, type KnownCase, type KnownForm } from "./chat/useChat";
 import { useSources } from "./chat/useSources";
 import type { ChatProposal, ChatState, StatusProposed, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
 import { namesForSpeech } from "../domain/voice/names";
+import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
@@ -803,15 +804,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const open = openDraft();
     return open && !statusChange.isStatusProposal(open.proposal.id) && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
   };
-  // What became of each proposal of the chat. The step that saves the question set decides. With no such step, all steps decide.
+  // What became of each proposal of the chat.
   const chatProposals = (): ChatProposal[] => {
     const open = [chatDraft(), statusOpen()];
     const stateOf = ({ number, proposal: { id, change } }: (typeof loop.proposals)[number]): ChatProposal["state"] => {
       const run = confirmer.runs.get(id);
       if (run?.kind !== "finished") return open.includes(number) || run ? "open" : "closed";
-      const { steps } = run.run.result;
-      const save = change.steps.findIndex(({ operation }) => operation === "question-set.save");
-      return (save === -1 ? steps : steps.slice(save, save + 1)).every(({ state }) => state === "done") ? "saved" : "not-saved";
+      return stateAfterRun(change.steps, run.run.result.steps);
     };
     return loop.proposals.filter(({ fromChat }) => fromChat !== undefined).map((item) => ({ number: item.number, state: stateOf(item) }));
   };
@@ -887,6 +886,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const isRead = setOfCase !== undefined && answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
     return { caseId, state: isRead ? "read" : waitsForSet ? "reading" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
   }, [readingCase, caseNow, setOfCase, waitsForSet]);
+  // The answers of the ingest form, for the same reason. A new form with no submission holds nothing before it is ready. A clean copy
+  // has no answers yet. The person can use the chat while they make it, if no request held the submission.
+  const { state: form, submissionId: formId, answerLists } = ingest;
+  const knownForm = useCallback((): KnownForm | undefined => {
+    if (form.kind === "empty") return undefined;
+    const id = formId();
+    if (form.kind === "cleaning") return { id, state: "cleaning", values: () => [] };
+    if (form.kind === "ready") {
+      const { loaded } = form;
+      return { id, state: "read", form: loaded, answers: answerLists, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };
+    }
+    return form.submission === null ? undefined : { id, state: form.kind === "failed" ? "not-read" : "reading", values: () => [] };
+  }, [form, formId, answerLists]);
   const chat = useChat({
     session,
     fetch,
@@ -895,6 +907,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     mode: chatSettings.mode,
     dataNow: chatSettings.dataNow,
     known: knownNow,
+    knownForm,
     onStart: () => {
       chatOpened.current = scheme.openCount();
     },
@@ -944,7 +957,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const now = ingest.state;
     if (now.kind === "empty") return undefined;
     const { openDecisions = 0, openFacts = 0, openRequestIssues = 0 } = ingest.quote ?? {};
-    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, waits: quoteWaits, confirmed: quoteWrite.confirmed };
+    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, held: ingest.check.kind === "not-checked" && ingest.check.held, waits: quoteWaits, confirmed: quoteWrite.confirmed };
   };
   // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
   const chatEditBlock = (): string | undefined => {

@@ -17,9 +17,9 @@ const TEXT = {
   deep: "Deep is for hard questions. It can think for minutes and usually costs more. A change applies from the next message.",
   deepNote: "Deep can take minutes and usually costs more.",
   question: "How can the chat use personal data?",
-  real: "The model gets the text and the answers as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.",
+  real: "The model gets text, answers, and lookup rows as they are. In a case or a submission, code holds back each password, access code, and bank or card number that it recognizes.",
   // The important gaps stay in view. The rest is in a closed part.
-  hide: "The model gets labels, such as [Client name 1]. Code can miss a name in free text. It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
+  hide: "The chat gets labels, such as [Client name 1], and no lookup rows. Code can miss a name in free text. It usually misses other people, such as a director or a broker, and it does not find registration or passport numbers.",
   place: "Assist stores no case data and no client data on its server. The model runs on Cloudflare.",
   moreTitle: "More on personal data",
   more: [
@@ -34,6 +34,9 @@ const TEXT = {
     "With real data, the model can put data of a case or a submission in the address of a SchemeServe request, and SchemeServe keeps the address in its log.",
     "An answer can be less exact. A word of the scheme that is the same as a hidden value gets a label too, for example a town.",
     "A change to this choice covers the whole conversation from the next message. Assist cannot take back what the model already got.",
+    // Slice 13 Task 49.
+    "A lookup is a table of the account, such as a list of trades. With real data, the chat gets its rows, and the mapping sends a list of more than 255 options when a value matches none of them. With hidden data, and before you choose, the chat gets the names of the columns, the number of rows, and made-up rows.",
+    "The mapping sends the options of a list of 255 or fewer with each choice, because the model must choose one of them.",
     "This choice is for the chat. For a scheme change, the chat sends your words to a second model task. With hidden data, it does not send words that hold a value that code hides.",
     "Each model task that you start outside the chat sends its text as it is, but the mapping of a submission does not. With hidden data, the model maps a clean copy that you review and sign off. The search for personal data sends the original text, so that the model can list the names.",
     "Cloudflare states that it does not train on the content. It states that it keeps the content only as long as it needs it to give the reply, with limited exceptions, for example for legal duties. It can keep computed data of a prompt in a cache, and it does not state for how long.",

@@ -1,6 +1,6 @@
 import type { ParseIssue } from "../../question-set/parse";
 import { parseViewRequest, type TestRequest } from "../../rules/view-request";
-import { counted, cutPage, pageFrom } from "../index-text";
+import { counted, cutPage, pageFrom, tally } from "../index-text";
 import { sourceText } from "../source-text";
 import { START_SHARES } from "../sources";
 import { readArgs, wholeNumber, type ChatState, type ChatTool, type VersionRef } from "../tool";
@@ -15,7 +15,7 @@ type TestArgs = Omit<TestRequest, "kind" | "caseId">;
 
 const TEST_NOTE = [
   "This is the reading of the rules by Assist. It is not a run of SchemeServe, and it changes nothing. Say so when you give the result.",
-  "fired has the rules that fire, with the types of their actions. notEvaluated has the rules that Assist could not decide, so do not say that they do not fire.",
+  "fired has the rules that fire, with the types of their actions. firedWithAction counts all of them by the type of action, and a rule with two types is in both counts. Use these counts, and do not count the list. notEvaluated has the rules that Assist could not decide, so do not say that they do not fire.",
   "Read a rule by its id before you say what it does. The person can change the inputs on the Test tab.",
 ].join(" ");
 
@@ -71,7 +71,7 @@ export const testRules: ChatTool<TestArgs> = {
       const extra = reason !== null ? " The test did not run. refused has the reason." : questions.length > 0 ? " The test stopped at a question. The person must answer the fields of questions on the Test tab." : "";
       return {
         state: "done",
-        text: sourceText({ source: "the rule test of the page", environment, scheme, note: `${TEST_NOTE}${cut}${extra}`, data: { ...test, fired: fired.items, notEvaluated: notEvaluated.items } }),
+        text: sourceText({ source: "the rule test of the page", environment, scheme, note: `${TEST_NOTE}${cut}${extra}`, data: { ...test, firedWithAction: tally(test.fired.flatMap(({ actions }) => actions)), fired: fired.items, notEvaluated: notEvaluated.items } }),
         line: reason !== null ? `The rule test did not run on case ${caseId}` : `Tested the rules on case ${caseId}: ${counted(fired.total, "rule fires", "rules fire")}`,
       };
     }),
@@ -133,8 +133,8 @@ export const compareVersions: ChatTool<{ from: VersionRef; to: VersionRef; start
           source: "the compare of two versions in the page",
           environment,
           scheme,
-          note: `Changes from the first version to the second: ${page.note.replace("with from ", "with the same versions and start ")}${list} IPT and the policy fee show the current rates in each version, so this compare cannot show a change of them.`,
-          data: { from, to, changes: page.items, earlierVersions: earlier?.slice(0, MAX_EARLIER) ?? null, earlierVersionCount: earlier?.length ?? null },
+          note: `Changes from the first version to the second: ${page.note.replace("with from ", "with the same versions and start ")}${list} changeCounts counts all the changes, by the action and by the page. IPT and the policy fee show the current rates in each version, so this compare cannot show a change of them.`,
+          data: { from, to, changeCounts: { action: tally(changes.map(({ action }) => action)), page: tally(changes.map((change) => change.page)) }, changes: page.items, earlierVersions: earlier?.slice(0, MAX_EARLIER) ?? null, earlierVersionCount: earlier?.length ?? null },
         }),
         line: `Compared ${name(from)} with ${name(to)}. ${readLine(page, "change")}`,
       };

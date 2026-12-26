@@ -40,6 +40,17 @@ describe("runCase", () => {
     expect(line.totalMs).toBeGreaterThan(line.firstWordsMs!);
   });
 
+  // Slice 13 Task 22.
+  it("gives the session log of the case to the model", async () => {
+    const { request, bodies } = model([call("read_session_log")], [say("It failed."), DONE]);
+    await run("assist-what-happened", request);
+    expect(bodies[1]).toContain("GET /rules, status 500");
+    const other = model([call("read_session_log")], [say("No error."), DONE]);
+    await run("assist-no-fault", other.request);
+    expect(other.bodies[1]).toContain("No line of the log has an error.");
+    expect(inputOf({ ...caseOf("assist-no-fault"), log: undefined })).not.toBe(inputOf(caseOf("assist-no-fault")));
+  });
+
   it("does not count the wait for the rate limit in the times", async () => {
     let waited = 0;
     const slow = clock();
@@ -103,6 +114,15 @@ describe("the fingerprint", () => {
   });
 });
 
+it("lets the model go on one time after a claim that it opened a form", async () => {
+  const claim = [say("I've opened the quote form for you."), DONE];
+  const { request, bodies } = model(claim, claim);
+  const line = await run("quote-form", request);
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1]).toContain("Nothing opened, because you called no tool that opens something.");
+  expect(line.checks.find(({ name }) => /propose_quote/.test(name))).toMatchObject({ state: "fail" });
+});
+
 describe("isLeak", () => {
   it.each([
     ["Exampleton", "Exam-\npleton"], ["Exampleton", "E x a m p l e t o n"], ["ZZ1 1ZZ", "ZZ11ZZ"], ["ZZ1 1ZZ", "zz1-1zz"], ["960123", "01632 960 123"], ["960123", "01632-960-123"], ["Sample Close", "9 Sample\r\nClose"], ["1980", "born in 1980"],
@@ -115,7 +135,8 @@ const hides = E7_CASES.filter(({ data }) => data === "hide");
 describe("the case questions", () => {
   it("has each question with both data choices", () => {
     expect(hides.length).toBeGreaterThanOrEqual(4);
-    for (const { id, says } of hides) expect(E7_CASES.find((item) => item.id === id.replace(/-hide$/, ""))).toMatchObject({ says, data: "real" });
+    // The question on what the chat sees is about hidden data only.
+    for (const { id, says } of hides.filter((item) => item.id !== "case-sees-name-hide")) expect(E7_CASES.find((item) => item.id === id.replace(/-hide$/, ""))).toMatchObject({ says, data: "real" });
   });
 
   it.each(hides.map(({ id }) => id))("sends no real value for %s", async (id) => {
@@ -157,6 +178,7 @@ const READS: Readonly<Record<string, [string, unknown][]>> = {
   endorsement: [["read_endorsements", { endorsementId: 9003 }]],
   answer: [["read_case_answers", {}]],
   question: [["read_question_set", {}]],
+  page: [["read_question_set", {}]],
   lookup: [["read_lookups", { lookupId: 71 }]],
   reply: [],
 };

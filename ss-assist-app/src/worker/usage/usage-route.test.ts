@@ -144,6 +144,7 @@ const CASES: Record<RouteTask, () => Case> = {
     body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
     step: glm({}),
   }),
+  "match-options": () => ({ body: { values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] }, step: glm({}) }),
   "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS } }),
 };
 

@@ -135,7 +135,7 @@ describe("checkUsageEvent: events that match the schema", () => {
 
   it("accepts each act task, the echo task, the chat and transcribe tasks, and each workflow", () => {
     for (const task of ["scheme-edit", "rules-request", "case-request", "case-status", "extract-facts", "map-submission",
-      "choose-option", "read-page", "build-plan", "build-page", "build-correct", "build-suggest", "write-submission", "find-personal", "echo", "chat", "transcribe"])
+      "choose-option", "read-page", "build-plan", "build-page", "build-correct", "build-suggest", "write-submission", "find-personal", "match-options", "echo", "chat", "transcribe"])
       accepts({ ...modelCall(), task });
     for (const workflow of ["ingestion", "scheme-edit", "rules", "case", "build", "export", "import", "echo", "chat", "voice", "synthetic", "privacy"])
       accepts({ ...jobSummary(), workflow });

@@ -385,11 +385,11 @@ Before the first message, Assist asks the person to choose. Neither choice is pr
 
 | Choice | What the model gets |
 |---|---|
-| Use real data | The text and the answers as they are |
-| Hide personal data | Labels in place of personal data, such as `[Client name 1]` |
+| Use real data | The text, the answers, and the lookup rows as they are |
+| Hide personal data | Labels in place of personal data, such as `[Client name 1]`. The chat gets no lookup rows |
 
 1. The browser keeps the choice, because it is a setting. The composer always shows it, and the person can change it at any time. The question closes at the pick, and one line below the message box names the choice (Nic, 2026-12-24).
-2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer.
+2. The known values are the names, addresses, emails, phone numbers, and dates of birth of the open case and client. Code finds them by the reserved name and the control type of the answer. The answers of an open form and of an open submission count too (Task 20). The chat sends nothing while Assist reads or maps an open submission, and after that failed. The removal of the submission ends this block if no request of the conversation held it. If one did, the block stays until code knows the answers of that same submission while it is open. A finished clean copy gives these answers too. "Use real data" and a new conversation also end the block. A read of another submission does not end it, and the same file added again counts as another one. During the clean copy step, the chat sends nothing only if a request held the submission and code does not know its answers.
 3. Code also finds each email, phone number, postcode, and National Insurance number by its form, in every text that goes to the model.
 4. The browser replaces each value before the request leaves. The same value always gets the same label.
 5. The browser puts the real values back in the reply and in the arguments of a tool call. The list of labels stays in page memory.
@@ -411,6 +411,29 @@ These statements on Cloudflare are from 2026-12-24. The two pages in [Facts](#fa
 If the calls go through AI Gateway later, its logs and its cache must be off. If they are on, this text is false.
 
 The rule of slice 5 stays: dev takes synthetic submissions only.
+
+### The rows of a lookup
+
+The rows of a lookup follow the same choice (Nic, 2026-12-24, Task 49). No choice counts as "Hide personal data" here.
+
+| Place | Use real data | Hide personal data, or no choice |
+|---|---|---|
+| The chat, `read_lookups` | The columns and the rows | The names and the forms of the columns, the number of rows, and made-up rows. The text says that they are made up |
+| The chat, `search_scheme` | It searches the names, the columns, and the rows | It searches the names and the columns only, and says so. A hit in a row would tell the model that a cell has the text |
+| The chat, `make_answer_sets` | The answers, also the options of a lookup | The name of the question and "withheld" in place of each answer from a lookup. In the text of a rule, each value that the rule compares with such an answer is withheld too, also "Yes" and a short number. The panel "Make answer sets" shows the real options |
+| The mapping, a list of more than 255 options | A value that matches no option goes to the model with the full list | No row goes out. The person finds the option |
+| The mapping, a list of 255 options or fewer | The options go to the model | The options go to the model, because it must choose one of them |
+| Outside the chat, `write-submission` | A made-up presentation can hold an option of a lookup | The same. The choice does not change it |
+
+- The row about a list of 255 options or fewer is open. Nic decides if a short list must also stay out of the mapping with "Hide personal data".
+- The model gives a suggestion with a reason. Code accepts it only when it is an option of the list, or the label of exactly one option. A value comes before a label. It is no answer before the person accepts it.
+- The call has the values, the text of their questions, and the options only. An option has its label too, when the label differs from the value. It streams, and it has no effort and no token limit.
+- When the choice changes during the calls, no more calls go out. A value with no whole answer gets a new try when "Use real data" comes back.
+- After a change to "Hide personal data", each result with rows leaves the conversation. Such a result comes from `read_lookups`, `make_answer_sets`, or `search_scheme`. The arguments of the calls that the model made after it saw such a result leave too.
+- The rules of a scheme are configuration. `read_rules` can still show a rule that names an option of a lookup.
+- A list that does not fit in one call goes in parts. When the values leave no room for the list, they go in groups, and each group gets the full list. If the parts give different options, one last call has only those options. The row says how many parts there were, and how many gave no answer.
+- A made-up cell is never a cell of the lookup. Code reads each row to check this.
+- A page with no chat has no choice, so no row of a long list goes out there.
 
 ## The injection boundary
 
@@ -435,6 +458,26 @@ The chat can answer "What happened?" and "Can Assist do this?" from two sources:
 
 - **The session log.** A list in page memory: each action, stage, route name, status code, duration, check id, error code, and correlation id. It holds no answer, client name, or submission text.
 - **The self-knowledge.** The build version, the tool registry, and a help text for each feature. A test fails when a tool has no help text.
+
+Rules of the self-knowledge (Task 22):
+
+- `read_session_log` gives the last 20 lines, the count of the rest, and the last 5 earlier errors. It gives no correlation id. The report has the ids.
+- Code decides what the person can do next, from the status and the error code. An unknown cause says that it is unknown.
+- For each write that went out and failed, the text says that SchemeServe can have applied it. The person must read the record again before they press the button again. No status is an exception, because a 401 or another 4xx can come after the write landed. The text never says to try a write again.
+- After a write, each failed read and each failed tool has the same warning about the record.
+- The failed writes before the last 20 lines have their own list, with at most 5 lines and a count. So later failed reads cannot push them out.
+- If older lines went away, the warning says that a write can have run before the read.
+- After a failed validation check, the text says that each check stores a copy in SchemeServe. It does not ask for another check.
+- One call of the Assist server can have two lines. Only the last one gives the next act.
+- The earlier errors leave out usage records, pauses, stops, and steps that did not run.
+- `read_help` gives the list of the topics, or one topic. A topic says what it is, where it is on the page, and what only the person can do. The tools of a topic have their help text from the registry.
+- The two tools need no source, so they also work with each switch off. The log has no switch, because it holds no client data.
+- When a record has another status than the proposal after a status change, the chat gets the state `held`. SchemeServe accepted that write, so it is not a failed save.
+- A tool result gives only the case of the validation check that applies. After a load by the chat, no check runs before the person presses a button. After a load by the person, the first check runs by itself. The help names both cases.
+- After a load that stopped, the result says what the next start by the person does.
+- A comparison of rules gives the chat one main count for each side: the rules that the other side does not have. Its parts are the similar rules that differ and the rules that code did not pair. The page keeps its own words.
+- The help cannot see the state of the page. So a topic names each condition, and a comment in the code names the file that proves it.
+- The help does not give the build version. The report has it.
 
 "Report a problem" and "Give feedback" are tools and also buttons. Assist drafts a report with these parts:
 

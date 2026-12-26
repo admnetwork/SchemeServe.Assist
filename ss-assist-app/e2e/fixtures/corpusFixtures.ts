@@ -41,8 +41,8 @@ export const test = base.extend<{ entry: CorpusEntry | undefined; mockSession: S
 
   // The browser runs on the clock of the entry, so a date default such as Start_Date "Today" gives the same answer on
   // each day. install fakes Date, the timers, and performance from that time. resume lets the fake time move with the
-  // real time, so the timers, the retry waits of src/client/retry.ts (Date.now), and the vision limit
-  // (VISION_CALL_LIMIT_MS, a setTimeout) still work. setFixedTime would stop Date.now, and a wait on Date.now would
+  // real time, so the timers and the retry waits of src/client/retry.ts (Date.now) still work.
+  // setFixedTime would stop Date.now, and a wait on Date.now would
   // never end. A run of minutes stays on the same date. The clock goes in before the first page load.
   ingestion: async ({ page, mockSession, entry }, use) => {
     if (entry === undefined) throw new Error("No corpus entry.");

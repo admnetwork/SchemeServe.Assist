@@ -10,11 +10,13 @@
 // The lines and the summary hold the text that the model read. Write them to inputs/, which git ignores. The runner
 // sends the page id "vision~page-<n>" and never the file name. It never calls SchemeServe.
 
-import { ACT_ACCEPT, wholeActReply } from "../src/domain/act-stream";
-import { judgePage, pageOptions, VISION_CALL_LIMIT_MS } from "../src/domain/ingest/page-vision";
+import { ACT_ACCEPT } from "../src/domain/act-stream";
+import { judgePage, pageOptions } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
 import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { readPageLines, VISION_MODEL } from "../src/worker/prompts/read-page";
+import { VISION_PARALLEL_LIMIT } from "../src/ui/ingest/page-vision-run";
+import { costsOf, measuredReply, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
 import { DEFAULT_BASE_URL, readBase } from "./runner";
 
 export const VISION_LINES_FILE = "vision.jsonl";
@@ -23,8 +25,8 @@ export const VISION_SUMMARY_FILE = "vision-summary.json";
 export type VisionArgs = { pdf: string; images: string; baseUrl: string; outDir?: string };
 
 // The status of a page: read, unchecked, or not-read, as the browser judges it (judgePage), or error when the call gave
-// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), timed-out (no
-// reply in VISION_CALL_LIMIT_MS, the limit of the browser), or the error kind of the model call.
+// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), or the error
+// kind of the model call.
 export type VisionLine = {
   caseId: string;
   page: number;
@@ -44,6 +46,8 @@ export type VisionLine = {
   durationMs?: number;
   promptTokens?: number;
   completionTokens?: number;
+  cachedPromptTokens?: number;
+  atLimit?: boolean;
   lines?: string[];
 };
 
@@ -59,6 +63,8 @@ export type VisionSummary = {
   maxDurationMs: number | null;
   promptTokens: number;
   completionTokens: number;
+  // The cost, and the time that a person waits: the runner sends one page at a time, and the browser VISION_PARALLEL_LIMIT.
+  measures: Costs & { estimatedWaitSeconds: number };
 };
 
 export type VisionDeps = {
@@ -69,8 +75,6 @@ export type VisionDeps = {
   write: (path: string, text: string) => void;
   append: (path: string, text: string) => void;
   progress: (text: string) => void;
-  // The time limit of one page call. The default is VISION_CALL_LIMIT_MS, the limit of the browser. Tests set less.
-  limitMs?: number;
 };
 
 const USAGE = "Use: pnpm eval:vision --pdf <file.pdf> --images <folder> [--base <url>] [--out <folder>].";
@@ -151,34 +155,27 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
     else {
       const body = { caseId, image: `data:image/jpeg;base64,${base64Of(jpeg)}`, options: options.map((option) => option.word) };
       let record: Record<string, unknown> = {};
-      // The time limit of the browser: a call past VISION_CALL_LIMIT_MS is timed-out (review O-c of 2026-11-28).
-      const controller = new AbortController();
-      let late = false;
-      const timer = setTimeout(() => {
-        late = true;
-        controller.abort();
-      }, deps.limitMs ?? VISION_CALL_LIMIT_MS);
       try {
-        const response = await wholeActReply(
+        const { response, usage } = await measuredReply(
           await deps.fetch(`${args.baseUrl}/read-page`, {
             method: "POST",
             headers: { "content-type": "application/json", accept: ACT_ACCEPT },
             body: JSON.stringify(body),
-            signal: controller.signal,
           }),
         );
         const parsed: unknown = await response.json();
-        if (isObject(parsed)) record = parsed;
+        const { model: _model, ...tokens } = usage;
+        if (isObject(parsed)) record = { ...parsed, ...tokens };
       } catch {
-        record = { error: late ? "timed-out" : "failed" };
-      } finally {
-        clearTimeout(timer);
+        record = { error: "failed" };
       }
       const call = {
         ...(typeof record.model === "string" ? { model: record.model } : {}),
         ...(typeof record.promptHash === "string" ? { promptHash: record.promptHash } : {}),
         ...(typeof record.durationMs === "number" ? { durationMs: record.durationMs } : {}),
         ...(typeof record.promptTokens === "number" ? { promptTokens: record.promptTokens } : {}),
+        ...(typeof record.cachedPromptTokens === "number" ? { cachedPromptTokens: record.cachedPromptTokens } : {}),
+        ...(typeof record.atLimit === "boolean" ? { atLimit: record.atLimit } : {}),
         ...(typeof record.completionTokens === "number" ? { completionTokens: record.completionTokens } : {}),
       };
       const lines = readPageLines(record.value);
@@ -201,6 +198,7 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
   const errors: Record<string, number> = {};
   for (const line of results) if (line.error !== undefined) errors[line.error] = (errors[line.error] ?? 0) + 1;
   const durations = results.flatMap((line) => (line.durationMs === undefined ? [] : [line.durationMs]));
+  const calls = results.filter((line) => line.error !== "no-image");
   const summary: VisionSummary = {
     model: VISION_MODEL,
     pages: pages.length,
@@ -213,6 +211,10 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
     maxDurationMs: durations.length === 0 ? null : Math.max(...durations),
     promptTokens: results.reduce((sum, line) => sum + (line.promptTokens ?? 0), 0),
     completionTokens: results.reduce((sum, line) => sum + (line.completionTokens ?? 0), 0),
+    measures: {
+      ...costsOf(calls.map(({ model = null, promptTokens, cachedPromptTokens, completionTokens, atLimit }): CallUsage => ({ model, promptTokens, cachedPromptTokens, completionTokens, atLimit }))),
+      estimatedWaitSeconds: seconds(unitsWaitMs(calls.map((line) => [line.durationMs ?? 0]), VISION_PARALLEL_LIMIT)),
+    },
   };
   deps.write(`${outDir}/${VISION_SUMMARY_FILE}`, `${JSON.stringify(summary, null, 2)}\n`);
   return summary;
