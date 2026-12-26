@@ -177,12 +177,39 @@ describe("divideText, with no usable place", () => {
     expectWhole(long, division);
   });
 
-  it("cuts a long table only at a row", () => {
-    const table = `| Ref | Question |\n| --- | --- |\n${Array.from({ length: 400 }, (_, index) => `| Q${index} | Ask the name of the dog in the pen |`).join("\n")}\n`;
-    const division = divideText(`Some words first.\n\n${table}`, null);
+  // A row with no header above it has lost the meaning of its cells, and slice 18 needs the same units for each way to cut.
+  it.each([["with a header", "| Ref | Question |\n| --- | --- |\n"], ["with no header", ""]])("never cuts a long table %s", (_name, header) => {
+    const table = `${header}${Array.from({ length: 400 }, (_, index) => `| Q${index} | Ask the name of the dog in the pen |`).join("\n")}\n`;
+    const division = divideText(`Some words first.\n\n${table}\nThe text after it.\n\n${"Ask the name of the dog. ".repeat(300)}`, null);
+    expect(division.sections.filter(({ text: part }) => part.includes(table))).toHaveLength(1);
     expect(division.sections.length).toBeGreaterThan(2);
-    expect(division.sections.slice(2).filter(({ text: part }) => !/^\| Q\d+ \|/.test(part))).toEqual([]);
-    expect(division.sections[1]!.text).toMatch(/^\| Ref/);
+    const placed = divideText(`Some words first.\n\n${table}\nThe text after it.`, [start("Q3 | Ask the name", "Pen"), start("The text after it", "End")]);
+    expect(placed.sections.filter(({ text: part }) => part.includes(table))).toHaveLength(1);
+    expect(placed.notPlaced).toBe(1);
+  });
+
+  it("keeps the title row of a table with the table", () => {
+    const text = `${"Ask the name of the dog. ".repeat(150)}\n\n| Do not refer | |\n\n| Rule | Trigger |\n| --- | --- |\n${"| R1 | A dog that bites |\n".repeat(100)}`;
+    expect(divideText(text, null).sections.filter(({ text: part }) => part.startsWith("| Rule"))).toEqual([]);
+  });
+
+  it("never cuts inside a list item", () => {
+    const item = (index: number) => `- Item ${index} asks for a fact. ${"It says why. ".repeat(20)}\n  It also has a second line. And more words.`;
+    const text = `The list:\n\n${Array.from({ length: 40 }, (_, index) => item(index)).join("\n")}\n\n- ${"One long item goes on. ".repeat(400)}\n\nThe end part.\n`;
+    for (const starts of [null, [start("It also has a second line"), start("And more words"), start("The end part")], [start("Item 7 asks"), start("One long item goes on. One long item goes on. One")]]) {
+      const division = divideText(text, starts);
+      expect(division.sections.slice(1).filter(({ text: part }) => !/^(- |The end part)/.test(part))).toEqual([]);
+      expectWhole(text, division);
+    }
+    const inside = divideText(text, [start("The list", "List"), start("One long item goes on", "Long"), start("Item 7 asks for a fact", "Seven"), start("The end part", "End")]);
+    expect(titles(inside)).toContain("Seven");
+  });
+
+  // A PDF has no empty line after a list, so the next paragraph looks like more words of the last item.
+  it("still finds a subject in the paragraph after a list of a PDF", () => {
+    const text = "The list:\n- Item one is here.\n- Item two is\nalso here.\nThe owner gives a name. More words.\nEach dog needs a breed.\n";
+    const division = divideText(text, [start("The list", "List"), start("The owner gives", "Owner"), start("Each dog needs", "Dogs")]);
+    expect(titles(division)).toEqual(["List", "Owner", "Dogs"]);
   });
 
   it("keeps a row whole when it is longer than a section", () => {
