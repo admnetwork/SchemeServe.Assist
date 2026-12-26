@@ -109,7 +109,7 @@ How it works:
 - **A unit with more than one rule.** An entry has a list of results, and each result quotes its own words. An empty list says that the unit has no rule. A mark such as "more rules here" was not sufficient, because Task 7 needs both rules of the note of P8. Code cannot divide the text of a PDF safely, because a row can go on in the next line.
 - For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
 - Code joins two entries for the same unit. It counts an entry for a unit that is not in the call, and does not use it.
-- In the second call, the good results of a unit stay. A new result answers a wrong one when their quotes touch, and it answers one only. A good result that comes back is not an answer. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
+- In the second call, the good results of a unit stay. A new result answers a wrong one of the same kind when their quotes touch, and it answers one only. A good result that comes back is not an answer. With another `untested`, it stays as one more result. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
 - One result that code cannot read does not remove the other results of its unit. The unit runs again. It is "not built" until a new result takes the place of each one.
 - Each unit has the full text of `above` and `before`. A short form lost the line that reverses the rule, when a section has two lists.
 - `shownWhen` gives a pattern, an empty answer, or another test as `cannot-write`. The prompt then asks for it in `untested`.
@@ -156,6 +156,8 @@ Notes from Task 6:
 
 - `useRuleMatch` gives each unit with its state: `done`, `not-built`, `failed`, or `waiting`. `matchCounts` adds up to the number of units. These are counts of units, and an item of the review is one result.
 - A unit can be `not-built` and also have good results. Show both.
+- The person must be able to accept a unit that is `not-built` with an empty `wrong` list. Code could not read a result there, and no new result took its place.
+- A group can fail as `too-large`. The view needs its own words for it, because "Run again" fails again.
 - Show `openLines` with the text "No rule uses these lines". Also show each unit with no result in the closed list. A table of a PDF can be there as one unit.
 - Show a sign when a result uses a hidden question and does not have the condition that shows it. `shownWhen` has the data. `checkResult` finds this only for a tick box with "is-not".
 - `untested` and a fault of the kind `question` lead to the suggestion. After the person accepts a question, the results of the other units stay. A unit with `untested` is `done`, so "Run again" of its group does not call it. This task must add that call.

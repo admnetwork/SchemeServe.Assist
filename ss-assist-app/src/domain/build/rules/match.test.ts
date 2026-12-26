@@ -17,7 +17,7 @@ const record = (match: RuleMatch, reply: RulesReply) => recordMatch(match, only(
 // Makes one call of the first group, with the good reply and a change.
 const call = (match: RuleMatch, change?: Record<string, GivenResult[] | null>) => record(match, replyFor(input(match)!.units, change));
 const unitOf = (match: RuleMatch, starts: string, of = set) => matchedUnits(match, of).find(({ unit }) => unit.text.startsWith(starts))!;
-const WRONG = given("A kennel in the East", { anyOf: [[test("Region", "is", "West")]] });
+const WRONG = given("A kennel in the East", { kind: "decline", authorityLevel: null, anyOf: [[test("Region", "is", "West")]] });
 const WRONG_TEXT = RULE_FAULT.option("West", "Region", ["North", "South", "East"]);
 
 describe("the groups", () => {
