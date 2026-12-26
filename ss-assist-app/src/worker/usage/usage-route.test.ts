@@ -139,9 +139,10 @@ const CASES: Record<RouteTask, () => Case> = {
   "build-suggest": () => ({
     body: { sections: [{ title: "Property", above: [], text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
     step: glm({}),
+    fields: { effort: "high" },
   }),
-  "build-sections": () => ({ body: { text: "The owner gives a name." }, step: glm({}) }),
-  "build-checklist": () => ({ body: { section: { title: "Owner", text: "The owner gives a name." }, known: [] }, step: glm({}) }),
+  "build-sections": () => ({ body: { text: "The owner gives a name." }, step: glm({}), fields: { effort: "high" } }),
+  "build-checklist": () => ({ body: { section: { title: "Owner", text: "The owner gives a name." }, known: [] }, step: glm({}), fields: { effort: "high" } }),
   "write-submission": () => ({
     body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
     step: glm({}),

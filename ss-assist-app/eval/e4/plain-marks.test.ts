@@ -102,7 +102,7 @@ describe("judgePlainMarks", () => {
       ["place", "P5", (set) => {
         const { text, options } = ownOf(set, "P5");
         remove("P5")(set);
-        set.questionPages[1]!.questions.push(newQuestion({ formName: "FP5", text: text!, controlType: "DropDown", required: true, options: options! }));
+        set.questionPages[1]!.questions.push(newQuestion({ formName: "FP5", text: text!, controlType: "DropDown", required: true, options: options!.map(({ key, value }) => ({ key: key!, value: value! })) }));
       }],
       ["columns", "CL2", (set) => void ((ownOf(set, "CL2") as Question).columns = (ownOf(set, "CL2") as Question).columns.filter(({ text }) => text !== "Status"))],
       ["wording", "P28", (set) => void (ownOf(set, "P28").text = "Any history of subsidence?")],
