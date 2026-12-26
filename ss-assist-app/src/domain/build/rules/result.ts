@@ -92,6 +92,10 @@ export function readRuleResult(value: unknown, path: string): { ok: true; result
   return issues.length > 0 ? { ok: false, issues } : { ok: true, result: value as RuleResult };
 }
 
+// The limit of the reason without the reference that record.ts adds, so that nothing cuts off the reference. The number is our choice,
+// because no source gives the width of the column. The longest reason that we saw has 218 characters.
+export const MAX_REASON_CHARS = 250;
+
 // The words of each fault. The model gets them for its one correction, and a person reads them in the review.
 export const RULE_FAULT = {
   question: CONDITION_REASON.missing,
@@ -100,13 +104,18 @@ export const RULE_FAULT = {
   type: (name: string, type: string) => `Assist builds no rule on an answer of ${name}, because its type is ${type}.`,
   notNumber: (name: string, options: readonly string[]) => `${name} does not hold a number, so a rule cannot compare it with a limit.${options.length === 0 ? "" : ` Its answers are: ${options.join(", ")}.`}`,
   number: (name: string) => `The test of ${name} needs one plain number.`,
+  unit: (name: string, type: string) => `The value for ${name} has the wrong sign, because its type is ${type}.`,
   noAnswer: (name: string) => `The condition on ${name} has an empty value.`,
   rowCount: (name: string) => `${name} has no rows to count. Only a table has rows.`,
   total: (name: string) => `${name} is not a column of a table that holds a number, so it has no total.`,
   noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty.`,
   twoTables: "The conditions read the rows of two tables, or the rows and a total. SchemeServe can then match the wrong row.",
+  hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(" or ")} to the same entry, so that the rule applies only when the box shows.`,
+  always: (name: string) => `Two entries test ${name} with "is-not" and with different answers, so one of them is true for each answer. Write one condition with "is-not" and all the answers.`,
+  never: (name: string) => `The conditions on ${name} in one entry cannot all be true. Use one entry for each answer, or one condition with all the answers.`,
   noCondition: "The rule has no condition, so it would apply to each case.",
   reason: "The rule has no reason.",
+  longReason: (length: number) => `The reason has ${length} characters. Write it with ${MAX_REASON_CHARS} or less.`,
   warning: "The warning has no text.",
   level: "The authority level must be a whole number from 1 to 10.",
   endorsement: (identifier: string) => `The specification has no endorsement "${identifier}".`,
@@ -139,10 +148,18 @@ const isBlank = (text: string | null): boolean => text === null || text.trim() =
 // Each way to make the condition true, with the tests that must then all be true. Or its fault.
 type Ways = { ways: RuleTest[][] } | { fault: RuleFault };
 
+// "GBP 25,000" is the same amount as "£25,000". One number has one form, so "5.0" is "5".
+const withPound = (answer: string) => answer.trim().replace(/^GBP\s*/i, "£");
+const oneForm = (number: string) => number.replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+
 function valuesOf({ name, field }: Control, { measure, test, answers }: RuleResultCondition): { values: string[] } | { fault: RuleFault } {
   const type = parseControlType(field.controlType);
   if (measure !== "answer" || isNumberControl(field.controlType)) {
-    const values = plainNumbers(answers);
+    const given = answers.map(withPound);
+    const wrongSign = type === "Money" ? "%" : type === "Percentage" || type === "PercentageOfCover" ? "£" : null;
+    if (wrongSign !== null && given.some((answer) => answer.includes(wrongSign))) return { fault: { kind: "unit", text: RULE_FAULT.unit(name, field.controlType ?? "") } };
+    const numbers = plainNumbers(given);
+    const values = numbers === null ? null : [...new Set(numbers.map(oneForm))];
     const isOne = values?.length === 1 || test === "is" || test === "is-not";
     return values === null || !isOne ? { fault: { kind: "number", text: RULE_FAULT.number(name) } } : { values };
   }
@@ -186,15 +203,70 @@ function rowFault(tests: readonly RuleTest[], set: QuestionSet): RuleFault[] {
   return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
 }
 
+// The questions that can hide a tick box: one list each for the triggers of the box, of its table, and of its page.
+function controllersOf(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control): string[][] {
+  const triggers = set.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
+  const levels = [
+    triggers.filter(({ targetQuestion }) => targetQuestion === name),
+    triggers.filter(({ targetQuestion }) => table !== null && targetQuestion === table.formName),
+    set.pageTriggers.filter(({ pageName }) => pageName !== null && pageName === page.questionPageId),
+  ];
+  return levels.map((level) => [...new Set(level.flatMap(({ rules }) => rules).flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))]).filter((names) => names.length > 0);
+}
+
+// A hidden box has an empty answer, so "is-not" is true for it.
+function tickFaults(controls: readonly Control[], set: QuestionSet, entry: readonly RuleResultCondition[]): RuleFault[] {
+  const found = entry.map(({ question }) => findControl(controls, question));
+  const tested = new Set(found.map((control) => control?.name));
+  return found.flatMap((control, index) => {
+    if (control === undefined || entry[index]!.test !== "is-not" || parseControlType(control.field.controlType) !== "CheckBox") return [];
+    return controllersOf(controls, set, control)
+      .filter((names) => !names.some((name) => tested.has(name)))
+      .map((names): RuleFault => ({ kind: "hiddenTick", text: RULE_FAULT.hiddenTick(control.name, names) }));
+  });
+}
+
+const subjectOf = ({ measure, question, column }: RuleTest) => JSON.stringify([measure, question, column]);
+const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
+const keyOf = (tests: readonly RuleTest[]) => JSON.stringify(tests.map((test) => JSON.stringify(test)).sort());
+const onceBy = <T>(items: readonly T[], key: (item: T) => string): T[] => [...new Map([...items].reverse().map((item) => [key(item), item])).values()].reverse();
+
+// The test that makes a rule impossible: another answer of the same question, or an "is-not" with the same answer. Number ranges are
+// not checked.
+function impossible(tests: readonly RuleTest[]): RuleTest | undefined {
+  const equals = tests.filter(({ operator }) => operator === "Equal_To");
+  return equals.find((test) => tests.some((other) => subjectOf(other) === subjectOf(test) && (other.operator === "Equal_To" ? other.testValue !== test.testValue : other.operator === "Not_Equal_To" && other.testValue === test.testValue)));
+}
+
+// Two rules that differ only in the answers of an "is-not", with no answer in common: one of them is true for each answer.
+function alwaysFaults(rules: readonly RuleTest[][]): RuleFault[] {
+  const isNot = (test: RuleTest) => test.operator === "Not_Equal_To" && test.testValue !== "";
+  // For each question with an "is-not": its answers, and the other tests of the rule.
+  const parts = rules.map((tests) =>
+    onceBy(tests.filter(isNot), subjectOf).map((test) => {
+      const isOwn = (other: RuleTest) => other.operator === "Not_Equal_To" && subjectOf(other) === subjectOf(test);
+      return { name: nameOf(test), key: `${subjectOf(test)} ${keyOf(tests.filter((other) => !isOwn(other)))}`, values: tests.filter((other) => isOwn(other) && isNot(other)).map(({ testValue }) => testValue) };
+    }),
+  );
+  return parts.flatMap((own, index) =>
+    own.flatMap(({ name, key, values }) => (parts.slice(index + 1).flat().some((other) => other.key === key && !other.values.some((value) => values.includes(value))) ? [{ kind: "always" as const, text: RULE_FAULT.always(name) }] : [])),
+  );
+}
+
 // The rules of one entry: one for each combination of the ways of its conditions.
-function rulesOfEntry(controls: readonly Control[], set: QuestionSet, entry: readonly RuleResultCondition[]): { rules: RuleTest[][]; faults: RuleFault[] } {
+function rulesOfEntry(controls: readonly Control[], set: QuestionSet, entry: readonly RuleResultCondition[], isRule: boolean): { rules: RuleTest[][]; faults: RuleFault[] } {
   if (entry.length === 0) return { rules: [], faults: [{ kind: "noCondition", text: RULE_FAULT.noCondition }] };
   const all = entry.map((condition) => waysOf(controls, condition));
   const faults = all.flatMap((item) => ("fault" in item ? [item.fault] : []));
   if (faults.length > 0) return { rules: [], faults };
   const rules = all.reduce<RuleTest[][]>((sofar, item) => ("ways" in item ? sofar.flatMap((tests) => item.ways.map((way) => [...tests, ...way])) : sofar), [[]]);
-  // Each rule of an entry reads the same questions, so one rule shows the fault of all.
-  return { rules, faults: rowFault(rules[0] ?? [], set) };
+  // A warning becomes a trigger of a question. A trigger does not match rows as a rule does, and a hidden question shows no other one.
+  // Each rule of an entry reads the same questions, so one rule shows the row fault of all.
+  const own = isRule ? [...rowFault(rules[0]!, set), ...tickFaults(controls, set, entry)] : [];
+  if (own.length > 0) return { rules: [], faults: own };
+  const possible = rules.filter((tests) => impossible(tests) === undefined);
+  if (possible.length === 0) return { rules: [], faults: [{ kind: "never", text: RULE_FAULT.never(nameOf(impossible(rules[0]!)!)) }] };
+  return { rules: possible.map((tests) => onceBy(tests, (test) => JSON.stringify(test))), faults: [] };
 }
 
 // The identifier as the specification writes it.
@@ -212,6 +284,7 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
   if (kind === "refer" || kind === "decline" || kind === "warning") {
     checked.reason = result.reason?.trim() ?? "";
     if (checked.reason === "") faults.push(kind === "warning" ? { kind: "warning", text: RULE_FAULT.warning } : { kind: "reason", text: RULE_FAULT.reason });
+    else if (kind !== "warning" && checked.reason.length > MAX_REASON_CHARS) faults.push({ kind: "longReason", text: RULE_FAULT.longReason(checked.reason.length) });
   }
   if (kind === "refer") {
     checked.authorityLevel = result.authorityLevel;
@@ -226,9 +299,9 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
   }
   if (kind !== "none" && kind !== "endorsement") {
     const controls = controlsOf(set).filter(({ page }) => !page.isPostQuote);
-    const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry));
-    checked.rules = entries.flatMap(({ rules }) => rules);
-    faults.push(...entries.flatMap((entry) => entry.faults));
+    const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry, kind !== "warning"));
+    checked.rules = onceBy(entries.flatMap(({ rules }) => rules), keyOf);
+    faults.push(...entries.flatMap((entry) => entry.faults), ...alwaysFaults(checked.rules));
     // With words about what no question can test, a person decides.
     if (anyOf.length === 0 && untested === null) faults.push({ kind: "noCondition", text: RULE_FAULT.noCondition });
   }
