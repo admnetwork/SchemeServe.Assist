@@ -151,7 +151,7 @@ describe("a unit with more than one rule", () => {
   };
 
   it("keeps a wrong result that the second reply does not answer", () => {
-    const lost = { state: "not-built", problem: MATCH_FAULT.unanswered };
+    const lost = { state: "not-built", problem: MATCH_FAULT.wrong };
     // Only a repeat of the good result, also in other words.
     expect(second([OVER_20, no50], [OVER_20])).toEqual({ ...lost, shown: [OVER_20], wrong: [no50] });
     expect(second([OVER_20, no50], [{ ...OVER_20, reason: "Many dogs" }])).toEqual({ ...lost, shown: [OVER_20], wrong: [no50] });
@@ -172,6 +172,37 @@ describe("a unit with more than one rule", () => {
     const noQuote = { ...OVER_50, quote: "Decline over 60" };
     expect(second([OVER_20, noQuote], [OVER_50])).toEqual({ ...done, shown: [OVER_20, OVER_50] });
     expect(second([OVER_20, noQuote], [OVER_20])).toMatchObject({ state: "not-built", wrong: [noQuote] });
+  });
+
+  it("does not take a new result of another kind for a wrong one", () => {
+    const quote = "Refer over 20. Decline over 50";
+    const [refer, decline] = [{ ...no20, quote }, { ...no50, quote }];
+    const after = [{ ...OVER_50, quote }, { ...OVER_50, quote, anyOf: EAST.anyOf, reason: "In the East" }];
+    const lost = { state: "not-built", problem: MATCH_FAULT.wrong };
+    expect(second([refer, decline], after)).toEqual({ ...lost, shown: after, wrong: [refer] });
+    // A correction that changes the kind stays beside the wrong result, so a person decides.
+    expect(second([{ ...no50, kind: "refer" }], [OVER_50])).toEqual({ ...lost, shown: [OVER_50], wrong: [{ ...no50, kind: "refer" }] });
+  });
+
+  it("keeps a good result that comes back with another untested, and does not take it for an answer", () => {
+    const [good, town] = [{ ...OVER_20, quote: "Refer over 20. Decline over 50" }, { ...OVER_20, reason: "Over 20 in a town", untested: "Only in a town." }];
+    const wrong = { ...no20, anyOf: [[test("Cats", "more-than", "20")]] };
+    expect(second([good, wrong], [town])).toEqual({ state: "not-built", problem: MATCH_FAULT.wrong, shown: [good, town], wrong: [wrong] });
+    expect(second([good, no50], [OVER_50, town])).toEqual({ state: "done", problem: null, shown: [good, OVER_50, town], wrong: [] });
+  });
+
+  it.each([
+    ["repeats only the good result", [OVER_20]],
+    ["has no entry for the unit", null],
+  ])("is done with no new call when the set gets the question, after a second reply that %s", (_name, after) => {
+    const cats = { ...OVER_50, anyOf: [[test("Cats", "more-than", "50")]] };
+    const match = call(call(start(), { "| K1": [OVER_20, cats] }), { "| K1": after });
+    const dogs = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Dogs")!;
+    const wider = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...dogs, formName: "Cats" }] } : page)) };
+    const now = matchedUnits(match, wider).find(({ unit }) => unit.text.startsWith("| K1"))!;
+    expect(now).toMatchObject({ state: "done", problem: null, wrong: [], results: [{ given: OVER_20 }, { given: cats }] });
+    expect(runGroupAgain(match, only(match), wider)).toBe(match);
+    expect(unitOf(match, "| K1").problem).not.toBeNull();
   });
 
   it("sends a result with no answer again on Run again", () => {
