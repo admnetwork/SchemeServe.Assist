@@ -76,7 +76,8 @@ async function itemsOf(kinds: ReadonlySet<NoteKind>, { schemeId, version }: Open
   return { ok: true, items: { schemeId, set, isPublished: version === "published", ruleIds, endorsementIds }, unread };
 }
 
-// With "Hide personal data", the model gets a label in place of the name of each author.
+// With "Hide personal data", the model gets a label in place of the name of each author. The text of one note can name the author of
+// another one, so the names come from all the notes.
 const authorsOf = (notes: readonly Note[]): Personal => ({ complete: true, data: { authors: [...new Set(notes.map(({ author }) => safe(author)))] } });
 
 function shownNote(note: Note, items: SchemeItems) {
@@ -133,7 +134,7 @@ export const readNotes: ChatTool<ItemArgs & { from?: number }> = {
         const others = notes.length === 0 ? "The scheme has no note." : `The scheme has ${counted(notes.length, "note")} on other items. Call the tool with no argument to read them.`;
         return { state: "done", text: sourceText({ source, environment, scheme, note: say("This item has no note.", others, NO_REASON), data: { item, notes: [], ...warned } }), line: `Found no note on ${itemWords(item)}` };
       }
-      return { state: "done", text: sourceText({ source, environment, scheme, note: say("The note of one item.", WORDS_NOTE), data: { notes: [shownNote(note, items)], ...warned } }), personal: authorsOf([note]), line: `Read the note on ${itemWords(item)}` };
+      return { state: "done", text: sourceText({ source, environment, scheme, note: say("The note of one item.", WORDS_NOTE), data: { notes: [shownNote(note, items)], ...warned } }), personal: authorsOf(notes), line: `Read the note on ${itemWords(item)}` };
     }
 
     if (notes.length === 0) return { state: "done", text: sourceText({ source, environment, scheme, note: say("The scheme has no note.", NO_REASON), data: { notes: [], ...warned } }), line: "The scheme has no note" };

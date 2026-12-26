@@ -20,6 +20,8 @@ export const LABEL_KINDS = [
   ...(["Client postcode", "Client email", "Client phone", "Client date of birth"] as const),
   // Another person or another address of the case, such as a director or a risk address.
   ...(["Contact name", "Contact first name", "Contact last name", "Address", "Street", "Town", "County", "Postcode", "Email", "Phone", "Date of birth"] as const),
+  // A user who wrote a note of the scheme. No client and no contact, so only the full name counts. See labels.ts.
+  "Note author",
   // Code finds it by its form only.
   "National Insurance number",
   // A text of a person or a source that looks like a label.
@@ -577,7 +579,8 @@ export function knownValues({ client = {}, answers = [], set, authors = [] }: Pe
     } else add(role, cleanFor(role.part, value));
   }
   for (const one of pairsOfNames.values()) values.push(...people(one.client ? "Client" : "Contact", one.first, one.last));
-  for (const author of authors) add({ part: "person", client: false }, cleanFor("person", author));
   // The one gate for each value, from each source.
-  return values.filter(({ kind, text }) => isUseful(text) && (!saysNothing(text) || (/last name$/.test(kind) && TITLE_NAMES.has(plainWord(text)))));
+  const useful = values.filter(({ kind, text }) => isUseful(text) && (!saysNothing(text) || (/last name$/.test(kind) && TITLE_NAMES.has(plainWord(text)))));
+  // The author field of a note always gets a label, so the gate has no effect on an author.
+  return [...useful, ...authors.map((text): KnownValue => ({ kind: "Note author", text, rule: ruleOf(text) }))];
 }

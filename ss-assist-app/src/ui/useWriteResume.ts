@@ -116,6 +116,8 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished,
   const recorder = useMemo<WriteRecorder>(
     () => ({
       start: (plan, client) => {
+        // The messages are those of the write before it.
+        if (mounted.current) setMessages(undefined);
         const key = writePlanStorageKey(plan.environment, plan.userId, plan.schemeId);
         clients.current.delete(key);
         if (client) clients.current.set(key, client);

@@ -232,7 +232,7 @@ async function writeNotes(api: ApiClient, schemeId: number, before: Extract<Load
 }
 
 // Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or why there is no write.
-// "not-read": the read before the write failed, so nobody knows what the notes are now.
+// "not-read": the read before the write failed, or it gave no rows, as while SchemeServe replaces the table. So nobody knows what the notes are now.
 // The save of a renamed system id uses it (move-notes.ts). It reads before each write, so a second run never sends old notes.
 export async function changeNotes<Why extends string>(
   api: ApiClient,
@@ -242,7 +242,7 @@ export async function changeNotes<Why extends string>(
   const before = await load(api, schemeId);
   if (!before.ok) return { state: "not-read", message: before.message };
   const { record } = before.found;
-  if (record !== null && hasNoRows(record)) return { state: "not-saved", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId), file: null, warning: before.found.warning };
+  if (record !== null && hasNoRows(record)) return { state: "not-read", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) };
   const next = change(before.notes);
   return typeof next === "string" ? { state: "no-write", why: next } : writeNotes(api, schemeId, before, next.notes, next.keys);
 }

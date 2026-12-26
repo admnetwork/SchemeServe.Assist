@@ -482,7 +482,9 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           learnNow.current();
           learnForm(true);
           const hidden = labels.hideData(draft.text);
-          return hidden === draft.text ? shared.openNote(draft) : { ok: false, refused: CHAT_TEXT.noteHoldsData(kindsIn(hidden)) };
+          // An author of a note is a user of the account, and not a client. So only "Hide personal data" keeps that name out of a draft.
+          const kinds = kindsIn(hidden).filter((kind) => hides() || kind !== "note author");
+          return hidden === draft.text || kinds.length === 0 ? shared.openNote(draft) : { ok: false, refused: CHAT_TEXT.noteHoldsData(kinds) };
         },
         // Nothing of this goes to a model. The words show in the proposal only.
         proposeStatus: async (wanted) => {
