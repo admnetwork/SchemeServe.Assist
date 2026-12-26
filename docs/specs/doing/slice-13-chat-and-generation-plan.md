@@ -867,7 +867,8 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [x] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
 
 **Known limits:**
-- After `read_notes`, a draft with the name of an author does not open, because code then knows the name as personal data. The person can write that name by hand.
+- After `read_notes` with "Hide personal data", a draft with the full name of an author does not open. With "Use real data", it opens. The person can always write that name by hand.
+- With "Hide personal data", an author with one common word as the name, such as "Mark", gets a label in the author field only. The same word in the text of a note goes to the model.
 - Assist cannot remove a note or put two notes together. After "Leave the notes as they are", the old note stays.
 - "Why this change?" is only in the result of a change of the question set.
 - `search_scheme` does not search the notes.

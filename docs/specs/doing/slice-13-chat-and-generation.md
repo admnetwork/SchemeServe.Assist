@@ -543,7 +543,7 @@ A note says why the scheme is as it is. The scheme facts say what it does.
 
 - `read_notes` gives the words, the author, and the date of each note as data. It needs "Open scheme" on.
 - `draft_note` opens the note editor with a draft. If the item has a note, the draft goes below its text. If the editor has a text that is not saved, the page asks the person first.
-- With "Hide personal data", the known values in a note get their labels. The name of the author gets one too, and the page puts the real name back in the reply. With "Use real data", the name goes to the model.
+- With "Hide personal data", the known values in a note get their labels. The author field always gets the label `[Note author 1]`, and the page puts the real name back in the reply. In another text, only the full name of an author gets that label. With "Use real data", the name goes to the model.
 - A draft with personal data that code finds does not open, with each data choice.
 - "Why this change?" is in the result of a change of the question set. It opens the note of the changed question or page. For another change, it opens the note of the scheme.
 
