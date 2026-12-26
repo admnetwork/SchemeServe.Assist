@@ -140,6 +140,10 @@ const CASES: Record<RouteTask, () => Case> = {
     body: { sections: [{ title: "Property", above: [], text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
     step: glm({}),
   }),
+  "build-rules": () => ({
+    body: { units: [{ id: "unit-0000000a", sectionTitle: "Property", above: [], before: "", header: [], text: "Decline a wooden roof." }], pages: [], shownWhen: [] },
+    step: glm({}),
+  }),
   "write-submission": () => ({
     body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
     step: glm({}),

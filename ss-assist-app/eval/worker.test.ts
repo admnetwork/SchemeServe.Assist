@@ -355,6 +355,20 @@ describe("eval worker, the tasks of the act route", () => {
     expect(ai.calls).toHaveLength(1);
   });
 
+  // The comparison of the efforts of the match call (slice 18 Task 6). The body of the product cannot hold an effort.
+  it("runs build-rules on /rules, with the effort of the address", async () => {
+    const units = [{ id: "unit-0000000a", sectionTitle: "Tea", above: [], before: "", header: [], text: "Decline a tea shop." }];
+    const reply = { units: [{ unitId: "unit-0000000a", results: [] }] };
+    const body = { task: "build-rules", units, pages: [], shownWhen: [] };
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify(reply)) }, { reply: choicesReply(JSON.stringify(reply)) }]);
+    expect(await call(env, postAct(body, "/rules"))).toMatchObject({ status: 200, body: { reply } });
+    expect((await call(env, postAct(body, "/rules?effort=high"))).status).toBe(200);
+    expect(ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual([undefined, "high"]);
+    expect((await call(env, postAct(body, "/rules?effort=most"))).status).toBe(400);
+    expect((await call(env, postAct({ ...body, effort: "high" }, "/rules"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(2);
+  });
+
   // Workers locks the body of a request after a clone, so the route got no body, and each call failed (2026-12-25).
   it("reads the body one time, with no clone of the request", async () => {
     const { env } = makeEnv([{ reply: choicesReply(JSON.stringify({ items: [] })) }]);
