@@ -95,7 +95,7 @@ describe("a missing question of the model", () => {
     // The answer stays when the person starts the correction again, and it ends when the question is gone.
     const again = startCorrections(state.build, read(bodies, [SMOKER], []), state);
     expect(openFaults(again)).toEqual([]);
-    expect(compareBuild(state.checklist, kennel({ operations: [q("Fence", "Type of fence")] }, {}))[0]!.faults).toMatchObject([{ kind: "missing" }]);
+    expect(compareBuild(state.checklist, kennel({ operations: [q("Fence", "Type of fence")] }, { operations: [q("Vet", "Name of the vet")] }))[0]!.faults).toMatchObject([{ kind: "missing" }]);
   });
 
   it("adds no question that the reply also names as asked", () => {
@@ -133,7 +133,7 @@ describe("the request", () => {
 
   it("sends no such list for a fault of a table", () => {
     const body = rows("K1 | Kennel name | Text | Yes | ");
-    const table = startCorrections(kennel({ operations: [q("Vet", "Name of the vet")] }), specChecklist(sectionsOf(body)));
+    const table = startCorrections(kennel({ operations: [q("Fence", "Type of fence")] }), specChecklist(sectionsOf(body)));
     expect(correctionInputOf(table, sectionsOf(body))).not.toHaveProperty("asked");
   });
 

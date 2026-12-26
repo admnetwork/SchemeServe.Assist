@@ -243,10 +243,12 @@ export async function e4SectionsPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify(buildSectionsRequest({ text: "Text" })));
 }
 
-// The SHA-256, as hex, of the request that lists the questions in the text of a section (slice 11 Task 35, Part B). It is apart from
-// e4PromptHash, because a specification with tables of questions makes no such call.
+// The SHA-256, as hex, of the request that lists the questions in the text of a section (slice 11 Task 35, Part B), and of the correction
+// request for such a question. It is apart from e4PromptHash, because a specification with tables of questions makes no such call.
 export async function e4ChecklistPromptHash(): Promise<string> {
-  return sha256Hex(JSON.stringify(buildChecklistRequest({ section: { title: "Title", text: "Text" }, known: ["Question"] })));
+  const index = { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] };
+  const fix = buildCorrectRequest({ pageTitle: "Page", pageId: "Page1", section: { title: "Title", text: "Text" }, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [], index, asked: [{ name: "Name", text: "Text" }] });
+  return sha256Hex(JSON.stringify([buildChecklistRequest({ section: { title: "Title", text: "Text" }, known: ["Question"] }), fix]));
 }
 
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only

@@ -53,6 +53,11 @@ function kindsOf(title: string): PartKind[] {
   return isKnown ? found : [];
 }
 
+// A model or code made the title, so the text must have the words of each kind too. A section that also asks a question stays in the normal
+// list, because the person must see it there.
+const ASKS_QUESTION = /\?|\b(asks?|tell us|needs? to know|we (also )?(need|want|must have|collect|record))\b/i;
+const madeKinds = ({ title, text }: SpecSection): PartKind[] => (ASKS_QUESTION.test(text) ? [] : kindsOf(title).filter((kind) => KIND_WORDS[kind].test(text.toLowerCase())));
+
 // The headings of a section that asks for nothing. The list is short, because a wrong one hides a section that the person needs.
 // "Contents" is not here: it is also a cover.
 const NO_BUILD_TITLE = /^(purpose|introduction|(purpose of|introduction to|about) (this|the) (document|specification|spec|scheme|product))$/;
@@ -87,7 +92,7 @@ export function notBuilt(sections: readonly SpecSection[]): NotBuilt {
   // The title of the document is the first heading, with no number and with sections under it. It says nothing about them.
   const first = sections.findIndex(({ title }) => title !== START_TITLE);
   const isDocumentTitle = first !== -1 && !hasNumber(sections[first]!.title) && first + 1 < sections.length && outline.parents(first + 1).includes(first);
-  const own = sections.map(({ title }, index) => (isDocumentTitle && index === first ? [] : kindsOf(title)));
+  const own = sections.map((section, index) => (isDocumentTitle && index === first ? [] : section.isMadeTitle ? madeKinds(section) : kindsOf(section.title)));
   // A section takes the kinds of the heading above it only when its own heading names no subject, such as "8.1 Triggers".
   const placed = own.map((kinds, index) => {
     const parent = kinds.length === 0 && NO_SUBJECT.test(plainTitle(sections[index]!.title)) ? outline.parents(index)[0] : undefined;

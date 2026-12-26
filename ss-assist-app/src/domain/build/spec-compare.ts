@@ -31,7 +31,9 @@ export type Fault =
   // for a question on no row of the checklist. given is the text of a row that code did not read, when it names the question.
   | { kind: "no-options"; itemId: string | null; name: string; text: string; given: string | null }
   // expected is what the build must have. It differs from asked when a rule of Core wins (expectedRequired).
-  | (Of & { kind: "required"; asked: RequiredSetting; expected: boolean; built: boolean })
+  // by is present when a model read the setting in the text. Code then changes nothing, and the fault goes to the correction call.
+  // because says which rule of SchemeServe gives the setting, when it is not the words of the specification.
+  | (Of & { kind: "required"; asked: RequiredSetting; expected: boolean; built: boolean; by?: "model"; because?: string })
   // - none: the question always shows. reasons is empty.
   // - not-built: the reply gave a condition that Assist cannot build. reasons says why.
   // - different: the condition has another question or other answers.
@@ -41,9 +43,10 @@ export type Fault =
 // - reworded: the texts have most of their words in common, or the text is a column of a table about something else.
 // - repeated: more than one question has the text, so code cannot choose.
 // - other-section: another section built a question with the text of the item.
+// - same: a correction call says that the question of the build already asks for the item (ChecklistItem.sameAs).
 // - unread-text: the checklist has no such question, but the section has text that code did not read, or the control asks
 //   nothing. item is then null. For a row that code did not read, item has the text of the row, and built can be empty.
-export type Unsure = { why: "reworded" | "repeated" | "other-section" | "unread-text"; item: { id: string; text: string } | null; built: { name: string; text: string }[] };
+export type Unsure = { why: "reworded" | "repeated" | "other-section" | "same" | "unread-text"; item: { id: string; text: string } | null; built: { name: string; text: string }[] };
 
 // text holds the words of the specification that code cannot judge, or a sentence that says what is not certain. It is never
 // empty. what is "text" for a match that lost the note in brackets of the specification.
@@ -286,6 +289,12 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const everywhere = sections.flatMap(({ built }) => built).filter((one) => !isTextOnly(one));
   for (const item of paired.items) {
     const place = { id: item.id, text: item.text };
+    const same = item.sameAs === undefined ? undefined : everywhere.find(({ name }) => name === item.sameAs);
+    if (same !== undefined) {
+      used.push(same);
+      result.unsure.push({ why: "same", item: place, built: [shown(same)] });
+      continue;
+    }
     const near = candidates.filter((one) => rewordingOf(item, one.text) === "near" || (isSeveral(item) && isBox(one)));
     const inWords = near.length > 0 ? near : candidates.filter((one) => !used.includes(one) && !isTextOnly(one) && rewordingOf(item, one.text) !== null);
     // The model can give a question in other words than the build, also a question that another item already has.
@@ -495,7 +504,7 @@ function compareRequired(of: Of, match: Match, records: readonly ConditionRecord
   if (expected === null || item.required === null) return { faults: [], notChecked: notChecked([cell]) };
   const isTick = expected.value && parseControlType(built.field.controlType) === "CheckBox";
   return {
-    faults: expected.value === built.field.required ? [] : [{ ...of, kind: "required", asked: item.required, expected: expected.value, built: built.field.required }],
+    faults: expected.value === built.field.required ? [] : [{ ...of, kind: "required", asked: item.required, expected: expected.value, built: built.field.required, ...(item.from === undefined ? {} : { by: "model", ...(expected.kept === null ? {} : { because: KEPT_TEXT[expected.kept] }) }) }],
     notChecked: notChecked([cell, expected.kept !== null && !(expected.kept === "no-condition" && isConditional(item) && item.required === "conditional") && KEPT_TEXT[expected.kept], isTick && TICK_TEXT]),
   };
 }

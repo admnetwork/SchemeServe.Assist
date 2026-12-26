@@ -156,8 +156,9 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   const question = page?.questions.find(({ formName }) => formName === name);
   if (page === undefined || question === undefined || RESERVED_PAGE_IDS.includes(page.questionPageId ?? "")) return null;
   // No row of the specification asks the question. A move would hide the fault or the doubt of the compare.
-  const items = new Set(checklist.sections.flatMap((section) => section.items).map(({ id }) => id));
-  const hasRow = matches.some(({ built }) => built.name === name) || [...doubtful].some(([id, names]) => items.has(id) && names.includes(name));
+  // A question that a model read in the text is no row (rowOf).
+  const items = new Set(checklist.sections.flatMap((section) => section.items).filter(({ from }) => from === undefined).map(({ id }) => id));
+  const hasRow = matches.some(({ item, built }) => item.from === undefined && built.name === name) || [...doubtful].some(([id, names]) => items.has(id) && names.includes(name));
   if (!hasRow && listed.has(name)) return null;
   const item = rowOf(name, facts);
   const text = question.text ?? "";

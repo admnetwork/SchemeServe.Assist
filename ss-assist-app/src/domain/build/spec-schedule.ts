@@ -73,14 +73,16 @@ export function buildOrder(sectionIds: readonly string[], needs: NonNullable<Sec
 export type CallEnd = "next" | "failed" | "stop" | "apart";
 // left holds the items with no call. stopped is null when no other item could start.
 export type PoolEnd<T> = { left: T[]; stopped: "failures" | "stop" | null };
-export type PoolOptions<T> = { limit?: number; maxFailed?: number; isReady?: (item: T) => boolean };
+// isAside is true for a call that no other call needs, such as the ones that read the questions in a text. While another item still has to
+// run, all these calls together get at most one place. waits is false for an item that probably never runs, so that it holds no place.
+export type PoolOptions<T> = { limit?: number; maxFailed?: number; isReady?: (item: T) => boolean; isAside?: (item: T) => boolean; waits?: (item: T) => boolean };
 
 // Makes the call of each item, in order, at most limit at one time. An item that is not ready waits, and the ones after it can
 // start before it. There is no automatic new try. The function ends when no call is in flight. A fault of a call
 // stops the pool, and the function throws it at its end.
-export async function runPool<T>(items: readonly T[], call: (item: T) => Promise<CallEnd>, { limit = CALLS_IN_FLIGHT, maxFailed = MAX_FAILED_CALLS, isReady = () => true }: PoolOptions<T> = {}): Promise<PoolEnd<T>> {
+export async function runPool<T>(items: readonly T[], call: (item: T) => Promise<CallEnd>, { limit = CALLS_IN_FLIGHT, maxFailed = MAX_FAILED_CALLS, isReady = () => true, isAside = () => false, waits = () => true }: PoolOptions<T> = {}): Promise<PoolEnd<T>> {
   const left = [...items];
-  const inFlight = new Set<Promise<void>>();
+  const inFlight = new Map<Promise<void>, T>();
   let failed = 0;
   let stopped: PoolEnd<T>["stopped"] = null;
   let fault: { error: unknown } | undefined;
@@ -97,13 +99,18 @@ export async function runPool<T>(items: readonly T[], call: (item: T) => Promise
   };
   for (;;) {
     while (stopped === null && inFlight.size < limit) {
-      const at = left.findIndex(isReady);
+      const running = [...inFlight.values()];
+      const others = left.filter((item) => !isAside(item) && waits(item));
+      // Items that wait for a call that failed never start. They hold no place when nothing else can help them.
+      const isHeld = running.some(isAside) && others.length > 0 && (running.some((item) => !isAside(item)) || others.some(isReady));
+      const at = left.findIndex((item) => isReady(item) && !(isHeld && isAside(item)));
       if (at === -1) break;
-      const one: Promise<void> = make(left.splice(at, 1)[0]!).finally(() => inFlight.delete(one));
-      inFlight.add(one);
+      const item = left.splice(at, 1)[0]!;
+      const one: Promise<void> = make(item).finally(() => inFlight.delete(one));
+      inFlight.set(one, item);
     }
     if (inFlight.size === 0) break;
-    await Promise.race(inFlight);
+    await Promise.race(inFlight.keys());
   }
   if (fault !== undefined) throw fault.error;
   return { left, stopped };

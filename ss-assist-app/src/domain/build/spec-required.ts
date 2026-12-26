@@ -44,6 +44,8 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
   const kept: RequiredKept[] = [];
   for (const match of matchesOf(checklist, build)) {
     const { item, built } = match;
+    // A model read this question in the text, so its setting can be wrong. The correction call decides (withSettings).
+    if (item.from !== undefined) continue;
     const expected = expectedRequired(match, records);
     if (expected === null) continue;
     const place = { sectionId: item.sectionId, itemId: item.id, name: built.name, text: built.text };
@@ -67,13 +69,18 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
     if (built.field.required) changes.push({ ...place, required: false, note: KEPT_TEXT["table-can-be-empty"] });
     kept.push({ ...place, reason: "table-can-be-empty" });
   }
+  return { build: withSettings(build, flags, wishes), changes, kept };
+}
+
+// The build with the required settings of flags, by form name. wishes has the ones that a condition must also keep.
+export function withSettings(build: SpecBuild, flags: ReadonlyMap<string, boolean>, wishes = flags): SpecBuild {
   const pages = build.pages.map((page) => ({
     ...page,
     sections: page.sections.map((section) =>
       "conditions" in section && section.conditions !== undefined ? { ...section, conditions: section.conditions.map((asked) => ({ ...asked, required: wishes.get(asked.target) ?? asked.required })) } : section,
     ),
   }));
-  return { build: { set: withConditions(withFlags(build.set, flags), conditionsOf({ pages })), pages }, changes, kept };
+  return { set: withConditions(withFlags(build.set, flags), conditionsOf({ pages })), pages };
 }
 
 // Make each question optional that lost its last condition with a removed question. It now shows in every quote, and a required one

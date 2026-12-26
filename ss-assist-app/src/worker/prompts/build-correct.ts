@@ -55,8 +55,18 @@ export function buildCorrectFixedPart(): string {
   return [TASK, "The JSON schema of the reply:", JSON.stringify(CORRECTION_REPLY_SCHEMA), promptRules("correction"), RULES, `Example: ${JSON.stringify(EXAMPLE)}`].join("\n\n");
 }
 
+// The part of the user message for the faults of a question that a model read in the text. It is not in the fixed part, so the other calls
+// keep their prompt.
+const FROM_TEXT = [
+  "Some faults are about a question that a model read in the text of the section, and they can be wrong. So your reply has two more keys:",
+  '- "same" has one entry for each missing question that a question of the set already asks for, also when it uses other words. "fault" is the id of the fault, and "question" is the form name of that question. Then add nothing for that fault, and give no reason. A question about another person, thing, or time does not ask for the same fact.',
+  '- "settings" has the id of each fault about required or optional that you correct. Code then gives the question the setting of the fault. Do it only when the words of the section say it about this question. If not, give a reason, and the question keeps its setting.',
+  'For a question that you add, set "required" from the words of the section. Code does not set it here.',
+  "The questions that the set has now. When the set is large, the list has only those of this section:",
+].join("\n");
+
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildCorrectMessages({ pageTitle, pageId, section, faults, questions, controls, index }: CorrectionInput): ChatMessage[] {
+export function buildCorrectMessages({ pageTitle, pageId, section, faults, questions, controls, index, asked }: CorrectionInput): ChatMessage[] {
   return [
     { role: "system", content: buildCorrectFixedPart() },
     {
@@ -68,6 +78,7 @@ export function buildCorrectMessages({ pageTitle, pageId, section, faults, quest
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}\n\n` +
         `The questions that a condition can need:\n${JSON.stringify(controls)}\n\n` +
         `The questions that have a fault:\n${JSON.stringify(questions)}\n\n` +
+        (asked === undefined ? "" : `${FROM_TEXT}\n${JSON.stringify(asked)}\n\n`) +
         `The faults:\n${JSON.stringify(faults)}`,
     },
   ];
@@ -78,7 +89,7 @@ export function buildCorrectRequest(input: CorrectionInput): ModelRequest {
   return {
     task: "build-correct",
     messages: buildCorrectMessages(input),
-    output: { method: "response_format", name: BUILD_CORRECT_OUTPUT_NAME, schema: correctionReplySchema(input.pageId), strict: true },
+    output: { method: "response_format", name: BUILD_CORRECT_OUTPUT_NAME, schema: correctionReplySchema(input.pageId, input.asked !== undefined), strict: true },
   };
 }
 
@@ -101,13 +112,15 @@ const isFaulty = (value: unknown): value is FaultyQuestion => has(value, [...CON
 const isControlQuestion = (value: unknown): value is ControlQuestion => has(value, CONTROL_KEYS) && isControl(value);
 const isFault = (value: unknown): value is CorrectionInput["faults"][number] => has(value, ["id", "question", "text"]) && isText(value.id) && (value.question === null || isText(value.question)) && isText(value.text);
 
+const isAsked = (value: unknown): value is { name: string; text: string } => has(value, ["name", "text"]) && isText(value.name) && isText(value.text);
+
 // The input of a build-correct body, or the text of a 400. The body holds the fields of CorrectionInput and the keys of
 // extra only. The limits of the section and the index are those of build-page. The faults and the questions have no limit of
 // their own, because the body limit and the token estimate of the act route apply to them.
 export function readBuildCorrectInput(body: Json, extra: readonly string[]): CorrectionInput | string {
-  const keys = ["pageTitle", "pageId", "section", "faults", "questions", "controls", "index", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "faults", "questions", "controls", "index", "asked", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-correct body can hold only ${keys.join(", ")}.`;
-  const { pageTitle, pageId, faults, questions, controls } = body;
+  const { pageTitle, pageId, faults, questions, controls, asked } = body;
   if (!isTitle(pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
   const section = readSection(body.section);
   if (typeof section === "string") return section;
@@ -117,5 +130,6 @@ export function readBuildCorrectInput(body: Json, extra: readonly string[]): Cor
   if (!Array.isArray(faults) || faults.length === 0 || !faults.every(isFault)) return "faults must be a list of at least one fault, each with only id, question, and text.";
   if (!Array.isArray(questions) || !questions.every(isFaulty)) return "Each item of questions must have only name, text, type, options, conditions, and controls.";
   if (!Array.isArray(controls) || !controls.every(isControlQuestion)) return "Each item of controls must have only name, text, type, and options.";
-  return { pageTitle, pageId: pageId as string | null, section, faults, questions, controls, index };
+  if (asked !== undefined && !(Array.isArray(asked) && asked.every(isAsked))) return "Each item of asked must have only name and text.";
+  return { pageTitle, pageId: pageId as string | null, section, faults, questions, controls, index, ...(asked === undefined ? {} : { asked }) };
 }

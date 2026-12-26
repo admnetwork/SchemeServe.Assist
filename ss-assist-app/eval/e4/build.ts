@@ -216,6 +216,8 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
     {
       limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT,
       maxFailed,
+      isAside: isText,
+      waits: ({ id, sectionId }) => !id.endsWith(AGAIN) || pendingAgain(draft, NO_REASONS).some((one) => one.sectionId === sectionId),
       isReady: ({ id, sectionId }) => (isText({ id }) ? failedTexts < maxFailed : (needs !== null || building === 0) && canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN))),
     },
   );

@@ -145,6 +145,7 @@ function unsureText({ why, item, built }: Unsure, model: ChecklistSection["model
   if (item === null && model?.state === "read") return `${has}. The model did not find it in the specification, but it can come from other words of the text.`;
   if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;
   const asks = `The specification asks "${item.text}".`;
+  if (why === "same") return `${asks} ${has}, and the model says that this question already asks for it.`;
   return why === "repeated" ? `${asks} ${has}, so more than one question can be the right one.` : why === "other-section" ? `${asks} ${has} from another section.` : `${asks} ${has}.`;
 }
 
@@ -155,8 +156,8 @@ const PART_WORDS = { text: "the text", type: "the answer type", options: "the an
 function uncheckedText(title: string, state: SectionComparison["state"] | "missing", model: ChecklistSection["model"]): string | null {
   if (state === "compared" || state === "not-read") {
     if (model?.state === "failed") return `Assist did not check the text of "${title}". ${model.why}`;
-    if (model?.state === "not-run") return `Assist did not check the text of "${title}", because the run stopped before the call.`;
-    if (model?.state === "read" && state === "not-read") return `The model found no question in the text of "${title}".`;
+    if (model?.state === "not-run") return `Assist did not check the text of "${title}", because the model did not read it yet.`;
+    if (model?.state === "read" && state === "not-read") return model.refused.length > 0 ? `Assist refused each question that the model read in the text of "${title}". The list of the refused questions says why.` : `The model found no question in the text of "${title}".`;
   }
   switch (state) {
     // The caller counts the sections on no page. "Sections on no page" (SpecPlan.tsx) has their titles.
@@ -172,15 +173,15 @@ function uncheckedText(title: string, state: SectionComparison["state"] | "missi
   }
 }
 
-const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question" } as const;
-const DROPPED_WORDS = { options: "answers", required: "required setting", condition: "condition", place: "place" } as const;
+const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed" } as const;
+const DROPPED_WORDS = { options: "answers", required: "required setting", general: "sentence", condition: "condition", place: "place" } as const;
 
 // What code did not take from the questions of the model: the questions, and the parts of a question that stays.
 function refusedReads({ sections }: Checklist): { sectionId: string; questions: string[]; parts: string[] }[] {
   return sections.flatMap(({ sectionId, items, model }) => {
     if (model?.state !== "read") return [];
     const textOf = new Map(items.map(({ id, text }) => [id, text]));
-    return [{ sectionId, questions: model.refused.map(({ text, why }) => `"${text}": ${REFUSED_WORDS[why]}.`), parts: model.dropped.map(({ itemId, part, text }) => `"${textOf.get(itemId) ?? ""}": Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`) }];
+    return [{ sectionId, questions: model.refused.map(({ text, why, sentence }) => `"${text}": ${REFUSED_WORDS[why]}${sentence === undefined ? "." : `: "${sentence}"`}`), parts: model.dropped.map(({ itemId, part, text }) => part === "general" ? `This sentence is about all questions, so Assist changed no setting from it: "${text}" Check which questions are required.` : `"${textOf.get(itemId) ?? ""}": Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`) }];
   });
 }
 

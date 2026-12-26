@@ -49,7 +49,10 @@ export type ChecklistItem = {
   optionsAre?: Pick<AnswerList, "isOpen" | "isFromNote">;
   // Present for a question that a model found in the text (spec-checklist-text.ts). quote has the words of the specification, and start
   // and end are their place in the text of all the sections. Such an item is less certain than a row of a table.
-  from?: { by: "model"; quote: string; start: number; end: number };
+  // sentence has the whole sentence of the quote, and setting has the one that gives required.
+  from?: { by: "model"; quote: string; start: number; end: number; sentence: string; setting?: string };
+  // The form name of a question of the build that already asks for the fact, by the answer of a correction call (closeSame in spec-correct.ts).
+  sameAs?: string;
   // The meaning of condition, when a model named it and code checked it. A row of a table has none (resolveCondition).
   shownBy?: { itemId: string; answers: string[] };
 };
@@ -61,10 +64,11 @@ export type NotRead = { kind: "text" | "table" | "row"; text: string };
 // title is in the words of the specification, or empty (ownTitle in spec-sections.ts), because the compare reads conditions in it.
 export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead };
 // What the call that reads the text of a section gave. It is absent for a section that needs no such call.
-// - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long.
-// - dropped: the parts of a question that the words of the specification do not support.
+// - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long, or its
+//   sentence says that the fact is not needed.
+// - dropped: the parts of a question that the words of the specification do not support. A general part is a sentence about all questions.
 export type TextRead =
-  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" }[]; dropped: { itemId: string; part: "options" | "required" | "condition" | "place"; text: string }[] }
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string }[] }
   | { state: "failed"; why: string }
   | { state: "not-run" };
 // One entry for each section of the specification, in order.

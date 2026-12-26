@@ -307,7 +307,12 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             hasEnded ||= ended;
             return ended ? "stop" : "failure" in outcome && outcome.failure.kind === "call-failed" ? "failed" : "next";
           },
-          { limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT, isReady: (item) => (item.isText === true ? failedReads < MAX_FAILED_CALLS : isReady(item)) },
+          {
+            limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT,
+            isReady: (item) => (item.isText === true ? failedReads < MAX_FAILED_CALLS : isReady(item)),
+            isAside: (item) => item.isText === true,
+            waits: (item) => !item.again || pendingAgain(draft, leftOut).some(({ sectionId }) => sectionId === item.sectionId),
+          },
         );
         if (signal.aborted || hasEnded) return;
         const isLeft = (item: { sectionId: string; again: boolean; isText?: true }) => item.isText !== true && (!item.again || pendingAgain(draft, leftOut).some(({ sectionId }) => sectionId === item.sectionId));
@@ -318,7 +323,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
 
         const old = latest.current.corrections;
         // A section that a stopped run built also starts the correction again. A section that only failed does not.
-        let corrections = old === undefined || isNew || old.build.set !== build.set ? startCorrected(build, withReads(checklist, sections, toRead, reads), old) : { ...old, build };
+        // A stop during the calls of an earlier run can leave a reading that the correction does not have yet.
+        const isUnused = old !== undefined && toRead.some((id) => "questions" in (reads[id] ?? {}) && old.checklist.sections.find(({ sectionId }) => sectionId === id)?.model?.state !== "read");
+        let corrections = old === undefined || isNew || isUnused || old.build.set !== build.set ? startCorrected(build, withReads(checklist, sections, toRead, reads), old) : { ...old, build };
         let failedCalls = 0;
         change((held) => ({ ...held, draft: undefined, build: corrections.build, corrections, stopped: undefined }));
         for (let next = corrections.next; next !== null; next = corrections.next) {

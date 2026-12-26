@@ -4,7 +4,7 @@ import { hasConditionWords, isRule, sectionLimit, type Checklist, type Checklist
 import { isTextOf } from "./spec-compare";
 import { findAnswers, findItem, type ResolvedCondition } from "./spec-condition-text";
 import { PAGE_LINES, specQuotePlaces } from "./spec-quote";
-import type { SpecSection } from "./spec-sections";
+import { headingText, ownTitle, type SpecSection } from "./spec-sections";
 import { MAX_OPTION_CHARS, contentWords, optionKey, plainWords } from "./spec-texts";
 
 // The questions that the text of a specification asks for (slice 11 Task 35, Part B). specChecklist reads tables only. For a text, a
@@ -13,6 +13,7 @@ import { MAX_OPTION_CHARS, contentWords, optionKey, plainWords } from "./spec-te
 // The model is less certain than a table, so each part of an item needs a quote of its own:
 // - The item: the quote is in the text that code did not read, and it shares a word with the question. If not, code refuses the item.
 // - The options, the required setting, the condition, and the place: the quote must support the value. If not, the item loses that part.
+// - The required setting: the whole sentence must give it, and the sentence must be about the question.
 // - A condition must name a question of the checklist and answers of that question. If that is not certain, the item has a doubt.
 // The section keeps the count and the reason of each refusal (TextRead in spec-checklist.ts), and the text stays in notRead.
 //
@@ -21,6 +22,7 @@ import { MAX_OPTION_CHARS, contentWords, optionKey, plainWords } from "./spec-te
 // - options, for the answers that are missing, and only when the build has at least half of the list
 // - required, and a condition that the build does not have
 // - no-options, as for each list.
+// Code changes no required setting from such an item. The fault goes to the correction call, which can keep the setting with a reason.
 // It never gives a fault for a question, an answer, a type, or another condition that the build has. Those are doubts for the person. So
 // Assist never removes a question because the model did not find it in the text.
 
@@ -134,19 +136,36 @@ const shares = (a: string, b: string) => {
 const NEGATIVE = /\b(no|not|never|none|without|unless|except|nor)\b|n['’]t\b/i;
 const MUST = /\b(must|requir(e|es|ed)|mandatory|compulsory|needs?|needed|necessary|essential|always|ha(ve|s) to)\b/i;
 const NEED_NOT = /\b(optional(ly)?|not (be )?(required|mandatory|compulsory|needed|necessary|essential)|need not|do(es)? not (need|have)|no need|(can|may) be (left )?(empty|blank))\b|\bif (it is |they are )?(known|available)\b/i;
-// "Every answer is needed, except where we say that it is optional" is about each question of the section.
+// "The optional legal cover" says nothing about the answer, so a word must not follow "optional" there.
+const OPTIONAL_WORD = /\boptional(ly)?\b(?!\s+(?!(and|but|or|for|unless|when|if|here|too|also|in|on|questions?|answers?|fields?|details?)\b)\p{L})/iu;
+// "Every answer is needed, except where we say that it is optional" is about each question, also about the ones that it does not mean. So
+// it supports no setting.
 const ABOUT_ALL = /\b(every|each|all)( of)?( (the|these|those))? (answers?|questions?|facts?|fields?|details)\b/i;
-const EXCEPTION = /[\s,;:(–-]+(except|unless)\b.*$/is;
+// "We do not need the date of birth". With a condition, the text can ask for the fact in the other cases.
+const NOT_ASKED = /\b(do(es)? not|do(es)?n['\u2019]t|never|no longer|need not|no need to)\s+(need|ask|want|require|collect|record|capture)\b/i;
+const CLAUSE = /[,;]\s+|\bbut\b|\band (?=(we|you|they|it) )/i;
+const LIMITED = /\b(if|when|where|unless|except|until|only)\b/i;
+// The next sentence is about the same fact: "It is optional for a farm."
+const GOES_ON = /^(it|this|that|they|these|those|the answer|both)\b/i;
 const PLACE_WORDS = /\b(each|every|per|all|policy|policies|whole|overall|once)\b/i;
 
 // "We ask if there is a dog" asks for a fact, and it is no condition.
 const ASKS_IF = /\b(asks?|know|says?|states?|confirms?|checks?|tells? us)( (them|you|the (client|customer|proposer|owner|broker)))? if\b/gi;
 
 type Place = { start: number; end: number };
-type Finder = { find: (quote: string) => Place[]; wordsAt: (place: Place) => string };
+// sentencesAt gives the sentences that the place touches, and more of the next ones. An item of a list and a row of a table end a sentence.
+type Finder = { find: (quote: string) => Place[]; wordsAt: (place: Place) => string; sentencesAt: (place: Place, more?: number) => Place[] };
+
+const SENTENCE_END = /[.!?]["'\u2019)\]]?\s+(?=[^\sa-z])|\n[ \t]*\n\s*|\n(?=[ \t]*([-*\u2022]|\d+[.)]|\|)\s?)/g;
 
 // Finds a quote in the text of the section that no table of questions holds.
 function finderOf(section: SpecSection, read: ChecklistSection): Finder {
+  // The line of the heading is no part of the first sentence.
+  const line = section.text.split("\n", 1)[0]!;
+  const heading = headingText(line) === ownTitle(section) && line.trim() !== "" ? [line.length + 1] : [];
+  const starts = [0, ...heading, ...[...section.text.matchAll(SENTENCE_END)].map((found) => found.index + found[0].length)];
+  starts.sort((a, b) => a - b);
+  const sentences = starts.map((start, index) => ({ start, end: starts[index + 1] ?? section.text.length }));
   const find = specQuotePlaces(section.text, MAX_PLACES);
   const known = read.items.map(({ text }) => plainWords(text));
   const parts = known.length === 0 ? [] : read.notRead.map(({ text }) => specQuotePlaces(text));
@@ -165,6 +184,11 @@ function finderOf(section: SpecSection, read: ChecklistSection): Finder {
       return [...places.filter(isExact), ...places.filter((place) => !isExact(place))];
     },
     wordsAt: ({ start, end }) => oneLine(section.text.slice(start, end)),
+    sentencesAt: ({ start, end }, more = 0) => {
+      const first = sentences.findIndex((one) => one.end > start);
+      const next = sentences.findIndex((one) => one.start >= end);
+      return sentences.slice(first, (next === -1 ? sentences.length : next) + more);
+    },
   };
 }
 
@@ -191,17 +215,31 @@ function readOptions(draft: Draft): Pick<ChecklistItem, "options" | "optionsAre"
   return words === null ? none : { options: null, other: [{ heading: "Options", text: words }] };
 }
 
+// The required setting that a whole sentence gives, and that sentence. A quote can leave out the word that changes the meaning, and the
+// sentence next to a question can be about another fact.
 function readSetting(draft: Draft): { required: RequiredSetting | null; words: string | null } {
-  const { listed, item, finder } = draft;
-  if (listed.required === NOT_SAID) return { required: null, words: null };
-  const all = finder.find(listed.requiredQuote)[0];
-  const general = all === undefined ? "" : finder.wordsAt(all);
-  const isGeneral = listed.required === "required" && ABOUT_ALL.test(general);
-  const words = isGeneral ? general.replace(EXCEPTION, "") : supportOf(draft, listed.requiredQuote);
-  const agrees = words !== null && (listed.required === "optional" ? NEED_NOT.test(words) : MUST.test(words) && !NEED_NOT.test(words) && !NEGATIVE.test(words) && !(isGeneral && hasConditionWords(words)));
-  if (agrees) return { required: listed.required as RequiredSetting, words };
+  const { listed, item, finder, at } = draft;
+  const none = { required: null, words: null };
+  if (listed.required === NOT_SAID) return none;
+  const quoted = finder.find(listed.requiredQuote).flatMap((place) => finder.sentencesAt(place));
+  const wordsOf = (place: Place) => finder.wordsAt(place);
+  const general = quoted.map(wordsOf).find((words) => ABOUT_ALL.test(words));
+  if (general !== undefined) {
+    draft.dropped.push({ itemId: item.id, part: "general", text: general });
+    return none;
+  }
+  const asked = contentWords(item.text);
+  const isAbout = (words: string) => sharedWith(asked, words) * 2 > asked.size;
+  const isOwn = (place: Place) => (place.start < at.end && place.end > at.start) || isAbout(wordsOf(place));
+  const isRequired = (words: string) => MUST.test(words) && !NEED_NOT.test(words) && !NEGATIVE.test(words);
+  const isOptional = (words: string) => NEED_NOT.test(words) && (OPTIONAL_WORD.test(words) || NEED_NOT.test(words.replace(/\boptional(ly)?\b/gi, " ")));
+  const found = quoted.find((place) => isOwn(place) && (listed.required === "optional" ? isOptional : isRequired)(wordsOf(place)));
+  const own = finder.sentencesAt(at);
+  const next = finder.sentencesAt(at, 1).slice(own.length).map(wordsOf).filter((words) => GOES_ON.test(words) || isAbout(words));
+  const isTakenBack = listed.required === "required" && [...own.map(wordsOf), ...next].some((words) => NEED_NOT.test(words));
+  if (found !== undefined && !isTakenBack) return { required: listed.required as RequiredSetting, words: wordsOf(found) };
   draft.dropped.push({ itemId: item.id, part: "required", text: cut(listed.requiredQuote || listed.required) });
-  return { required: null, words: null };
+  return none;
 }
 
 function readPlace(draft: Draft): string | null {
@@ -211,6 +249,14 @@ function readPlace(draft: Draft): string | null {
   if (words !== null && PLACE_WORDS.test(words)) return words;
   draft.dropped.push({ itemId: item.id, part: "place", text: cut(listed.placeQuote) });
   return null;
+}
+
+const sentenceOf = (finder: Finder, place: Place) => finder.sentencesAt(place).map(finder.wordsAt).join(" ");
+
+// True when the part of the sentence up to the end of the quote says that the fact is not needed.
+function isNotAsked(finder: Finder, at: Place): boolean {
+  const start = finder.sentencesAt(at)[0]?.start ?? at.start;
+  return NOT_ASKED.test(finder.wordsAt({ start, end: at.end }).split(CLAUSE).at(-1) ?? "") && !LIMITED.test(sentenceOf(finder, at));
 }
 
 // Makes the items of one reply, with no condition. A question that a table has, and one question two times at one place, give no item.
@@ -223,11 +269,13 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
     if (read.items.some((item) => isTextOf(item, text))) continue;
     const places = finder.find(one.quote);
     const isSame = (draft: Draft) => plainWords(draft.item.text) === plainWords(text);
-    const at = places.find(({ start }) => !drafts.some((draft) => isSame(draft) && draft.at.start === start));
+    const free = places.filter(({ start }) => !drafts.some((draft) => isSame(draft) && draft.at.start === start));
+    const at = free.find((place) => !isNotAsked(finder, place)) ?? free[0];
     const refuse = (why: Refused["why"]) => void refused.push({ text: cut(text === "" ? one.quote : text), why });
     if (places.length === 0) refuse("no-quote");
     else if (places[0]!.end - places[0]!.start > MAX_QUOTE_CHARS) refuse("long-quote");
     else if (!shares(finder.wordsAt(places[0]!), text)) refuse("other-words");
+    else if (at !== undefined && isNotAsked(finder, at)) refused.push({ text: cut(text), why: "not-asked", sentence: sentenceOf(finder, at) });
     else if (at !== undefined) {
       const item: ChecklistItem = {
         id: `${read.sectionId}/item:${read.items.length + drafts.length + 1}`,
@@ -240,7 +288,7 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
         condition: null,
         notes: null,
         other: [],
-        from: { by: "model", quote: finder.wordsAt(at), start: section.start + at.start, end: section.start + at.end },
+        from: { by: "model", quote: finder.wordsAt(at), start: section.start + at.start, end: section.start + at.end, sentence: sentenceOf(finder, at) },
       };
       drafts.push({ item, listed: one, at, finder, dropped: [] });
     }
@@ -279,7 +327,8 @@ function withCondition(draft: Draft, items: readonly ChecklistItem[], limit: str
   const { listed, finder, dropped } = draft;
   const parts = { ...draft.item, ...readOptions(draft) };
   const { required, words: settingWords } = readSetting(draft);
-  const item = { ...parts, required, notes: readPlace(draft) };
+  const from = parts.from === undefined || settingWords === null ? {} : { from: { ...parts.from, setting: settingWords } };
+  const item = { ...parts, ...from, required, notes: readPlace(draft) };
   const isAsked = `${listed.conditionQuote}${listed.conditionQuestion}${listed.conditionAnswers.join("")}`.trim() !== "";
   const words = isAsked ? supportOf(draft, listed.conditionQuote) : null;
   if (isAsked && words === null) {
@@ -289,9 +338,15 @@ function withCondition(draft: Draft, items: readonly ChecklistItem[], limit: str
   const shownBy = words === null ? null : resolve(words, draft, items);
   if (words !== null && shownBy !== null) return { ...item, required: required === "required" ? "conditional" : required, condition: words, shownBy };
   // The words that can limit the question: those of the model, of the setting, of the quote, or of a sentence about the whole section.
-  const own = [settingWords, finder.wordsAt(draft.at)].find((one) => one !== null && hasConditionWords(one.replace(ASKS_IF, " ")) && !isRule(one) && !(required === "optional" && NEED_NOT.test(one)));
+  const own = [finder.wordsAt(draft.at), settingWords, required === "required" ? sentenceOf(finder, draft.at) : null].find((one) => one !== null && hasConditionWords(one.replace(ASKS_IF, " ")) && !isRule(one) && !(required === "optional" && NEED_NOT.test(one)));
   const doubt = words ?? own ?? limit;
   return doubt === null ? item : { ...item, required: null, doubt: { text: doubt, canHide: true } };
+}
+
+// A sentence about all questions is there one time.
+function droppedOf(drafts: readonly Draft[]): Dropped[] {
+  const all = drafts.flatMap(({ dropped }) => dropped);
+  return all.filter((one, index) => one.part !== "general" || all.findIndex(({ part, text }) => part === "general" && text === one.text) === index);
 }
 
 // The checklist with the questions of the calls. sectionIds are the sections that need a call (sectionsToRead). It never changes the items
@@ -318,7 +373,7 @@ export function withTextReads(checklist: Checklist, sections: readonly SpecSecti
       const limit = sectionLimit(section);
       const added = drafts.map((draft) => withCondition(draft, items, limit));
       const rows = new Set(drafts.map(({ at }) => own.text.slice(own.text.lastIndexOf("\n", at.start - 1) + 1).split("\n", 1)[0]!.trim()));
-      return { ...section, items: [...section.items, ...added], notRead: section.notRead.filter(({ kind, text }) => kind !== "row" || !rows.has(text)), model: { state: "read", refused, dropped: drafts.flatMap(({ dropped }) => dropped) } };
+      return { ...section, items: [...section.items, ...added], notRead: section.notRead.filter(({ kind, text }) => kind !== "row" || !rows.has(text)), model: { state: "read", refused, dropped: droppedOf(drafts) } };
     }),
   };
 }
