@@ -9,7 +9,7 @@ timestamp: 2026-12-24T00:00:00Z
 
 # Plan: Tests that we can trust
 
-Status: approved by Nic, 2026-12-24. The order is: real samples first, then the break script. Tasks 5 and 6 are in progress.
+Status: approved by Nic, 2026-12-24. The order is: real samples first, then the break script. Tasks 5 and 6 are complete. Nic parked Tasks 7 and 8 on 2026-12-26.
 Source: [Targeted unit test review](../idea/targeted-test-review.md).
 
 ## The problem
@@ -91,14 +91,14 @@ An agent on a small model reads the saved replies in `test/fixtures/` and the re
 
 Done when: Nic has the table for the writes. No call to SchemeServe is necessary.
 
-**Result, 2026-12-25** (Core at `8274e3ec7`): 29 forms compared, 21 the same, 7 different, 1 open. None of the 7 breaks the product.
+**Result, 2026-12-25** (Core at `8274e3ec7`): 29 forms compared, 22 the same, 7 different. None of the 7 breaks the product.
 
 | Form in the test | Form in Core | State |
 |---|---|---|
 | A referred status change reply with a premium, a fee, a commission, and tax | The four figures are 0 (`SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:2462-2470`) | Corrected |
 | Four error replies (403, 404, 500, and a rule patch 400) with `title` or `message` | `Message` (`SchemeServe.BaseApi/Middleware/ExceptionWriter.cs`). A 403 of a policy has no body | Corrected |
 | The `:initialise` and `:validate-all` replies with `_Row0` names | `_Row#0` since 2026-11-30 (`SchemeServe.QuoteApi/BLL/ValidationService.cs:81`) | Open. An environment can still run the old Core. The product reads both forms |
-| A case history row with `referred: true` | The history query does not calculate `Referred` (`SchemeServe.CasesApi/DAL/CasesDb.cs:108-118`). The field is not a stored column (`SchemeServe.CasesApi/Models/CaseRecord.cs:64-66`) | Open. The history can show "Not referred" for a referred record. One look at a referred case on dev proves it |
+| A case history row with `referred: true` | The history query shows no calculation of `Referred` (`SchemeServe.CasesApi/DAL/CasesDb.cs:108-118`), but dev gives the right value | Correct. On 2026-12-26, Nic looked at a referred case on dev, and its latest history row says "Referred" |
 
 Not compared: most reply builders in `src/ui`, and the replies for the matrix, endorsements, a client by id, documents, data lookups, ratings, schemes, and insurers.
 
@@ -159,6 +159,8 @@ Done when: Nic has the real gaps and the false alarms for 5 files, and decides o
 
 #### Task 7: Remember the breaks that a person rejected
 
+**Parked by Nic, 2026-12-26.** Task 6 only just reached the limit, on the files with the highest risk, and found no fault in the product. Run `break.mjs` by hand when one of those files changes a lot.
+
 - A file holds each rejected break: the source file, the line of code, the break, and the reason. The script leaves those out.
 - A rejected break comes back when its line of code changes.
 
@@ -167,6 +169,8 @@ Done when: Nic has the real gaps and the false alarms for 5 files, and decides o
 Done when: a second run of `compare.ts` lists no rejected break.
 
 #### Task 8: Run the break script slowly in the background
+
+**Parked by Nic, 2026-12-26.** Task 6 only just reached the limit, on the files with the highest risk, and found no fault in the product. Run `break.mjs` by hand when one of those files changes a lot.
 
 - Start only if Task 6 finds enough real gaps. The limit is one real gap for each two false alarms.
 - It takes the high-risk files that changed since their last run, one at a time, and keeps its place.
