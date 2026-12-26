@@ -24,7 +24,7 @@ const RULE = "Where we ask about a dog, ask it one time for each dog.";
 const FILLER = "It also says why the fact is needed. ".repeat(30).trim();
 const TEXT = `The owner gives a name. ${FILLER}\n\nEach dog needs a breed. ${FILLER}\n\nThe team knows this. ${RULE} ${FILLER}\n`;
 const STARTS = [{ quote: "The owner gives a name", title: "Owner", asks: true }, { quote: "Each dog needs a breed", title: "Dogs", asks: true }, { quote: "The team knows this", title: "Team", asks: false }];
-const divided = (starts: object[] = STARTS, general: string[] = []) => json(200, { starts, general, model: "synth-model", durationMs: 1000, issues: [] });
+const divided = (starts: object[] = STARTS, general: string[] = [], changes: string[] = []) => json(200, { starts, general, changes, model: "synth-model", durationMs: 1000, issues: [] });
 const planOf = (pages: string[], notUsed: string[] = []) => () => planReply({ pages: [{ title: "Kennel", sectionIds: pages }], notUsed: notUsed.map((sectionId) => ({ sectionId, reason: "It asks nothing." })), needs: Object.fromEntries(pages.map((id) => [id, []])) });
 const listed = (quote: string, text: string) => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" });
 const NAMES: Record<string, string> = { Owner: "OwnerName", Dogs: "Breed" };
@@ -174,6 +174,29 @@ describe("the general sentences", () => {
     const list = screen.getByRole("list", { name: SPEC_PLAN_TEXT.general });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([RULE]);
     expect(screen.getByText(SPEC_PLAN_TEXT.generalNotUsed(1))).toBeTruthy();
+  });
+});
+
+describe("the later changes", () => {
+  const CHANGE = "Each dog needs a chip number now, and not a breed.";
+  it("go to the calls of the sections before them, and the person sees them", async () => {
+    const api = specAct({
+      divide: () => divided(STARTS, [], ["needs a chip number now", "This is not in the text"]),
+      plan: planOf(["section-1", "section-2"], ["section-3"]),
+      section,
+      list: (body) => questionsReply(body.section.title === "Owner" ? [listed("The owner gives a name", "Postcode and name")] : []),
+    });
+    await make(api, `${TEXT.trimEnd()} ${CHANGE}\n`);
+    await confirm();
+    await finished();
+    for (const task of ["build-page", "build-checklist", "build-correct"] as const) {
+      expect(api.bodies(task).length).toBeGreaterThan(0);
+      expect(api.bodies(task).every(({ changes }) => JSON.stringify(changes) === JSON.stringify([CHANGE]))).toBe(true);
+    }
+    expect(api.bodies("build-plan")[0]).not.toHaveProperty("changes");
+    const list = screen.getByRole("list", { name: SPEC_PLAN_TEXT.changes });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([CHANGE]);
+    expect(screen.getByText(SPEC_PLAN_TEXT.changesNotUsed(1))).toBeTruthy();
   });
 });
 
