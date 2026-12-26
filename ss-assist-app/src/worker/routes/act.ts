@@ -56,7 +56,7 @@
 // - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
 //   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
 //   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
-// - task "find-personal": the route calls GLM 5.3 once, at its default effort, for the names, companies, and addresses in
+// - task "find-personal": the route calls GLM 5.3 once, at the effort high, for the names, companies, and addresses in
 //   one part of a document (slice 13 Task 42). The body holds the original text of the part only. The browser makes the
 //   parts, and checks each quote against the text (src/domain/privacy/find.ts).
 // - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
@@ -682,7 +682,8 @@ function readSubmission(value: unknown): string | ActResult {
 
 // The reasoning effort of the extract-facts and map-submission tasks, Nic, 2026-12-26. In E3, high
 // gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
-// (docs/model-results.md). max has one run. Every other act task sends no effort. A body cannot set the effort.
+// (docs/model-results.md). max has one run. find-personal has its own effort, in its prompt module. Every other act task
+// sends no effort. A body cannot set the effort.
 const MAPPING_EFFORT: ReasoningEffort = "high";
 
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
@@ -944,8 +945,8 @@ async function writeSubmission(body: Record<string, unknown>, model: Model): Pro
   return { status: 200, body: result };
 }
 
-// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends no effort
-// and no token cap. It keeps no copy and logs no field.
+// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends the effort
+// high and no token cap. It keeps no copy and logs no field.
 async function findPersonalTask(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   const input = readFindPersonalInput(body, ["task"]);
   if (typeof input === "string") return bad(input);

@@ -61,10 +61,6 @@ describe("the request", () => {
     });
   });
 
-  it("takes another effort for an evaluation, and changes nothing else", () => {
-    expect(buildRulesRequest(INPUT, "high")).toEqual({ ...buildRulesRequest(INPUT), effort: "high" });
-  });
-
   it("gives the text of a client as JSON in the user message only", () => {
     const [system, user] = buildRulesMessages(INPUT);
     expect(system).toEqual({ role: "system", content: buildRulesFixedPart() });

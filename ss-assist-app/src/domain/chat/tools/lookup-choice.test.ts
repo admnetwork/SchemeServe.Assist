@@ -60,6 +60,13 @@ describe("read_lookups with hidden personal data", () => {
   });
 });
 
+// Slice 13 Task 28.
+it.each([true, false])("says that the notes are not an ordinary lookup, with hidden personal data: %s", async (hide) => {
+  const outcome = await run("read_lookups", { lookupId: 71 }, { getLookupRows: fails("notes-lookup") }, hide);
+  expect(outcome.state).toBe("refused");
+  expect(outcome.text).toContain("The notes of a scheme are not an ordinary lookup");
+});
+
 describe("search_scheme with hidden personal data", () => {
   const set = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
   set.questionPages[0].questions[0].fileLookup = "71";

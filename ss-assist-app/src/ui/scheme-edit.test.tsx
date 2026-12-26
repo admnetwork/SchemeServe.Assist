@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAct } from "../../test/act-stream";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
-import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
 import { secret } from "../../test/jwt";
 import { SEARCH_SIZE } from "../client/schemes";
 import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-values";
@@ -187,12 +187,15 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+// The reads of the lookup list of the account. The search for the notes of the scheme has the same route (slice 13 Task 28).
+const lookupListCalls = (api: { calls: FetchCall[] }) => api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`) && !new URL(call.url).searchParams.has("search"));
+
 describe("the scheme-edit proposal", () => {
   it("runs the whole path: open a Saved set, load lookups, send a request, get a change, see parts 1 to 3", async () => {
     const act = workerAct([{ reply: choicesReply(JSON.stringify({ changes: [UPDATE_REQUIRED] })) }]);
     const api = await start(routes({ ...SUPER_USER, [ACT_URL]: act.handler }));
     await openScheme();
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
+    expect(lookupListCalls(api)).toHaveLength(1);
 
     await request();
     expect(await proposal2()).toBeTruthy();
@@ -296,8 +299,8 @@ describe("the scheme-edit proposal", () => {
     await proposal2();
     await request("Make the shop name required.");
     await proposalPanel().findByRole("heading", { name: "Proposal 3: Make the shop name required." });
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(lookupListCalls(api)).toHaveLength(1);
+    expect(lookupListCalls(api).every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("gives a not read line in part 1 and no lookups when the lookups cannot be read", async () => {
@@ -320,7 +323,7 @@ describe("the scheme-edit proposal", () => {
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement);
     expect(actCalls(api)).toEqual([]);
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toEqual([]);
+    expect(lookupListCalls(api)).toEqual([]);
   });
 
   it("blocks step 1 when the risk groups were not read", async () => {

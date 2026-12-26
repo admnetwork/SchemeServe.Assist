@@ -1,3 +1,4 @@
+import { isNotesLookupName } from "../notes/table";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 
 // The data lookups that a lookup question can use. Spec: docs/specs/done/slice-2-scheme-edit.md,
@@ -6,6 +7,12 @@ import { parseControlType, type ControlType } from "../question-set/control-type
 // One data lookup: its id and its name, with the field names of
 // SchemeServe.DataLookupsApi/Models/DataLookupListItem.cs:13-14. Assist keeps no rows and no columns.
 export type DataLookup = { dataLookupId: number; displayName: string };
+
+// The lookups that Assist offers to a person or to the model for a question. The notes of a scheme are in a lookup too, and
+// they are not an answer list (slice 13 Task 28).
+export function offeredLookups<T extends DataLookup>(lookups: readonly T[]): T[] {
+  return lookups.filter(({ displayName }) => !isNotesLookupName(displayName));
+}
 
 // The types that keep a lookup id. Core clears fileLookup for every other type at save and at read
 // (QSA/BLL/QuestionSetSerializerService.cs:108-113, :1043-1046, :676-679).

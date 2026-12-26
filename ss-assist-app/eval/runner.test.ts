@@ -563,7 +563,7 @@ describe("runE5 against the eval Worker with the fake AI binding", () => {
     for (const line of lines) {
       expect(line).toMatchObject({ model: MODEL, promptHash: e5Hash, promptTokens: 700, completionTokens: 15, rateLimited: 0, attempts: 1 });
       expect(Object.keys(line).sort()).toEqual(
-        ["atLimit", "attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "firstChunkMs", "longestGapMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
+        ["atLimit", "attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "effort", "firstChunkMs", "longestGapMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
       );
       expect(line.value).toEqual(e5Cases.find((c) => c.id === line.caseId)?.expected);
     }
@@ -706,6 +706,29 @@ function clefStep(c: E6Case, label?: TargetStatus): FakeAiStep {
 
 type E6GlmItem = { configuration: string; totals: { kind: unknown; fields: { overAll: unknown }; model: { kind: unknown; fields: { overAll: unknown } }; refused: unknown; wrongAction: unknown; status: unknown } };
 type E6ClefItem = { configuration: string; models: string[]; totals: { status: unknown } };
+
+describe("--effort of the requests in words", () => {
+  const effortArgs = (...more: string[]) => parseRunArgs(["--set", "e5", "--methods", "json", ...more]);
+
+  it("sends the effort on each call, and each line records it", async () => {
+    const { run, io, files } = commandHarness(correctE5Steps([configuration("json")], e5Cases));
+    await runCommand(effortArgs("--effort", "high"), "/out", io);
+    expect(run.ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual(e5Cases.map(() => "high"));
+    expect(readLines(files.get("/out/e5.jsonl") ?? "").every((line) => line.effort === "high")).toBe(true);
+  });
+
+  it("does not put two efforts in one folder", async () => {
+    const { run, io } = commandHarness(correctE5Steps([configuration("json")], e5Cases));
+    await runCommand(effortArgs(), "/out", io);
+    expect(run.ai.calls[0]?.inputs).not.toHaveProperty("reasoning_effort");
+    await expect(runCommand(effortArgs("--effort", "high"), "/out", io)).rejects.toThrow("another effort");
+  });
+
+  it("refuses the effort where no call takes it", () => {
+    expect(parseRunArgs(["--set", "e6", "--methods", "json", "--effort", "high"]).effort).toBe("high");
+    for (const argv of [["--set", "e4"], ["--set", "e6"], ["--path", "chat"]]) expect(() => parseRunArgs([...argv, "--effort", "high"])).toThrow("--effort");
+  });
+});
 
 describe("parseRunArgs --set e6", () => {
   it("runs the four default GLM configurations and Clef by default", () => {

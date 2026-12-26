@@ -28,6 +28,7 @@ import {
   type UnreadTemplate,
 } from "../../domain/bundle/scheme";
 import { exportLookups, lookupRefsOf, originText, ratingCsvItems } from "../../domain/bundle/rating-lookups";
+import { offeredLookups } from "../../domain/change/lookups";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
@@ -519,7 +520,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         });
         const ids = joined.ids;
         lookupSources = joined.sources;
-        lookupPlan.accountLookups = lookupList.data.map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
+        lookupPlan.accountLookups = offeredLookups(lookupList.data).map(({ dataLookupId, displayName }) => ({ id: dataLookupId, name: displayName }));
         lookupPlan.picked = [...(extras.picked ?? [])];
         lookupPlan.lookupNotes = [
           // With the Ratings kind, ratingNotes gives the note about an empty ratings list.

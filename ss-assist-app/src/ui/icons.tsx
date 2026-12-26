@@ -79,6 +79,15 @@ export function CopyIcon({ done, size = 13 }: { done: boolean; size?: number }) 
   );
 }
 
+// A page with a folded corner: the note of an author. An item with a note has the lines in it, and one with no note has a plus.
+export function NoteIcon({ full }: { full: boolean }) {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon">
+      <path d={full ? "M5 4h14v10l-6 6H5zM13 20v-6h6M8 8h8M8 12h4" : "M5 4h14v10l-6 6H5zM13 20v-6h6M12 7v6M9 10h6"} />
+    </svg>
+  );
+}
+
 // A tick: a done state, such as the picked client of artboard C02.
 export function TickIcon() {
   return (

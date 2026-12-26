@@ -9,7 +9,8 @@ import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
-import { isOwnSlot, mappingKey, namedByRule, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
+import { isNotesLookupName } from "../notes/table";
+import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
@@ -749,6 +750,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           left.set(unit.key, { by: "insurer", reason: PLAN_TEXT.notOnScheme(mapping?.name || inMap(off)?.name || String(mapping?.sourceId ?? ""), later.targetId), causes: [] });
           continue;
         }
+      }
+      // Slice 13 Task 28: the notes lookup of the source scheme. No later run can move it either, so it is "broken", and its
+      // batch can be done.
+      const own = unit.own === undefined ? undefined : byKey.get(unit.own);
+      if (own && own.state !== "matched" && isNotesLookupName(own.name)) {
+        left.set(unit.key, { by: "broken", reason: NOTES_LOOKUP_TEXT, causes: [] });
+        continue;
       }
       const broken = unit.needs.map((key) => byKey.get(key)).find((mapping) => mapping?.state === "broken" && mapping.sourceId !== null && !inMap(mapping.key));
       if (broken) left.set(unit.key, { by: "broken", reason: PLAN_TEXT.brokenLookup(mappingLabel(broken)), causes: [] });

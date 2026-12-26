@@ -38,6 +38,7 @@ function routes() {
     [`${DEV}/schemes/`]: () =>
       json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: 0, totalItemCount: 1, items: [SCHEME] }),
     [`${DEV}/schemes/55`]: () => json(200, SCHEME),
+    [`${DEV}/datalookups/`]: () => json(200, { totalItemCount: 0, items: [] }),
     [`${DEV}/questionsets/scheme/55/saved`]: () => json(200, JSON.parse(validRaw)),
   };
   return fakeFetch((url) => {
@@ -76,6 +77,16 @@ describe("QuestionSetTree renders", () => {
     const composer = screen.getByLabelText("Message to Assist");
     for (const value of ["H", "He", "Hel"]) fireEvent.change(composer, { target: { value } });
     expect(renders.count).toBe(before);
+  });
+
+  it("does not render the tree or the proposal again when the person types a note", async () => {
+    await openScheme();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a note to the scheme" }));
+    const before = { ...renders };
+    const box = screen.getByRole("textbox", { name: "Text of the note on the scheme" });
+    for (const value of ["W", "Wh", "Why"]) fireEvent.change(box, { target: { value } });
+    expect((box as HTMLTextAreaElement).value).toBe("Why");
+    expect(renders).toEqual(before);
   });
 
   it("does not call SchemeServe or render the proposal again when the person types in the tree search", async () => {

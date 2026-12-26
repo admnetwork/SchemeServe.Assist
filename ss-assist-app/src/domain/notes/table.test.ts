@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fitsVarChar } from "../varchar";
 import { itemKey, NOTE_LIMIT, type Note } from "./note";
-import { NOTES_COLUMNS, noteFit, noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "./table";
+import { isNotesLookupName, NOTES_COLUMNS, noteFit, noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "./table";
 
 // All data here is made up.
 function makeNote(overrides: Partial<Note> = {}): Note {
@@ -73,6 +73,11 @@ describe("the shape of the table", () => {
     const [row] = tableOf([makeNote({ text: "a".repeat(4000) + "b" })]).rows;
     expect(row.items.slice(3, 7)).toEqual(["a".repeat(4000), "b", "", ""]);
   });
+});
+
+describe("isNotesLookupName", () => {
+  it.each([["Assist notes - scheme 1"], ["Assist notes - scheme 40001"], [notesLookupName(55)]])("is true for %s", (name) => expect(isNotesLookupName(name)).toBe(true));
+  it.each([["Assist notes - scheme"], ["Assist notes - scheme 0"], ["Assist notes - scheme 41 old"], ["Notes - scheme 41"], ["Postcodes"], [""]])("is false for %j", (name) => expect(isNotesLookupName(name)).toBe(false));
 });
 
 describe("the round trip through Core", () => {

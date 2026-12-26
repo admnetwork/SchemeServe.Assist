@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { markCurrentSaved } from "./planned-changes";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
 import { sessionLog } from "../client/session-log";
-import type { Source } from "../domain/proposal";
+import type { Issue, Proposal, Source } from "../domain/proposal";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
@@ -77,9 +77,13 @@ import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
+import { NoteEditor } from "./notes/NoteEditor";
+import { oldNoteWarnings } from "./notes/note-text";
+import { NotesProvider, NotesScope } from "./notes/NoteMarks";
+import { useNotes, type NotesScheme } from "./notes/useNotes";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
-import { useRules } from "./rules/useRules";
+import { useRules, type RulesData } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
 import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
@@ -128,6 +132,8 @@ export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
+  // Gives the page a function that asks before go drops the text of an open note (slice 13 Task 28).
+  leaveNote?: MutableRefObject<((go: () => void) => void) | null>;
   // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
   onHistory?: (history: SessionHistory) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
@@ -135,6 +141,8 @@ export type LoopWorkspaceProps = {
   storage?: PanelStorage | null;
   // True when the page has the chat (slice 13 Task 10). See src/domain/chat/flag.ts.
   chat?: boolean;
+  // The name of the signed-in user, for the author of a note. Undefined until the page read it.
+  userName?: string;
 };
 
 // The subject bar and the workspace with the loops of this session: open a scheme, scheme edit, the
@@ -204,7 +212,22 @@ type FindReads = { sources: Source[]; notRead: string[] };
 function joinContext(a: FindReads, b: FindReads): FindReads {
   return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
 }
-export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage, chat: chatOn = false }: LoopWorkspaceProps) {
+
+const OTHER_MICROPHONE = {
+  note: "The microphone of the note is on. Stop it first.",
+  message: "The microphone of the message box is on. Stop it first.",
+} as const;
+
+// The ids of the rules, or null when a rule has no id that Assist can read. Then Assist cannot say that a rule is gone.
+function ruleIdsOf({ rules, problems }: RulesData): number[] | null {
+  const ids = [...rules.map(({ ruleId }) => ruleId), ...problems.map(({ ruleId }) => ruleId)];
+  return ids.includes(null) ? null : (ids as number[]);
+}
+
+const withIssues = (proposal: Proposal, issues: readonly Issue[]): Proposal =>
+  issues.length === 0 ? proposal : { ...proposal, action: { ...proposal.action, issues: [...proposal.action.issues, ...issues] } };
+
+export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
   const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
@@ -718,12 +741,60 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
   // After a save that passed, the tree of that proposal shows the set that Core returned.
   const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
-  const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
+  const shownSchemeId = schemeOfShown?.schemeId ?? null;
+  const tree = useMemo(
+    () =>
+      questionSet ? (
+        <NotesScope schemeId={shownSchemeId}>
+          <QuestionSetTree set={questionSet} />
+        </NotesScope>
+      ) : undefined,
+    [questionSet, shownSchemeId],
+  );
   const openRules = rules.open;
   const schemeSource = schemeOfShown
     ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
     : undefined;
+
+  // The notes of the open scheme (slice 13 Task 28). After a save of the set, the base has the new set. The lists of the rules
+  // and of the endorsements come from the rules view, once it read them.
+  const { openedSet } = scheme;
+  const openedName = scheme.subject?.name;
+  const notedSet = scheme.editBase?.set ?? openedSet?.set ?? null;
+  const notedRules = rules.data?.scheme.schemeId === openedSet?.schemeId ? rules.data : undefined;
+  const notesScheme = useMemo<NotesScheme | undefined>(
+    () =>
+      openedSet && openedName !== undefined
+        ? {
+            opened: openedSet,
+            name: openedName,
+            items: {
+              schemeId: openedSet.schemeId,
+              set: notedSet,
+              isPublished: openedSet.version === "published",
+              ruleIds: notedRules ? ruleIdsOf(notedRules) : null,
+              // SchemeServe can hide the endorsements of another account, so a list of them is then not whole.
+              endorsementIds: (!notedRules?.scheme.otherAccount && notedRules?.checkSources.library?.map(({ endorsementLibId }) => endorsementLibId)) || null,
+            },
+          }
+        : undefined,
+    [openedSet, openedName, notedSet, notedRules],
+  );
+  const notes = useNotes({ session, fetch, scheme: scheme.status === "opened" ? notesScheme : undefined });
+  const { leaveTo: leaveNoteTo } = notes;
+  useEffect(() => {
+    if (leaveNote === undefined) return;
+    leaveNote.current = leaveNoteTo;
+    return () => void (leaveNote.current = null);
+  }, [leaveNote, leaveNoteTo]);
+  const loadedNotes = notes.load.kind === "ready" && notes.scheme?.items.schemeId === shownSchemeId ? notes.load.notes : undefined;
+  const newQuestions = edit.newQuestions;
+  const proposalOfShown = shown?.proposal;
+  const noteWarnings = useMemo(() => {
+    const added = proposalOfShown && loadedNotes && newQuestions(proposalOfShown.id);
+    return added ? oldNoteWarnings(loadedNotes, added.names, added.set) : [];
+  }, [proposalOfShown, loadedNotes, newQuestions]);
 
   // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
@@ -1035,7 +1106,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
   // Before the data choice, the line shows only where the microphone can start.
   const asSpoken = chatSettings.data === "hide";
-  const voice = { dictation, off: chatSettings.data === undefined ? MICROPHONE_OFF : undefined, asSpoken };
+  // One microphone records at a time: this one, or the one of the note editor.
+  const [noteRecords, setNoteRecords] = useState(false);
+  const voice = { dictation, off: chatSettings.data === undefined ? MICROPHONE_OFF : noteRecords ? OTHER_MICROPHONE.note : undefined, asSpoken };
+  const notedQuestion = notes.editing?.item.kind === "question" ? notes.editing.item.id : undefined;
+  // The text of a note goes to SchemeServe and not to the chat, so the data choice does not hold the microphone. The line below
+  // the box says that the audio goes to the model as spoken.
+  const noteVoice = chatOn
+    ? {
+        asSpoken: chatSettings.data !== "real",
+        off: dictation.phase === "off" ? undefined : OTHER_MICROPHONE.message,
+        names: () => namesForSpeech(scheme.openedSet?.set, notedQuestion),
+        onRecording: setNoteRecords,
+      }
+    : undefined;
   const composerBusy =
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
@@ -1513,7 +1597,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
     proposal = (
-      <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
+      <NotesScope schemeId={rules.data.scheme.schemeId}>
+        <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
+      </NotesScope>
     );
     contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
@@ -1653,7 +1739,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         : undefined;
     proposal = (
       <ProposalView
-        proposal={shownProposal}
+        // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
+        proposal={withIssues(shownProposal, noteWarnings)}
         number={shown.number}
         session={items}
         onSelect={select}
@@ -1738,43 +1825,48 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         finding={finding}
         onFinding={onFinding}
       />
-      <Workspace
-        width={width}
-        storage={storage}
-        conversation={
-          <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
-        }
-        composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
-        lastReply={lastReply}
-        messageCount={1 + loop.messages.length}
-        context={
-          // Task 9af: a source card of Context reads its content with the session of this page, on demand.
-          <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
-            <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
-          </SourceReaderProvider>
-        }
-        contextRail={contextRail}
-        proposal={
-          <div ref={panel}>
-            {resumePanel}
-            {leaving && buildOpen && (
-              <LeaveBuild
-                onLeave={() => {
-                  endLeave();
-                  if (!anyRun) leaveTo(leaving);
-                }}
-                onCancel={endLeave}
-              />
-            )}
-            {buildOpen && canImport && (
-              <div hidden={!buildShown}>
-                <BuildPanel handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
-              </div>
-            )}
-            {proposal}
-          </div>
-        }
-      />
+      <NotesProvider value={notes.view}>
+        <Workspace
+          width={width}
+          storage={storage}
+          conversation={
+            <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+          }
+          composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
+          lastReply={lastReply}
+          messageCount={1 + loop.messages.length}
+          context={
+            // Task 9af: a source card of Context reads its content with the session of this page, on demand.
+            <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+              <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
+            </SourceReaderProvider>
+          }
+          contextRail={contextRail}
+          proposal={
+            <div ref={panel}>
+              {notes.editing && (
+                <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting} />
+              )}
+              {resumePanel}
+              {leaving && buildOpen && (
+                <LeaveBuild
+                  onLeave={() => {
+                    endLeave();
+                    if (!anyRun) leaveTo(leaving);
+                  }}
+                  onCancel={endLeave}
+                />
+              )}
+              {buildOpen && canImport && (
+                <div hidden={!buildShown}>
+                  <BuildPanel handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                </div>
+              )}
+              {proposal}
+            </div>
+          }
+        />
+      </NotesProvider>
     </>
   );
 }

@@ -3,9 +3,10 @@ import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
 import { Chevron } from "../icons";
+import { NoteMark } from "../notes/NoteMarks";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
-import { RuleDetail } from "./RuleDetail";
+import { RuleDetail, ruleName } from "./RuleDetail";
 import { useRuleMarks, warningsLabel } from "./rule-marks";
 import { WordsText } from "./WordsText";
 
@@ -171,6 +172,7 @@ export function RuleRow({
         <Selector value={rule.caseRecordStatus} empty="No status" />
         {rule.enabled ? <span className="rule-chip rule-chip--on">On</span> : <span className="rule-chip rule-chip--off">Off</span>}
         {warnings > 0 && <span className="rule-warnings">{warningsLabel(warnings)}</span>}
+        <NoteMark item={{ kind: "rule", id: String(rule.ruleId) }} name={() => ruleName(rule, questionTexts)} />
       </div>
       <div className="rule-row__body">
         <Summary rule={rule} names={questionTexts} showRaw={showRaw} />

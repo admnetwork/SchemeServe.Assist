@@ -3,13 +3,13 @@
 // part, the user message, and the model request, so that an evaluation sends the same request.
 //
 // The model sees a group of units, the questions of the set, and the conditions that show or hide them (matchInput). The request sets no
-// token cap. It sets no reasoning effort, so the model default max applies. Only an evaluation gives another effort.
+// token cap. It sets no reasoning effort, so the model default max applies.
 
 import { isIndexName } from "../../domain/build/spec-index";
 import { readGiven, rulesReplySchema, type RuleUnitInput, type RulesInput } from "../../domain/build/rules/match-reply";
 import { MAX_REASON_CHARS } from "../../domain/build/rules/result";
 import type { ShownWhen } from "../../domain/build/rules/shown-when";
-import type { ChatMessage, ModelRequest, ReasoningEffort } from "../model";
+import type { ChatMessage, ModelRequest } from "../model";
 import { hasExactly } from "./build-page";
 import { isPage } from "./build-suggest";
 
@@ -113,13 +113,12 @@ export function buildRulesMessages({ units, pages, shownWhen }: RulesInput): Cha
   ];
 }
 
-// The model request: response_format with strict on. effort is for an evaluation only.
-export function buildRulesRequest(input: RulesInput, effort?: ReasoningEffort): ModelRequest {
+// The model request: response_format with strict on.
+export function buildRulesRequest(input: RulesInput): ModelRequest {
   return {
     task: "build-rules",
     messages: buildRulesMessages(input),
     output: { method: "response_format", name: BUILD_RULES_OUTPUT_NAME, schema: rulesReplySchema(input.units.map(({ id }) => id)), strict: true },
-    ...(effort === undefined ? {} : { effort }),
   };
 }
 

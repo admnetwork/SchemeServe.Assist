@@ -20,6 +20,7 @@ describe("routeOf", () => {
     ["POST", `/quote/${GUID}:validate-all`, "POST /quote/{requestId}:validate-all", "check"],
     ["POST", "/logs/search/adm", "POST /logs/search/adm", "read"],
     ["PATCH", "/rules/31001", "PATCH /rules/{id}", "write"],
+    ["PUT", "/datalookups/71", "PUT /datalookups/{id}", "write"],
     ["GET", `${DEV}/users/self`, "GET /users/self", "read"],
     ["POST", `${DEV}/auth/refresh`, "POST /auth/refresh", "sign-in"],
     ["POST", "/apps/assist/api/act", "POST /apps/assist/api/act", "model"],
@@ -46,7 +47,7 @@ describe("routeOf", () => {
   });
 
   it("gives only a name of the fixed list, with no query and no id", () => {
-    for (const name of ROUTE_NAMES) expect(name).toMatch(/^(?:other|(?:GET|POST|PATCH) (?:\{template file\}|\/[a-zA-Z/:{}-]+))$/);
+    for (const name of ROUTE_NAMES) expect(name).toMatch(/^(?:other|(?:GET|POST|PUT|PATCH) (?:\{template file\}|\/[a-zA-Z/:{}-]+))$/);
     expect(new Set(ROUTE_NAMES).size).toBe(ROUTE_NAMES.length);
   });
 });

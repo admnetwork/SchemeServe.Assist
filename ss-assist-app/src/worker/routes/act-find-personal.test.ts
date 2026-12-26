@@ -35,7 +35,7 @@ describe("POST /apps/assist/api/act, task find-personal", () => {
     expect(body).toMatchObject({ items: ITEMS, issues: [] });
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]!.inputs).not.toHaveProperty("max_tokens");
-    expect(ai.calls[0]!.inputs).not.toHaveProperty("reasoning_effort");
+    expect(ai.calls[0]!.inputs.reasoning_effort).toBe("high");
   });
 
   it("gives an empty list as an answer", async () => {
