@@ -308,8 +308,8 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
   if (lines.some((line) => line.promptHash !== options.promptHash)) {
     throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
   }
-  // E3 has its effort in the hash. A line of a run before 2026-12-26 has no effort, and its call sent none.
-  if (evalSet !== "e3" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
+  // E3 has its effort in the hash. E4 has it too, and each kind of its calls has its own. A line of a run before 2026-12-26 has no effort, and its call sent none.
+  if (evalSet !== "e3" && evalSet !== "e4" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
     throw new Error("The results file holds lines of another effort. Use a new output folder.");
   }
   // The start time of the next call. Each call takes its start before it waits, so calls in flight keep the interval.
