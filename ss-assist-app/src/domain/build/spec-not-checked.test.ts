@@ -59,6 +59,41 @@ describe("partsNotChecked", () => {
   it("counts the questions whose type or required setting the specification does not give", () => {
     const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
     const found = partsNotChecked(checklistOf(body), kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] }));
-    expect(found.notSaid).toEqual([{ sectionId: "section-1", what: "type", texts: ["Kennel name", "Vet name"] }, { sectionId: "section-1", what: "required", texts: ["Kennel name", "Vet name"] }]);
+    const questions = ["Kennel name", "Vet name"].map((text) => ({ text, unused: null }));
+    expect(found.notSaid).toEqual([{ sectionId: "section-1", what: "type", questions }, { sectionId: "section-1", what: "required", questions }]);
+  });
+
+  it("gives a condition to decide when its row has no words that can limit a question", () => {
+    const found = partsNotChecked(checklistOf(rows(SIZE, "K2 | Licence number | Text | Conditional | No triggers referral")), kennel({ operations: [size, licence], conditions: [when("Size", ["big"], "Licence")] }));
+    expect(found.compare).toEqual([]);
+    expect(found.decide.map(({ name }) => name)).toEqual(["Licence"]);
+  });
+
+  describe("for the parts that code did not use from a text", () => {
+    const body = "| Question | Answer type |\n| --- | --- |\n| Kennel name | Text |\n| Vet name | Text |\n";
+    const build = kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] });
+    const withDropped = (dropped: (ids: string[]) => { itemId: string; part: "required" | "place" | "general" | "options"; text: string }[]) => {
+      const checklist = checklistOf(body);
+      return partsNotChecked({ ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: dropped(section.items.map(({ id }) => id)) } })) }, build);
+    };
+
+    it("gives a required setting with the question that has none, and not a second time", () => {
+      const found = withDropped(([first]) => [{ itemId: first!, part: "required", text: "We want the name" }]);
+      expect(found.notUsed).toEqual([]);
+      expect(found.counts).toEqual({ decide: 0, compare: 0 });
+      expect(found.notSaid).toEqual([{ sectionId: "section-1", what: "required", questions: [{ text: "Kennel name", unused: "We want the name" }, { text: "Vet name", unused: null }] }]);
+    });
+
+    it("gives one row to decide for the same words of more than one question", () => {
+      const found = withDropped((ids) => ids.map((itemId) => ({ itemId, part: "place" as const, text: "For each kennel" })));
+      expect(found.notUsed).toEqual([{ part: "place", text: "For each kennel", questions: ["Kennel name", "Vet name"], sectionIds: ["section-1"] }]);
+      expect(found.counts.decide).toBe(1);
+    });
+
+    it("keeps different words, and a sentence about all questions, in their own rows", () => {
+      const found = withDropped(([first, second]) => [{ itemId: first!, part: "options", text: "Small" }, { itemId: second!, part: "place", text: "Small" }, { itemId: first!, part: "general", text: "Each answer is needed." }]);
+      expect(found.notUsed.map(({ part }) => part)).toEqual(["options", "place", "general"]);
+      expect(found.counts.decide).toBe(3);
+    });
   });
 });
