@@ -837,14 +837,14 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the note editor to the scheme, a page, a question, a rule, and an endorsement. It has the microphone and its own `Confirm`, with the environment, the old text, and the new text. The answer list of a question does not offer the notes lookup.
 
 **Acceptance criteria:**
-- [ ] The person dictates and edits a note on a rule, then presses `Confirm`. The rule shows it after the read-back.
-- [ ] A conflict shows both texts. The person picks what to keep, then presses `Confirm` again.
-- [ ] The editor warns that a note must hold no client data.
-- [ ] The editor finds the note with `noteOf`, so it shows the text that a save replaces.
-- [ ] A new or a duplicated question with the system id of an old note shows a warning before the save.
+- [x] The person dictates and edits a note on a rule, then presses `Confirm`. The rule shows it after the read-back.
+- [x] A conflict shows both texts. The person picks what to keep, then presses `Confirm` again.
+- [x] The editor warns that a note must hold no client data.
+- [x] The editor finds the note with `noteOf`, so it shows the text that a save replaces.
+- [x] A new or a duplicated question with the system id of an old note shows a warning before the save.
 
 **Verification:**
-- [ ] The editor tests pass.
+- [x] The editor tests pass.
 - [ ] Manual check: Nic saves a note on dev, and a second administrator reads it.
 - [ ] `pnpm test` and `pnpm build` pass.
 
