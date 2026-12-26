@@ -6,11 +6,11 @@
 // The body holds the text only: no file name, scheme id, or case.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached input
-// applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies.
+// applies (rule 4). The request sets no token cap. The effort is FIND_PERSONAL_EFFORT.
 
 import { characterCount, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { personalSchema } from "../../domain/privacy/find";
-import type { ChatMessage, ModelRequest } from "../model";
+import type { ChatMessage, ModelRequest, ReasoningEffort } from "../model";
 
 export const FIND_PERSONAL_OUTPUT_NAME = "personal_data";
 
@@ -47,8 +47,12 @@ export function findPersonalMessages(text: string): ChatMessage[] {
   ];
 }
 
+// Nic, 2026-12-26. In three runs of pnpm eval:personal, high missed no value, as the default max did, with about 7 times
+// less waiting time and about 4 times less cost (docs/model-results.md).
+const FIND_PERSONAL_EFFORT: ReasoningEffort = "high";
+
 export function findPersonalRequest(text: string): ModelRequest {
-  return { task: "find-personal", messages: findPersonalMessages(text), output: { method: "response_format", name: FIND_PERSONAL_OUTPUT_NAME, schema: personalSchema(), strict: true } };
+  return { task: "find-personal", messages: findPersonalMessages(text), effort: FIND_PERSONAL_EFFORT, output: { method: "response_format", name: FIND_PERSONAL_OUTPUT_NAME, schema: personalSchema(), strict: true } };
 }
 
 // Read a body strictly: text, and the keys of extra only. Return the input, or the fixed text of a 400. The text of a 400

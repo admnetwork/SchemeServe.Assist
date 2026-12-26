@@ -7,6 +7,7 @@ import type { ParseIssue } from "../../question-set/parse";
 import { actionKind } from "../../rule-test/actions";
 import { evaluateCondition } from "../../rule-test/conditions";
 import { caseFacts } from "../../rule-test/facts";
+import { columnsOf } from "../../rule-test/run";
 import type { RuleCondition } from "../../rules/types";
 import { syntheticCase } from "../../synthetic/case";
 import { answerGuard, heldParts } from "../../synthetic/held-values";
@@ -70,7 +71,8 @@ function isAnswerOf(set: GeneratorData["set"]): (name: string) => boolean {
 }
 
 // The questions that the switched-on rules test, that the set does not have, and that no switched-on rule sets, with the count of the
-// rules. The rule test reads such an answer as empty (reading CONDITION_EMPTY_ANSWER), so a condition on it can still be true. A name
+// rules. The rule test reads such an answer as empty (reading CONDITION_EMPTY_ANSWER), so a condition on it can still be true. A condition on
+// a column that a table does not have is false (reading MULTI_ROW_READINGS). A name
 // that code holds back is not in the list. noRuleLeft is true when code read each rule, and each rule that can give the outcome has
 // such a condition that is false.
 type NotInSet = { absent: { name: string; rules: number }[]; noRuleLeft: boolean };
@@ -92,11 +94,11 @@ function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: Scenari
   const gives = on.filter((rule) => (outcome.kind === "rule" ? rule.ruleId === outcome.ruleId : rule.actions.some((action) => actionKind(action) === outcome.kind)));
   const isWhole = data.problems.length === 0 && data.rules.length === data.total;
   const isReached = sets.some(({ state }) => state === "reached" || state === "not sure");
-  const isBlocked = (rule: (typeof on)[number]) => found.get(rule)!.some(({ condition }) => evaluateCondition(condition, facts).kind === "false");
+  const isBlocked = (rule: (typeof on)[number]) => found.get(rule)!.some(({ condition }) => evaluateCondition(condition, facts, { columns: columnsOf(set) }).kind === "false");
   return { absent, noRuleLeft: isWhole && !isReached && gives.length > 0 && gives.every(isBlocked) };
 }
 const MAX_NOT_IN_SET = 20;
-const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. The rule test reads such an answer as empty. Tell the person the names.";
+const NOT_IN_SET = "questionsNotInSet names each question that the switched-on rules test and that this version of the question set does not have, with the count of the rules. The rule test reads such an answer as empty. A condition on a column that a table does not have is false. Tell the person the names.";
 const NO_RULE_LEFT = "Each rule that can give this outcome needs a value in such an answer. So no other insurer, status, or seed helps: tell the person the cause, and do not call this tool again for this outcome. This is about this version of the question set only. The other version can have the question.";
 
 // The first items of a list, with "x of y" when the list has more.

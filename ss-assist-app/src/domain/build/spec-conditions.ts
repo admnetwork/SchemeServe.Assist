@@ -125,13 +125,13 @@ export function readConditions(value: unknown, path: string): { conditions: Spec
 
 // A question, a table, or a column that a person sees in the quote. name is the name that Core uses for it. shows holds
 // the three quote types.
-type Control = { name: string; own: string; table: Question | null; page: QuestionPage; field: Question | TableColumn; shows: boolean[] };
+export type Control = { name: string; own: string; table: Question | null; page: QuestionPage; field: Question | TableColumn; shows: boolean[] };
 
 const showsOf = (field: QuestionPage | Question | TableColumn) => [field.showOnFirstPremiumQuote, field.showOnMtaQuote, field.showOnRenewalQuote];
 
 // The controls in the order of the set, without those of Core's own pages. The editor does not offer them either
 // (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/components/MainEditor/Questions/EditQuestionModal/TriggersTab/TriggersTab.jsx:129-150).
-function controlsOf(set: QuestionSet): Control[] {
+export function controlsOf(set: QuestionSet): Control[] {
   const both = (a: boolean[], b: boolean[]) => a.map((shows, index) => shows && b[index]!);
   return set.questionPages
     .filter(({ questionPageId }) => !RESERVED_PAGE_IDS.includes(questionPageId ?? ""))
@@ -153,7 +153,7 @@ const plain = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
 const onlyOne = <T>(items: readonly T[]): T | undefined => (items.length === 1 ? items[0] : undefined);
 
 // The control with the name, else the only one that differs just in case.
-function findControl(controls: readonly Control[], name: string): Control | undefined {
+export function findControl(controls: readonly Control[], name: string): Control | undefined {
   return controls.find((control) => control.name === name) ?? onlyOne(controls.filter((control) => plain(control.name) === plain(name)));
 }
 
@@ -192,29 +192,48 @@ function textTest(value: string): Test {
 // The answers with the words of the set, and one test for each way to be true. Or the reason why there is none.
 type Tests = { answers: string[]; tests: Test[] } | { reason: string };
 
-function numberTests(answers: readonly string[], test: ConditionTest): Tests {
+// The answers as plain numbers, or null when one of them is not a number.
+export function plainNumbers(answers: readonly string[]): string[] | null {
   // A comma is only a thousands separator, so "1,2" is not a number.
   const numbers = answers.map((answer) => answer.trim().replace(/^£\s*|\s*%$/g, "")).map((text) => (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text) ? text.replaceAll(",", "") : text));
-  if (numbers.some((text) => !/^\d{1,15}(\.\d{1,6})?$/.test(text)) || (test !== "is" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
+  return numbers.some((text) => !/^\d{1,15}(\.\d{1,6})?$/.test(text)) ? null : numbers;
+}
+
+function numberTests(answers: readonly string[], test: ConditionTest): Tests {
+  const numbers = plainNumbers(answers);
+  if (numbers === null || (test !== "is" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
   if (test !== "more-than" && numbers.some((text) => Number(text) === 0)) return { reason: CONDITION_REASON.zero };
   const types: Rule["testType"][] = test === "is" ? ["EQUAL"] : test === "more-than" ? ["GREATER_THAN"] : ["GREATER_THAN", "EQUAL"];
   return { answers: numbers, tests: numbers.flatMap((testValue) => types.map((testType) => ({ testType, testValueType: "Decimal" as const, testValue }))) };
+}
+
+// True for a question with one answer from a list.
+export const isListType = (controlType: string | null) => ["YesNo", "YesNoDropDown", "Radio", "DropDown"].includes(parseControlType(controlType) ?? "");
+
+// True for the words that mean a tick.
+export const isTickWord = (answer: string) => ["yes", "checked", "ticked"].includes(plain(answer));
+
+// The answers of a list, and for each given answer the one that it names, or undefined.
+export function listAnswers(field: Question | TableColumn, answers: readonly string[]): { options: string[]; found: (string | undefined)[] } {
+  const type = parseControlType(field.controlType);
+  // An option with no value is a prompt. Its value equals no answer, so a test of it would show the question too soon.
+  const pairs = type === "Radio" || type === "DropDown" ? (field.options ?? []).flatMap(({ key, value }) => (value === null || plain(value) === "" ? [] : [{ key: key ?? "", value }])) : ["Yes", "No"].map((value) => ({ key: value, value }));
+  const options = pairs.map(({ value }) => value);
+  const found = answers.map((answer) => options.find((option) => option === answer) ?? options.find((option) => plain(option) === plain(answer)) ?? onlyOne(pairs.filter(({ key }) => plain(key) === plain(answer)))?.value);
+  return { options, found };
 }
 
 function testsOf({ name, field }: Control, { test, answers }: Pick<AskedCondition, "test" | "answers">): Tests {
   const type = parseControlType(field.controlType);
   if (answers.length === 0) return { reason: CONDITION_REASON.noAnswer };
   if (isNumberControl(field.controlType)) return numberTests(answers, test);
-  if (type !== "YesNo" && type !== "YesNoDropDown" && type !== "Radio" && type !== "DropDown" && type !== "CheckBox") return { reason: CONDITION_REASON.type(name, field.controlType ?? "") };
+  if (!isListType(field.controlType) && type !== "CheckBox") return { reason: CONDITION_REASON.type(name, field.controlType ?? "") };
   if (test !== "is") return { reason: CONDITION_REASON.notNumber(name) };
   if (type === "CheckBox") {
-    if (!answers.every((answer) => ["yes", "checked", "ticked"].includes(plain(answer)))) return { reason: CONDITION_REASON.tick };
+    if (!answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
     return { answers: ["ticked"], tests: [textTest("checked")] };
   }
-  // An option with no value is a prompt. Its value equals no answer, so a test of it would show the question too soon.
-  const pairs = type === "Radio" || type === "DropDown" ? (field.options ?? []).flatMap(({ key, value }) => (value === null || plain(value) === "" ? [] : [{ key: key ?? "", value }])) : ["Yes", "No"].map((value) => ({ key: value, value }));
-  const options = pairs.map(({ value }) => value);
-  const found = answers.map((answer) => options.find((option) => option === answer) ?? options.find((option) => plain(option) === plain(answer)) ?? onlyOne(pairs.filter(({ key }) => plain(key) === plain(answer)))?.value);
+  const { options, found } = listAnswers(field, answers);
   const wrong = found.indexOf(undefined);
   if (wrong !== -1) return { reason: CONDITION_REASON.option(answers[wrong]!, name, options) };
   const values = [...new Set(found.flatMap((value) => value ?? []))];

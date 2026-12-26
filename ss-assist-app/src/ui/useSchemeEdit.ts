@@ -9,6 +9,7 @@ import { notSchemeEditAlone, oldSystemId, parseOneChange, type ChangeSystemId, t
 import { requestChanges } from "../domain/change/system-id-group";
 import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
+import { newQuestionNames } from "../domain/notes/items";
 import type { Issue, Method, Source, StepState } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { JobContext } from "../domain/usage/job-context";
@@ -1138,5 +1139,12 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [isOpenBase],
   );
 
-  return { busy, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
+  // The questions that the save of a proposal adds, and the set before it. A new or a duplicated question can have the system id of
+  // an old note (slice 13 Task 28).
+  const newQuestions = useCallback((id: string) => {
+    const save = pending.current.get(id);
+    return save === undefined ? undefined : { names: newQuestionNames(save.base.set, save.newSet), set: save.base.set };
+  }, []);
+
+  return { busy, newQuestions, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

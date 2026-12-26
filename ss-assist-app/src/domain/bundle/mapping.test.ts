@@ -9,6 +9,7 @@ import {
   existingTargetReview,
   heldCreateText,
   insurerFieldProblems,
+  NOTES_LOOKUP_TEXT,
   pendingColumnReads,
   reviewMappings,
   SAME_ID_KINDS,
@@ -252,6 +253,23 @@ describe("buildMappings", () => {
     expect(created.state).toBe("create");
     expect(created.rowCount).toBe(5);
     expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its 5 rows.");
+  });
+
+  // Slice 13 Task 28. A bundle of an older Assist can hold the notes of its source scheme.
+  it.each([true, false])("does not create or match the notes lookup of a scheme, held: %s", (held) => {
+    const name = "Assist notes - scheme 501";
+    const columns = [{ position: 1, name: "Item", dataType: "VarChar" }];
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 40, name, held, ...(held ? {} : { lookup: { columns, rowCount: 1 } }) }] });
+    const records: BundleRecord[] = held ? [{ unit: { kind: "lookup", sourceId: 40 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 40 }], body: { displayName: name, columns, rows: [["rule:1"]] } }] : [];
+    const target = targetOf({ lookups: [{ id: 900, name }, { id: 901, name: "Synth Other" }], lookupColumns: new Map([[900, columns], [901, []]]) });
+    const mappings = buildMappings(manifest, records, target);
+    const notes = find(mappings, "lookup", 40);
+    expect(notes).toMatchObject({ state: "unresolved", candidates: [], reason: NOTES_LOOKUP_TEXT });
+    const review = (choice: MappingChoice) => reviewMappings(mappings, new Map([[notes.key, choice]]), target).mappings.find(({ key }) => key === notes.key);
+    expect(review({ kind: "create" })?.state).toBe("unresolved");
+    expect(review({ kind: "create", empty: true })?.state).toBe("unresolved");
+    // A page that names it can use an ordinary lookup.
+    expect(review({ kind: "use", target: { id: 901, name: "Synth Other" } })).toMatchObject({ state: "matched", target: { id: 901 } });
   });
 
   it("says how the import creates a held lookup, by its row count", () => {

@@ -83,9 +83,9 @@ describe("READINGS", () => {
     expect(TIES.source).toMatch(/2026-11-26/);
   });
 
-  it("marks the reading that a rule fires when all its conditions are true as an assumption", () => {
+  it("marks the reading that a rule fires when all its conditions are true, from the package of the rule engine", () => {
     expect(READINGS).toContain(ALL_CONDITIONS);
-    expect(ALL_CONDITIONS.basis).toBe("assumption");
+    expect(ALL_CONDITIONS.basis).toBe("source");
     expect(ALL_CONDITIONS.reading).toMatch(/every condition is true/);
     expect(ALL_CONDITIONS.source).toMatch(/RuleCondition\.cs/);
   });

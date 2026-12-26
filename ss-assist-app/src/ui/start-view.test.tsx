@@ -238,14 +238,17 @@ describe("Start in the subject bar", () => {
     const api = await start(
       routes({
         [`${DEV}/datalookups/`]: (url) => {
-          const skip = Number(new URL(url).searchParams.get("Skip"));
+          const { searchParams } = new URL(url);
+          // The search for the notes of the scheme (slice 13 Task 28).
+          if (searchParams.has("search")) return json(200, page([]));
+          const skip = Number(searchParams.get("Skip"));
           return skip === 100 ? held.promise : json(200, lookups(skip));
         },
       }),
     );
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    const lookupReads = () => api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups`));
+    const lookupReads = () => api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/?Skip=`));
     await waitFor(() => expect(lookupReads()).toHaveLength(2));
 
     fireEvent.click(startButton() as HTMLElement);

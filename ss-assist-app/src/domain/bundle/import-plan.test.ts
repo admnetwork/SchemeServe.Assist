@@ -8,7 +8,7 @@ import { mappingKey, SAME_ID_KINDS, type MappingChoice } from "./mapping";
 import type { BundleRecord } from "./types";
 import { RECORDS, SCHEME_10A, TARGET } from "../../../test/import-plan";
 import { buildImportPlan, NO_EDITS, type ImportEdits } from "./import-plan";
-import { buildMappings, reviewMappings } from "./mapping";
+import { buildMappings, NOTES_LOOKUP_TEXT, reviewMappings } from "./mapping";
 import { SETTINGS_ACCESS_TEXT, WITHOUT_SETTINGS_CODE } from "./settings-access";
 import { TEMPLATE_IDS_TEXT } from "./template-ids";
 
@@ -422,6 +422,32 @@ describe("buildImportPlan: broken on the source too", () => {
     const built = plan([...RESOLVING, [keyOf("lookup", 16), { kind: "use", target: { id: 99 + OFFSET, name: "Synth Other" } }]], { leftOutUnits: BLOCKED_UNITS });
     expect(built.leftOut.some(({ label }) => label === "Page Flood")).toBe(false);
     expect(built.broken.some(({ sourceId }) => sourceId === 16)).toBe(false);
+  });
+});
+
+// Slice 13 Task 28.
+describe("buildImportPlan: the notes lookup of the source scheme", () => {
+  const NAME = "Assist notes - scheme 501";
+  const planOf = (name: string) => {
+    const manifest = { ...MANIFEST, references: MANIFEST.references.map((item) => (item.kind === "lookup" && item.sourceId === 3 ? { ...item, name } : item)) };
+    const records = RECORDS.map((record) => (record.unit.kind === "lookup" && record.unit.sourceId === 3 ? { ...record, body: { ...(record.body as object), displayName: name } } : record));
+    const target = { ...TARGET, lookups: TARGET.lookups.filter(({ id }) => id !== 3 + OFFSET) };
+    const review = reviewMappings(buildMappings(manifest, records, target), new Map(RESOLVING), target);
+    return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, edits: NO_EDITS, settingsReadable: true });
+  };
+  const LOOKUP = planUnitKey({ kind: "lookup", sourceId: 3 });
+  const sent = (built: ImportPlan) => JSON.stringify(built.steps.filter(({ included, kind }) => included && kind === "lookups").map(({ after }) => after));
+
+  it("does not go to the target, and the reason says why", () => {
+    const built = planOf(NAME);
+    expect(built.leftOut.find(({ key }) => key === LOOKUP)?.reason).toBe(NOTES_LOOKUP_TEXT);
+    expect(sent(built)).not.toContain(NAME);
+  });
+
+  it("another lookup goes", () => {
+    const built = planOf("Synth New");
+    expect(built.leftOut.some(({ key }) => key === LOOKUP)).toBe(false);
+    expect(sent(built)).toContain("Synth New");
   });
 });
 

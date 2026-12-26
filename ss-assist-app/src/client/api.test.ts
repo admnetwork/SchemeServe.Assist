@@ -543,6 +543,8 @@ describe("the correlation header of a job", () => {
     ["a POST that reads the error body", (api) => api.post("/questionsets/scheme/1/", { a: 1 }, { errorBody: true })],
     ["a POST that reads the error text", (api) => api.post("/quote/", { a: 1 }, { errorText: true })],
     ["an upload", (api) => api.post("/fileuploads/upload", new RawFile("a.md", new Blob(["a"])))],
+    ["a PUT", (api) => api.put("/datalookups/71", {})],
+    ["a PUT that reads the error text", (api) => api.put("/datalookups/71", {}, { errorText: true })],
     ["a PATCH", (api) => api.patch("/rules/31001", [])],
     ["a PATCH that reads the error text", (api) => api.patch("/rules/31001", [], { errorText: true })],
   ];

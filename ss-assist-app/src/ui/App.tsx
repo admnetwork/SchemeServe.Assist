@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import {
@@ -238,6 +238,10 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
     };
   }, [session, fetch, sessionEnded]);
 
+  // An open note with a text that is not saved asks first. The end of a session does not ask.
+  const leaveNote = useRef<((go: () => void) => void) | null>(null);
+  const askSignOut = (current: Session) => (leaveNote.current ? leaveNote.current(() => signOut(current)) : signOut(current));
+
   function signOut(current: Session) {
     current.signOut();
     setUser({ status: "loading" });
@@ -265,7 +269,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               proposals={history?.items}
               currentProposal={history?.current}
               onSelectProposal={history?.select}
-              onSignOut={identity.mode === "own" ? () => signOut(view.session) : undefined}
+              onSignOut={identity.mode === "own" ? () => askSignOut(view.session) : undefined}
               timeLeft={time ? timeLeftText(time) : undefined}
             />
             {time?.warn && (
@@ -284,8 +288,10 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               session={view.session}
               fetch={send}
               onSessionEnded={() => sessionEnded(view.session)}
+              leaveNote={leaveNote}
               onHistory={setHistory}
               chat={chat}
+              userName={user.status === "ready" ? user.name : undefined}
             />
           </div>
         </ReadOnlyProvider>

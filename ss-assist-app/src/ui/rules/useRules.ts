@@ -23,7 +23,7 @@ import { liveRule } from "../../domain/rules/live-rule";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
 import { choiceQuestionNames, questionTextIndex } from "../../domain/rules/question-text";
 import type { QuestionTexts } from "../../domain/rules/words";
-import { columnsOf, type RuleTestInputs } from "../../domain/rule-test/run";
+import { columnsOf, keyColumnsOf, type RuleTestInputs } from "../../domain/rule-test/run";
 import { plainText } from "../plain-text";
 import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
@@ -86,6 +86,8 @@ export type RulesData = {
   // The child form names of each table or multi-page question of the Published set, for the rule test.
   // Undefined when Assist did not read the set. Scheme configuration only, in React state.
   columns?: RuleTestInputs["columns"];
+  // If each of these questions has a key column.
+  hasKeyColumn?: RuleTestInputs["hasKeyColumn"];
   sources: Source[];
   notRead: string[];
 };
@@ -181,7 +183,7 @@ function publishedNotRead(reason: string): string {
 }
 
 type PublishedRead =
-  | { kind: "read"; source: Source; texts: QuestionTexts; choices: ReadonlySet<string>; nameIndex: NameIndex; columns: RuleTestInputs["columns"] }
+  | { kind: "read"; source: Source; texts: QuestionTexts; choices: ReadonlySet<string>; nameIndex: NameIndex; columns: RuleTestInputs["columns"]; hasKeyColumn: RuleTestInputs["hasKeyColumn"] }
   | { kind: "not-read"; text: string }
   | { kind: "session-ended" };
 
@@ -204,6 +206,7 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
     choices: choiceQuestionNames(parsed.set),
     nameIndex: buildNameIndex(parsed.set),
     columns: columnsOf(parsed.set),
+    hasKeyColumn: keyColumnsOf(parsed.set),
     source: {
       id: PUBLISHED_SET_SOURCE_ID,
       name: "Question set, published",
@@ -366,8 +369,10 @@ export async function loadRules(
   let questionTexts: QuestionTexts = new Map();
   let nameIndex: NameIndex | null = null;
   let columns: RuleTestInputs["columns"];
+  let hasKeyColumn: RuleTestInputs["hasKeyColumn"];
   if (published.kind === "read") {
     columns = published.columns;
+    hasKeyColumn = published.hasKeyColumn;
     sources.push(published.source);
     questionTexts = published.texts;
     nameIndex = published.nameIndex;
@@ -421,7 +426,7 @@ export async function loadRules(
 
   return {
     kind: "loaded",
-    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, choiceQuestions: published.kind === "read" ? published.choices : undefined, checkSources, columns, sources, notRead },
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, choiceQuestions: published.kind === "read" ? published.choices : undefined, checkSources, columns, hasKeyColumn, sources, notRead },
   };
 }
 

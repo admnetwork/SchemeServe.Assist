@@ -21,6 +21,11 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
   const names = [...sent.keys()];
   const stored: CaseAnswer[] = [];
   let inception = scenario.today;
+  // Core makes an answer for each cell of each row (CRS:1345-1433, CRS:2063-2126). It saves the answers before the rating
+  // (CRS:709), and the save turns a null value into an empty text (Answer.IsOkToSave, docs/rule-engine.md).
+  const storeCell = (questionName: string, fallback: string | null | undefined) => {
+    stored.push({ questionName, value: sent.get(upper(questionName)) ?? fallback ?? "" });
+  };
   const store = (questionName: string, fallback: string | null | undefined) => {
     const value = sent.get(upper(questionName)) ?? fallback;
     if (value !== null && value !== undefined) stored.push({ questionName, value });
@@ -37,7 +42,7 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
     for (let row = 0; row < rows; row += 1) {
       for (const column of question.columns) {
         if (column.formName === null) continue;
-        store(`${name}_${column.formName}_Row#${row}`, column.defaultValue);
+        storeCell(`${name}_${column.formName}_Row#${row}`, column.defaultValue);
         for (const suffix of compositeSuffixes(column.controlType)) store(`${name}_${column.formName}_${suffix}_Row#${row}`, null);
       }
     }

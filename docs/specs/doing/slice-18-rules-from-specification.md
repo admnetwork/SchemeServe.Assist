@@ -54,20 +54,22 @@ The users are the internal underwriters, such as James and Ben, and Nic.
 ## How SchemeServe runs a rule
 
 Core has no source for the rule engine. It is in the package `admSchemeServeDBLib`. On 2026-12-26 an agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1`.
-Core uses the later version `4.0.0-CI-2026-11-02.1`, which is not on this machine. The stored procedures are not in the package. So Task 3 of the plan proves the facts that matter on dev.
+Core uses the build of 2026-11-02, which is not on this machine. The rule classes are the same in the builds of 2026-06-24, 2026-07-13, and 2026-08-07. Nic says that the engine has not changed for a long time. So the copy is a good source. The stored procedures are not in the package.
+
+Nobody tested these facts one by one on dev. Nic dropped that test (2026-12-26), because the use of the rules in the app shows more. [Rule Engine](../../rule-engine.md) has more facts and the details.
 
 | Fact | Class in the package | Effect on this slice |
 |---|---|---|
 | All conditions of a rule must be true. | `RuleConditions.Evaluate` | "Or" over different questions needs one rule for each question. |
 | A condition on a property question is true when it matches one or more properties. | `RuleCondition.EvaluateMultiItem` | "Any property" is the normal behaviour. |
 | With a key column in the table, two conditions must match the same property. With no key column, they can match different properties. | `RuleCondition.AddToMultiRowList` | Slice 11 already gives a new property table a key column. Code refuses such a rule on a table with none. |
-| The engine counts the values by position, and leaves out a property that has no stored answer. A later condition can then match the wrong property. | `Endorsement.GetTableChildValues`, `RuleCondition.AddToMultiRowList` | A rule with two conditions, one of them on a question that a trigger hides, is a risk. Task 3 tests it. |
-| A referral adds the key of each property to its reason, such as the address. | `EndorsementReferWrapper.Execute` | The underwriter sees which property caused it. |
-| An endorsement goes on each property that matches. | `EndorsementIncludeEndorsementWrapper.Execute` | "Property-specific" endorsements work with a rule on a property question. |
+| The engine counts the values by position, and leaves out a property that has no stored answer. A later condition can then match the wrong property, or be true with no match. Two conditions on two tables have the same problem. The engine can read the conditions in any order. | `Endorsement.GetTableChildValues`, `RuleCondition.AddToMultiRowList` | A rule with two conditions, one of them on a question that a trigger hides, is a risk. The tests of Checkpoint 2 include one. |
+| With a key column, a rule adds one referral for each property that matches. The reason ends with the key, such as the address. With no key column, it adds one referral with the plain reason. | `EndorsementReferWrapper.Execute` | The underwriter sees which property caused it only when the table has a key column. |
+| An endorsement goes on each property that matches only for a multi-page question with a key column. For a table, or with no key column, it goes on the case one time. | `EndorsementIncludeEndorsementWrapper.Execute` | "Property-specific" endorsements need a multi-page question with a key column. They do not work on a table. |
 | An endorsement that a rule adds stays until a rule or a person removes it. | `EndorsementRemoveEndorsementWrapper` and the convention of 2026-11-23 | Each "include" needs an earlier "remove". |
-| A scheme setting skips a referral when the case has a cleared one with the same reason text. | `Endorsement.Refer` | Two referral rules must not have the same reason. |
-| An empty answer is less than any number, because the engine compares it as text. | `RuleCondition.EvaluateString` | A "less than" rule needs a second condition, or it fires on an empty answer. |
-| The engine works out a test value as a formula before it compares it. | `RuleCondition.Evaluate` | A text such as "Grade II*" can give a wrong value. Task 3 tests it. |
+| A scheme setting skips a referral when the case has a cleared one with the same full reason, with the key of the property. There is one setting each for new business, renewal, and adjustment. | `Endorsement.Refer` | Two referral rules must not have the same reason. |
+| An empty answer is less than any number, because the engine compares it as text. Core stores an empty answer for each hidden property question, so this applies to those too. | `RuleCondition.EvaluateString` | A "less than" rule needs a second condition, or it fires on an empty answer. |
+| The engine works out a test value as a formula before it compares it. It does not do so for an empty test value, or for operators such as `Contains`, `Contained_In_List`, and `Regular_Expression`. | `RuleCondition.Evaluate` | "Equal to" with a text such as "Grade II*" can give a wrong value. Look at such a rule in the first build. |
 | A decline does not stop the later rules. | `Rules.RunRules` | A case can be declined and also have referrals. |
 
 The first two facts confirm the reading `ALL_CONDITIONS` and settle the reading `MULTI_ROW_READINGS` of slice 3. The rule test shows "not evaluated" today when only some properties match. It can give an answer after Task 1.
@@ -111,7 +113,7 @@ The model never gives an id, a type number, or an insurer id. Code gives those.
 | A question of the policy | `Get Answer` |
 | A question of a property | `Get Multipage Child (by name)` |
 | The number of properties | `Table Row Count` |
-| The total of a property question | `Table Column Total`, after Task 3 proves it |
+| The total of a property question | `Table Column Total` |
 | Refer | `Refer`, with `AuthLevel` and `Reason` |
 | Decline | `Decline`, with `Reason` |
 | Endorsement | `Include Endorsement`, with `EndorsementValue` |
@@ -175,7 +177,7 @@ All paths start at `ss-assist-app/src/`.
 | `worker/prompts/build-rules.ts` | New. The prompt of the match call. |
 | `ui/build/RulesReview.tsx` | New. The review list. |
 
-These parts stay as they are: `createRule` in `client/rules.ts`, `domain/rules/words.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`.
+These parts stay as they are: `createRule` in `client/rules.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`. `domain/rules/words.ts` only gets words for `Table Column Total`.
 The experiment has a design for the same rule shape, `add_rule` in `../ss-intent-assistant/src/operations.ts`. Carry over the design, not the code.
 
 ## Commands and code style
@@ -224,9 +226,10 @@ Not in this slice: ratings, documents, the statement of fact, the policy schedul
 
 | Risk | Impact | Action |
 |---|---|---|
-| The engine on dev is not the same as the copy that the agent read. | High | Task 3 proves the facts on dev before Phase 2. |
-| Two conditions match the wrong property. | High | Task 3 tests it. If it fails, code refuses that pair of conditions, or uses a calculated question. |
+| The engine on dev is not the same as the copy that the agent read. | Low | The rule classes did not change over three builds. The Wonderwriters use the rules in the app. |
+| Two conditions match the wrong property. | High | The test cases of Checkpoint 2 include such a rule. If it fails, code refuses that pair of conditions, or uses a calculated question. |
 | A wrong rule is hard to correct after the import. The API cannot take a rule off a scheme, and a patch can change an unrelated rule. | High | The review comes before the write. The scheme is new, so the person can build it again. |
+| A rule that always runs and removes an endorsement does not remove it from one property. A stored procedure that nobody read decides this. | High | The test cases of Checkpoint 3 change an answer and look if the endorsement goes away. If it stays, the endorsement rules of Task 11 need another way to remove. |
 | With no ratings, SchemeServe refers each quote, because the premium is zero. | Medium | The tests on dev read the reasons of the referral, not only the status. |
 | The type table of rules is known for dev only. | Medium | The import asks the person to confirm the types on the other environments, as today. |
 | The model reads a note as a rule when it is not one. | Medium | The key counts invented rules. The person sees the source of each item. |

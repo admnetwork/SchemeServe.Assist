@@ -68,6 +68,7 @@ function viewOf(entry: Entry): ConsequencesView {
     insurerName: insurerId === null ? null : (data.insurerNames.get(insurerId) ?? null),
     now: new Date(),
     columns: data.columns,
+    hasKeyColumn: data.hasKeyColumn,
     agentAnswers: entry.answers,
   });
   // The parse problems of the rules and the Published set change the test. The other lines of loadRules do not.

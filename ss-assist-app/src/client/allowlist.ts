@@ -44,6 +44,10 @@ export const MAX_ID = 2_147_483_647;
 // Lookup from a file (slice 10 Task 10): POST /datalookups/fromfile (DataLookupsApi/Controllers/DataLookupsController.cs:34-55,
 // prefix from RoutePrefixes.cs:36). Core reads the file of an upload by its two ids and creates a lookup from it
 // (DataLookupsApi/BLL/DataLookupService.cs:41-95), so it is a business write. Only data-lookups.ts sends it.
+// Lookup replace (slice 13 Task 27): PUT /datalookups/{id} replaces each row and column of a lookup
+// (DataLookupsApi/Controllers/DataLookupsController.cs:283-315, BLL/DataLookupService.cs:150-169, prefix from
+// RoutePrefixes.cs:36), so a wrong body destroys the data of other persons. Only data-lookups.ts sends it, for the notes
+// lookup of a scheme only, and only src/ui/notes/save-note.ts uses that function.
 // Template import (slice 7 Task 14): POST /documenttemplates/ creates a template. It is DocumentTemplateController.Post on
 // the root route (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:13, :24-40, prefix from
 // RoutePrefixes.cs:39), so the route has the slash. POST /documenttemplates/{id}:uploaddocument moves an uploaded file
@@ -68,7 +72,7 @@ export const MAX_ID = 2_147_483_647;
 // live rating of the same scheme, insurer, and risk group (RatingsApi/BLL/RatingsService.cs:31-60). Only ratings.ts sends it.
 // A route with id true captures the id in group 1, and the id must be at most MAX_ID. A route with id false has no
 // capture group. allowlist.test.ts checks that each route with a capture group has id true.
-export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
+export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PUT" | "PATCH"; pattern: RegExp; id: boolean }>[] = Object.freeze([
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9})\/$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/questionsets\/scheme\/([1-9][0-9]{0,9}):publish$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/interfaceaccess\/access$/, id: false }),
@@ -85,6 +89,7 @@ export const WRITE_ROUTES: readonly Readonly<{ method: "POST" | "PATCH"; pattern
   Object.freeze({ method: "POST", pattern: /^\/insurers\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/datalookups\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/datalookups\/fromfile$/, id: false }),
+  Object.freeze({ method: "PUT", pattern: /^\/datalookups\/([1-9][0-9]{0,9})$/, id: true }),
   Object.freeze({ method: "POST", pattern: /^\/endorsements\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/rules\/$/, id: false }),
   Object.freeze({ method: "POST", pattern: /^\/documenttemplates\/$/, id: false }),

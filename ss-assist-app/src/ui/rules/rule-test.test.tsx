@@ -789,6 +789,29 @@ describe("run the test on the Test tab", () => {
     expect(traceRow(202).getByText(/rule 201 set in this run/)).toBeTruthy();
   });
 
+  // StockItems of the Published set has the key column Description.
+  it("shows why a rule with two conditions on one table fired or did not fire", async () => {
+    const stock = (child: string, value: string) => rawCondition("Get Table Column (by name)", { QuestionName: "StockItems", ColumnName: child }, value);
+    const cells = [["Description", "Shelf", "Till"], ["Value", "10", "20"]].flatMap(([child, ...values]) =>
+      values.map((value, row) => ({ questionId: 3, questionName: `StockItems_${child}_Row#${row}`, value, questionType: "Text" })),
+    );
+    await readCaseForRun(
+      runRoutes({
+        [`${DEV}/rules/`]: () =>
+          json(200, [
+            rule(301, { priority: 1, conditions: [stock("Description", "Till"), stock("Value", "20")] }),
+            rule(302, { priority: 2, conditions: [stock("Description", "Shelf"), stock("Value", "20")] }),
+          ]),
+        [`${DEV}${CASE_PATH}/answers`]: () => json(200, [...cells, { questionId: 4, questionName: "StockItems_RowCount", value: "2", questionType: "Number" }]),
+      }),
+    );
+    runTest();
+    expect(traceRow(301).getByText("Fired")).toBeTruthy();
+    expect(traceRow(301).getByText("Row 1 of StockItems matches all the conditions on StockItems.")).toBeTruthy();
+    expect(traceRow(302).getByText("Did not fire")).toBeTruthy();
+    expect(traceRow(302).getByText(/no row of StockItems matches all/)).toBeTruthy();
+  });
+
   it("shows the label on the trace and on the combined result", async () => {
     await readCaseForRun();
     runTest();

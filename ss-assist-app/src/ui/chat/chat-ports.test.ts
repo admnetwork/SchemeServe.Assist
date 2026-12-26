@@ -126,6 +126,16 @@ describe("the check missing-reference", () => {
   });
 });
 
+// Slice 13 Task 28.
+it("does not give the notes lookup of a scheme to the model", async () => {
+  const { fake, client } = setup({ "/datalookups/": () => json(200, page([{ dataLookupId: 1, displayName: "Vehicle makes" }, { dataLookupId: 2, displayName: "Assist notes - scheme 40001" }])) });
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  const ports = chatPorts({ client, session: opened.session, store: newReadStore(), state: () => ({ environment: "dev", scheme: undefined, openId: 1 }), views, isCurrent: () => true });
+  expect(await ports.reads.listLookups()).toMatchObject({ ok: true, data: [{ dataLookupId: 1, displayName: "Vehicle makes" }] });
+  expect(fake.calls).toHaveLength(1);
+});
+
 describe("the reuse of a read in one turn", () => {
   it("reads the rules once for three calls", async () => {
     const { run, ruleReads, fake } = setup();
@@ -185,4 +195,15 @@ it("gives the session log after a failed read, with the status and what the pers
   expect(outcome.state).toBe("done");
   expect(outcome.text).toMatch(/read, sent, GET \/rules, status 500, \d+ ms, error http\. Next: SchemeServe had a fault\./);
   expect(outcome.text).not.toContain("Made-up server text");
+});
+
+it("does not give a row of the notes lookup to the model when it asks for the id", async () => {
+  const table = (id: number, displayName: string) => () => json(200, { dataLookupId: id, displayName, columns: [{ position: 1, name: "Item", dataType: "VarChar" }], rows: [{ rowNumber: 1, items: ["Made-up reason"] }], rowCount: 1 });
+  const { run } = setup({ "/datalookups/71": table(71, "Assist notes - scheme 410"), "/datalookups/72": table(72, "Vehicle makes"), "/datalookups/": () => json(200, page([{ dataLookupId: 72, displayName: "Vehicle makes" }])) });
+  const refused = await run("read_lookups", { lookupId: 71 });
+  expect(refused.state).toBe("refused");
+  expect(JSON.stringify(refused)).not.toContain("Made-up reason");
+  const given = await run("read_lookups", { lookupId: 72 });
+  expect(given.state).toBe("done");
+  expect(given.text).toContain("Made-up reason");
 });

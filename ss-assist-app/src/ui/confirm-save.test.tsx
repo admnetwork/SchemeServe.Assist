@@ -518,7 +518,7 @@ describe("Confirm and save", () => {
     await confirmAndWait();
     await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/?Skip=`))).toHaveLength(1);
   });
 
   it("keeps the sets out of browser storage after a save", async () => {

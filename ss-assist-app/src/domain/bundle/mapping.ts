@@ -1,4 +1,5 @@
 import type { EnvironmentName } from "../environments";
+import { isNotesLookupName } from "../notes/table";
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
 import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
@@ -389,6 +390,9 @@ function brokenReason(item: Found, manifest: Manifest): string | undefined {
   return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
 }
 
+// Slice 13 Task 28.
+export const NOTES_LOOKUP_TEXT = "This lookup holds the notes of the source scheme. A note belongs to one scheme of one account, so Assist does not import it.";
+
 const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);
 
 // Build the mappings of a checked bundle against the target, before any choice of the person.
@@ -488,6 +492,13 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       if (columns) base.columns = [...columns];
       const rowCount = item.held ? heldRows.get(key) : undefined;
       if (rowCount !== undefined) base.rowCount = rowCount;
+    }
+    // A bundle of an older Assist can hold the notes lookup. It is not held here, and it has no columns, so no choice creates
+    // it. The person can pick an ordinary lookup for a unit that names it.
+    if (item.idKind === "lookup" && isNotesLookupName(item.name)) {
+      const { referenceOnly: _only, columns: _columns, rowCount: _count, ...plain } = base;
+      mappings.push({ ...plain, held: false, reason: NOTES_LOOKUP_TEXT });
+      continue;
     }
     const broken = brokenReason(item, manifest);
     if (broken !== undefined) {

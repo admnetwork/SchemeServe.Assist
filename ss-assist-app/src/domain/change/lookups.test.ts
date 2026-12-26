@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lookupIds, lookupWords, shortlistLookups, type DataLookup } from "./lookups";
+import { lookupIds, lookupWords, offeredLookups, shortlistLookups, type DataLookup } from "./lookups";
 
 // The lookup shortlist for the curated context. Spec: docs/specs/done/slice-2-scheme-edit.md,
 // "Lookup questions (decided)", point 2. All names are synthetic.
@@ -101,6 +101,13 @@ describe("shortlistLookups", () => {
 
   it("gives zero of zero for an empty list", () => {
     expect(shortlistLookups([], "vehicle")).toEqual({ lookups: [], sent: 0, total: 0 });
+  });
+});
+
+describe("offeredLookups", () => {
+  it("leaves out the notes lookup of each scheme, and keeps the others in order", () => {
+    const [makes, own, notes, other] = [{ dataLookupId: 1, displayName: "Vehicle makes" }, { dataLookupId: 2, displayName: "Assist notes - scheme 55" }, { dataLookupId: 3, displayName: "Notes" }, { dataLookupId: 4, displayName: "Assist notes - scheme 9" }];
+    expect(offeredLookups([makes, own, notes, other])).toEqual([makes, notes]);
   });
 });
 

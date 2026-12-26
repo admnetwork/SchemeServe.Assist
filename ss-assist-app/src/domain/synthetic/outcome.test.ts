@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { answerIs, DECLINE, formulaIs, propertyOwnersSet, REFER, schemeRule, setup, smallSet } from "../../../test/outcome-scheme";
 import { makeScenario } from "../../../test/synthetic";
-import { q, page, setOf, yesNo } from "../../../test/property-owners-set";
-import { runRuleTest } from "../rule-test/run";
+import { col, q, page, setOf, yesNo } from "../../../test/property-owners-set";
+import { columnsOf, keyColumnsOf, runRuleTest } from "../rule-test/run";
 import { generateAnswers } from "./answers";
 import { syntheticCase } from "./case";
 import { reachOutcome, type OutcomeSetup } from "./outcome";
@@ -65,6 +65,17 @@ describe("reachOutcome", () => {
     const result = await reach([count], { kind: "refer" });
     expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
     expect(result.scenario.rows?.Stock).toBe(5);
+  });
+
+  // The two conditions match different rows of a table with a key column. The person fixed each cell.
+  it("names the conditions when no row of a table can match all of them", async () => {
+    const set = setOf([page("Page1", [q("Start_Date", "InceptionDate", { defaultValue: "Today" }), q("Stock", "TableControl", { columns: [col("Kind", "Text", { key: true }), col("Value", "Number")] })])]);
+    const fixed = { "Stock_Kind_Row#0": "Flour", "Stock_Value_Row#0": "1", "Stock_Kind_Row#1": "Salt", "Stock_Value_Row#1": "9" };
+    const cell = (child: string, test: string) => ({ type: "Get Table Column (by name)", values: { QuestionName: "Stock", ColumnName: child }, test });
+    const both = schemeRule(15, [cell("Kind", "Flour"), cell("Value", "9")], [REFER]);
+    const result = await reach([both], { kind: "refer" }, { set, scenario: makeScenario({ fixed, rows: { Stock: 2 } }) });
+    expect(result.state).toBe("not reached");
+    expect(result.blockers).toEqual(both.conditions.map(({ conditionId }) => ({ kind: "condition", ruleId: 15, conditionId, state: "conflict" })));
   });
 
   it("takes a lookup entry that the rule names", async () => {
@@ -268,6 +279,23 @@ describe("syntheticCase", () => {
     // No rating ran, so the matrix is not read. A new case has no endorsement.
     expect(matrix).toBeNull();
     expect(endorsements).toEqual([]);
+  });
+
+  // Core stores each cell of each row. The save turns a cell with no answer and no default into an empty text (docs/rule-engine.md).
+  it("stores each cell of a row, so a condition on an empty cell fires", () => {
+    const set = setOf([page("Page1", [q("Stock", "TableControl", { columns: [col("Kind", "Text", { key: true }), col("Note", "Text"), col("Use", "Text")] })])]);
+    const cells = Object.entries({ "Stock_Kind_Row#0": "Flour", "Stock_Use_Row#0": "Shop", "Stock_Kind_Row#1": "Salt", "Stock_Note_Row#1": "ok", "Stock_Use_Row#1": "Home" });
+    const read = syntheticCase(set, cells.map(([questionName, value]) => ({ questionName, value })), makeScenario(), "Quotation");
+    expect(read.answers).toContainEqual({ questionName: "Stock_Note_Row#0", value: "" });
+    const note = (test: string, operator: "Equal_To" | "Not_Equal_To") => ({ type: "Get Table Column (by name)", values: { QuestionName: "Stock", ColumnName: "Note" }, operator, test });
+    const rules = [
+      schemeRule(1, [note("", "Equal_To")], [REFER]),
+      schemeRule(2, [note("ok", "Not_Equal_To")], [REFER]),
+      // A condition by column index stops at a null value. It does not stop at an empty text, so it reads row 1.
+      schemeRule(3, [{ type: "Get Table Column", values: { QuestionName: "Stock", ColumnIndex: "1" }, test: "ok" }], [REFER]),
+    ];
+    const { trace } = runRuleTest(rules, read, { status: "Quotation", insurerId: null, insurerName: null, now: new Date("2026-12-26T00:00:00Z"), columns: columnsOf(set), hasKeyColumn: keyColumnsOf(set) });
+    expect(trace.map(({ outcome }) => outcome.kind)).toEqual(["fired", "fired", "fired"]);
   });
 
   it("does not know the endorsements of an earlier record", () => {

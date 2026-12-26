@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Plan: Slice 18, rules, warnings, and endorsements from a specification"
-description: Ordered tasks for slice 18 in five phases. Prove the rule engine on dev, build the referral and decline rules, then the endorsements, then the warnings, and prove the quality with E4.
+description: Ordered tasks for slice 18 in five phases. Record how the rule engine works, build the referral and decline rules, then the endorsements, then the warnings, and prove the quality with E4.
 tags: [plan, slice-18, build, specification, rules, endorsements]
 timestamp: 2026-12-26T00:00:00Z
 cardLabel: S18
@@ -24,9 +24,9 @@ The faster build of slice 11 is on `main` since 2026-12-26, so this plan can sta
 
 Write `docs/rule-engine.md` from the table of the spec. Change the readings `ALL_CONDITIONS` and `MULTI_ROW_READINGS` in `src/domain/rules/readings.ts`. The rule test then gives a result when only some properties match.
 
-- [ ] Each fact names its class and the version of the package. No decompiled code is in the repo.
-- [ ] A rule with two conditions fires in the rule test only when one property matches both.
-- [ ] The rule test still shows "not evaluated" for a table with no key column when the readings differ.
+- [x] Each fact names its class and the version of the package. No decompiled code is in the repo.
+- [x] A rule with two conditions fires in the rule test only when one property matches both.
+- [x] The rule test still shows "not evaluated" for a table with no key column when the readings differ.
 
 **Dependencies:** none. **Size:** M.
 
@@ -39,23 +39,12 @@ The plan page of a build names the parts that Assist cannot build, with counts, 
 
 **Dependencies:** none. **Size:** S.
 
-### Task 3: Prove the engine on dev
+### Task 3: Dropped, a test of the engine on dev
 
-An agent writes a Postman collection. Nic runs it on dev on a small test scheme with a property table. The scheme has no ratings, so the test reads the reasons of the referrals.
-
-- [ ] One of three properties matches. The case refers one time, and the reason names that property.
-- [ ] Two conditions match different properties. The case does not refer.
-- [ ] Two conditions, one on a hidden question of the first property. The result shows if the engine picks the wrong property.
-- [ ] `Table Row Count` and `Table Column Total` give the correct numbers.
-- [ ] The test value "Grade II*" matches. The operator `Contained_In_List` matches one of two answers.
-- [ ] A rule with insurer 0 adds an endorsement of insurer 0 to one property. A second quote with another answer takes it off again.
-- [ ] An extra question with two conditions and a "less than" test shows and hides correctly.
-
-**Dependencies:** none. **Size:** M.
+Nic dropped this task on 2026-12-26, and no task waits for it. Rules were built in the experiment and in Assist, and Ben and James looked at most of them and found no fault. The Wonderwriters find what is wrong when they use the rules in the app. That is the place to spend the time.
 
 ### Checkpoint 1
 
-- [ ] Nic saves the results in `inputs/`. The agent corrects the spec where a result differs.
 - [x] Nic answers the questions about endorsements (2026-12-26). The approver of the answer key is still open.
 
 ## Phase 2: Referral and decline rules
@@ -68,18 +57,29 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 - [x] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
 - [x] Each unit has one id that stays the same for the same text.
 
+In a specification with no headings, a model finds the sections, so a unit can differ between two builds. Do not save a unit id and read it in another build.
+
 **Dependencies:** none. **Size:** M.
 
 ### Task 5: The rule result and its checks
 
 `result.ts` holds the shape of a result and refuses each fault of the spec. `record.ts` makes the rule record of the bundle.
 
-- [ ] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
-- [ ] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
-- [ ] "Any of six declarations" gives six rules in one item.
-- [ ] `parseRules` and `words.ts` read each record with no problem.
+- [x] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
+- [x] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
+- [x] "Any of six declarations" gives six rules in one item.
+- [x] `parseRules` and `words.ts` read each record with no problem.
 
-**Dependencies:** Task 3. **Size:** L. Split it if the record needs more than one session.
+Notes for the later tasks:
+
+- `untested` in a result holds what no question can test, such as an agreement or a missing question. Such a result has no fault, and Tasks 7 and 8 ask the person.
+- When the specification gives no authority level, the result has none. `ruleItems` then takes the level that the person chose, so Task 8 must ask for it.
+- Give `ruleItems` all units in one call, with the set that the bundle holds. The reasons are different only in one call, and the total of a column names the place of the column.
+- Task 9 must call `withSchemeId` with the bundle id. Without it, the import finds no scheme for the rule.
+- The priority of a rule is its place in the list, from 1. In Task 11, the rule that removes endorsements must come before all of them.
+- `words.ts` got words for `Table Column Total`.
+
+**Dependencies:** none. **Size:** L. Split it if the record needs more than one session.
 
 ### Task 6: The match call
 
@@ -95,6 +95,14 @@ Notes from Task 4:
 - A table of a PDF has no columns in the text. So its rows are not single units, and one unit can hold many rules.
 - Code does not place each heading. "Unacceptable risks", "Clauses", and "Knock-out rules" stay in the normal list of the plan page. The match call must read their units too.
 - A specification with no numbers and no "#" in its headings is one section, "Start". The plan page then names no part, but the units are complete.
+
+Notes from the review of Task 5, for the prompt:
+
+- "is-not A" on a property question is true when one property has another answer. So it cannot say "no property is A".
+- A hidden question can keep an old answer. So the entry must also have the condition of the question that controls it.
+- Write "is not A or B" as one condition with both answers.
+
+Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
 **Dependencies:** Tasks 4 and 5. **Size:** L.
 
@@ -116,6 +124,8 @@ Notes from Task 4:
 - [ ] The person can accept, leave out, set back, change the insurer, and choose for a conflict.
 - [ ] A missing question opens the suggestion of slice 11 Task 34.
 - [ ] The counts add up at all times.
+- [ ] A total shows the name of its column, not the index.
+- [ ] An option that reads as a formula or a date, such as "1-5" or "Grade II*", has a mark. The person then looks at that rule in the first build.
 
 **Dependencies:** Tasks 6 and 7. **Size:** L.
 
@@ -131,8 +141,12 @@ Notes from Task 4:
 
 ### Checkpoint 2: Nic tests
 
+Look at R4 (a count), R5 (a total), and a "less than" rule on a property question first. No existing rule has the same shape.
+
 - [ ] Nic builds the test specification and imports it on dev.
 - [ ] Nic makes a quote for T5, T6, T7, and T9. Each one refers or declines with the correct reason.
+- [ ] One quote has a rule with two conditions, and each condition matches a different property. The case does not refer for that rule.
+- [ ] Ben or James uses the rules in the app and says what is wrong or missing.
 
 ## Phase 3: Endorsements
 
@@ -159,16 +173,20 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 ### Checkpoint 3: Nic tests
 
 - [ ] T3, T4, and T12 give the correct endorsements on the correct properties.
+- [ ] A second quote changes the answer that gave an endorsement to one property. The endorsement goes away.
+- [ ] Ben or James uses the endorsements in the app and says what is wrong or missing.
 
 ## Phase 4: Warnings
 
 ### Task 12: Triggers with "less than" and two conditions
 
+A trigger with two conditions needs both. So the check of a hidden tick box in `result.ts` must then ask for both controlling questions, not one of them. A trigger cannot test a row of another table, so code refuses such a warning.
+
 - [ ] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
 - [ ] An empty year of build does not show the warning.
 - [ ] The conditions of slice 11 give the same result as before.
 
-**Dependencies:** Task 3. **Size:** M.
+**Dependencies:** none. **Size:** M.
 
 ### Task 13: The extra questions
 
@@ -218,6 +236,6 @@ Give slice 12 part B the list of accepted rules, with their questions and limits
 
 ## What can run at the same time
 
-- Tasks 1, 2, 3, and 4 do not depend on each other.
-- After Task 3, Task 12 can run beside Phase 2.
+- Tasks 1, 2, and 4 do not depend on each other.
+- Task 12 can run beside Phase 2.
 - After Task 4, Task 10 can run beside Tasks 5 to 9.

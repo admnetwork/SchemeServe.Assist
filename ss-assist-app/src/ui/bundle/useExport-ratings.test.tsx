@@ -179,6 +179,17 @@ describe("useExport and the lookups that a rating names", () => {
     ]);
   });
 
+  // Slice 13 Task 28.
+  it("does not offer the notes lookup of a scheme, and still finds the lookups that a rating file names", async () => {
+    const api = routes({
+      [`${LIVE}/ratings/`]: () => json(200, page([])),
+      [`${LIVE}/datalookups/`]: () => json(200, page([{ dataLookupId: 3310, displayName: "Synth Commission Rates" }, { dataLookupId: 3311, displayName: "Assist notes - scheme 55" }])),
+    });
+    const { plan } = await readWith(api, ["lookups"], { ratingFiles: ['"SetFeeFromLookup:Q_Key|synth commission rates"\r\n"Q_Fee|Fee"'] });
+    expect(plan.accountLookups).toEqual([{ id: 3310, name: "Synth Commission Rates" }]);
+    expect(plan.sources.find((source) => source.id === "export-lookups")?.records).toEqual([{ id: 3310, name: "Synth Commission Rates (rating file)" }]);
+  });
+
   it("says why no lookup is in the cut", async () => {
     const api = routes({ [`${LIVE}/ratings/`]: () => json(200, page([])) });
     const { plan } = await readWith(api, ["lookups"]);

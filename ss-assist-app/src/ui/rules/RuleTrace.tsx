@@ -124,6 +124,7 @@ function Why({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
     <div className="trace-row__why">
       <span className="trace-row__why-label">Why:</span>
       <ConditionReasons entry={entry} names={names} />
+      {outcome.reason !== undefined && <span className="trace-row__rows">{outcome.reason}</span>}
     </div>
   );
 }

@@ -174,6 +174,14 @@ const rowCountSubject: Subject = (p, names) => {
   return name ? [text("the number of rows in "), question(name, names)] : null;
 };
 
+// "the total of column index <n> of <question>".
+const columnTotalSubject: Subject = (p, names) => {
+  const table = p.get("QuestionName");
+  const index = p.get("ColumnIndex");
+  if (!table || !index) return null;
+  return [text("the total of column index "), value(index), text(" of "), question(table, names)];
+};
+
 function compared(known: readonly string[], subject: Subject): Template<RuleCondition> {
   return { known, words: (p, condition, names) => withComparison(subject(p, names), condition) };
 }
@@ -213,6 +221,8 @@ const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
   "Get Table Column": byColumnIndex,
   "Get Multipage": byColumnIndex,
   "Table Row Count": compared(["QuestionName"], rowCountSubject),
+  // No saved rule uses this type. The rule engine reads these two parameters (EndorsementGetTableColumnTotalWrapper).
+  "Table Column Total": compared(["QuestionName", "ColumnIndex"], columnTotalSubject),
   "Always Run": { known: [], words: () => [text("always true")] },
   Formula: formula,
 };

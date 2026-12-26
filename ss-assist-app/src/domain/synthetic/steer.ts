@@ -4,9 +4,8 @@ import { isPlaceholder } from "../ingest/set-behaviour";
 import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType } from "../question-set/control-types";
 import type { QuestionSet, Rule as SetRule } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
-import { evaluateConditionRead } from "../rule-test/conditions";
 import { caseFacts, type WorkingFacts } from "../rule-test/facts";
-import { ruleFires, type RuleTestInputs } from "../rule-test/run";
+import { decideRule, type RuleTestInputs } from "../rule-test/run";
 import type { Rule, RuleCondition } from "../rules/types";
 import { syntheticCase } from "./case";
 import { heldParts } from "./held-values";
@@ -217,13 +216,17 @@ export class Steer {
     return caseFacts(syntheticCase(this.set, [...changed.values()], this.scenario, this.inputs.status), this.inputs);
   }
 
+  private decide(goal: Goal, answers: readonly QuoteAnswer[], steering: Steering) {
+    const { agentAnswers, columns, hasKeyColumn } = this.inputs;
+    return decideRule(goal.rule, this.facts(answers, steering), { answers: agentAnswers, columns, hasKeyColumn });
+  }
+
   private outcomes(goal: Goal, answers: readonly QuoteAnswer[], steering: Steering) {
-    const facts = this.facts(answers, steering);
-    return goal.rule.conditions.map((condition) => evaluateConditionRead(condition, facts, { answers: this.inputs.agentAnswers, columns: this.inputs.columns }).outcome);
+    return this.decide(goal, answers, steering).conditions.map(({ outcome }) => outcome);
   }
 
   private holds(goal: Goal, answers: readonly QuoteAnswer[], steering: Steering): boolean {
-    const { kind } = ruleFires(this.outcomes(goal, answers, steering));
+    const { kind } = this.decide(goal, answers, steering).outcome;
     return goal.want === "fires" ? kind === "fired" : kind === "did not fire";
   }
 
@@ -287,10 +290,13 @@ export class Steer {
         }
       }
       if (!this.holds(goal, answers, steering)) {
-        if (goal.want === "fires") return stuck();
+        // Each condition can be true while no row of a table matches all of them. A change gives each row of a column one value,
+        // so one change can make a row match. The rule must then hold, not only the condition.
+        const want = goal.want === "fires" ? "true" : "false";
+        const keeps = goal.want === "fires" ? (next: Steering) => this.holds(goal, answers, next) && keepsDone(next) : keepsDone;
         const indexes = shuffled(random, goal.rule.conditions.map((_, index) => index));
         let found: Steering | null = null;
-        for (const index of indexes) found ??= await this.change(goal, index, "false", answers, steering, random, keepsDone, rest);
+        for (const index of indexes) found ??= await this.change(goal, index, want, answers, steering, random, keeps, rest);
         if (found === null) return stuck();
         steering = found;
       }

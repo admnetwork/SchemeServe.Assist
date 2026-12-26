@@ -1,5 +1,5 @@
 import type { FetchLike } from "../src/client/auth";
-import { ACT_STREAM_TYPE, fetchAct } from "../src/domain/act-stream";
+import { ACT_STREAM_TYPE, fetchAct, type ModelPhase } from "../src/domain/act-stream";
 import { UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
 import { neuronsOf, usdOf, type CallCounts } from "../src/domain/usage/rates";
 import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
@@ -89,8 +89,8 @@ export function usageOf(envelope: unknown): CallUsage {
 
 // One call of the eval Worker with fetchAct, and the usage of its envelope. The usage is on the last line of the stream, and
 // fetchAct drops it, so this reads a copy of the stream. A reply of the other form has no usage. It fails as fetchAct does.
-// onLine hears of each working line.
-export async function measuredAct(send: FetchLike, url: string, init: RequestInit, onLine?: () => void): Promise<{ response: Response; usage: CallUsage }> {
+// onLine hears of each working line, with its phase when it has one.
+export async function measuredAct(send: FetchLike, url: string, init: RequestInit, onLine?: (phase?: ModelPhase) => void): Promise<{ response: Response; usage: CallUsage }> {
   let copy: Response | undefined;
   const response = await fetchAct(
     async (to, options) => {

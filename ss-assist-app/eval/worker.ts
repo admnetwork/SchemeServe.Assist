@@ -20,6 +20,8 @@
 // A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
 // takes no effort. Each /e3 result records the effort, or null when the call sent none. A body of /e4 can also hold effort.
+// /e1, /e5, /e6, and the tasks of the act route take the effort in the address, as in /e1?effort=high, and so does /chat. With
+// no effort there, the request is the request of the product. Another path refuses it.
 // POST /e4 takes { caseId: "plan", method, strict, sections, pageTitles } for the plan call of a specification build, and
 // { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index, others } for the call of one section
 // (slice 11 Tasks 18 and 28). The Worker reads the body with the checks of the build-plan and build-page act tasks, and
@@ -122,7 +124,7 @@ import { isSectionsId } from "./e4/sections-id";
 import { buildSuggestRequest, readBuildSuggestInput } from "../src/worker/prompts/build-suggest";
 import { buildPageRequest, readBuildPageInput } from "../src/worker/prompts/build-page";
 import { buildPlanRequest, readBuildPlanInput } from "../src/worker/prompts/build-plan";
-import { ACT_STREAM_TYPE, wantsActStream } from "../src/domain/act-stream";
+import { ACT_STREAM_TYPE, wantsActStream, type ModelPhase } from "../src/domain/act-stream";
 import { act } from "../src/worker/routes/act";
 import { heldStream } from "../src/worker/routes/act-stream";
 import { isSuggestId } from "./e4/suggest-id";
@@ -136,6 +138,16 @@ export type EvalEnv = ModelEnv;
 // The paths that take one task of the act route.
 const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options" };
 
+// The paths that take the effort in the address, beside /chat. The effort goes on the request at the binding, so that the code
+// of the product stays as it is.
+const EFFORT_PATHS: readonly string[] = ["/e1", "/e5", "/e6", ...Object.keys(ACT_PATHS)];
+
+function withEffort(env: EvalEnv, effort: ReasoningEffort | undefined): EvalEnv {
+  const ai = env.AI;
+  if (ai === undefined || effort === undefined) return env;
+  return { ...env, AI: { run: (model, inputs) => ai.run(model, { ...inputs, reasoning_effort: effort }) } };
+}
+
 export type E1Method = ModelOutput["method"];
 
 export const E1_METHODS: readonly E1Method[] = ["tools", "response_format", "json"];
@@ -148,7 +160,7 @@ export type EvalMethod = E1Method | "clef" | "clef-flash";
 // no model id. value is present only for a reply that the adapter reads. error is present only for a ModelError.
 // For the method "clef" of E6: value is the label of Clef's choice, confidence is Clef's confidence, and promptTokens is the
 // input token count of Clef. Clef gives no completion tokens.
-// effort is present only for /e3: the reasoning effort that the call sent, or null when it sent none.
+// effort is present for /e1, /e3, /e5, and /e6: the reasoning effort that the call sent, or null when it sent none.
 export type E1CallResult = {
   caseId: string;
   method: EvalMethod;
@@ -477,7 +489,7 @@ async function callReadPage(env: EvalEnv, body: unknown, observer: ModelObserver
 
 // effort is the one of the run for the kind of call (E4Efforts).
 const E4_KEYS = ["caseId", "method", "strict", "effort"];
-const withEffort = (request: ModelRequest, effort: unknown): ModelRequest | string => {
+const requestAtEffort = (request: ModelRequest, effort: unknown): ModelRequest | string => {
   if (effort === undefined) return request;
   return isReasoningEffort(effort) ? { ...request, effort } : `effort must be ${REASONING_EFFORTS.join(", ")}.`;
 };
@@ -488,27 +500,27 @@ const E4_FIX = /^fix-[1-9]\d*~round-[1-9]\d*~section-[1-9]\d*$/;
 function readE4Request(body: Record<string, unknown>): ModelRequest | string {
   if (body.caseId === "plan") {
     const input = readBuildPlanInput(body, E4_KEYS);
-    return typeof input === "string" ? input : withEffort(buildPlanRequest(input), body.effort);
+    return typeof input === "string" ? input : requestAtEffort(buildPlanRequest(input), body.effort);
   }
   if (isSectionsId(body.caseId)) {
     const input = readBuildSectionsInput(body, E4_KEYS);
-    return typeof input === "string" ? input : withEffort(buildSectionsRequest(input), body.effort);
+    return typeof input === "string" ? input : requestAtEffort(buildSectionsRequest(input), body.effort);
   }
   if (listedSection(body.caseId) !== null) {
     const input = readBuildChecklistInput(body, E4_KEYS);
-    return typeof input === "string" ? input : withEffort(buildChecklistRequest(input), body.effort);
+    return typeof input === "string" ? input : requestAtEffort(buildChecklistRequest(input), body.effort);
   }
   if (isSuggestId(body.caseId)) {
     const input = readBuildSuggestInput(body, E4_KEYS);
-    return typeof input === "string" ? input : withEffort(buildSuggestRequest(input), body.effort);
+    return typeof input === "string" ? input : requestAtEffort(buildSuggestRequest(input), body.effort);
   }
   if (typeof body.caseId === "string" && E4_FIX.test(body.caseId)) {
     const input = readBuildCorrectInput(body, E4_KEYS);
-    return typeof input === "string" ? input : withEffort(buildCorrectRequest(input), body.effort);
+    return typeof input === "string" ? input : requestAtEffort(buildCorrectRequest(input), body.effort);
   }
   if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "sections", "sections~<n>", "plan", "list~section-<m>", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
-  return typeof input === "string" ? input : withEffort(buildPageRequest(input), body.effort);
+  return typeof input === "string" ? input : requestAtEffort(buildPageRequest(input), body.effort);
 }
 
 // The plan call, a section call, the call that lists the questions in a text, a correction call, or the suggestion call of E4, with the request of the act route.
@@ -541,9 +553,10 @@ async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Pro
   }
 }
 
-async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest, observer: ModelObserver): Promise<Response> {
-  const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash() };
+async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, previous }: CallRequest, observer: ModelObserver, effort: ReasoningEffort | undefined): Promise<Response> {
+  const base = { caseId: c.id, method, strict, promptHash: await evalSet.promptHash(), effort: effort ?? null };
   if (method === "clef") {
+    if (effort !== undefined) return json({ error: "bad_request", message: "The clef method takes no effort." }, 400);
     if (evalSet.decision === undefined) return json({ error: "bad_request", message: `The clef method is not part of ${evalSet.name}.` }, 400);
     return callClef(env, evalSet.decision(c), base);
   }
@@ -571,8 +584,13 @@ async function callModel(env: EvalEnv, evalSet: EvalSet, { c, method, strict, pr
 }
 
 const routes = {
-  async fetch(request: Request, env: EvalEnv, observer: ModelObserver): Promise<Response> {
+  async fetch(request: Request, plainEnv: EvalEnv, observer: ModelObserver): Promise<Response> {
     const url = new URL(request.url);
+    const effort = url.searchParams.get("effort") ?? undefined;
+    if (effort !== undefined && !isReasoningEffort(effort)) return json({ error: "bad_request", message: `effort must be ${REASONING_EFFORTS.join(", ")}.` }, 400);
+    const takesEffort = EFFORT_PATHS.includes(url.pathname);
+    if (effort !== undefined && !takesEffort && url.pathname !== "/chat") return json({ error: "bad_request", message: "This path takes no effort in the address." }, 400);
+    const env = takesEffort ? withEffort(plainEnv, effort) : plainEnv;
     if (url.pathname === "/read-page") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
       let pageBody: unknown;
@@ -586,8 +604,6 @@ const routes = {
     // E7: the chat route of the product, with no access check. The request must have the origin of this local Worker.
     if (url.pathname === "/chat") {
       // The effort of an E7 run in place of the effort of the mode (slice 13 Task 19).
-      const effort = url.searchParams.get("effort") ?? undefined;
-      if (effort !== undefined && !isReasoningEffort(effort)) return json({ error: "bad_request", message: `effort must be ${REASONING_EFFORTS.join(", ")}.` }, 400);
       const model = workersAiModel(env);
       const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", effort === undefined ? model : { ...model, chat: (call, listener) => model.chat({ ...call, effort }, listener) });
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
@@ -651,7 +667,7 @@ const routes = {
     }
     const read = readBody(body, evalSet);
     if (typeof read === "string") return json({ error: "bad_request", message: read }, 400);
-    return callModel(env, evalSet, read, observer);
+    return callModel(env, evalSet, read, observer, effort);
   },
 };
 
@@ -660,7 +676,7 @@ type Usage = Pick<ModelCallReport, "model" | "promptTokens" | "cachedPromptToken
 
 // The binding with a second reader on each stream. It says when the platform stopped a reply at the output limit, because the
 // adapter gives that reply as a bad reply. The adapter gets the same bytes.
-function watched(env: EvalEnv, onReader: (reader: ChatStreamReader) => void): EvalEnv {
+function watched(env: EvalEnv, onReader: (reader: ChatStreamReader) => void, onPhase: (phase: ModelPhase) => void): EvalEnv {
   const ai = env.AI;
   if (ai === undefined) return env;
   const run: typeof ai.run = async (model, inputs) => {
@@ -671,7 +687,9 @@ function watched(env: EvalEnv, onReader: (reader: ChatStreamReader) => void): Ev
     return (reply as ReadableStream<unknown>).pipeThrough(
       new TransformStream<unknown, unknown>({
         transform(chunk, controller) {
-          reader.push(chunk);
+          const step = reader.push(chunk);
+          if (step.ok && step.text !== "") onPhase("writing");
+          else if (reader.thinking) onPhase("thinking");
           controller.enqueue(chunk);
         },
       }),
@@ -683,7 +701,7 @@ function watched(env: EvalEnv, onReader: (reader: ChatStreamReader) => void): Ev
 // A runner that accepts the streamed form gets a reply that starts at once, because the fetch of Node stops after 300 s with no
 // headers. The envelope has the status and the body of the call (src/domain/act-stream.ts). Here only, it also has the usage of
 // the model call, beside the body. A request makes at most one model call. The Clef calls have their tokens in the body.
-function held(reply: Promise<Response>, usage: () => Usage | undefined): Response {
+function held(reply: Promise<Response>, usage: () => Usage | undefined, follow: (tell: (phase: ModelPhase) => void) => void): Response {
   const result = reply.then(async (response) => ({ status: response.status, body: (await response.json()) as unknown }));
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -694,7 +712,7 @@ function held(reply: Promise<Response>, usage: () => Usage | undefined): Respons
       controller.enqueue(line.type === "result" ? encoder.encode(`${JSON.stringify({ ...line, usage: usage() })}\n`) : chunk);
     },
   });
-  return new Response(heldStream(result).pipeThrough(withUsage), { headers: { "Content-Type": ACT_STREAM_TYPE } });
+  return new Response(heldStream(result, undefined, follow).pipeThrough(withUsage), { headers: { "Content-Type": ACT_STREAM_TYPE } });
 }
 
 export default {
@@ -702,9 +720,11 @@ export default {
     const streamed = wantsActStream(request.headers.get("Accept"));
     let usage: Usage | undefined;
     let reader: ChatStreamReader | undefined;
-    const reply = routes.fetch(request, streamed ? watched(env, (own) => (reader = own)) : env, ({ model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }) => {
+    // The working lines tell what the model does, so a runner can tell a slow model from one that stopped.
+    let tell: (phase: ModelPhase) => void = () => undefined;
+    const reply = routes.fetch(request, streamed ? watched(env, (own) => (reader = own), (phase) => tell(phase)) : env, ({ model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens }) => {
       usage = { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens };
     });
-    return streamed ? held(reply, () => usage && { ...usage, atLimit: reader?.atLimit }) : reply;
+    return streamed ? held(reply, () => usage && { ...usage, atLimit: reader?.atLimit }, (given) => (tell = given)) : reply;
   },
 };

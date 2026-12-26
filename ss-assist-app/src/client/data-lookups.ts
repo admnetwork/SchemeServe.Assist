@@ -1,5 +1,6 @@
 import type { DataLookup } from "../domain/change/lookups";
-import type { ApiClient, ApiResult } from "./api";
+import { NOTES_COLUMNS, notesLookupName, type NotesTable } from "../domain/notes/table";
+import type { ApiClient, ApiResult, ErrorTextResult } from "./api";
 import { REQUEST_ID } from "../domain/quote/quote-answers";
 import type { UploadIds } from "./documents";
 import { postCreate, type CreateResult } from "./write-issues";
@@ -224,6 +225,27 @@ export type DataLookupCreateBody = Omit<DataLookupRecord, "dataLookupId">;
 // must read back by name before it creates the lookup again.
 export function createDataLookup(api: ApiClient, body: DataLookupCreateBody): Promise<CreateResult> {
   return postCreate(api, "/datalookups", body, "dataLookupId");
+}
+
+// The body of the replace of a notes lookup: the same shape as DataLookupCreateBody, with the notes table.
+export type NotesLookupBody = Pick<DataLookupCreateBody, "displayName" | "organiseDirectory"> & Readonly<{ columns: readonly NotesTable["columns"][number][]; rows: NotesTable["rows"] }>;
+
+// PUT /datalookups/{id}, slice 13 Task 27: replace the whole notes lookup of a scheme. Core at 8274e3ec7:
+// - DataLookupsController.cs:283-315 takes a DataLookupInput and answers with the lookup that it reads again.
+// - Replace takes the name, the directory, the columns, and the rows of the body (DataLookupService.cs:150-169). A null
+//   directory keeps the old one (SchemeServe.BaseApi/Extensions/ObjectExtension.cs:66-71).
+// - The write has no version check and no transaction. Core first writes the record and the file (DataLookupData.cs:62-71).
+//   Then it fills a new table, makes the key, drops the old table, and renames the new one (DataLookupDb.cs:399-444).
+//   So a duplicate key gives 400 and the old rows stay. A failure between the drop and the rename loses the table.
+// - Core drops a row with too few cells, with no error (DataLookupDb.cs:355-365). So a body with such a row is not sent.
+// This function sends only the name of the notes lookup of the given scheme, with the columns of the notes. It cannot tell
+// what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
+// after it, and is the only caller. A write is never sent twice (api.ts).
+export async function replaceNotesLookup(api: ApiClient, id: number, schemeId: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {
+  const { displayName, organiseDirectory, columns, rows } = body;
+  const isNotes = isId(schemeId) && displayName === notesLookupName(schemeId) && JSON.stringify(columns) === JSON.stringify(NOTES_COLUMNS) && rows.every(({ items }) => items.length === NOTES_COLUMNS.length);
+  if (!isId(id) || !isNotes) return { ok: false, kind: "bad-path" };
+  return api.put(`/datalookups/${id}`, { displayName, organiseDirectory, columns, rows }, { errorText: true });
 }
 
 // Slice 10 Task 10: a lookup whose create body is over this size goes through the file route: the upload of the body
