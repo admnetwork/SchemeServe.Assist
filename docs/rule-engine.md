@@ -66,11 +66,15 @@ The engine keeps one list of row keys for each rule. Each condition adds the key
 One condition alone always uses the right keys. Two conditions can use the wrong keys in these cases:
 
 - **They read different rows.** One row has no stored answer in one of the columns. The later values then go to the wrong keys.
-- **They read different tables.** The values of the second table go to the keys of the first table. If there are more values than keys, the engine gives an error.
+- **They read different tables.** The values of the second table go to the keys of the first table. If there are more values than keys, the engine gives an error. This can occur in one order of the conditions and not in another.
 
 The result can also depend on the order of the conditions, which is not fixed. A later condition with two or more values can be true with no match, because a key of an earlier condition stays in the list.
 
-Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/CaseRecordCreationService.cs:2063-2126`). So a hidden question can have a stored answer with no value. It then keeps its position, and compares as an empty text.
+A deleted row also has a position. When it has an answer in one column and not in another, it moves the later values.
+
+`Table Column Total` adds keys too. `Table Row Lookup` adds no key, but it can give more than one value, and the engine gives each one to a key by position.
+
+Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/CaseRecordCreationService.cs:2063-2126`). So a hidden question can have a stored answer with a null value. It then keeps its position, and compares as an empty text.
 
 ## Values and comparisons
 
@@ -78,10 +82,11 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 |---|---|
 | The engine compares two values as numbers first, then as dates, then as text. | `RuleCondition.EvaluateRawValue` |
 | An empty answer is less than any number, because the engine compares them as text. For a row, this needs a stored answer. | `RuleCondition.EvaluateString` |
+| With two numbers, `Contains`, `Not_Contains`, and `Regular_Expression` compare texts with two decimals. So "25" does not contain "2", because "25.00" does not contain "2.00". | `RuleCondition.EvaluateDecimal` |
 | A text comparison ignores case. `Contained_In_List` does not. | `RuleCondition.EvaluateString` |
 | The engine works out the test value as a formula first. | `RuleCondition.Evaluate` |
 | It does not do so for an empty test value, or for the operators about contents, lists, files, patterns, and sanctions. | `RuleCondition.Evaluate` |
-| On an adjustment, a condition by column name can add up the numbers of the case records of the term. | `PolicyAnswer.Aggregate` |
+| On an adjustment, a condition by column name can add up the numbers of the case records of the term. The rule test does not do this. | `PolicyAnswer.Aggregate` |
 
 ## Actions
 
@@ -107,9 +112,18 @@ It shows "not evaluated" when:
 - Only different rows match, and the table has no key column. The engine accepts different rows, but dev has not proved it.
 - Only different rows match, and Assist did not read the Published question set.
 - The position problem can change the outcome.
-- A deleted row can change the outcome. The case read leaves out deleted answers (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:412`).
+- Every condition that Assist can read gives "did not fire", and the rule has another condition on rows that it cannot read. That condition can keep a key in the list. One value that does not match still gives "did not fire".
+- No row has an answer for the column name, and Assist did not read the columns. The case of the name can differ.
+- A deleted row can change the outcome. Assist tries each possible answer of the deleted row, and keeps an outcome that is always the same. The case read leaves out deleted answers (`SchemeServe.CasesApi/DAL/CaseRecordsDb.cs:412`).
 - The table has answers and no count answer, and Assist did not read its columns.
 - The rule has no condition.
+
+### Where the rule test differs from the engine
+
+- **Two decimals.** The rule test compares the texts of two numbers as they are. The engine uses two decimals for `Contains`, `Not_Contains`, and `Regular_Expression`.
+- **Adjustments.** The engine can add up values across the case records of the term. The rule test reads one case record.
+- **Key column.** The engine takes the key column from the question set version of the case (`Endorsement.ParsedTemplate`). Assist takes it from the Published set. The two can differ after a publish.
+- **Errors.** With conditions on two tables, the engine can give an error in one order of the conditions. The rule test can show "did not fire" when each other order gives false.
 
 ## What is not known
 
