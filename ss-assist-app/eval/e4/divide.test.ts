@@ -1,8 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { BUILD_CHECKLIST_OUTPUT_NAME, buildChecklistMessages } from "../../src/worker/prompts/build-checklist";
 import { buildSectionsMessages } from "../../src/worker/prompts/build-sections";
 import { specSections } from "../../src/domain/build/spec-sections";
-import { e4InputHash, e4SectionsPromptHash } from "../prompt";
+import { e4ChecklistPromptHash, e4InputHash, e4SectionsPromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { E4_SECTIONS_ID, dividedInput, loadE4, type E4Summary } from "./build";
@@ -20,13 +21,17 @@ vi.mock("./specification.txt?raw", () => ({ default: TEXT }));
 const step = (value: unknown): FakeAiStep => ({ reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) });
 const STARTS = step({ subjects: [{ quote: "The owner gives a name", title: "Owner" }, { quote: "Each dog needs", title: "Dogs" }] });
 const PLAN = step({ pages: [{ title: "Client Details", sections: [{ id: "section-1", needs: [] }, { id: "section-2", needs: [] }] }], notUsed: [] });
+const NO_LIST = step({ questions: [] });
 const NOTHING = step({ operations: [], notBuilt: "It holds no question.", conditions: [], needs: [] });
 
-function harness(steps: FakeAiStep[], files = new Map<string, string>()) {
-  const ai = new FakeAi(steps);
+// lists are the steps of the calls that list the questions in a text. They run beside the sections, so they are apart.
+function harness(steps: FakeAiStep[], files = new Map<string, string>(), lists: FakeAiStep[] = [NO_LIST, NO_LIST]) {
+  const [ai, texts] = [new FakeAi(steps), new FakeAi(lists)];
+  const nameOf = (inputs: Record<string, unknown>) => (inputs.response_format as { json_schema: { name: string } }).json_schema.name;
+  const binding = { run: (model: string, inputs: Record<string, unknown>) => (nameOf(inputs) === BUILD_CHECKLIST_OUTPUT_NAME ? texts : ai).run(model, inputs) };
   let clock = 0;
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: ai, AI_MODEL: "@cf/zai-org/glm-5.3" }),
+    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: binding, AI_MODEL: "@cf/zai-org/glm-5.3" }),
     now: () => clock,
     sleep: async (ms) => void (clock += ms),
     progress: () => {},
@@ -38,7 +43,7 @@ function harness(steps: FakeAiStep[], files = new Map<string, string>()) {
   };
   const run = () => runCommand(parseRunArgs(["--set", "e4"]), "/out", io);
   const lines = () => readLines(files.get("/out/e4.jsonl") ?? "");
-  return { ai, files, run, lines, summary: () => JSON.parse(files.get("/out/e4-summary.json")!) as E4Summary };
+  return { ai, texts, files, run, lines, summary: () => JSON.parse(files.get("/out/e4-summary.json")!) as E4Summary };
 }
 const contentOf = (ai: FakeAi, call: number) => (ai.calls[call]!.inputs.messages as { content: string }[])[1]!.content;
 
@@ -65,6 +70,36 @@ it("cuts the text with code when the call fails, as the product, and a resume ke
   expect(second.lines().filter(({ caseId }) => caseId === E4_SECTIONS_ID)).toHaveLength(1);
 });
 
+const listed = (quote: string, text: string) => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" });
+const BREED = step({ questions: [listed("Each dog needs a breed", "Breed of the dog"), listed("Ask the colour", "Colour")] });
+const FIXED = step({ questions: [], remove: [], operations: [], conditions: [], reasons: [{ fault: "missing:section-2/item:1", reason: "It is not a question." }] });
+
+it("reads the questions in the text with the request of the act route, and corrects the build with them", async () => {
+  const { ai, texts, run, lines, summary, files } = harness([STARTS, PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] })], new Map(), [NO_LIST, BREED]);
+  await run();
+  expect(lines().map(({ caseId }) => caseId).filter((id) => id.startsWith("list~"))).toEqual(["list~section-1", "list~section-2"]);
+  const { sections } = dividedInput(loadE4(), lines());
+  expect(texts.calls[1]!.inputs.messages).toEqual(buildChecklistMessages({ section: { title: "Dogs", text: sections[1]!.text }, known: [] }));
+  expect(contentOf(ai, 4)).toContain("Breed of the dog");
+  expect(summary()).toMatchObject({ complete: true, textReads: { calls: 2, questions: 1, refused: 1, dropped: 0, failed: [] } });
+  expect((await scoreSavedRun(files.get("/out/e4.jsonl")!)).correction).toEqual(summary().correction);
+  // The answer key is not in a call.
+  expect(JSON.stringify([...ai.calls, ...texts.calls].map(({ inputs }) => inputs.messages))).not.toContain("questionPages");
+});
+
+it("makes a failed call again on a resume, and a good one only one time", async () => {
+  const first = harness([STARTS, PLAN, NOTHING, NOTHING], new Map(), [NO_LIST, { error: platformError(504) }]);
+  await first.run().catch(() => undefined);
+  expect(first.summary()).toMatchObject({ textReads: { calls: 2, failed: [expect.stringMatching(/^section-2: /)] } });
+  const second = harness([FIXED, step({ suggestions: [], notes: [] }), step({ suggestions: [], notes: [] })], first.files, [BREED]);
+  await second.run();
+  expect(second.lines().filter(({ caseId }) => caseId === "list~section-2")).toHaveLength(2);
+  expect(second.summary()).toMatchObject({ textReads: { questions: 1, failed: [] } });
+  const third = harness([], second.files, []);
+  await third.run();
+  expect([...third.ai.calls, ...third.texts.calls]).toHaveLength(0);
+});
+
 it("has the version of the cut in the hash of a divided text only", async () => {
   const hashWith = async (version: number, sections: ReturnType<typeof specSections>) => {
     vi.resetModules();
@@ -83,4 +118,7 @@ it("has a prompt hash of its own", async () => {
   const send = (value: unknown, steps: FakeAiStep[]) => worker.fetch(new Request("http://localhost:8790/e4", { method: "POST", body: JSON.stringify(value) }), { AI: new FakeAi(steps), AI_MODEL: "@cf/zai-org/glm-5.3" });
   expect(await (await send(body, [STARTS])).json()).toMatchObject({ caseId: E4_SECTIONS_ID, promptHash: await e4SectionsPromptHash() });
   expect((await send({ ...body, text: "" }, [])).status).toBe(400);
+  const list = { caseId: "list~section-1", method: "response_format", strict: true, section: { title: "Dogs", text: "Each dog needs a breed." }, known: [] };
+  expect(await (await send(list, [NO_LIST])).json()).toMatchObject({ caseId: "list~section-1", promptHash: await e4ChecklistPromptHash() });
+  expect((await send({ ...list, known: null }, [])).status).toBe(400);
 });

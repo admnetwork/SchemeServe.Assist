@@ -84,6 +84,8 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
     run: (model: string, inputs: Record<string, unknown>) => {
       const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
       if (name === "build_suggest") return suggestsLeft-- > 0 ? suggests.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify({ suggestions: [], notes: [] })), 500, 20));
+      // The plan of these tests has the referral rules on a page, so their text gets a call for its questions (Task 35).
+      if (name === "build_checklist") return Promise.resolve(withUsage(choicesReply(JSON.stringify({ questions: [] })), 500, 20));
       if (name !== "build_correct") return ai.run(model, inputs);
       return left-- > 0 ? fixes.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify(correction({}))), 500, 20));
     },
@@ -106,7 +108,7 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
   const run = (...argv: string[]) => runCommand(parseRunArgs(["--set", "e4", ...argv]), OUT, io);
   const all = (): E1Line[] => readLines(files.get(`${OUT}/e4.jsonl`) ?? "");
   // The lines of the plan and the sections.
-  const lines = (): E1Line[] => all().filter(({ caseId }) => !caseId.startsWith("fix-"));
+  const lines = (): E1Line[] => all().filter(({ caseId }) => !/^(fix-|list~)/.test(caseId));
   const summary = () => JSON.parse(files.get(`${OUT}/e4-summary.json`) ?? "null") as E4Summary;
   return { ai, fixes, suggests, io, files, progress, run, all, lines, summary };
 }
@@ -173,7 +175,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       { sectionId: REFERRAL, title: "7.1 Referral Rules", state: "not-built", page: "Policy Details", reason: "The section holds rules." },
     ]);
     expect(report.failedSections).toEqual([]);
-    const calls = report.calls.filter(({ id }) => !id.startsWith("fix-"));
+    const calls = report.calls.filter(({ id }) => !/^(fix-|list~)/.test(id));
     expect(calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], [PROPOSER_CALL, null], [POLICY_CALL, null], [REFERRAL_CALL, null]]);
     for (const call of calls) expect(call).toMatchObject({ durationMs: expect.any(Number), attempts: 1, promptTokens: 1000, completionTokens: 50 });
     expect(report.score.questions).toMatchObject({ of: 76, found: 3, byFormName: 3, sameType: 2 });
@@ -339,7 +341,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     expect(resumed.failedSections).toEqual([]);
     expect(resumed.score.questions.found).toBe(3);
     // The time of each call stays, also of the call that failed.
-    expect(resumed.calls.map(({ id }) => id).filter((id) => !id.startsWith("fix-"))).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
+    expect(resumed.calls.map(({ id }) => id).filter((id) => !/^(fix-|list~)/.test(id))).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
   });
 
   it("reads the build in the order of the lines, because a section that ran again saw the later sections", async () => {
@@ -377,7 +379,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     expect(report.complete).toBe(false);
     expect(report.stopped).toContain("The run stops after 3 errors in a row of kind unavailable.");
     expect(report.failedSections.map(({ id }) => id)).toEqual([PROPOSER_CALL, POLICY_CALL, "page-3~section-25"]);
-    expect(report.calls).toHaveLength(4);
+    expect(report.calls.filter(({ id }) => !id.startsWith("list~"))).toHaveLength(4);
     expect(progress.at(-1)).toBe("e4: wrote an incomplete /out/e4-summary.json");
   });
 
@@ -486,7 +488,7 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
     expect(complete).toBe(true);
     expect(firstKeyScore.type.passed).toBe(2);
     expect(keyScore.type.passed).toBe(3);
-    expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 4, promptTokens: 1000 + 500 * (calls.length - 5), completionTokens: 50 + 20 * (calls.length - 5), corrected: [expect.stringContaining(EMAIL)] });
+    expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 5, promptTokens: 1000 + 500 * (calls.length - 6), completionTokens: 50 + 20 * (calls.length - 6), corrected: [expect.stringContaining(EMAIL)] });
     expect(report.open.find(({ id }) => id === "missing:section-7/item:2")).toMatchObject({ reason: "The proposer type is on the case." });
     // The reason of the model counts as a reason for the missing question.
     expect(keyScore.missingWithReason.length).toBe(firstKeyScore.missingWithReason.length + 1);

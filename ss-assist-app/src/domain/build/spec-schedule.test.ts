@@ -111,6 +111,16 @@ describe("runPool", () => {
     expect(await short.done).toEqual({ left: ["f"], stopped: "failures" });
   });
 
+  it("does not count the end of a call that changes no build", async () => {
+    const { started, end, done } = pool(["a", "b", "c", "d", "e", "f", "g"]);
+    await end("a", "failed");
+    await end("b", "apart");
+    for (const id of ["c", "d"]) await end(id, "failed");
+    expect(started).toEqual(["a", "b", "c", "d", "e", "f"]);
+    for (const id of ["e", "f"]) await end(id);
+    expect(await done).toEqual({ left: ["g"], stopped: "failures" });
+  });
+
   it("starts no other call after a stop, and throws a fault of a call when the others ended", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d"]);
     await end("a", "stop");

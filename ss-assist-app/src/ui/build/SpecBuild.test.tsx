@@ -121,8 +121,8 @@ describe("the plan", () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await finished();
-    // The plan, the three sections, and the suggestions.
-    expect(api.calls).toHaveLength(5);
+    // The plan, the three sections, the questions of their three texts, and the suggestions.
+    expect(api.calls).toHaveLength(8);
   });
 
   it.each([
@@ -187,9 +187,9 @@ describe("the section calls", () => {
     const [section, suggest] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("writing"))];
     await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? section.response : sectionReply(REPLIES[body.section.title])), suggest: () => suggest.response }));
     const step = SPEC_BUILD_TEXT.building(1, 3, "1. Proposer");
-    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.waiting}`));
+    await waitFor(() => expect(status()).toMatch(new RegExp(`${step} .*${PHASE_TEXT.waiting}`)));
     section.send(actPhaseLine("thinking"));
-    await waitFor(() => expect(status()).toContain(`${step} ${PHASE_TEXT.thinking}`));
+    await waitFor(() => expect(status()).toMatch(new RegExp(`${step} .*${PHASE_TEXT.thinking}`)));
     section.end(await sectionReply(REPLIES["1. Proposer"]).json());
     await waitFor(() => expect(status()).toMatch(new RegExp(`^.${SUGGEST_TEXT.working} .* ${PHASE_TEXT.writing}`)));
   });

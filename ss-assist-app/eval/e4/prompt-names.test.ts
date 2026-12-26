@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import baseJson from "../../src/domain/build/new-scheme-set.json";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
+import { buildChecklistFixedPart } from "../../src/worker/prompts/build-checklist";
 import { buildCorrectFixedPart } from "../../src/worker/prompts/build-correct";
 import { buildSuggestFixedPart } from "../../src/worker/prompts/build-suggest";
 import { buildPageFixedPart } from "../../src/worker/prompts/build-page";
@@ -69,6 +70,7 @@ const PROMPTS = [
   ["the correction call", buildCorrectFixedPart()],
   ["the suggestion call", buildSuggestFixedPart()],
   ["the call that finds the sections", buildSectionsFixedPart()],
+  ["the call that reads the questions of a text", buildChecklistFixedPart()],
 ] as const;
 
 describe.each(PROMPTS)("the prompt of %s", (_name, prompt) => {

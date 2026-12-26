@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { checklistOf, fieldOf, kennel, list, q, rows, sectionsOf, when } from "../../../test/spec-kennel";
-import { loadE4 } from "../../../eval/e4/build";
 import { specChecklist, type Checklist } from "./spec-checklist";
 import { LISTED_SCHEMA, MAX_LEAD_CHARS, MAX_QUOTE_CHARS, listInput, parseListed, sectionsToRead, textNotChecked, withTextReads, type ListedQuestion, type TextReads } from "./spec-checklist-text";
 import { compareBuild } from "./spec-compare";
@@ -42,13 +41,6 @@ describe("sectionsToRead", () => {
     const checklist = checklistOf(`These facts are about the kennel.\n\n${TABLE}`, long + TABLE, `Is there a vet?\n\n${TABLE}`, `${TABLE}\n${other}`);
     expect(sectionsToRead(checklist, plan("section-1", "section-2", "section-3", "section-4"))).toEqual(["section-2", "section-3", "section-4"]);
     expect(checklist.sections.map(textNotChecked)).toEqual([["These facts are about the kennel."], [], [], []]);
-  });
-
-  it("gives no call for the sections of the E4 specification that have the questions", () => {
-    const { sections } = loadE4();
-    const asked = sections.filter(({ title }) => /^5\.\d/.test(title)).map(({ id }) => id);
-    expect(asked.length).toBe(6);
-    expect(sectionsToRead(specChecklist(sections), plan(...asked))).toEqual([]);
   });
 });
 
