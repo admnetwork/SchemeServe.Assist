@@ -25,7 +25,7 @@ const body: NotesLookupBody = {
 describe("replaceNotesLookup", () => {
   it("sends one PUT with the whole body", async () => {
     const { api, fake } = client(() => json(200, {}));
-    expect(await replaceNotesLookup(api, 71, body)).toMatchObject({ ok: true, status: 200 });
+    expect(await replaceNotesLookup(api, 71, 410, body)).toMatchObject({ ok: true, status: 200 });
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0].url).toBe("https://api.dev.schemeserve.com/datalookups/71");
     expect(fake.calls[0].init.method).toBe("PUT");
@@ -37,38 +37,61 @@ describe("replaceNotesLookup", () => {
     ["an id that is not whole", 1.5, {}],
     ["an id above the largest id", 2_147_483_648, {}],
     ["the name of another lookup", 71, { displayName: "Postcodes" }],
+    ["the notes of another scheme", 71, { displayName: "Assist notes - scheme 411" }],
     ["a name that only holds the name", 71, { displayName: "Old Assist notes - scheme 410" }],
     ["other columns", 71, { columns: NOTES_COLUMNS.slice(0, 8) }],
     ["a row that Core would drop", 71, { rows: [{ rowNumber: 1, items: ["rule:1"] }] }],
   ])("sends nothing for %s", async (_name, id, change) => {
     const { api, fake } = client(() => json(200, {}));
-    expect(await replaceNotesLookup(api, id, { ...body, ...change })).toEqual({ ok: false, kind: "bad-path" });
+    expect(await replaceNotesLookup(api, id, 410, { ...body, ...change })).toEqual({ ok: false, kind: "bad-path" });
     expect(fake.calls).toHaveLength(0);
   });
 
   it("sends nothing on a read-only session", async () => {
     const { api, fake } = client(() => json(200, {}), "own", "live");
-    expect(await replaceNotesLookup(api, 71, body)).toEqual({ ok: false, kind: "read-only" });
+    expect(await replaceNotesLookup(api, 71, 410, body)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
   });
 
   it("gives the text of a refusal, and never sends again after an error", async () => {
     const refused = client(() => json(400, { title: "The duplicate key value is (rule:1)." }));
-    expect(await replaceNotesLookup(refused.api, 71, body)).toEqual({ ok: false, kind: "http", status: 400, body: '{"title":"The duplicate key value is (rule:1)."}' });
+    expect(await replaceNotesLookup(refused.api, 71, 410, body)).toEqual({ ok: false, kind: "http", status: 400, body: '{"title":"The duplicate key value is (rule:1)."}' });
     const lost = client(() => {
       throw new TypeError("connection lost");
     });
-    expect(await replaceNotesLookup(lost.api, 71, body)).toEqual({ ok: false, kind: "network" });
+    expect(await replaceNotesLookup(lost.api, 71, 410, body)).toEqual({ ok: false, kind: "network" });
     expect([refused.fake.calls.length, lost.fake.calls.length]).toEqual([1, 1]);
   });
 });
 
+// The uses of put as a member of an object: with a dot, in brackets, or in a destructuring.
+function putUses(text: string): number {
+  return [...text.matchAll(/\.put\(/g)].length;
+}
+
 describe("the places that send the PUT", () => {
   const files = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
-  const withText = (text: RegExp) => Object.keys(files).filter((file) => text.test(files[file])).sort();
+  const filesWith = (test: (text: string) => boolean) => Object.keys(files).filter((file) => test(files[file])).sort();
 
   it("are one client function, and only the save of a note uses it", () => {
-    expect(withText(/\.put\(/)).toEqual(["./data-lookups.ts"]);
-    expect(withText(/\breplaceNotesLookup\b/)).toEqual(["../ui/notes/save-note.ts", "./data-lookups.ts"]);
+    expect(filesWith((text) => putUses(text) > 0)).toEqual(["./data-lookups.ts"]);
+    expect(putUses(files["./data-lookups.ts"])).toBe(1);
+    expect(filesWith((text) => /\breplaceNotesLookup\b/.test(text))).toEqual(["../ui/notes/save-note.ts", "./data-lookups.ts"]);
   });
+
+  it.each([
+    "api.put(path);",
+    "api.put<unknown>(path);",
+    "api?.put(path);",
+    "const send = api.put;",
+    'api["put"](path);',
+    "const { put } = api;",
+    "const { put: send } = api;",
+    'const { ["put"]: send } = api;',
+    "function save({ put }: ApiClient) {}",
+    "({ put: send } = api);",
+    "({ put } = api);",
+  ])("finds %s", (text) => expect(putUses(text)).toBe(1));
+
+  it.each(["const api = { put: refuse };", "return { put };", "putNote(notes);", "// api.put(path)", "type Api = { put(path: string): void };"])("accepts %s", (text) => expect(putUses(text)).toBe(0));
 });

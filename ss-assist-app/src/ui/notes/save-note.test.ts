@@ -78,6 +78,47 @@ describe("loadNotes", () => {
   });
 });
 
+describe("a lookup whose name changes between the list and the read", () => {
+  // The list gives the old name, and the read by id gives the new one.
+  const renamed = () => {
+    const core = fakeLookups([lookupOf([old], { displayName: "Assist notes - scheme 411" })], {
+      onRead: (path) => (path === "/datalookups/" ? json(200, { totalItemCount: 1, items: [{ dataLookupId: 71, displayName: NAME }] }) : undefined),
+    });
+    return core;
+  };
+
+  it("is not the notes of this scheme, so Assist does not read notes from it or write to it", async () => {
+    const core = renamed();
+    expect(await loadNotes(page(core).api, 410)).toEqual({ ok: false, message: SAVE_NOTE_TEXT.renamed });
+    expect(await saveNote({ api: page(core).api, items, opened: old, note: next })).toMatchObject({ state: "not-saved", file: null, message: SAVE_NOTE_TEXT.renamed });
+    expect(writes(core)).toEqual([]);
+  });
+});
+
+describe("a lookup with the columns of the notes and no rows", () => {
+  it("gives a warning at the load, beside the warning of a second lookup", async () => {
+    const one = await loadNotes(page(fakeLookups([lookupOf([])])).api, 410);
+    expect(one).toEqual({ ok: true, lookupId: 71, notes: [], warning: SAVE_NOTE_TEXT.noRows(NAME, 71) });
+    const two = await loadNotes(page(fakeLookups([lookupOf([]), lookupOf([old], { id: 90 })])).api, 410);
+    expect(two).toMatchObject({ warning: `${SAVE_NOTE_TEXT.twoLookups(NAME, 71, [90])}\n${SAVE_NOTE_TEXT.noRows(NAME, 71)}` });
+  });
+
+  it("gets no save until a person deletes it, and then the save creates a new lookup", async () => {
+    const core = fakeLookups([lookupOf([])]);
+    const { api } = page(core);
+    expect(await saveNote({ api, items, opened: null, note: next })).toEqual({ state: "not-saved", message: SAVE_NOTE_TEXT.noRows(NAME, 71), file: null, warning: null });
+    expect(writes(core)).toEqual([]);
+    core.lookups.length = 0;
+    expect(await saveNote({ api, items, opened: null, note: next })).toMatchObject({ state: "saved" });
+    expect(writes(core)).toEqual(["POST /datalookups/"]);
+  });
+
+  it("does not get the old note back when all the rows went away after the editor opened", async () => {
+    const core = fakeLookups([lookupOf([])]);
+    expect(await saveNote({ api: page(core).api, items, opened: old, note: next })).toMatchObject({ state: "not-saved", message: SAVE_NOTE_TEXT.noRows(NAME, 71) });
+  });
+});
+
 describe("the first save", () => {
   it("creates the lookup with POST, and reads it back", async () => {
     const core = fakeLookups();
@@ -93,6 +134,10 @@ describe("the first save", () => {
     expect(result).toMatchObject({ state: "not-saved", message: SAVE_NOTE_TEXT.notMaster });
     expect(result.state === "not-saved" && textOf(result.file)).toContain("The insurer asks to see these.");
     expect(core.lookups).toEqual([]);
+  });
+
+  it("gives the master user as a possible cause only, because a 403 has other causes", () => {
+    expect(SAVE_NOTE_TEXT.notMaster).toContain("A possible cause is that only a master user can create a data lookup.");
   });
 
   it("reads by name after a lost answer, and does not create a second lookup", async () => {
@@ -318,5 +363,61 @@ describe("a refused save", () => {
     expect(result.state === "not-saved" && textOf(result.file)).toContain(next.text);
     expect(core.sent.slice(-2)).toEqual(["GET /datalookups/", "GET /datalookups/71"]);
     expect(core.sent.filter((line) => line.includes("file"))).toEqual([]);
+  });
+
+  it("gives the refusal and its reason first when the table also changed", async () => {
+    const onWrite = (_apply: () => Response, [lookup]: FakeLookup[]) => {
+      lookup.rows = rowsOf([old, { ...others[0], text: "Changed by another person." }, others[1]]);
+      return json(400, { title: "The duplicate key value is (rule:1234).", status: 400 });
+    };
+    const result = await saveNote({ api: page(fakeLookups([lookupOf([old, ...others])], { onWrite })).api, items, opened: old, note: next });
+    if (result.state !== "differs") throw new Error(result.state);
+    expect(result.message.split("\n").slice(0, 2)).toEqual(["SchemeServe refused the save. The duplicate key value is (rule:1234).", SAVE_NOTE_TEXT.differs]);
+    expect(result.message).toContain('Row "question:RoofAge", column "Note"');
+  });
+
+  it("does not take a 408 as a refusal", async () => {
+    const core = fakeLookups([lookupOf([old])], { onWrite: () => json(408, {}) });
+    expect(await saveNote({ api: page(core).api, items, opened: old, note: next })).toMatchObject({ state: "unknown", message: SAVE_NOTE_TEXT.unknown });
+  });
+});
+
+describe("the texts for the person", () => {
+  it("say what to do first when the lookup has no table, because a save of another person can show this for a moment", () => {
+    const text = SAVE_NOTE_TEXT.noTable(NAME, 71);
+    expect(text).toContain("Load the notes again first.");
+    expect(text.indexOf("Load the notes again first.")).toBeLessThan(text.indexOf("correct the lookup in SchemeServe"));
+  });
+
+  it("say what the file holds, and what an import of it removes", () => {
+    for (const part of ["the table that Assist tried to save", "does not have a newer change of another person", "An import of the file removes that change", "Load the notes again before you save"]) expect(SAVE_NOTE_TEXT.differs).toContain(part);
+  });
+
+  it.each([
+    [10, 10, null],
+    [11, 10, "There is 1 more difference."],
+    [25, 10, "There are 15 more differences."],
+  ])("name the first differences of %i, and count the others", async (count, shownLines, rest) => {
+    const many = Array.from({ length: count }, (_, index) => makeNote({ item: { kind: "rule", id: String(index + 1) } }));
+    const onWrite = (apply: () => Response, [lookup]: FakeLookup[]) => {
+      const reply = apply();
+      lookup.rows = lookup.rows.map((row) => (row[0] === "rule:1234" ? row : row.map((cell, at) => (at === 3 ? "Changed." : cell))));
+      return reply;
+    };
+    const result = await saveNote({ api: page(fakeLookups([lookupOf([old, ...many])], { onWrite })).api, items, opened: old, note: next });
+    if (result.state !== "differs") throw new Error(result.state);
+    const texts = result.message.split("\n");
+    expect(texts.filter((line) => line.startsWith("Row "))).toHaveLength(shownLines);
+    expect(texts.slice(1 + shownLines)).toEqual(rest === null ? [] : [rest]);
+    expect(result.differences).toHaveLength(count);
+  });
+});
+
+describe("the fake Core", () => {
+  it("keeps a row with too many cells as Core does: one cell with the name of a list type, and empty cells", async () => {
+    const core = fakeLookups([lookupOf([old])]);
+    const body = { displayName: NAME, organiseDirectory: null, columns: NOTES_COLUMNS, rows: [{ rowNumber: 1, items: [...rowsOf([old])[0], "extra"] }] };
+    await core.handler("https://api.dev.schemeserve.com/datalookups/71", { method: "PUT", body: JSON.stringify(body) });
+    expect(core.lookups[0].rows).toEqual([["System.Collections.Generic.List`1[System.Object]", ...Array(8).fill(null)]]);
   });
 });
