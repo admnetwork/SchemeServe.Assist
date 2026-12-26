@@ -47,7 +47,7 @@ function textsOf(spec: SpecBuildState, state: SectionState, running: boolean, ti
     const waits = waitsFor(build, planNeeds(plan), leftOut, state.sectionId, buildsAgain.map(({ sectionId }) => sectionId));
     // A failed section that runs again, or that this run will start, can still end well.
     const isInRun = (id: string) => work?.step === "sections" && [...work.running, ...work.waiting, ...buildsAgain.map(({ sectionId }) => sectionId)].includes(id);
-    if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
+    if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length + (work.reading?.atWork ?? 0) >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
     const failed = waits.filter((need) => need.state === "failed" && !isInRun(need.sectionId));
     if (failed.length > 0) return [SECTION_NOTE_TEXT.needsFailed(failed.map(({ sectionId }) => titleOf(sectionId)))];
     return [SECTION_NOTE_TEXT.after(waits.map(({ sectionId }) => titleOf(sectionId)))];

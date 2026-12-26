@@ -26,7 +26,7 @@ import type { ModelProgress } from "../parts/model-progress";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { isBuilding, type SpecBuildState, type SpecSource, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -41,6 +41,7 @@ export const SPEC_BUILD_TEXT = {
   planReady: "The plan is ready. Check it, then confirm it.",
   building: (n: number, of: number, title: string) => `Assist builds section ${n} of ${of}: "${title}".`,
   buildingAll: (done: number, of: number, atWork: string) => `Assist builds the sections: ${done} of ${of} complete${atWork}.`,
+  reading: (done: number, of: number, atWork = "") => `Assist also reads the questions in the text, to compare the build with them: ${plural(done, "section", "sections")} of ${of} complete${atWork}.`,
   keepOpen: "Keep this page open. If you close or reload it, or load another file or reference, the build stops and Assist loses its results.",
   inProgress: "The build is in progress.",
   tryingAgain: (count: number) => `The model gave no sign for ${count === 1 ? "one call, so Assist makes that call" : `${count} calls, so Assist makes these calls`} one more time.`,
@@ -129,7 +130,7 @@ export function specStages(spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
   const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "divide" ? "finding the sections" : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const act = work?.step === "divide" ? "finding the sections" : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : work?.step === "read" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
     { name: "Load", status: `${plural(spec.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
@@ -250,7 +251,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
-          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} onAddOptions={addOptions} />}
+          {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
               suggest={spec.suggest}
@@ -343,11 +344,14 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
   }
   if (work.step === "sections") {
     const { done, of } = completeOf(spec);
-    return SPEC_BUILD_TEXT.buildingAll(done, of, atWork);
+    return SPEC_BUILD_TEXT.buildingAll(done, of, atWork) + readingText(work.reading);
   }
+  if (work.step === "read") return `${SPEC_BUILD_TEXT.inProgress}${readingText(work.reading, atWork)}`;
   const title = sections.find(({ id }) => id === work.sectionId)?.title ?? "";
-  return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title);
+  return work.step === "correct" ? CORRECTION_TEXT.working(work.round, work.n, work.of, title) : SPEC_BUILD_TEXT.building(work.n, work.of, title) + readingText(work.reading);
 }
+
+const readingText = (reading: Reading | undefined, atWork?: string) => (reading === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(reading.done, reading.of, atWork)}`);
 
 const openSuggestions = ({ suggest }: SpecBuildState) => (suggest?.suggestions.length ?? 0) - acceptedOf(suggest).length;
 

@@ -1,6 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 import { placeOf, type SpecDraft } from "../../domain/build/spec-assemble";
 import { parseSectionReply, type SectionOutcome } from "../../domain/build/spec-build";
+import { parseListed, type ListInput, type TextRead } from "../../domain/build/spec-checklist-text";
 import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
@@ -12,8 +13,9 @@ import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../..
 import type { QuestionSet } from "../../domain/question-set/types";
 import { failureOf, sendAct, type ActReply } from "../ingest/mapping-run";
 
-// The five model calls of a specification build (slice 11 Tasks 22, 33, 34, and 35). One call finds the sections of a text with no
-// heading, and one makes the plan. One builds a section, one corrects the faults of a section, and one suggests questions. Each goes
+// The six model calls of a specification build (slice 11 Tasks 22, 33, 34, and 35). One call finds the sections of a text with no
+// heading, and one makes the plan. One builds a section, and one lists the questions in the text of a section. One corrects the faults of
+// a section, and one suggests questions. Each goes
 // to the act route of the Worker, which stores nothing. The browser reads each reply again with the domain code, and it
 // never trusts a plan or an operation that the domain code did not read.
 
@@ -26,6 +28,7 @@ export const CALL_TEXT = {
   shortenHeadings: `A heading of the specification has more than ${MAX_SECTION_TITLE_CHARS} characters. Shorten it, and load the file again.`,
   shortenPages: `A page title of the reference scheme has more than ${MAX_PAGE_TITLE_CHARS} characters. Shorten it in the reference scheme, and export the scheme again.`,
   unreadableSections: "The model gave a reply that Assist cannot read.",
+  unreadableQuestions: "The model gave a list of questions that Assist cannot read.",
   unreadablePlan: "The model gave a plan that Assist cannot read.",
   pageTitle: (places: readonly number[]) =>
     `The model gave a page title of more than ${MAX_PAGE_TITLE_CHARS} characters, or a title with a line end. The calls of that page would fail. ${places.length === 1 ? "The page" : "The pages"} in the plan: ${places.map((place) => place + 1).join(", ")}.`,
@@ -134,6 +137,17 @@ export async function sectionCall(send: FetchLike, signal: AbortSignal, section:
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };
   const parsed = parseSectionReply(body.reply);
   return { outcome: parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } }, ended: false };
+}
+
+// The call that lists the questions in the text of one section (spec-checklist-text.ts). hasFailed is true when the platform failed.
+export async function listCall(send: FetchLike, signal: AbortSignal, input: ListInput): Promise<{ read: TextRead; hasFailed: boolean; ended: boolean }> {
+  const reply = await sendAct(send, { task: "build-checklist", ...input }, signal);
+  if (reply === null || reply.status !== 200) {
+    const failure = callFailure(reply);
+    return { read: { failure: callFailureText(failure) }, hasFailed: failure.error !== "too-large" && failure.error !== "bad_request", ended: reply?.status === 401 };
+  }
+  const parsed = parseListed({ questions: bodyOf(reply).questions });
+  return { read: parsed.ok ? { questions: parsed.questions } : { failure: CALL_TEXT.unreadableQuestions }, hasFailed: false, ended: false };
 }
 
 // The call that corrects the faults of one section (spec-correct-loop.ts). durationMs is the time that the person waits.

@@ -47,7 +47,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4ChecklistPromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
@@ -90,6 +90,7 @@ import {
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
 import { E4_PLAN_ID, E4_SECTIONS_ID, dividedInput, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, sectionsBody, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
+import { listedSection } from "./e4/list-id";
 import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
@@ -948,6 +949,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     let input = dividedInput(loaded, existing);
     const hash = await e4InputHash(loaded);
     const workerHash = await e4PromptHash();
+    const checklistHash = await e4ChecklistPromptHash();
     let lines = existing;
     // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
     // errors in a row, so the limit of the runner does not apply.
@@ -971,7 +973,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => planBody(input), workerHash);
       const read = planOf(lines, input);
       if (read.ok) {
-        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, (id, body, runAt) => timed(files.resultsFile, id, body, hash, workerHash, runAt));
+        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, (id, body, runAt) => timed(files.resultsFile, id, body, hash, listedSection(id) === null ? workerHash : checklistHash, runAt));
         // The correction of the faults. Each call has its own id, and its line moves the correction on.
         let failed = 0;
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {

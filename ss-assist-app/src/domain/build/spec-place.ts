@@ -99,11 +99,12 @@ function factsOf(build: SpecBuild, checklist: Checklist): Facts {
 }
 
 // The row of the question. A question in other words has a row when only one row can be it.
+// A question that a model read in the text is not certain enough to move a cover, so it counts as no row.
 function rowOf(name: string, { checklist, matches, doubtful }: Facts): ChecklistItem | undefined {
   const match = matches.find(({ built }) => built.name === name);
-  if (match !== undefined) return match.item;
+  if (match !== undefined) return match.item.from === undefined ? match.item : undefined;
   const ids = [...doubtful].filter(([, names]) => names.length === 1 && names[0] === name).map(([id]) => id);
-  return ids.length === 1 ? checklist.sections.flatMap((section) => section.items).find(({ id }) => id === ids[0]) : undefined;
+  return ids.length === 1 ? checklist.sections.flatMap((section) => section.items).find(({ id, from }) => id === ids[0] && from === undefined) : undefined;
 }
 
 // certainty is "missing" for a question of the specification that the build does not have.

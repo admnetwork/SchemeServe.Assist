@@ -53,6 +53,8 @@ const GENERAL = new Set("required shown show only selected yes no applie apply a
 
 const NO_ANSWERS = " Use only answers that the section gives. An answer in a note counts, also when it is the only one: the note \"London by default\" gives the answer \"London\". When the section gives no answer, give a reason and do not make one up.";
 
+const FROM_MODEL = " A model read this question in the text of the section, so the fault can be wrong. When the text does not ask for the change, give a reason.";
+
 const NO_TERMS = " Give the type DropDown with these answers, because Assist cannot set the terms of a TermChoice.";
 
 export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
@@ -95,7 +97,7 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   return {
     ...sectionPlace(build, section.id),
     section: { title: section.title, text: section.text },
-    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS + (isTermChoice(builtOf(fault.name).type) ? NO_TERMS : "") : "") })),
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS + (isTermChoice(builtOf(fault.name).type) ? NO_TERMS : "") : "") + (itemOf(fault)?.from === undefined ? "" : FROM_MODEL) })),
     questions: names.flatMap((name) => {
       const found = byName.get(name);
       if (found === undefined) return [];

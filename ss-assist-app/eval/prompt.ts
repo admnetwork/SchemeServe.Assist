@@ -37,8 +37,10 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
+import { specChecklist } from "../src/domain/build/spec-checklist";
 import { DIVISION_VERSION } from "../src/domain/build/spec-divide";
 import { startOnly } from "../src/domain/build/spec-sections";
+import { buildChecklistRequest } from "../src/worker/prompts/build-checklist";
 import { buildSectionsRequest } from "../src/worker/prompts/build-sections";
 import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
 import type { SuggestInput } from "../src/domain/build/spec-suggest";
@@ -241,6 +243,12 @@ export async function e4SectionsPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify(buildSectionsRequest({ text: "Text" })));
 }
 
+// The SHA-256, as hex, of the request that lists the questions in the text of a section (slice 11 Task 35, Part B). It is apart from
+// e4PromptHash, because a specification with tables of questions makes no such call.
+export async function e4ChecklistPromptHash(): Promise<string> {
+  return sha256Hex(JSON.stringify(buildChecklistRequest({ section: { title: "Title", text: "Text" }, known: ["Question"] })));
+}
+
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
 // for that build. The case id of a line names its part.
 export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | "pages">): Promise<string> {
@@ -250,7 +258,9 @@ export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
 // The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections, and the version of the cut.
+// One with no table of questions adds the prompt that reads the questions in its text.
 export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }): Promise<string> {
   const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${DIVISION_VERSION}` : ""}`);
+  const hasNoTable = specChecklist(input.sections).sections.every(({ items }) => items.length === 0);
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}`);
 }

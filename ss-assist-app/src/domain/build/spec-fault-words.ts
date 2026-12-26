@@ -55,7 +55,7 @@ export const optionsCell = ({ other }: ChecklistItem): string | undefined => oth
 export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text, type }: { text: string; type: string }, reasonWords = (reason: string) => reason): string {
   switch (fault.kind) {
     case "missing":
-      return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.${fault.statement === undefined ? "" : ` The build has this note: ${quoted(fault.statement)}`}`;
+      return `The specification asks ${quoted(fault.text)}${item === undefined ? "" : askedWords(item)}. No question of the build asks it.${item?.from === undefined ? "" : ` Its words in the specification: ${quoted(item.from.quote)}.`}${fault.statement === undefined ? "" : ` The build has this note: ${quoted(fault.statement)}`}`;
     case "invented":
       return `The build asks ${quoted(fault.text)}. The specification does not ask for this question.`;
     case "type":

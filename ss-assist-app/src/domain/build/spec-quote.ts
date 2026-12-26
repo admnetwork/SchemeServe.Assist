@@ -115,7 +115,7 @@ function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: st
   };
 }
 
-const PAGE_LINES = /^[ \t]*Page[ \t]+\d+[ \t]*\r?$/gm;
+export const PAGE_LINES = /^[ \t]*Page[ \t]+\d+[ \t]*\r?$/gm;
 
 // A sentence of a PDF can go on after the line "Page N". The second text has spaces in the place of each such line, so each other
 // character keeps its place.

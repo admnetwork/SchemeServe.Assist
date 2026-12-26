@@ -5,7 +5,8 @@ import { resolveCondition } from "./spec-condition-text";
 import { answersInNote, plainWords, readAnswers, type AnswerList } from "./spec-texts";
 
 // The checklist of a specification (slice 11 Task 33): each question that a clear table asks for. The compare of a build
-// (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it.
+// (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it here. For a text with no table, a model
+// call adds questions, and code marks and checks each one (spec-checklist-text.ts).
 //
 // Code reads a Markdown table only: a row of headings, a row of dashes, and the rows. This is the form of a specification in
 // Markdown and of a converted DOCX. The transcript of a PDF has no such table, so its whole text is not read.
@@ -46,6 +47,11 @@ export type ChecklistItem = {
   doubt?: { text: string; canHide: boolean };
   // How certain the options are (AnswerList in spec-texts.ts).
   optionsAre?: Pick<AnswerList, "isOpen" | "isFromNote">;
+  // Present for a question that a model found in the text (spec-checklist-text.ts). quote has the words of the specification, and start
+  // and end are their place in the text of all the sections. Such an item is less certain than a row of a table.
+  from?: { by: "model"; quote: string; start: number; end: number };
+  // The meaning of condition, when a model named it and code checked it. A row of a table has none (resolveCondition).
+  shownBy?: { itemId: string; answers: string[] };
 };
 
 // - text: the text outside the tables.
@@ -53,7 +59,14 @@ export type ChecklistItem = {
 // - row: a row of a list of questions with no clear question, such as the heading of a group or a row with too many cells.
 export type NotRead = { kind: "text" | "table" | "row"; text: string };
 // title is in the words of the specification, or empty (ownTitle in spec-sections.ts), because the compare reads conditions in it.
-export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[] };
+export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead };
+// What the call that reads the text of a section gave. It is absent for a section that needs no such call.
+// - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long.
+// - dropped: the parts of a question that the words of the specification do not support.
+export type TextRead =
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" }[]; dropped: { itemId: string; part: "options" | "required" | "condition" | "place"; text: string }[] }
+  | { state: "failed"; why: string }
+  | { state: "not-run" };
 // One entry for each section of the specification, in order.
 export type Checklist = { sections: ChecklistSection[] };
 
@@ -324,7 +337,7 @@ function noteFrom({ id, ref }: ChecklistItem, all: readonly ChecklistItem[]): st
 const ABOUT_SECTION = /\b(this|these|the following) (section|part|page|questions?|table|fields?)\b|\bthis (is|applies)\b/i;
 
 // The words of the title, or of the text that code did not read, that can limit when all questions of the section show.
-function sectionLimit({ title, notRead }: ChecklistSection): string | null {
+export function sectionLimit({ title, notRead }: ChecklistSection): string | null {
   const sentences = notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;!?])\s+|\n/).map((sentence) => sentence.trim()));
   const limits = (text: string) => hasConditionWords(text) && !RULE_WORDS.test(text);
   return limits(title) ? title : (sentences.find((sentence) => limits(sentence) && ABOUT_SECTION.test(sentence)) ?? null);

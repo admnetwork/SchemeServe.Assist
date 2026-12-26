@@ -1,11 +1,12 @@
 // The specification build of E4: the plan, the sections, the correction of the faults, and the report. It uses the domain code of the product
 // (src/domain/build/spec-*.ts). The state of the build comes only from the lines of the results file. So a run that stopped
 // continues from the same state. When the plan has usable needs, the sections run at the same time (Task 39), and the order
-// of the lines has no effect. With no needs, as in each run before that task, the lines apply in the order of the file.
+// of the lines has no effect. The calls that list the questions in a text run beside them (Task 35). With no needs, as in each run before that task, the lines apply in the order of the file.
 
 import { againRecords, canCall, draftBuild, pendingAgain, placeOf, sectionsToRun, startDraft, startRun, waitsFor, withOutcome, type AgainRecord, type SpecDraft } from "../../src/domain/build/spec-assemble";
 import { parseSectionReply, startBuild, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
-import { specChecklist } from "../../src/domain/build/spec-checklist";
+import { specChecklist, type Checklist } from "../../src/domain/build/spec-checklist";
+import { listInput, parseListed, sectionsToRead, withTextReads, type ListInput, type TextRead } from "../../src/domain/build/spec-checklist-text";
 import { parseCorrectionReply } from "../../src/domain/build/spec-correct";
 import type { CorrectionInput } from "../../src/domain/build/spec-correct-input";
 import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionOutcome, type CorrectionState, type OpenFault } from "../../src/domain/build/spec-correct-loop";
@@ -20,6 +21,7 @@ import type { BuildPageInput } from "../../src/worker/prompts/build-page";
 import type { BuildPlanInput } from "../../src/worker/prompts/build-plan";
 import type { E1Line } from "../runner";
 import expectedJson from "./expected-set.json";
+import { listId, listedSection } from "./list-id";
 import { E4_SECTIONS_ID } from "./sections-id";
 import { scoreSet, type E4Score } from "./score";
 import { scoreKey, type E4KeyScore } from "./score-key";
@@ -129,8 +131,22 @@ export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Li
 // runner. startMs and endMs are the times of the call after it, with each wait for a limit of the rate.
 export type TimedLine = E1Line & { runAt?: number; startMs?: number; endMs?: number };
 
-// Makes one section call, writes its line, and gives it.
-export type SectionRun = (caseId: string, body: BuildPageInput, runAt: number) => Promise<TimedLine>;
+// What the call for the questions in a text gave, as the browser reads it.
+function readOf(line: E1Line): TextRead {
+  if (line.refusal !== undefined || line.error !== undefined) return { failure: line.refusal ?? line.error ?? "failed" };
+  const parsed = parseListed(line.value);
+  return parsed.ok ? { questions: parsed.questions } : { failure: "unreadable" };
+}
+
+// The checklist of the specification with the questions of the lines. A run from before these calls has none, so its checklist is the one
+// of code.
+export function checklistOf(lines: readonly E1Line[], { sections }: E4Input): Checklist {
+  const reads = Object.fromEntries(lines.flatMap((line) => (listedSection(line.caseId) === null ? [] : [[listedSection(line.caseId)!, readOf(line)] as const])));
+  return withTextReads(specChecklist(sections), sections, Object.keys(reads), reads);
+}
+
+// Makes one section call, or one call that lists the questions in a text, writes its line, and gives it.
+export type SectionRun = (caseId: string, body: BuildPageInput | ListInput, runAt: number) => Promise<TimedLine>;
 
 const NO_REASONS = {};
 
@@ -159,10 +175,25 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
   const toMake = new Map(e4Calls(plan).filter(({ id }) => !done.has(id)).map(({ id, sectionId }) => [id, sectionId]));
   const draftNow = () => startRun(draftOf(plan, lines, input), [...toMake.values()]);
   let draft = draftNow();
+  // The calls that list the questions in a text, as in the product. After the first correction call it is too late for them, because
+  // that call used the checklist.
+  const code = specChecklist(input.sections);
+  const texts = saved.some(isFixLine) ? [] : sectionsToRead(code, plan).map((sectionId) => ({ id: listId(sectionId), sectionId, page: "" }));
+  const isText = ({ id }: { id: string }) => listedSection(id) !== null;
+  let failedTexts = 0;
+  let building = 0;
   const { stopped } = await runPool(
-    [...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` }))].filter(({ id }) => !done.has(id)),
-    async ({ id }): Promise<CallEnd> => {
-      const line = await call(id, sectionBody(plan, id, lines, input), runAt);
+    [...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` })), ...texts].filter(({ id }) => !done.has(id)),
+    async ({ id, sectionId }): Promise<CallEnd> => {
+      if (isText({ id })) {
+        const line = await call(id, listInput(code, input.sections, sectionId), runAt);
+        lines.push(line);
+        made.push(line);
+        failedTexts = hasResult(line) ? 0 : failedTexts + 1;
+        return "apart";
+      }
+      building += 1;
+      const line = await call(id, sectionBody(plan, id, lines, input), runAt).finally(() => (building -= 1));
       lines.push(line);
       made.push(line);
       toMake.delete(id);
@@ -171,7 +202,11 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
       last = line.error;
       return "failed";
     },
-    { limit: needs === null ? 1 : CALLS_IN_FLIGHT, maxFailed, isReady: ({ id, sectionId }) => canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN)) },
+    {
+      limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT,
+      maxFailed,
+      isReady: ({ id, sectionId }) => (isText({ id }) ? failedTexts < maxFailed : (needs !== null || building === 0) && canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN))),
+    },
   );
   if (stopped === "failures") throw new Error(`The run stops after ${maxFailed === 1 ? "1 error" : `${maxFailed} errors`} in a row of kind ${last ?? "failed"}. Check the eval Worker and the Cloudflare login, then run again to resume.`);
   return [...saved, ...made];
@@ -210,7 +245,7 @@ export function waitOf(lines: readonly TimedLine[]): number {
 // required there, so a run with no correction call also gets the changes of code. The model gets the checklist of the
 // specification only. The answer key is not an input.
 export function correctionsOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input): CorrectionState {
-  const checklist = specChecklist(input.sections);
+  const checklist = checklistOf(lines, input);
   // The reply of a line is for its round and its section. With other code, a section before it can have a new fault. That call
   // is then the next one, and the saved replies apply again after it. The replay stops when the next call has no line.
   let state = startCorrections(buildOf(plan, lines, input), checklist);
@@ -312,6 +347,8 @@ export type E4Summary = {
   promptHashes: string[];
   // How the sections of a specification with no heading were made. Absent for one with headings.
   division?: Pick<Division, "by" | "notPlaced">;
+  // The calls that list the questions in a text. Absent when there is none. refused and dropped count what code did not take.
+  textReads?: { calls: number; questions: number; refused: number; dropped: number; failed: string[] };
   // The last build against the answer key of the specification. It decides the quality.
   keyScore: E4KeyScore;
   // The build of the first replies, before the changes of code and the correction.
@@ -393,6 +430,23 @@ function withAnswers(items: readonly E4SectionRecord[], correction: E4Correction
   });
 }
 
+function textReadsOf(lines: readonly E1Line[], input: E4Input): Pick<E4Summary, "textReads"> {
+  const calls = lines.filter(({ caseId }) => listedSection(caseId) !== null).length;
+  if (calls === 0) return {};
+  const { sections } = checklistOf(lines, input);
+  const read = sections.flatMap(({ model }) => (model?.state === "read" ? [model] : []));
+  const sum = (counts: readonly number[]) => counts.reduce((total, count) => total + count, 0);
+  return {
+    textReads: {
+      calls,
+      questions: sections.flatMap(({ items }) => items).filter(({ from }) => from !== undefined).length,
+      refused: sum(read.map(({ refused }) => refused.length)),
+      dropped: sum(read.map(({ dropped }) => dropped.length)),
+      failed: sections.flatMap(({ sectionId, model }) => (model?.state === "failed" ? [`${sectionId}: ${model.why}`] : [])),
+    },
+  };
+}
+
 export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof dividedInput>, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
   const read = planOf(lines, input);
   const plan = read.ok ? read.plan : null;
@@ -415,6 +469,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
     ...(input.division === undefined ? {} : { division: input.division }),
+    ...textReadsOf(lines, input),
     keyScore: scoreKey(build?.set ?? input.base, items),
     firstKeyScore: scoreKey(first?.set ?? input.base, firstItems),
     correction,

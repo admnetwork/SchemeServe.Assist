@@ -1,5 +1,7 @@
 import { useId, useMemo } from "react";
 import { notBuilt, type NotBuiltPart, type PartKind } from "../../domain/build/rules/not-built";
+import { specChecklist } from "../../domain/build/spec-checklist";
+import { sectionsToRead } from "../../domain/build/spec-checklist-text";
 import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
@@ -46,6 +48,7 @@ export const SPEC_PLAN_TEXT = {
   confirm: "Confirm the plan and build",
   after: (titles: readonly string[]) => ` (Assist builds this section after ${titles.map((title) => `"${title}"`).join(" and ")})`,
   calls: (count: number, atOnce: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, ${atOnce === 1 ? "one at a time" : `at most ${atOnce} at the same time`}. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
+  readCalls: (count: number) => `Assist also makes ${plural(count, "call", "calls")} that ${count === 1 ? "reads" : "read"} the questions in the text of ${plural(count, "section", "sections")}, because no table lists them. Assist compares the build with these questions.`,
   // The text of a section on no page goes to the model only in this call, so the person reads it before the Confirm.
   lastCall: "After the build, more calls get the text of the whole specification in parts, also the sections on no page, and the questions of the build. The model then suggests questions that the rules need. You can use the build while these calls run.",
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
@@ -105,6 +108,7 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
   // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
   const known = new Set(specNameIndex(base).pages.map(({ title }) => pageKey(title)));
   const calls = plan.pages.reduce((sum, page) => sum + page.sectionIds.length, 0);
+  const readCalls = useMemo(() => sectionsToRead(specChecklist(sections), plan).length, [sections, plan]);
   const needs = planNeeds(plan);
   const after = (sectionId: string) => {
     const titles = (needs?.get(sectionId) ?? []).map((need) => byId.get(need)?.title ?? need);
@@ -136,6 +140,7 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
         <div className="confirm-box__row">
           <div className="confirm-box__step">
             <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.calls(calls, needs === null ? 1 : CALLS_IN_FLIGHT)}</p>
+            {readCalls > 0 && <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.readCalls(readCalls)}</p>}
             <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.lastCall}</p>
           </div>
           <button type="button" className="primary-button" disabled={off} onClick={onConfirm}>

@@ -69,7 +69,8 @@ export function buildOrder(sectionIds: readonly string[], needs: NonNullable<Sec
 
 // - failed: the call failed. After MAX_FAILED_CALLS of them in a row, no other call starts.
 // - stop: no other call starts, for example after a stop of the person or at the end of the session.
-export type CallEnd = "next" | "failed" | "stop";
+// - apart: the call changes no build, so its end has no effect on the count of the failed calls.
+export type CallEnd = "next" | "failed" | "stop" | "apart";
 // left holds the items with no call. stopped is null when no other item could start.
 export type PoolEnd<T> = { left: T[]; stopped: "failures" | "stop" | null };
 export type PoolOptions<T> = { limit?: number; maxFailed?: number; isReady?: (item: T) => boolean };
@@ -86,7 +87,7 @@ export async function runPool<T>(items: readonly T[], call: (item: T) => Promise
   const make = async (item: T) => {
     try {
       const end = await call(item);
-      failed = end === "failed" ? failed + 1 : 0;
+      if (end !== "apart") failed = end === "failed" ? failed + 1 : 0;
       if (end === "stop") stopped = "stop";
       else if (failed >= maxFailed) stopped ??= "failures";
     } catch (error) {
