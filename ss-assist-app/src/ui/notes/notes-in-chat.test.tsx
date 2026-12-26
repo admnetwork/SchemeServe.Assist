@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { rawRule } from "../../../test/chat-reads";
+import { lockRoutes } from "../../../test/edit-lock-double";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
+import type { ChatEvent } from "../../domain/chat/stream";
+import type { ChatTurnMessage } from "../../domain/chat/request";
+import type { Note, NoteItem } from "../../domain/notes/note";
+import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
+import { App } from "../App";
+import { NOTE_TEXT } from "./note-text";
+import { SAVE_NOTE_TEXT } from "./save-note";
+
+// Slice 13 Task 29: the notes in the chat, in the whole page, on a fake SchemeServe. All data is made up.
+
+const DEV = "https://api.dev.schemeserve.com";
+const CHAT_URL = "/apps/assist/api/chat";
+const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [] };
+const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
+const RULE = rawRule(5010, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Bakery" }], [{ type: "Refer", values: { Reason: "Made-up reason" } }], { schemeId: 55, masterAccountId: 7 });
+const makeNote = (item: NoteItem, text: string): Note => ({ item, name: "Made-up name", text, author: "Second Author", savedAt: "2026-12-24T10:15Z" });
+
+function lookupOf(notes: readonly Note[]): FakeLookup {
+  const result = notesTable(notes);
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return { id: 71, displayName: "Assist notes - scheme 55", organiseDirectory: null, columns: [...NOTES_COLUMNS], rows: result.table.rows.map((row) => row.items) };
+}
+
+function server(notes: readonly Note[], replies: ChatEvent[][] = [], saveStatus?: number) {
+  let n = 0;
+  let saved = JSON.parse(validRaw) as Record<string, unknown>;
+  const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)]);
+  const api = fakeFetch((url, init) => {
+    const lock = lockRoutes(DEV)[url];
+    if (lock) return lock(url, init);
+    if (url === CHAT_URL) return reply(...(replies[n++] ?? [say("Done."), done()]));
+    if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
+    if (url.startsWith("/")) return json(404, {});
+    const { pathname } = new URL(url);
+    if (pathname.startsWith("/datalookups/")) return core.handler(url, init);
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    if (pathname === "/schemes/") return json(200, page([SCHEME]));
+    if (pathname === "/schemes/55") return json(200, SCHEME);
+    if (pathname === "/questionsets/scheme/55/" && init.method === "POST") return saveStatus ? json(saveStatus, { errors: {} }) : json(200, (saved = JSON.parse(String(init.body)) as Record<string, unknown>));
+    if (pathname.startsWith("/questionsets/scheme/55")) return json(200, saved);
+    if (pathname === "/rules/") return json(200, [RULE]);
+    if (pathname === "/riskgroups/scheme/55") return json(200, []);
+    return json(200, page([]));
+  });
+  const writes = () => api.calls.filter(({ url, init }) => url.startsWith(DEV) && (init.method ?? "GET") !== "GET" && !url.includes("/interfaceaccess/")).map(({ url, init }) => `${init.method} ${url.slice(DEV.length)}`);
+  const chats = () => api.calls.filter(({ url }) => url === CHAT_URL).map(({ init }) => String(init.body));
+  // The result of the last tool call, as the model gets it.
+  const result = () => (JSON.parse(chats().at(-1)!) as { messages: ChatTurnMessage[] }).messages.filter((message) => message.role === "tool").at(-1)!.content;
+  return { ...api, core, writes, chats, result };
+}
+
+async function start(api: ReturnType<typeof server>) {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
+  await screen.findByRole("button", { name: /^(Add a note to|Open the note on) the scheme$/ });
+}
+
+const composer = () => screen.getByLabelText("Message to Assist") as HTMLTextAreaElement;
+async function send(text: string, api: ReturnType<typeof server>, requests: number) {
+  composer().focus();
+  fireEvent.change(composer(), { target: { value: text } });
+  fireEvent.keyDown(composer(), { key: "Enter" });
+  await waitFor(() => expect(api.chats()).toHaveLength(requests));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+}
+
+const editors = () => screen.queryAllByRole("region", { name: /^Note on / });
+const editor = () => within(screen.getByRole("region", { name: /^Note on / }));
+const text = () => (editor().getByRole("textbox") as HTMLTextAreaElement).value;
+const confirm = () => editor().getByRole("button", { name: /^Confirm 1 change on/ }) as HTMLButtonElement;
+const ask = () => within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
+const draft = (args: object) => [done(callOf("c1", "draft_note", args))];
+const ON_NAME = { kind: "question", id: "ShopName" } as const;
+
+let off = () => {};
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("ss-assist.chat-data", storedChoice("real"));
+  off = turnChatOn();
+});
+afterEach(() => {
+  cleanup();
+  off();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("a draft of the chat", () => {
+  it("opens in the note editor, and only the Confirm of the person saves it", async () => {
+    const api = server([], [draft({ ...ON_NAME, text: "The insurer needs it." })]);
+    await start(api);
+    await send("Keep a note: the insurer needs the name.", api, 2);
+    expect(text()).toBe("The insurer needs it.");
+    expect(editor().getByText(NOTE_TEXT.fromChat)).toBeTruthy();
+    expect(api.result()).toContain("Nothing is saved");
+    // The person goes on in the message box.
+    expect(document.activeElement).toBe(composer());
+    await send("yes", api, 3);
+    expect(api.writes()).toEqual([]);
+    fireEvent.click(confirm());
+    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    expect(api.writes()).toEqual(["POST /datalookups/"]);
+    expect(api.core.lookups[0].rows[0]).toEqual(expect.arrayContaining(["question:ShopName", "The insurer needs it.", "Test Person"]));
+    // The draft is saved now, so its line goes away.
+    expect(editor().queryByText(NOTE_TEXT.fromChat)).toBeNull();
+  });
+
+  it("goes below the note that is there, which stays", async () => {
+    const api = server([makeNote(ON_NAME, "The first reason.")], [draft({ ...ON_NAME, text: "The second reason." })]);
+    await start(api);
+    await send("Add the second reason to the note.", api, 2);
+    expect(text()).toBe("The first reason.\n\nThe second reason.");
+  });
+
+  it.each(["the same item", "another item"])("does not replace a text that the person did not save, on %s", async (where) => {
+    const api = server([], [draft({ ...(where === "the same item" ? { kind: "scheme" } : ON_NAME), text: "The words of the chat." })]);
+    await start(api);
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    fireEvent.change(editor().getByRole("textbox"), { target: { value: "My own words." } });
+    await send("Draft a note.", api, 2);
+    expect(text()).toBe("My own words.");
+    expect(api.result()).toContain("did not replace");
+    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
+    expect(text()).toBe("My own words.");
+  });
+
+  it("opens after the person leaves the own text", async () => {
+    const api = server([], [draft({ kind: "scheme", text: "The words of the chat." })]);
+    await start(api);
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    fireEvent.change(editor().getByRole("textbox"), { target: { value: "My own words." } });
+    await send("Draft a note.", api, 2);
+    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+    expect(text()).toBe("The words of the chat.");
+  });
+
+  it.each(["real", "hide"])("does not open with personal data, with the choice %s", async (choice) => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
+    const api = server([], [draft({ ...ON_NAME, text: "Priya wrote from priya@quillet.example." })]);
+    await start(api);
+    await send("Draft a note.", api, 2);
+    expect(editors()).toHaveLength(0);
+    expect(api.result()).toMatch(/personal data: .*email/);
+  });
+});
+
+describe("the notes for the model", () => {
+  it("come with the author and the date, with GET only, and not as a lookup", async () => {
+    const calls = [done(callOf("c1", "read_notes", { kind: "rule", id: "5010" }), callOf("c2", "read_lookups", { lookupId: 71 }))];
+    const api = server([makeNote({ kind: "rule", id: "5010" }, "The insurer had a loss.")], [calls]);
+    await start(api);
+    await send("Why does this scheme refer a bakery?", api, 2);
+    const results = (JSON.parse(api.chats()[1]) as { messages: ChatTurnMessage[] }).messages.filter((message) => message.role === "tool").slice(-2).map(({ content }) => content);
+    expect(results[0]).toContain('"words":"The insurer had a loss.","author":"Second Author","date":"24 December 2026"');
+    expect(results[1]).toMatch(/refused.*read_notes/);
+    expect(results[1]).not.toContain("The insurer had a loss.");
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("do not go out while the person does not share the scheme", async () => {
+    const api = server([makeNote({ kind: "scheme", id: "55" }, "ZQMARK reason.")], [[done(callOf("c1", "read_notes"))]]);
+    await start(api);
+    fireEvent.click(screen.getByRole("button", { name: /^Can see/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Open scheme/ }));
+    await send("Why?", api, 2);
+    expect(api.chats().join()).not.toContain("ZQMARK");
+  });
+});
+
+describe("Why this change?", () => {
+  const WHY = { name: NOTE_TEXT.whyChange };
+  async function change(api: ReturnType<typeof server>) {
+    // A list of system ids needs no model, and it has the same end as each other scheme edit.
+    off();
+    await start(api);
+    fireEvent.change(composer(), { target: { value: "ShopName - Shop => Store" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByRole("heading", { name: /^Proposal 2: / });
+    expect(screen.queryByRole("button", WHY)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm \d steps? on/ }));
+  }
+
+  it("opens the note of the changed item after the read-back, and writes nothing by itself", async () => {
+    const api = server([]);
+    await change(api);
+    fireEvent.click(await screen.findByRole("button", WHY));
+    expect(screen.getByRole("region", { name: "Note on the question StoreName" })).toBeTruthy();
+    expect(text()).toBe("");
+    expect(api.writes().filter((line) => line.includes("datalookups"))).toEqual([]);
+  });
+
+  it("does not show when the save failed", async () => {
+    const api = server([], [], 400);
+    await change(api);
+    await within(screen.getByRole("region", { name: "Result" })).findAllByRole("listitem");
+    expect(screen.queryByRole("button", WHY)).toBeNull();
+  });
+});
