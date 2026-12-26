@@ -13,6 +13,10 @@ export type RowCell = { row: number; value: string | null; outcome: Comparison }
 // - outcome: the outcome of the condition alone.
 export type ReadRows = { table: string; cells: readonly RowCell[]; variants: readonly (readonly RowCell[])[] | null; outcome: Comparison };
 
+// A condition that marks rows and that Assist could not read. table is null when Assist does not know the table.
+// isOneValue is true for a condition that gives one value, so it marks the first key only.
+export type UnreadRows = { table: string | null; isOneValue: boolean };
+
 // One condition with one of its lists of cells.
 type OneRead = { table: string; cells: readonly RowCell[] };
 
@@ -23,8 +27,9 @@ type NotEvaluated = Extract<Comparison, { kind: "not evaluated" }>;
 
 // More conditions than this have too many orders to try.
 const MAX_ORDERED = 5;
-// The most cells to read for all the lists and orders of one rule.
-const MAX_CELLS = 200_000;
+// The most cells to read for one rule when it has more than one order, list, or choice of keys to try. The test of a scheme
+// runs in the browser, and this keeps 150 rules on a table of 100 rows below 1 s. One order of one list has no limit.
+const MAX_CELLS = 20_000;
 
 const notEvaluated = (reason: string): NotEvaluated => ({ kind: "not evaluated", reason });
 const openCell = (cells: readonly RowCell[]): NotEvaluated | undefined =>
@@ -90,6 +95,16 @@ function choicesOf<T>(lists: readonly (readonly T[])[]): T[][] {
   return lists.reduce<T[][]>((choices, list) => choices.flatMap((choice) => list.map((item) => [...choice, item])), [[]]);
 }
 
+// The different items, up to two of them. Two different readings already make a rule not evaluated.
+function upToTwo<T>(items: Iterable<T>): Set<T> {
+  const found = new Set<T>();
+  for (const item of items) {
+    found.add(item);
+    if (found.size > 1) break;
+  }
+  return found;
+}
+
 const and = (names: readonly string[]): string => names.join(" and ");
 
 export type CombinedRows = { outcome: Comparison; reason?: string };
@@ -97,17 +112,17 @@ export type CombinedRows = { outcome: Comparison; reason?: string };
 // Works out each reading: the conditions on one table need one row, and what the engine does. The engine reads the conditions
 // with no order, so each order counts when the order can change the result. Each list of cells that a deleted row makes possible
 // counts too. When the readings differ, the result is not evaluated.
-// unread has the table of each condition that marks rows and that Assist could not read. Null is a table that Assist does not know.
-export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKeyColumn, unread: readonly (string | null)[] = []): CombinedRows {
-  // One condition alone reads its keys and its values from the same rows.
-  if (conditions.length === 1 && unread.length === 0) return { outcome: conditions[0]!.outcome };
+export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKeyColumn, unread: readonly UnreadRows[] = []): CombinedRows {
+  // One condition alone reads its keys and its values from the same rows. A condition with one value beside it marks the first
+  // key only, and a condition with no match takes that key out again.
+  if (conditions.length === 1 && unread.every(({ isOneValue }) => isOneValue)) return { outcome: conditions[0]!.outcome };
   // A condition with nothing to read, or with one value that does not match, is false in each order.
   const isFalse = ({ variants }: ReadRows) => variants !== null && variants.every((cells) => cells.length === 0 || (cells.length === 1 && cells[0]!.outcome.kind === "false"));
   if (conditions.some(isFalse)) return { outcome: { kind: "false" } };
 
   const tables = tablesOf(conditions);
   const unknown = tables.filter((table) => hasKeyColumn(table) === undefined);
-  const mayHaveKey = [...tables, ...unread].some((table) => table === null || hasKeyColumn(table) !== false);
+  const mayHaveKey = [...tables, ...unread.map(({ table }) => table)].some((table) => table === null || hasKeyColumn(table) !== false);
   const rowsOf = ({ cells }: OneRead) => cells.map(({ row }) => row).join();
   const isAligned = tables.length === 1 && conditions.every((item) => item.variants?.length === 1 && rowsOf(item) === rowsOf(conditions[0]!));
   const hasDeleted = conditions.some(({ variants }) => variants?.length !== 1);
@@ -133,21 +148,24 @@ export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKe
   const orderCount = isOrdered ? 1 : conditions.reduce((count, _, index) => count * (index + 1), 1);
   const cellCount = lists.reduce((count, list) => count + Math.max(...list.map(({ cells }) => cells.length)), 0);
   const listCount = lists.reduce((count, list) => count * list.length, 1);
-  if (listCount > 1 && listCount * orderCount * cellCount > MAX_CELLS) return { outcome: position };
-  const choices = choicesOf(lists);
   // For the tables with a key column that Assist does not know, each choice.
   const keyChoices = unknown.reduce<string[][]>((found, table) => found.flatMap((choice) => [choice, [...choice, table]]), [[]]);
-  const readings = (isOpenTrue: boolean): Set<boolean | null> => {
-    const found = new Set<boolean | null>();
-    for (const choice of choices) {
-      found.add(tables.every((table) => commonRows(choice, table, isOpenTrue).length > 0));
+  const tries = listCount * orderCount * keyChoices.length;
+  if (tries > 1 && tries * cellCount > MAX_CELLS) {
+    return { outcome: notEvaluated(`The conditions on ${and(tables)} give too many rows and orders to try. Assist stops here, so that the test does not block the page.`) };
+  }
+  function* readings(isOpenTrue: boolean): Generator<boolean | null> {
+    for (const choice of choicesOf(lists)) {
+      yield tables.every((table) => commonRows(choice, table, isOpenTrue).length > 0);
       for (const order of isOrdered ? [choice] : ordersOf(choice)) {
-        for (const keyed of keyChoices) found.add(engineFires(order, (table) => hasKeyColumn(table) ?? keyed.includes(table), isOpenTrue));
+        for (const keyed of keyChoices) yield engineFires(order, (table) => hasKeyColumn(table) ?? keyed.includes(table), isOpenTrue);
       }
     }
-    return found;
-  };
-  const [low, high] = [readings(false), readings(true)];
+  }
+  const low = upToTwo(readings(false));
+  // With no open cell, both ends are the same.
+  const isOpen = lists.some((list) => list.some(({ cells }) => openCell(cells) !== undefined));
+  const high = isOpen && low.size === 1 ? upToTwo(readings(true)) : low;
   const all = new Set([...low, ...high]);
 
   const shared = tables.filter((table) => conditions.filter((item) => item.table === table).length > 1);

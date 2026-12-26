@@ -21,9 +21,10 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
   const names = [...sent.keys()];
   const stored: CaseAnswer[] = [];
   let inception = scenario.today;
-  // Core stores each cell of each row, with a null value when it has no answer and no default (CRS:1345-1433, CRS:2063-2126).
+  // Core makes an answer for each cell of each row (CRS:1345-1433, CRS:2063-2126). It saves the answers before the rating
+  // (CRS:709), and the save turns a null value into an empty text (Answer.IsOkToSave, docs/rule-engine.md).
   const storeCell = (questionName: string, fallback: string | null | undefined) => {
-    stored.push({ questionName, value: sent.get(upper(questionName)) ?? fallback ?? null });
+    stored.push({ questionName, value: sent.get(upper(questionName)) ?? fallback ?? "" });
   };
   const store = (questionName: string, fallback: string | null | undefined) => {
     const value = sent.get(upper(questionName)) ?? fallback;

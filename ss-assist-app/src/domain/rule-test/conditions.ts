@@ -8,7 +8,7 @@ import { parseFormula } from "../formula/parse";
 import type { RuleCondition } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, operatorReason, type Comparison } from "./operators";
-import { anyRow, type HasKeyColumn, type ReadRows, type RowCell } from "./rows";
+import { anyRow, type HasKeyColumn, type ReadRows, type RowCell, type UnreadRows } from "./rows";
 
 export type ConditionOutcome = Comparison | { kind: "question"; fields: string[] };
 
@@ -206,8 +206,9 @@ function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parame
   const total = count.kind === "known" ? count.value : rows.length;
   const read = new Set(cells.map(({ row }) => row));
   const open = Array.from({ length: total + deleted.count }, (_, row) => row).filter((row) => !read.has(row) && canBeDeleted(facts, parent, column, row, context));
+  // With fewer such rows than the count, Assist does not know which row is deleted.
   const variants =
-    open.length > MAX_DELETED
+    open.length > MAX_DELETED || open.length < deleted.count
       ? null
       : Array.from({ length: 2 ** open.length }, (_, choice) =>
           [...cells, ...open.filter((_, index) => (choice >> index) % 2 === 1).map((row): RowCell => ({ row, value: null, outcome: deleted.open }))].sort((a, b) => a.row - b.row),
@@ -251,6 +252,11 @@ const byColumnIndex =
     const count = facts.rowCount(table);
     const total = count.kind === "known" ? count.value : cells.length;
     const variants: RowCell[][] = [cells];
+    const rowsInCase = Array.from({ length: total + deleted.count }, (_, row) => row);
+    // With fewer rows that can be deleted than the count, Assist does not know which row is deleted.
+    if (rowsInCase.filter((row) => canBeDeleted(facts, table, child, row, context)).length < deleted.count) {
+      return rowsOutcome(table, cells, total, seen, { ...deleted, variants: type === "table" ? [cells, []] : null });
+    }
     let longest = cells;
     while (longest.length < total + deleted.count && variants.length <= Math.min(deleted.count, MAX_DELETED) && canBeDeleted(facts, table, child, longest.length, context)) {
       if (type === "table") {
@@ -364,15 +370,12 @@ export function evaluateConditionRead(
 // table. Table Row Lookup can give more than one value.
 const OTHER_ROW_TYPES: readonly string[] = ["Table Column Total", "Table Row Lookup"];
 
-// The table of a condition that marks rows, when Assist could not read them. Null when Assist does not know the table.
-export type UnreadRows = { unread: string | null };
-
 // The same, with the cells of a multi-row condition. rows is null for a type that marks no row.
 export function evaluateConditionRows(
   condition: RuleCondition,
   facts: Facts,
   context: ConditionContext = {},
-): { outcome: ConditionOutcome; read: ConditionRead | null; rows: ReadRows | UnreadRows | null } {
+): { outcome: ConditionOutcome; read: ConditionRead | null; rows: ReadRows | { unread: UnreadRows } | null } {
   const seen: { read: ConditionRead | null; rows: ReadRows | null } = { read: null, rows: null };
   const outcome = evaluateOutcome(condition, facts, context, (read, rows) => {
     seen.read = read;
@@ -385,7 +388,7 @@ export function evaluateConditionRows(
   const names = condition.parameters.filter(({ name }) => name === "QuestionName").map(({ value }) => value?.trim() ?? "");
   // Table Row Lookup reads a lookup and not the rows of a question.
   const table = names.length === 1 && names[0] !== "" && type !== "" && type !== "Table Row Lookup" ? names[0]! : null;
-  return { outcome, read: outcome.kind === "true" || outcome.kind === "false" ? seen.read : null, rows: isOnRows ? (seen.rows ?? { unread: table }) : null };
+  return { outcome, read: outcome.kind === "true" || outcome.kind === "false" ? seen.read : null, rows: isOnRows ? (seen.rows ?? { unread: { table, isOneValue: type === "Table Column Total" } }) : null };
 }
 
 function evaluateOutcome(condition: RuleCondition, facts: Facts, context: ConditionContext, seen: Seen): ConditionOutcome {
