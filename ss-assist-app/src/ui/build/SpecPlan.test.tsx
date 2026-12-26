@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SpecPlan } from "../../domain/build/spec-plan";
+import { specSections } from "../../domain/build/spec-sections";
+import { NotUsed, SPEC_PLAN_TEXT } from "./SpecPlan";
+
+// The sections on no page, and the parts that Assist does not build yet (slice 18 Task 2). Synthetic values only.
+
+afterEach(cleanup);
+
+const SECTIONS = specSections(
+  [
+    "1. Purpose\nThe scheme is for kennels.\n",
+    "2. Dogs\nAsk the name.\n",
+    "3. Overview\nThe scheme is new.\n",
+    "4. Referral rules\n| Ref | Trigger |\n| --- | --- |\n| R1 | Refer a cat |\n| R2 | Refer a wolf |\n",
+    "5. Declines\n- A lion\n",
+    "6. Warnings\nWarn about old dogs.\n",
+    "7. Endorsements\n| Ref | Title |\n| --- | --- |\n| E1 | Fence |\n",
+  ].join(""),
+);
+const planWith = (...onPage: string[]): SpecPlan => ({
+  pages: [{ title: "Dogs", sectionIds: onPage }],
+  notUsed: SECTIONS.filter(({ id }) => !onPage.includes(id)).map(({ id }) => ({ sectionId: id, reason: `No question in ${id}.` })),
+});
+const itemsOf = (name: string) => [...screen.getByRole("list", { name }).children].map((item) => item.getAttribute("aria-label"));
+
+describe.each([
+  ["the plan", false],
+  ["the build after the plan", true],
+])("the sections on no page, in %s", (_name, closed) => {
+  const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} closed={closed} />);
+  const openList = () => void (closed && fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" })));
+
+  it("come after the parts that Assist does not build yet, with their counts", () => {
+    show();
+    expect(itemsOf(SPEC_PLAN_TEXT.notBuiltYet)).toEqual(["Referral rules: 2 rows, not built yet", "Decline rules: 1 list item, not built yet", "Warnings: not built yet", "Endorsements: 1 row, not built yet"]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent)).toEqual([SPEC_PLAN_TEXT.notBuiltYet, `${SPEC_PLAN_TEXT.notUsed}: 6`]);
+    expect(screen.getByText('4 of these sections are in "Not built yet".')).toBeTruthy();
+  });
+
+  it("give the section and the words of each part", () => {
+    show();
+    const part = within(screen.getByRole("listitem", { name: /^Referral rules/ }));
+    expect(part.getByText("4. Referral rules")).toBeTruthy();
+    fireEvent.click(part.getByRole("button", { name: "Open the text of 4. Referral rules" }));
+    expect(part.getByText(/Refer a wolf/)).toBeTruthy();
+  });
+
+  it("do not tell the person to make the plan again for a part that a new plan cannot build", () => {
+    show();
+    expect(SPEC_PLAN_TEXT.notBuiltYetLead).not.toContain("make the plan again");
+    openList();
+    expect(itemsOf(SPEC_PLAN_TEXT.notUsed)).toEqual(["3. Overview"]);
+    expect(screen.getByText("No question in section-3.")).toBeTruthy();
+    // After the Confirm, the panel has no button for a new plan.
+    expect(screen.getByText(closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead).textContent).toContain(closed ? "load the specification again" : "make the plan again");
+  });
+
+  it("have the sections that need no build apart and closed", () => {
+    show();
+    openList();
+    expect(screen.queryByText("1. Purpose")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open the sections that need no build (1)" }));
+    expect(itemsOf(SPEC_PLAN_TEXT.noBuild)).toEqual(["1. Purpose"]);
+  });
+
+  it("keep a part on the list when the plan put its section on a page, because Assist does not build the rules there", () => {
+    show(planWith(...SECTIONS.map(({ id }) => id)));
+    expect(itemsOf(SPEC_PLAN_TEXT.notBuiltYet)).toHaveLength(4);
+    expect(screen.getByText(SPEC_PLAN_TEXT.allUsed)).toBeTruthy();
+  });
+
+  it("do not mention a new plan when no other section is left", () => {
+    show(planWith("section-2", "section-3"));
+    expect(screen.queryByText(/plan again|new plan\./)).toBeNull();
+    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.notUsed })).toBeNull();
+  });
+});
