@@ -30,7 +30,10 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
       const table = condition.parameters.find((item) => item.name === "QuestionName")?.value?.trim() ?? "the table";
       return [text(stops ? `The first row of ${table} has no answer, so the condition reads no row and is false.` : `No row of ${table} has an answer to read, so the condition is false.`)];
     }
-    const end = text(leftOut === 0 ? "." : `. The condition does not read ${leftOut} ${leftOut === 1 ? "row" : "rows"}, ${why}.`);
+    const deleted = read.deleted ?? 0;
+    const end = text(
+      `.${leftOut === 0 ? "" : ` The condition does not read ${leftOut} ${leftOut === 1 ? "row" : "rows"}, ${why}.`}${deleted === 0 ? "" : ` The table also has ${deleted} deleted ${deleted === 1 ? "row, and Assist does not know its answers" : "rows, and Assist does not know their answers"}.`}`,
+    );
     const head = text(`In ${read.rows.length} of ${read.total} ${read.total === 1 ? "row" : "rows"}, the value`);
     const tail: Words = phrase ?? [text(` makes the condition ${outcome}`)];
     if (read.rows.length > ROWS_LISTED) return [head, ...tail, end];

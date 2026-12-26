@@ -4,11 +4,17 @@
 import type { Comparison } from "./operators";
 
 // One cell that the engine reads, in its order. value is null when Assist does not know it.
-// row is null for the deleted rows, whose answers the case read does not give.
-export type RowCell = { row: number | null; value: string | null; outcome: Comparison };
+export type RowCell = { row: number; value: string | null; outcome: Comparison };
 
-// The cells that one condition reads. A row with no stored answer is not in the list.
-export type ReadRows = { table: string; cells: readonly RowCell[] };
+// What one condition reads. A row with no stored answer is not in a list.
+// - cells: the cells that Assist read.
+// - variants: each list of cells that the engine can read. There is more than one only when the table has a deleted row,
+//   because the case read does not say which answers a deleted row has. Null when there are too many lists to try.
+// - outcome: the outcome of the condition alone.
+export type ReadRows = { table: string; cells: readonly RowCell[]; variants: readonly (readonly RowCell[])[] | null; outcome: Comparison };
+
+// One condition with one of its lists of cells.
+type OneRead = { table: string; cells: readonly RowCell[] };
 
 // True when the table has a key column, false when it has none, and undefined when Assist does not know.
 export type HasKeyColumn = (table: string) => boolean | undefined;
@@ -17,6 +23,8 @@ type NotEvaluated = Extract<Comparison, { kind: "not evaluated" }>;
 
 // More conditions than this have too many orders to try.
 const MAX_ORDERED = 5;
+// The most cells to read for all the lists and orders of one rule.
+const MAX_CELLS = 200_000;
 
 const notEvaluated = (reason: string): NotEvaluated => ({ kind: "not evaluated", reason });
 const openCell = (cells: readonly RowCell[]): NotEvaluated | undefined =>
@@ -32,28 +40,32 @@ export function anyRow(cells: readonly RowCell[]): Comparison {
 // values give the two ends of what can happen.
 const isMatch = ({ outcome }: RowCell, isOpenTrue: boolean): boolean => outcome.kind === "true" || (outcome.kind === "not evaluated" && isOpenTrue);
 
-const tablesOf = (conditions: readonly ReadRows[]): string[] => [...new Set(conditions.map(({ table }) => table))];
+const tablesOf = (conditions: readonly OneRead[]): string[] => [...new Set(conditions.map(({ table }) => table))];
 
 // The rows of a table that match each condition on it.
-function commonRows(conditions: readonly ReadRows[], table: string, isOpenTrue: boolean): (number | null)[] {
+function commonRows(conditions: readonly OneRead[], table: string, isOpenTrue: boolean): number[] {
   const [first = [], ...rest] = conditions
     .filter((item) => item.table === table)
     .map(({ cells }) => cells.filter((cell) => isMatch(cell, isOpenTrue)).map(({ row }) => row));
-  return first.filter((row) => rest.every((rows) => rows.includes(row)));
+  const others = rest.map((rows) => new Set(rows));
+  return first.filter((row) => others.every((rows) => rows.has(row)));
 }
 
 // What the engine does, for conditions in one order. It keeps one list of keys for the rule. A condition on a table with
 // a key column adds the key of each row that it reads. Then each condition gives its results to the keys by position, also
 // when a key is of another row or another table. Null when a result has no key at its position: the engine then fails.
-function engineFires(conditions: readonly ReadRows[], isKeyed: (table: string) => boolean, isOpenTrue: boolean): boolean | null {
+function engineFires(conditions: readonly OneRead[], isKeyed: (table: string) => boolean, isOpenTrue: boolean): boolean | null {
   const keys: string[] = [];
+  const known = new Set<string>();
   const kept = new Map<string, boolean>();
   for (const { table, cells } of conditions) {
     if (cells.length === 0) return false;
     if (isKeyed(table)) {
       for (const { row } of cells) {
         const key = `${row}|${table}`;
-        if (!keys.includes(key)) keys.push(key);
+        if (known.has(key)) continue;
+        known.add(key);
+        keys.push(key);
       }
     }
     const results = cells.map((cell) => isMatch(cell, isOpenTrue));
@@ -73,38 +85,68 @@ function ordersOf<T>(items: readonly T[]): T[][] {
   return items.flatMap((item, index) => ordersOf(items.filter((_, other) => other !== index)).map((rest) => [item, ...rest]));
 }
 
+// Each choice of one item from each list.
+function choicesOf<T>(lists: readonly (readonly T[])[]): T[][] {
+  return lists.reduce<T[][]>((choices, list) => choices.flatMap((choice) => list.map((item) => [...choice, item])), [[]]);
+}
+
 const and = (names: readonly string[]): string => names.join(" and ");
 
 export type CombinedRows = { outcome: Comparison; reason?: string };
 
 // Works out each reading: the conditions on one table need one row, and what the engine does. The engine reads the conditions
-// with no order, so each order counts when the order can change the result. When the readings differ, the result is not
-// evaluated. isComplete is false when the rule has another condition on rows that Assist could not read.
-export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKeyColumn, isComplete = true): CombinedRows {
+// with no order, so each order counts when the order can change the result. Each list of cells that a deleted row makes possible
+// counts too. When the readings differ, the result is not evaluated.
+// unread has the table of each condition that marks rows and that Assist could not read. Null is a table that Assist does not know.
+export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKeyColumn, unread: readonly (string | null)[] = []): CombinedRows {
+  // One condition alone reads its keys and its values from the same rows.
+  if (conditions.length === 1 && unread.length === 0) return { outcome: conditions[0]!.outcome };
+  // A condition with nothing to read, or with one value that does not match, is false in each order.
+  const isFalse = ({ variants }: ReadRows) => variants !== null && variants.every((cells) => cells.length === 0 || (cells.length === 1 && cells[0]!.outcome.kind === "false"));
+  if (conditions.some(isFalse)) return { outcome: { kind: "false" } };
+
   const tables = tablesOf(conditions);
   const unknown = tables.filter((table) => hasKeyColumn(table) === undefined);
-  const mayHaveKey = tables.some((table) => hasKeyColumn(table) !== false);
-  const rowsOf = ({ cells }: ReadRows) => cells.map(({ row }) => row).join();
-  const isAligned = tables.length === 1 && conditions.every((item) => rowsOf(item) === rowsOf(conditions[0]!));
-  // A condition with nothing to read, or with one value that does not match, is false in each order.
-  const isFalse = conditions.some(({ cells }) => cells.length === 0 || (cells.length === 1 && cells[0]!.outcome.kind === "false"));
-  if (isFalse) return { outcome: { kind: "false" } };
-
+  const mayHaveKey = [...tables, ...unread].some((table) => table === null || hasKeyColumn(table) !== false);
+  const rowsOf = ({ cells }: OneRead) => cells.map(({ row }) => row).join();
+  const isAligned = tables.length === 1 && conditions.every((item) => item.variants?.length === 1 && rowsOf(item) === rowsOf(conditions[0]!));
+  const hasDeleted = conditions.some(({ variants }) => variants?.length !== 1);
+  const cause =
+    tables.length > 1
+      ? `The conditions are on ${and(tables)}`
+      : hasDeleted
+        ? `${tables[0]} has a deleted row, and the case read does not give its answers`
+        : `The conditions on ${tables[0]} do not all read the same rows`;
   const position = notEvaluated(
-    `When a table has a key column, the rule engine compares the rows of the conditions by position. ${tables.length > 1 ? `The conditions are on ${and(tables)}` : `The conditions on ${tables[0]} do not all read the same rows`}, so the engine can compare the wrong rows. Assist does not choose an outcome.`,
+    `When a table has a key column, the rule engine compares the rows of the conditions by position. ${cause}, so the engine can compare the wrong rows. Assist does not choose an outcome.`,
+  );
+  const unreadCause = notEvaluated(
+    `No row matches the conditions on ${and(tables)}. But the rule has another condition on rows that Assist could not read, and the rule engine compares the rows by position. So Assist does not know if the rule fires.`,
   );
   const isOrdered = isAligned || !mayHaveKey;
-  // A deleted row can be at any position, and its cell is last in the list here.
-  const hasDeleted = conditions.some(({ cells }) => cells.some(({ row }) => row === null));
-  if (!isOrdered && (hasDeleted || conditions.length > MAX_ORDERED)) return { outcome: position };
-  const orders = isOrdered ? [[...conditions]] : ordersOf(conditions);
+  if (!isOrdered && conditions.length > MAX_ORDERED) return { outcome: position };
+  const lists: (readonly OneRead[])[] = [];
+  for (const { table, variants } of conditions) {
+    if (variants === null) return { outcome: position };
+    lists.push(variants.map((cells) => ({ table, cells })));
+  }
+  const orderCount = isOrdered ? 1 : conditions.reduce((count, _, index) => count * (index + 1), 1);
+  const cellCount = lists.reduce((count, list) => count + Math.max(...list.map(({ cells }) => cells.length)), 0);
+  const listCount = lists.reduce((count, list) => count * list.length, 1);
+  if (listCount > 1 && listCount * orderCount * cellCount > MAX_CELLS) return { outcome: position };
+  const choices = choicesOf(lists);
   // For the tables with a key column that Assist does not know, each choice.
-  const keyChoices = unknown.reduce<string[][]>((choices, table) => choices.flatMap((choice) => [choice, [...choice, table]]), [[]]);
-  const readings = (isOpenTrue: boolean): Set<boolean | null> =>
-    new Set([
-      tables.every((table) => commonRows(conditions, table, isOpenTrue).length > 0),
-      ...keyChoices.flatMap((choice) => orders.map((order) => engineFires(order, (table) => hasKeyColumn(table) ?? choice.includes(table), isOpenTrue))),
-    ]);
+  const keyChoices = unknown.reduce<string[][]>((found, table) => found.flatMap((choice) => [choice, [...choice, table]]), [[]]);
+  const readings = (isOpenTrue: boolean): Set<boolean | null> => {
+    const found = new Set<boolean | null>();
+    for (const choice of choices) {
+      found.add(tables.every((table) => commonRows(choice, table, isOpenTrue).length > 0));
+      for (const order of isOrdered ? [choice] : ordersOf(choice)) {
+        for (const keyed of keyChoices) found.add(engineFires(order, (table) => hasKeyColumn(table) ?? keyed.includes(table), isOpenTrue));
+      }
+    }
+    return found;
+  };
   const [low, high] = [readings(false), readings(true)];
   const all = new Set([...low, ...high]);
 
@@ -117,7 +159,8 @@ export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKe
       });
       return { outcome: { kind: "true" }, ...(reasons.length > 0 ? { reason: reasons.join(" ") } : {}) };
     }
-    if (!isComplete && mayHaveKey) return { outcome: position };
+    // A condition that Assist could not read can keep the key of a row that no condition here marks.
+    if (unread.length > 0 && mayHaveKey) return { outcome: unreadCause };
     const apart = shared.filter((table) => commonRows(conditions, table, false).length === 0);
     const isEachTrue = conditions.every(({ cells }) => anyRow(cells).kind === "true");
     return {
@@ -129,11 +172,11 @@ export function combineRows(conditions: readonly ReadRows[], hasKeyColumn: HasKe
   // The two readings agree at each end, so only the cells with no outcome stop the condition.
   const open = conditions.map(({ cells }) => openCell(cells)).find((item) => item !== undefined);
   if (low.size === 1 && high.size === 1 && !all.has(null) && open) return { outcome: open };
-  const unread = shared.filter((table) => unknown.includes(table));
-  if (isAligned && unread.length > 0) {
+  const unknownShared = shared.filter((table) => unknown.includes(table));
+  if (isAligned && unknownShared.length > 0) {
     return {
       outcome: notEvaluated(
-        `Different rows of ${and(unread)} match the conditions, and no row matches all of them. Assist did not read if ${and(unread)} has a key column in the Published question set. With a key column, the rule needs one row that matches all the conditions. With no key column, different rows are enough.`,
+        `Different rows of ${and(unknownShared)} match the conditions, and no row matches all of them. Assist did not read if ${and(unknownShared)} has a key column in the Published question set. With a key column, the rule needs one row that matches all the conditions. With no key column, different rows are enough.`,
       ),
     };
   }

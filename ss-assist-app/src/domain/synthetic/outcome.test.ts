@@ -281,7 +281,7 @@ describe("syntheticCase", () => {
     expect(endorsements).toEqual([]);
   });
 
-  // Core stores each cell of each row, with a null value when it has no answer and no default (CRS:1371-1433, :2063-2126).
+  // Core stores each cell of each row, with a null value when it has no answer and no default (CRS:1345-1433, :2063-2126).
   it("stores each cell of a row, so a condition on an empty cell fires", () => {
     const set = setOf([page("Page1", [q("Stock", "TableControl", { columns: [col("Kind", "Text", { key: true }), col("Note", "Text"), col("Use", "Text")] })])]);
     const cells = Object.entries({ "Stock_Kind_Row#0": "Flour", "Stock_Use_Row#0": "Shop", "Stock_Kind_Row#1": "Salt", "Stock_Note_Row#1": "ok", "Stock_Use_Row#1": "Home" });

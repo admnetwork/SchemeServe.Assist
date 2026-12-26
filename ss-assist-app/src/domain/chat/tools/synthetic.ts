@@ -7,6 +7,7 @@ import type { ParseIssue } from "../../question-set/parse";
 import { actionKind } from "../../rule-test/actions";
 import { evaluateCondition } from "../../rule-test/conditions";
 import { caseFacts } from "../../rule-test/facts";
+import { columnsOf } from "../../rule-test/run";
 import type { RuleCondition } from "../../rules/types";
 import { syntheticCase } from "../../synthetic/case";
 import { answerGuard, heldParts } from "../../synthetic/held-values";
@@ -93,7 +94,7 @@ function questionsNotInSet({ rules: data, set }: GeneratorData, outcome: Scenari
   const gives = on.filter((rule) => (outcome.kind === "rule" ? rule.ruleId === outcome.ruleId : rule.actions.some((action) => actionKind(action) === outcome.kind)));
   const isWhole = data.problems.length === 0 && data.rules.length === data.total;
   const isReached = sets.some(({ state }) => state === "reached" || state === "not sure");
-  const isBlocked = (rule: (typeof on)[number]) => found.get(rule)!.some(({ condition }) => evaluateCondition(condition, facts).kind === "false");
+  const isBlocked = (rule: (typeof on)[number]) => found.get(rule)!.some(({ condition }) => evaluateCondition(condition, facts, { columns: columnsOf(set) }).kind === "false");
   return { absent, noRuleLeft: isWhole && !isReached && gives.length > 0 && gives.every(isBlocked) };
 }
 const MAX_NOT_IN_SET = 20;

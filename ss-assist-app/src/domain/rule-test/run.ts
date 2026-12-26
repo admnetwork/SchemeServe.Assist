@@ -55,10 +55,11 @@ export function decideRule(
 ): { conditions: TraceEntry["conditions"]; outcome: RuleOutcome } {
   const evaluated = rule.conditions.map((condition) => ({ condition, ...evaluateConditionRows(condition, facts, context) }));
   const conditions = evaluated.map(({ condition, outcome, read }) => ({ condition, outcome, read }));
-  const others = [...evaluated.flatMap(({ outcome, rows }) => (rows === null || rows === "not read" ? [outcome] : [])), ...more];
-  const onRows = evaluated.flatMap(({ rows }) => (rows === null || rows === "not read" ? [] : [rows]));
+  const others = [...evaluated.flatMap(({ outcome, rows }) => (rows === null || "unread" in rows ? [outcome] : [])), ...more];
+  const onRows = evaluated.flatMap(({ rows }) => (rows === null || "unread" in rows ? [] : [rows]));
+  const unread = evaluated.flatMap(({ rows }) => (rows !== null && "unread" in rows ? [rows.unread] : []));
   if (onRows.length === 0) return { conditions, outcome: ruleFires(others) };
-  const together = combineRows(onRows, (table) => context.hasKeyColumn?.(table), evaluated.every(({ rows }) => rows !== "not read"));
+  const together = combineRows(onRows, (table) => context.hasKeyColumn?.(table), unread);
   const outcome = ruleFires([...others, together.outcome]);
   const isDecidedByRows = outcome.kind === "fired" || (outcome.kind === "did not fire" && others.every(({ kind }) => kind !== "false"));
   return { conditions, outcome: isDecidedByRows && together.reason !== undefined ? { ...outcome, reason: together.reason } : outcome };
