@@ -17,7 +17,8 @@ describe("the fixed part", () => {
 
   it("gives an example that the parser reads", () => {
     const examples = fixed.split("\n").filter((line) => line.startsWith("Example: ")).map((line) => parseSubjects(JSON.parse(line.slice("Example: ".length))));
-    expect(examples).toMatchObject([{ ok: true }]);
+    expect(examples).toMatchObject([{ ok: true, general: [expect.any(String)] }]);
+    expect(examples.flatMap((one) => (one.ok ? one.starts.map(({ asks }) => asks) : []))).toEqual(expect.arrayContaining([true, false]));
   });
 });
 
@@ -31,6 +32,24 @@ describe("the request", () => {
     expect(more).toEqual([]);
     expect(system).toEqual({ role: "system", content: buildSectionsFixedPart() });
     expect(String(user!.content)).toContain(JSON.stringify(TEXT));
+  });
+});
+
+describe("a part of a long text", () => {
+  const part = { n: 2, of: 3 };
+
+  it("says in the user message which part it is, with the same fixed part", () => {
+    const [[system, user], [wholeSystem, whole]] = [buildSectionsMessages({ text: TEXT, part }), buildSectionsMessages({ text: TEXT })];
+    expect(system).toEqual(wholeSystem);
+    expect(String(user!.content)).toContain("part 2 of 3");
+    expect(String(user!.content)).toContain(JSON.stringify(TEXT));
+    expect(String(whole!.content)).not.toMatch(/part \d/);
+  });
+
+  it("is read strictly", () => {
+    const read = (value: unknown) => readBuildSectionsInput({ text: TEXT, part: value }, []);
+    expect(read(part)).toEqual({ text: TEXT, part });
+    for (const wrong of [null, { n: 0, of: 3 }, { n: 4, of: 3 }, { n: 1, of: 1 }, { n: 1.5, of: 3 }, { n: 1, of: 9999 }, { n: 1 }, { n: 1, of: 3, more: 1 }]) expect(typeof read(wrong)).toBe("string");
   });
 });
 

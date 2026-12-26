@@ -45,7 +45,7 @@ function post(site: string, raw: string, options: { origin?: string; token?: str
 
 const INPUT = { text: "The owner gives a name.\n\nEach dog needs a breed.\n" };
 const body = (overrides: object = {}) => JSON.stringify({ task: "build-sections", ...INPUT, ...overrides });
-const REPLY = { subjects: [{ quote: "Each dog needs", title: "Dogs" }] };
+const REPLY = { subjects: [{ quote: "Each dog needs", title: "Dogs", asks: true }], general: ["Each dog needs a breed."] };
 const step = (value: unknown): FakeAiStep => ({ reply: choicesReply(typeof value === "string" ? value : JSON.stringify(value)) });
 
 async function run(env: Env, raw = body(), options: { origin?: string; token?: string } = {}): Promise<{ status: number; result: BuildSectionsReply }> {
@@ -58,7 +58,7 @@ describe("POST /apps/assist/api/act, task build-sections", () => {
     const { env, ai } = makeEnv([step(REPLY)]);
     const { status, result } = await run(env);
     expect(status).toBe(200);
-    expect(result).toMatchObject({ starts: REPLY.subjects, model: MODEL, issues: [] });
+    expect(result).toMatchObject({ starts: REPLY.subjects, general: REPLY.general, model: MODEL, issues: [] });
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]!.inputs.messages).toEqual(buildSectionsMessages(INPUT));
     expect(ai.calls[0]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: BUILD_SECTIONS_OUTPUT_NAME, strict: true, schema: SUBJECTS_SCHEMA } });
