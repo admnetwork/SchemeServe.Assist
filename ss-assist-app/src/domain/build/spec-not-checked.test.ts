@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { addTable, item } from "../../../test/spec-build";
+import { checklistOf, kennel, list, q, rows, when } from "../../../test/spec-kennel";
+import { partsNotChecked } from "./spec-not-checked";
+
+// The parts that code cannot check, for the person (slice 11 Task 35): what needs a decision, and what is only two texts to compare.
+// Synthetic values only.
+
+const SIZE = "K1 | Kennel size | Dropdown | Yes | Small, big";
+const size = q("Size", "Kennel size", "DropDown", list("Small", "big"));
+const LICENCE = "K2 | Licence number | Text | Conditional | Required where many dogs stay";
+const licence = q("Licence", "Licence number");
+
+describe("partsNotChecked", () => {
+  it("gives the words and the built condition to compare, when only the words are not clear", () => {
+    const found = partsNotChecked(checklistOf(rows(SIZE, LICENCE)), kennel({ operations: [size, licence], conditions: [when("Size", ["big"], "Licence")] }));
+    expect(found.decide).toEqual([]);
+    expect(found.compare).toEqual([{ sectionId: "section-1", name: "Licence", text: "Licence number", asked: ["Required where many dogs stay"], shows: '"Kennel size" is big', columns: [] }]);
+  });
+
+  it("does not give a condition that the list of the left out conditions has", () => {
+    const body = rows(SIZE, "K2 | Number of runs | Number | Yes | Only available where the owner has staff");
+    const found = partsNotChecked(checklistOf(body), kennel({ operations: [size, q("Runs", "Number of runs", "Number")] }));
+    expect([found.decide, found.compare]).toEqual([[], []]);
+  });
+
+  it("gives a condition to decide when the specification has no words for it", () => {
+    const found = partsNotChecked(checklistOf(rows(SIZE, "K2 | Vet name | Text | Yes | ")), kennel({ operations: [size, q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Vet")] }));
+    expect(found.decide.map(({ name }) => name)).toEqual(["Vet"]);
+    expect(found.compare).toEqual([]);
+  });
+
+  it("puts all lines of a question in one row to decide when one of them can be wrong", () => {
+    const body = rows(SIZE, "K2 | Count of dogs kept | Number | Conditional | Required where many dogs stay");
+    const found = partsNotChecked(checklistOf(body), kennel({ operations: [size, q("Dogs", "Number of dogs kept", "DatePicker")], conditions: [when("Size", ["big"], "Dogs")] }));
+    expect(found.compare).toEqual([]);
+    expect(found.decide).toHaveLength(1);
+    expect(found.decide[0]).toMatchObject({ name: "Dogs", text: "Number of dogs kept", shows: '"Kennel size" is big' });
+    expect(found.decide[0]!.lines.join(" ")).toMatch(/Required where many dogs stay/);
+    expect(found.decide[0]!.lines.join(" ")).toMatch(/If "Number of dogs kept" is the question/);
+  });
+
+  it("puts a doubt with more than one possible question in the rows to decide", () => {
+    const found = partsNotChecked(checklistOf(rows(SIZE, LICENCE)), kennel({ operations: [size, licence, q("Second", "Licence number")], conditions: [when("Size", ["big"], "Licence", "Second")] }));
+    expect(found.compare).toEqual([]);
+    expect(found.decide.map(({ name }) => name).sort()).toEqual(["Licence", "Second"]);
+  });
+
+  it("joins the columns that have the same words and the same condition as their table", () => {
+    const words = "Conditional | Required where many dogs stay";
+    const body = rows(SIZE, `K2 | Visits | Table | ${words}`, `K3 | Day of the visit | Date | ${words}`, `K4 | Who came | Text | ${words}`);
+    const visits = addTable("PageKennel", "Visits", [], { text: "Visits", columns: [item("Day", { text: "Day of the visit", controlType: "DatePicker" }), item("Who", { text: "Who came" })] });
+    const found = partsNotChecked(checklistOf(body), kennel({ operations: [size, visits], conditions: [when("Size", ["big"], "Visits")] }));
+    const all = [...found.decide, ...found.compare];
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ name: "Visits", columns: ["Day of the visit", "Who came"] });
+  });
+
+  it("counts the questions whose type or required setting the specification does not give", () => {
+    const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
+    const found = partsNotChecked(checklistOf(body), kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] }));
+    expect(found.notSaid).toEqual([{ sectionId: "section-1", what: "type", texts: ["Kennel name", "Vet name"] }, { sectionId: "section-1", what: "required", texts: ["Kennel name", "Vet name"] }]);
+  });
+});

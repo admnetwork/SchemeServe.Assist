@@ -231,12 +231,29 @@ it("shows the covers with a sum insured first, and the other covers of a general
   expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
 });
 
-it("lists the parts of the questions that the specification does not say", () => {
+it("gives one closed line with the count of the questions that the specification does not say to require", () => {
   const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
   show(body, q("KennelName", "Kennel name"), q("Vet", "Vet name"));
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notChecked) }));
-  expect(screen.getByText('The specification does not say if these questions are required: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
-  expect(screen.getByText('The specification does not give the type of the answer for these questions: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
+  expect(screen.queryByText(/"Kennel name", "Vet name"/)).toBeNull();
+  expect(screen.queryByText(/to decide/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notSaidLabel.required(2)) }));
+  expect(screen.getByText('Section "1. Part": "Kennel name", "Vet name".')).toBeTruthy();
+  expect(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notSaidLabel.type(2)) })).toBeTruthy();
+});
+
+it("shows the parts to decide open, and the parts to compare closed, with both counts in the title", () => {
+  const body = rows("K1 | Kennel size | Dropdown | Yes | Small, big", "K2 | Licence number | Text | Conditional | Required where many dogs stay", "K3 | Vet name | Text | Yes | ");
+  const build = kennel({ operations: [q("Size", "Kennel size", "DropDown", list("Small", "big")), q("Licence", "Licence number"), q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Licence", "Vet")] });
+  showState(startCorrections(build, checklistOf(body)), body);
+  expect(screen.getByRole("heading", { name: CORRECTION_TEXT.notChecked(1, 1) })).toBeTruthy();
+  expect(items(CORRECTION_TEXT.decide)).toHaveLength(1);
+  expect(items(CORRECTION_TEXT.decide)[0]).toMatch(/^"Vet name": .*The build shows it only when "Kennel size" is big\. Section "1\. Part"\./);
+  expect(screen.queryByText(/many dogs stay/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  const row = items('Parts to compare of "1. Part"')[0];
+  expect(row).toContain('"Licence number"');
+  expect(row).toContain("Specification: Required where many dogs stay");
+  expect(row).toContain('Build: it shows only when "Kennel size" is big.');
 });
 
 // The covers of a boat (Nic, 2026-12-24): a cover with its sum insured for each item is asked in each item.
