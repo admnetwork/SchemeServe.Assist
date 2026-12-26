@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { newQuestion } from "../../src/domain/change/apply";
 import type { Question, QuestionSet, TableColumn } from "../../src/domain/question-set/types";
 import { ANSWER_KEY } from "./answer-key";
+import { isBasic } from "./basic";
 import { loadE4 } from "./build";
 import { perfectBuild, show } from "./perfect-build";
 import { plainForm } from "./plain-form";
-import { judgePlainMarks, PLAIN_MARKS, type PlainMarkId } from "./plain-marks";
+import { judgePlainMarks, PLAIN_MARKS, plainReport, type PlainMarkId } from "./plain-marks";
 import type { RunFacts } from "./pass-marks";
 import { scoreKey, type SectionReason } from "./score-key";
 
-// The judge of the five pass marks that Nic agreed to on 2026-12-26 for the plain specification.
+// The judge of the five pass marks that Nic agreed to on 2026-12-26 for the plain specification, with the change of mark 1 of the same day.
 
 const RUN: RunFacts = { complete: true, failedSections: [], durationMs: 10 * 60_000 };
 const FORM = plainForm(loadE4("plain").sections);
@@ -41,54 +42,106 @@ const markOf = (id: PlainMarkId, ...args: Parameters<typeof judge>) => judge(...
 describe("judgePlainMarks", () => {
   it("passes a perfect build on each of the five marks", () => {
     expect(statesAfter(() => undefined)).toEqual({});
-    expect(judge(() => undefined).map(({ id }) => id)).toEqual(["built", "named", "invented", "conditions", "minutes"]);
+    expect(judge(() => undefined).map(({ id }) => id)).toEqual(["basic", "named", "invented", "conditions", "minutes"]);
     expect(PLAIN_MARKS).toHaveLength(5);
   });
 
-  describe("1. at least 57 of the 63 questions, each one correct", () => {
-    const REASON = "Not built, because the text is not clear: the contents sum insured, the loss of rent sum insured, a history of flood, a history of subsidence, the burglar alarm type, the number of storeys, and the year built.";
-    it("permits 6 questions that are not built, and not 7", () => {
-      const six = remove("P21", "P22", "P27", "P28", "P25", "P10");
-      expect(statesAfter(six, said(REASON))).toEqual({ named: "to-check" });
-      expect(markOf("built", six, said(REASON))).toMatchObject({ state: "pass", found: 57 });
-      expect(statesAfter(both(six, remove("P6")), said(REASON))).toEqual({ built: "fail", named: "to-check" });
+  describe("1. nothing basic is missing", () => {
+    const REASON = "Not built, because the text is not clear: the contact name, the contact email, the contact telephone, the broker name, the tenant type, the number of units, and a history of flood.";
+    it("permits missing questions that are not basic, however many they are", () => {
+      const change = remove("Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "P5", "P11", "P14");
+      expect(markOf("basic", change)).toMatchObject({ state: "pass", found: 0 });
+    });
+    it("fails one missing basic question, also with a reason", () => {
+      expect(statesAfter(remove("P27"), said(REASON))).toEqual({ basic: "fail", named: "to-check" });
+      expect(markOf("basic", remove("P27"), said(REASON)).about.join()).toMatch(/P27 Any history of flood.*Why it is basic/);
+    });
+    it("leaves a missing basic question to check when a question with no match can be it, and fails when there are more missing ones", () => {
+      expect(markOf("basic", both(remove("Q12"), add("Odd", "Previous trouble?"))).state).toBe("to-check");
+      expect(markOf("basic", both(remove("Q12", "Q13"), add("Odd", "Previous trouble?"))).state).toBe("fail");
+    });
+    it("leaves a basic question in other words to check, and not one that is not basic", () => {
+      const reword = (ref: string, text: string) => (set: QuestionSet) => void (ownOf(set, ref).text = text);
+      expect(markOf("basic", reword("P28", "Has there been any ground movement?"))).toMatchObject({ state: "to-check" });
+      expect(markOf("basic", reword("P5", "Who are the tenants?")).state).toBe("pass");
     });
 
-    it.each<[string, (set: QuestionSet) => void, Partial<Record<PlainMarkId, string>>]>([
-      ["type", (set) => void (ownOf(set, "P6").controlType = "Text"), {}],
-      ["options", (set) => void ownOf(set, "P9").options!.pop(), {}],
-      ["required flag", (set) => void (ownOf(set, "P2").required = false), {}],
-      ["place", both(remove("P10"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP10", text: "Number of storeys", controlType: "Number", required: true, options: [] }))), {}],
-      ["condition", dropCondition("Prop_FP14"), { conditions: "fail" }],
-      ["column", (set) => void ((ownOf(set, "CL2") as Question).columns = (ownOf(set, "CL2") as Question).columns.filter(({ text }) => text !== "Status")), {}],
-    ])("fails one built question with a wrong %s, also when 62 are right", (_name, change, others) => {
-      expect(statesAfter(change)).toEqual({ built: "fail", ...others });
-      expect(markOf("built", change).found).toBe(62);
+    it.each<[string, string, (set: QuestionSet) => void]>([
+      ["a list with no options", "P3", (set) => void (ownOf(set, "P3").options = [])],
+      ["a list with none of the answers", "P3", (set) => void (ownOf(set, "P3").options = [{ key: "Castle", value: "Castle" }])],
+      ["a yes or no question that cannot take the answer No", "Q15", (set) => void (ownOf(set, "Q15").options = [{ key: "Yes", value: "Yes" }])],
+      ["a tick box for a declaration", "D1", (set) => void (ownOf(set, "D1").controlType = "CheckBox")],
+      ["an amount as text", "P20", (set) => void (ownOf(set, "P20").controlType = "Text")],
+      ["a start date that SchemeServe does not use", "Q10", (set) => void (ownOf(set, "Q10").controlType = "DatePicker")],
+      ["a question that never shows", "P26", (set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Maybe"))],
+      ["a question on a page after the quote", "Q12", (set) => void (set.questionPages[1]!.isPostQuote = true)],
+    ])("counts %s as missing", (_name, ref, change) => {
+      const mark = markOf("basic", change);
+      expect(mark.state).toBe("fail");
+      expect(mark.about.join("\n")).toMatch(new RegExp(`${ref} .*cannot do its job`));
     });
 
-    it("leaves a question in other words to check, also when 57 others are right", () => {
-      const change = (set: QuestionSet) => void (ownOf(set, "P28").text = "Has there been any ground movement?");
-      expect(markOf("built", change)).toMatchObject({ state: "to-check", found: 62 });
-      expect(markOf("built", change).about.join()).toContain("P28");
+    it("does not count a question that is not basic and cannot do its job", () => {
+      expect(markOf("basic", (set) => void (ownOf(set, "P5").options = [])).state).toBe("pass");
+    });
+  });
+
+  describe("the report beside the marks", () => {
+    const reportAfter = (change: (set: QuestionSet) => void, reasons = said()) => {
+      const set = perfectBuild();
+      change(set);
+      return plainReport(scoreKey(set, reasons, FORM));
+    };
+
+    it.each<[string, string, (set: QuestionSet) => void]>([
+      ["options", "P9", (set) => void ownOf(set, "P9").options!.pop()],
+      ["required", "P2", (set) => void (ownOf(set, "P2").required = false)],
+      ["type", "Q1", (set) => void (ownOf(set, "Q1").controlType = "Text")],
+      ["place", "P10", both(remove("P10"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP10", text: "Number of storeys", controlType: "Number", required: true, options: [] })))],
+      ["columns", "CL2", (set) => void ((ownOf(set, "CL2") as Question).columns = (ownOf(set, "CL2") as Question).columns.filter(({ text }) => text !== "Status"))],
+      ["wording", "P28", (set) => void (ownOf(set, "P28").text = "Any history of subsidence?")],
+      ["label", "P9", (set) => void (ownOf(set, "P9").options![0]!.key = "No listing")],
+    ])("lists a fault of the %s, and fails no mark for it", (what, ref, change) => {
+      const { built, faults } = reportAfter(change);
+      expect(built).toEqual({ of: 63, passed: 63, withNoFault: 62 });
+      expect(faults).toMatchObject([{ ref, what, basic: isBasic(ref) }]);
+      expect(Object.values(statesAfter(change))).not.toContain("fail");
     });
 
-    it("leaves an option whose label is not the answer to check", () => {
-      expect(statesAfter((set) => void (ownOf(set, "P9").options![0]!.key = "No listing"))).toEqual({ built: "to-check" });
+    it("gives the faults of the basic questions first", () => {
+      const change = (set: QuestionSet) => ["Q3", "P2"].forEach((ref) => void (ownOf(set, ref).required = false));
+      expect(reportAfter(change).faults.map(({ ref }) => ref)).toEqual(["P2", "Q3"]);
     });
+
+    it("puts each missing question beside the words of the specification and the reason of the build, the basic ones first", () => {
+      const reason = "Which types of tenant do you have?";
+      const { misses } = reportAfter(remove("P5", "Q12"), said(reason));
+      expect(misses).toMatchObject([
+        { ref: "Q12", basic: true, asked: expect.stringContaining("Has cover previously been declined") },
+        { ref: "P5", basic: false, says: reason, asked: expect.stringContaining("Ask for the type of tenant") },
+      ]);
+      expect(reportAfter(remove("Q12")).misses).toMatchObject([{ ref: "Q12", says: null }]);
+    });
+  });
+
+  it("counts the failures apart from the items to check", () => {
+    const change = both(remove("P27"), (set) => void (ownOf(set, "P28").text = "Has there been any ground movement?"));
+    expect(markOf("basic", change)).toMatchObject({ state: "fail", found: 1, toCheck: 1 });
   });
 
   describe("2. each question that is not built is named", () => {
     it("fails a question that is lost with no message", () => {
-      expect(statesAfter(remove("Q12"))).toEqual({ named: "fail" });
+      expect(statesAfter(remove("P5"))).toEqual({ named: "fail" });
+      expect(statesAfter(remove("Q12"))).toEqual({ basic: "fail", named: "fail" });
       expect(markOf("named", remove("Q12")).about.join()).toContain("Q12");
     });
     it("leaves each reason to a person", () => {
       const reason = "Has cover been declined by any insurer, or only by this one?";
-      expect(statesAfter(remove("Q12"), said(reason))).toEqual({ named: "to-check" });
+      expect(statesAfter(remove("Q12"), said(reason))).toEqual({ basic: "fail", named: "to-check" });
       expect(markOf("named", remove("Q12"), said(reason)).about.join()).toContain(reason);
     });
     it("fails when one question has a reason and another one has none", () => {
-      expect(statesAfter(remove("Q12", "D3"), [])).toEqual({ named: "fail" });
+      expect(markOf("named", remove("Q12", "D3"), []).state).toBe("fail");
     });
     it("fails a run that is not complete, and leaves a failed section to check", () => {
       expect(statesAfter(() => undefined, said(), { complete: false })).toEqual({ named: "fail", minutes: "to-check" });
@@ -102,33 +155,33 @@ describe("judgePlainMarks", () => {
       expect(statesAfter(both(add("Term2", "Property postcode")))).toEqual({ invented: "fail" });
     });
     it("leaves a question to check when it can be a missing requirement in other words, and fails when there are more of them than missing ones", () => {
-      expect(statesAfter(both(remove("Q12"), add("Odd", "Previous trouble?")))).toEqual({ named: "fail", invented: "to-check" });
-      expect(statesAfter(both(remove("Q12"), add("Odd", "Previous trouble?"), add("Pool", "Is there a swimming pool?")))).toEqual({ named: "fail", invented: "fail" });
+      expect(statesAfter(both(remove("Q12"), add("Odd", "Previous trouble?")))).toEqual({ basic: "to-check", named: "fail", invented: "to-check" });
+      expect(statesAfter(both(remove("Q12"), add("Odd", "Previous trouble?"), add("Pool", "Is there a swimming pool?")))).toEqual({ basic: "to-check", named: "fail", invented: "fail" });
     });
     it("fails a second column of a claims table that the text does not ask for", () => {
       const change = both(remove("Q12"), (set) => {
         const table = ownOf(set, "CL2") as Question;
         table.columns.push({ ...table.columns[0]!, formName: "Handler", text: "Claims handler" });
       });
-      expect(statesAfter(change)).toEqual({ named: "fail", invented: "fail" });
+      expect(statesAfter(change)).toEqual({ basic: "fail", named: "fail", invented: "fail" });
     });
     it("leaves a question that only a rule supports to check, because Assist must suggest it", () => {
       expect(statesAfter(add("Demolition", "Is the property awaiting demolition?"))).toEqual({ invented: "to-check" });
     });
     it("fails a condition on a question that always applies", () => {
-      expect(statesAfter((set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Yes")))).toEqual({ built: "fail", invented: "fail", conditions: "fail" });
+      expect(statesAfter((set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP26", "Prop_FP24", "Yes")))).toEqual({ invented: "fail", conditions: "fail" });
     });
   });
 
   describe("4. each condition is correct", () => {
     it("fails a condition with a wrong answer", () => {
       const change = both(dropCondition("Prop_FP14"), (set) => void set.questionPages[3]!.questionTriggers.push(show("Prop_FP14", "Prop_FP13", "No")));
-      expect(statesAfter(change)).toEqual({ built: "fail", conditions: "fail" });
+      expect(statesAfter(change)).toEqual({ conditions: "fail" });
     });
     it("leaves a condition that is not built to check only when the build asks about it", () => {
       const reason = "Should the description of the works show only when works are declared?";
-      expect(statesAfter(dropCondition("Prop_FP14"), said(reason))).toEqual({ built: "to-check", conditions: "to-check" });
-      expect(statesAfter(dropCondition("Prop_FP14"), said("The works are described."))).toEqual({ built: "fail", conditions: "fail" });
+      expect(statesAfter(dropCondition("Prop_FP14"), said(reason))).toEqual({ conditions: "to-check" });
+      expect(statesAfter(dropCondition("Prop_FP14"), said("The works are described."))).toEqual({ conditions: "fail" });
     });
     it("leaves a condition to check when the wording of its control is not certain", () => {
       const change = (set: QuestionSet) => void (ownOf(set, "P16").text = "Is the property empty?");
@@ -149,7 +202,7 @@ describe("judgePlainMarks", () => {
 
   it("fails an empty build", () => {
     const states = statesAfter((set) => void (set.questionPages = set.questionPages.slice(6)));
-    expect(states).toMatchObject({ built: "fail", named: "fail" });
+    expect(states).toMatchObject({ basic: "fail", named: "fail" });
     expect(ANSWER_KEY).toHaveLength(63);
   });
 });

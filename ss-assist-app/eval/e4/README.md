@@ -178,6 +178,7 @@ Task 35 needs a specification with no tables and no headings. This form has the 
 - `plain-trace.ts` has the exact words of the text for each requirement. It also has the extra words that find a question, and the wordings that the expert accepts.
 - `plain-form.ts` tells the key scorer how to read a build of this text.
 - `plain-marks.ts` holds the five pass marks and the judge.
+- `basic.ts` says which questions are basic, and why. `basic-questions.md` is its sheet for Nic and Ben. To write the sheet again, run `npx vitest run eval/e4/basic.test.ts -u`.
 
 After a change of the text, write the PDF and its transcript again: `node eval/e4/make-plain-pdf.mjs`. `plain-spec.test.ts` fails when a file is old, or when a quote is not in the text.
 
@@ -201,23 +202,38 @@ pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
 
 ### The five pass marks
 
-Nic agreed to these marks on 2026-12-26, for each of three real builds.
+Nic agreed to these marks on 2026-12-26, for each of three real builds. On the same day he changed mark 1. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well".
 
 | Mark | Pass | To check | Fail |
 |---|---|---|---|
-| 1. At least 57 of the 63 questions, each one correct | At least 57 are built, and each built question is correct. | No built question is wrong, but a wording, a label, or a measure is not certain. | Fewer than 57 are built, or one built question is wrong. |
+| 1. Nothing basic is missing | Each basic question is built. | A basic question has other words, or a question with no match can be the missing one. | A basic question is missing, also with a reason. |
 | 2. Each question that is not built is named | No question is missing. | Each missing question has a reason or a question. A section failed. | A question is missing with no message, or the run is not complete. |
 | 3. Nothing is invented | Each question and each condition is in the text. | A question can be a missing one in other words, or only a rule needs it. | An invented question, a second copy, or a condition on a question that always applies. |
 | 4. Each condition is correct | Each condition works. | The wording of the question or of its control is not certain. The condition is absent and the build asks about it. | A condition is wrong, or it is absent with no question from the build. |
 | 5. At most 15 minutes | The time is in the limit. | The run or its suggestions are not complete. | The time is more, or it is not known. |
 
-A question is correct when its wording is certain and each measure of the key scorer passes. The measures are the type, the place, the options, the columns, the required flag, and when it shows. Each label of its list must also be the answer.
+**Basic** means that a case can be set up, priced, or accepted wrongly without the question. That is who, what, and when, and each question that a rate, a referral, or a decline uses. The list has 50 of the 63 questions. **It is a proposal, and Nic did not approve it yet.** The report says so until `BASIC_APPROVAL` has a name.
+
+A basic question that cannot do its job counts as missing. This rule is also a proposal. It applies in these cases:
+
+- The list has no options, or none of the answers of the specification.
+- The person cannot give each of the answers Yes and No. A tick box is an example.
+- The price or a rule needs a number, and the type is text or a list.
+- The answer needs a choice, and the type has none. Or the answer is words, and the type is a list.
+- The start date does not have the type Inception Date.
+- The question never shows, or it shows only after the quote.
+
+The report also has these parts. No mark uses the first two:
+
+- The count of the built questions, and how many have no fault.
+- The faults of the built questions: type, place, options, columns, required flag, wording, and label. The basic questions come first.
+- A table of the missing questions. It has the words of the specification beside the words of the build. A person uses it for mark 2: does the reason help the underwriter?
 
 ### Choices for Nic
 
-The pass marks do not decide these points. The judge uses the stricter reading.
+The pass marks do not decide these points. The judge uses the stricter reading, but not in choice 1.
 
-1. One wrong question fails mark 1, also when 57 others are correct. The other reading permits 6 questions that are wrong or missing.
+1. A basic question with a fault that still permits the answer fails no mark. Examples are one missing option, or a property question that is on the policy. With a missing option such as HMO, a referral can be lost.
 2. A question that only a rule needs, such as demolition, is "to check" in mark 3. In the first specification, such a question is not a fault.
 3. A condition that is absent counts as a fault of mark 4. It is "to check" only when the build asks about it.
 4. A failed call is not a reason. Its questions are lost with no message.

@@ -4,7 +4,8 @@ import { e4InputHash } from "../prompt";
 import { isDone, readLines, readSpec } from "../runner";
 import { E4_SPECS, dividedInput, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
-import { judgePlainMarks, type PlainMarkResult } from "./plain-marks";
+import { BASIC_APPROVAL } from "./basic";
+import { judgePlainMarks, plainReport, type PlainMarkResult, type PlainReport } from "./plain-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 import { savedSuggestions, suggestFileOf, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
@@ -24,6 +25,8 @@ export type SavedScore = {
   // One text for each section that named a need. Absent when there is none.
   again?: string[];
   passMarks: (PassMarkResult | PlainMarkResult)[];
+  // What a person reads beside the marks of the plain specification. Absent for the default one.
+  plain?: PlainReport;
   // Absent for a folder with no file of the suggestions, such as each run before Task 34.
   suggestions?: E4Suggestions;
 };
@@ -59,7 +62,7 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
   const facts = { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) };
   const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items);
-  return { ...(input.spec === undefined ? {} : { spec: input.spec }), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(suggestions === undefined ? {} : { suggestions }) };
+  return { ...(input.spec === undefined ? {} : { spec: input.spec }), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
@@ -68,7 +71,7 @@ const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
 const markText = (result: PassMarkResult | PlainMarkResult): string => {
   const { name, state, found, about } = result;
   const start = `${STATES[state]}. ${name}: ${found === null ? "not known" : Math.ceil(found * 10) / 10}.`;
-  if (!("most" in result)) return [start, ...(state === "pass" ? [] : about.map((item) => `    - ${item}`))].join("\n");
+  if (!("most" in result)) return [`${start}${result.toCheck > 0 ? ` To check: ${result.toCheck}.` : ""}`, ...(state === "pass" ? [] : about.map((item) => `    - ${item}`))].join("\n");
   return `${start} The mark is ${result.most === 0 ? "0" : `at most ${result.most}`}.${about.length === 0 || state === "pass" ? "" : ` ${about.join(", ")}`}`;
 };
 
@@ -96,8 +99,22 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
   ];
 }
 
+const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+
+// Each missing question beside the reason of the build, so that a person can judge the reason fast.
+function plainText({ built, faults, misses }: PlainReport): string[] {
+  return [
+    BASIC_APPROVAL === null ? "Nobody approved the list of the basic questions yet. It is a proposal (basic-questions.md)." : `Basic questions: approved by ${BASIC_APPROVAL.by} on ${BASIC_APPROVAL.date}`,
+    `Built: ${built.passed} of ${built.of}, for information. ${built.withNoFault} of them have no fault.`,
+    `Missing questions: ${misses.length}${misses.length === 0 ? "" : ". Does each reason help the underwriter?"}`,
+    ...(misses.length === 0 ? [] : ["| Question | Basic | The specification says | The build says |", "|---|---|---|---|", ...misses.map(({ ref, question, basic, asked, says }) => `| ${ref} ${cell(question)} | ${basic ? "Yes" : "No"} | ${cell(asked)} | ${says === null ? "Nothing" : cell(says)} |`)]),
+    `Faults of the built questions, to read. They fail no mark: ${faults.length}`,
+    ...faults.map(({ ref, question, basic, what, text }) => `  - ${ref} ${question}${basic ? " (basic)" : ""}, ${what}: ${text}`),
+  ];
+}
+
 // The score as text: one line for each measure, and under it one line for each item that fails it.
-export function savedScoreText({ spec, sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, suggestions }: SavedScore): string {
+export function savedScoreText({ spec, sameInputs, complete, failedSections, keyScore: score, firstKeyScore: first, correction, again, passMarks, plain, suggestions }: SavedScore): string {
   const section = (title: string, items: readonly string[]) => [title, ...items.map((item) => `  - ${item}`)];
   const ofMeasure = (name: string, { of, passed, failed, notJudged }: KeyMeasure, before: KeyMeasure) =>
     section(`${name}: ${passed} of ${of} (first replies: ${before.passed})`, [...failed.map(({ ref, built, why }) => `${ref} (${built}): ${why}`), ...notJudged.map(({ ref, why }) => `${ref}, not judged: ${why}`)]);
@@ -111,6 +128,7 @@ export function savedScoreText({ spec, sameInputs, complete, failedSections, key
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
     ...(again === undefined ? [] : section(`Sections that named a need that the plan missed: ${again.length}`, again)),
     ...section("Pass marks", passMarks.map(markText)),
+    ...(plain === undefined ? [] : plainText(plain)),
     ...correctionText(correction),
     `Built: ${score.built.passed} of ${score.built.of} (first replies: ${first.built.passed})`,
     ...section(`To check: ${score.toCheck.length}`, score.toCheck.map(({ ref, expected, built, text, why }) => `${ref} (${built}): ${why} Expected "${expected}". Built "${text}".`)),

@@ -897,11 +897,14 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 **Acceptance criteria:**
 - [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
 - [x] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result. Nic agreed to these marks on 2026-12-26, for each of three real builds:
-  1. The build has at least 57 of the 63 questions of the answer key, each one correct.
-  2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message.
+  1. Nothing basic is missing. A missing basic question fails, also with a reason. The number of built questions is information only.
+  2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message. A person judges if each reason helps the underwriter.
   3. No question and no condition is invented. An addition of Assist is a suggestion that the person must accept.
   4. Each condition of the build is correct. When Assist is not sure, it asks.
   5. A build takes at most 15 minutes.
+
+  Mark 1 was "at least 57 of the 63 questions, each one correct". Nic changed it on 2026-12-26. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well". The faults of the built questions are a list for a person to read.
+- [ ] Nic or Ben approves the list of basic questions. The [sheet](../../../ss-assist-app/eval/e4/basic-questions.md) has 50 of the 63 as a proposal. A question is basic when a case can be set up, priced, or accepted wrongly without it. A basic question that cannot do its job, such as a list with no options, counts as missing. This is also a proposal.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
 - [ ] From a question or a reason, the underwriter can go to its words in the specification.

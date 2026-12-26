@@ -12,7 +12,7 @@ import { isMultiRow, parseControlType } from "../../src/domain/question-set/cont
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { ANSWER_KEY, KEY_APPROVAL, NOTES, SUPPORTED_QUESTIONS, type KeyItem, type KeyOption, type Place, type ShowWhen, type Words } from "./answer-key";
 import { bestAssignment } from "./assignment";
-import { choicesOf, entriesOf, fullName, playOf, type Choice, type Control, type Entry, type Play, type ShownProblem } from "./shown";
+import { choicesOf, entriesOf, NEVER_SHOWN, fullName, playOf, type Choice, type Control, type Entry, type Play, type ShownProblem } from "./shown";
 
 export type KeyFailure = { ref: string; question: string; built: string; why: string };
 // of is the total of the key. A requirement that is not judged does not count in passed.
@@ -64,6 +64,8 @@ export type E4KeyScore = {
   supported: (Named & { about: string })[];
   // How the scorer matched each requirement, so that a person can check it.
   matches: { ref: string; built: string; text: string; by: "text" | "accepted" | "to-check" }[];
+  // The built questions that cannot do their job (jobProblem). Absent for the first specification.
+  unusable?: { ref: string; built: string; why: string }[];
 };
 
 const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
@@ -208,6 +210,25 @@ function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
   return isYesNo ? null : `The options are ${choices.map(nameOf).join(", ") || "empty"}, not Yes and No.`;
 }
 
+const NUMBER_TYPES: KeyItem["types"] = ["Number", "Money", "Percentage"];
+const TEXT_TYPES: KeyItem["types"] = ["Text", "TextArea", "TextCapitalized"];
+
+// Why a built question cannot do its job, or null. No person can then give the answer that the price or a rule needs. A fault that
+// still permits the answer, such as one missing option, is not such a problem.
+function jobProblem(entry: Entry, { types, options }: KeyItem): string | null {
+  const choices = choicesOf(entry);
+  if (types.includes("InceptionDate")) return typeIs(entry, types) ? null : "SchemeServe does not take the start of the policy from this type.";
+  if (types.some((type) => NUMBER_TYPES.includes(type))) return choices !== null || typeIs(entry, TEXT_TYPES) ? `The price and the rules need a number, and the type is ${entry.own.controlType}.` : null;
+  const isYesNo = types.includes("YesNo");
+  if (!isYesNo && options === undefined) return choices !== null && !typeIs(entry, types) ? `The person cannot enter the answer, because the type is ${entry.own.controlType}.` : null;
+  if (parseControlType(entry.own.controlType) === "TermChoice" && typeIs(entry, types)) return null;
+  if (choices === null) return `The person cannot choose an answer, because the type is ${entry.own.controlType}.`;
+  if (choices.length === 0) return "The list has no options.";
+  const has = (accepted: KeyOption) => choices.some((choice) => isOption(choice, accepted));
+  if (isYesNo) return YES_NO_OPTIONS.every(has) ? null : "The person cannot give each of the answers Yes and No.";
+  return options!.some(has) ? null : "The list has none of the answers of the specification.";
+}
+
 function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
   const isTerm = parseControlType(entry.own.controlType) === "TermChoice" && "terms" in entry.own;
   const choices = isTerm && "terms" in entry.own ? entry.own.terms.map((value) => ({ label: value, value })) : (choicesOf(entry) ?? []);
@@ -340,6 +361,17 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], f
     columns.failed.push(...missing.map((name) => ({ ref: `${item.ref}: ${name}`, question: item.text, built: fullName(table), why: "The table has no such column." })));
   }
 
+  // With a control that no answer meets, the only fault that hides a question is that it never shows.
+  const neverShown = (entry: Entry): string | null => {
+    const why = play.problemOf(entry, [{ entry, shows: () => false, optional: true }])?.why;
+    return why !== undefined && NEVER_SHOWN.includes(why) ? why : null;
+  };
+  const unusable = form === NUMBERED_FORM ? [] : ANSWER_KEY.flatMap((item) => {
+    const entry = matches.get(item.ref)?.entry;
+    const why = entry === undefined ? null : (neverShown(entry) ?? jobProblem(entry, item));
+    return why === null ? [] : [{ ref: item.ref, built: fullName(entry!), why }];
+  });
+
   const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: form.statementOn(item, sections) }));
   const toCheck = ANSWER_KEY.flatMap((item) => {
     const match = matches.get(item.ref);
@@ -365,6 +397,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], f
   }
 
   return {
+    ...(form === NUMBERED_FORM ? {} : { unusable }),
     approved: KEY_APPROVAL,
     built: { of: ANSWER_KEY.length, passed: ANSWER_KEY.length - missing.length - toCheck.length },
     toCheck,

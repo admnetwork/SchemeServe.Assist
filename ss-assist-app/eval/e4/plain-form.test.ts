@@ -105,7 +105,9 @@ function reworded(refs: readonly string[]): QuestionSet {
 
 describe("the answer key with a build of the plain specification", () => {
   it("gives a build with the wordings of the key the same score as for the first specification", () => {
-    expect(scoreKey(perfectBuild(), BUILT, FORM)).toEqual(scoreKey(perfectBuild(), PERFECT_REASONS));
+    const first = scoreKey(perfectBuild(), PERFECT_REASONS);
+    expect(first).not.toHaveProperty("unusable");
+    expect(scoreKey(perfectBuild(), BUILT, FORM)).toEqual({ ...first, unusable: [] });
   });
 
   it("finds each requirement in other words, and leaves each one to check", () => {
@@ -123,6 +125,14 @@ describe("the answer key with a build of the plain specification", () => {
     const score = scoreKey(reworded([ref]), BUILT, FORM);
     expect(score.toCheck.map((item) => item.ref)).toEqual([ref]);
     expect(score.built.passed).toBe(62);
+    expect(score.invented).toEqual([]);
+  });
+
+  it("finds the cover for loss of rent by its name alone, as a real build has it", () => {
+    const set = perfectBuild();
+    ownOf(set, "C5").text = "Loss of rent";
+    const score = scoreKey(set, BUILT, FORM);
+    expect(score.toCheck.map(({ ref }) => ref)).toEqual(["C5"]);
     expect(score.invented).toEqual([]);
   });
 
