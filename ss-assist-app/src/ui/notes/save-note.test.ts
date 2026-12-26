@@ -1,9 +1,9 @@
+import { boundSession } from "../../../test/bound-session";
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { createApiClient } from "../../client/api";
-import { openSession, StaleSessionError, type Session, type SessionMode } from "../../client/session";
-import { bindToken } from "../../client/token-access";
+import { StaleSessionError, type SessionMode } from "../../client/session";
 import type { SchemeItems } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
@@ -33,9 +33,7 @@ function lookupOf(notes: readonly Note[], change: Partial<FakeLookup> = {}): Fak
 }
 
 function page(core: ReturnType<typeof fakeLookups>, mode: SessionMode = "cookie", environment: "dev" | "live" = "dev") {
-  const state = openSession({ mode, environment, accountId: 7, userId: 42 });
-  const session: Session = { ...state, signOut: () => state.end() };
-  bindToken(session, () => "t-1");
+  const session = boundSession(mode, environment);
   return { api: createApiClient(session, { fetch: fakeFetch(core.handler).fetch }), session };
 }
 

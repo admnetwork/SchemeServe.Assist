@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { boundSession } from "../../../test/bound-session";
 import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { fakeMicrophone } from "../../../test/fake-recorder";
-import { openSession, type Session, type SessionMode } from "../../client/session";
-import { bindToken } from "../../client/token-access";
+import type { SessionMode } from "../../client/session";
 import type { SchemeItems } from "../../domain/notes/items";
 import { NOTE_LIMIT, type Note, type NoteItem } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
@@ -34,17 +34,10 @@ function lookupOf(notes: readonly Note[], change: Partial<FakeLookup> = {}): Fak
   return { id: 71, displayName: NAME, organiseDirectory: null, columns: [...NOTES_COLUMNS], rows: result.table.rows.map((row) => row.items), ...change };
 }
 
-function sessionOf(mode: SessionMode, environment: "dev" | "live"): Session {
-  const state = openSession({ mode, environment, accountId: 7, userId: 42 });
-  const session: Session = { ...state, signOut: () => state.end() };
-  bindToken(session, () => "t-1");
-  return session;
-}
-
 type Options = { mode?: SessionMode; environment?: "dev" | "live"; author?: string | null; voice?: Parameters<typeof NoteEditor>[0]["voice"]; heard?: string; scheme?: NotesScheme | null; writing?: string };
 
 function setup(core: { handler: FetchHandler }, { mode = "cookie", environment = "dev", author = "Test Person", voice, heard = "", scheme = schemeOf(), writing }: Options = {}) {
-  const session = sessionOf(mode, environment);
+  const session = boundSession(mode, environment);
   const fake = fakeFetch((url, init) => (url.startsWith("/") ? json(200, { text: heard, audioMs: 1000, speechMs: 1000 }) : core.handler(url, init)));
   // The scheme and the count of the notes of each render.
   const seen: [number, number][] = [];
