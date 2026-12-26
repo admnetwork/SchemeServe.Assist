@@ -53,6 +53,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [Hidden instructions after the security review (slice 13 Task 20): 2026-12-25](#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25)
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 - [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
+- [E4, a specification in plain language at two efforts: 2026-12-26](#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26)
 
 ## How to read this page
 
@@ -1908,3 +1909,30 @@ The other 13 cases passed each check. The median of a whole reply was between 1.
 - No agent read the replies of the last three runs with a verdict file. The author of this section read them. The run on e4e74787 has 17 of 18 replies, because the computer was low on memory.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-check-note`, `2026-12-25-e7-counts`, and `2026-12-25-e7-compare-count`.
+
+## E4, a specification in plain language at two efforts: 2026-12-26
+
+These are two complete builds from the PDF text of the plain specification, on commit 3d22c211 with GLM 5.3. The second run has the effort `high` for the calls that find the sections, that list the questions, and that suggest questions. Each other call has the default effort in both runs.
+
+| Measure | `plain2`, default effort | `plain3high`, effort `high` |
+|---|---|---|
+| The sections calls, the wait | 130 s | 20 s |
+| The list calls, from the first start to the last end | 1146 s | 33 s |
+| The list calls, the sum | 2780 s for 15 calls | 120 s for 13 calls |
+| The suggestions, the wait | 130 s | 63 s |
+| The whole build | 27.1 minutes | 14.5 minutes |
+| Suggestions found, of 6 | 5 | 5 |
+
+- The quality of the reading calls at `high` was not lower. The lists at `high` found the total and the number of the claims (CL3 and CL4), and the lists at the default missed them.
+- The build of `plain3high` still lost three basic questions: P12, CL3, and CL4. The plan call left out the section of P12, because it saw only titles. The section call left out CL3 and CL4, because SchemeServe can calculate them. The code changed after these runs for both causes.
+
+**Decision:** Nic chose `high` for these three kinds of call on 2026-12-26 (`BUILD_READING_EFFORT` in `src/worker/routes/act.ts`). The plan, section, and correction calls keep the default.
+
+**Known limits:**
+
+- There is one run for each setting. So the numbers do not show how much two runs with the same setting differ.
+- In `plain2`, some list calls ran beside the calls that build the sections, and they shared the limit of calls at one time. In `plain3high`, all list calls ended before the plan. So compare the sums, not the waits.
+- The two builds differ also in the plan and in the corrections, which have the default effort in both runs. So the reading calls do not explain the whole difference of 12.6 minutes.
+- Nobody measured the suggestions of the specification with tables at `high` yet.
+
+The folders in `inputs/eval-runs/` are `e4-2026-12-26-plain2` and `e4-2026-12-26-plain3high`.

@@ -42,7 +42,7 @@ The report gives the time that the person waits. For the sections, it is the tim
 
 The model gets the checklist and never the answer key. The checklist comes from `specification.txt` only: from code, and from the `build-checklist` calls. The correction starts when each section has a result.
 
-Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second `build-page` call for a section that has a model result.
+Each call uses `response_format` with `strict: true` and no token cap, as the act route does. The calls that find sections, that list questions, and that suggest questions have the effort `high` (`BUILD_READING_EFFORT` in `src/worker/routes/act.ts`). Each other call has the default effort of the model. E4 makes no second `build-page` call for a section that has a model result.
 
 ## The answer key
 
@@ -167,8 +167,11 @@ When code finds no heading in the specification, the run first makes the call wi
 - A text of more than about 10,000 characters goes in parts with a small overlap. The calls run at the same time, with the case ids `sections~1`, `sections~2`, and so on. Code joins the replies.
 - When a call fails, code cuts its part of the text at paragraphs, and the run goes on. The report has `division`, with who made the sections and the count of the failed parts.
 - The call also gives the sentences that say how to ask the questions of more than one subject. Each later call gets them with the key `general`. The report lists them in `general`.
-- The list calls start beside the plan call, for each section that asks something. Together with the plan call, at most 5 run at the same time. After the plan, the run makes the list calls that are left.
-- When the plan leaves out a section that asks something, the report names it in `leftOutAsks`, with its questions. Such a list has no effect on the correction or on the score.
+- The list calls run before the plan call, for each section that asks something. At most 5 run at the same time. The plan call gets the text of each question that they found.
+- When a list call fails, the run stops before the plan, so that a resume can make the call again. The product goes on without that list.
+- When the plan leaves out a section with questions, code puts it on the page of the nearest section before it. The report names it in `placed`.
+- When the plan leaves out a section with a list that code cannot use, the report names it in `leftOutAsks`.
+- The calls that build and correct a section get `divided: true`. The prompt then asks for each value that the specification permits to calculate or to enter, because Assist cannot build a calculation.
 - A second run with the same folder keeps the sections when the file has a line of the plan or of a list.
 - The specification of today has headings. So it makes no such call, and its hashes do not change.
 
@@ -195,8 +198,9 @@ pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
 
 - `--spec` takes `tables` (the default), `plain`, or `plain-pdf`. Use `plain-pdf` for the three builds that decide the pass marks.
 - A plain run has its own default folder and its own files, such as `e4-plain-pdf.jsonl`. Its hash is also different.
-- `--sections-effort`, `--list-effort`, and `--suggest-effort` take `max`, `high`, or `low`. Each one sets the reasoning effort of its kind of call only. With none, the calls send no effort, as the product. The effort is in the hash and in each line of these calls.
-- The first two need a plain specification. `--suggest-effort` changes only the hash of the suggestions. So copy the folder of a complete run without its file of suggestions, and run again to measure only them.
+- `--sections-effort`, `--list-effort`, `--suggest-effort`, `--plan-effort`, `--page-effort`, and `--correct-effort` take `max`, `high`, or `low`. Each one sets the reasoning effort of its kind of call only. With none, the run has the efforts of the product. The effort is in the hash of the run and in each line of these calls.
+- `--page-effort` is for the calls that build one section. `--sections-effort` is for the calls that find the sections, and it needs a plain specification.
+- `--suggest-effort` changes only the hash of the suggestions. So copy the folder of a complete run without its file of suggestions, and run again to measure only them.
 - The scorer reads the specification from the name of the file. When a folder has two runs, give `--spec` to the scorer.
 
 ### How the scorer matches a question
@@ -204,7 +208,7 @@ pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
 1. A question counts as built only when its wording is that of the key, or a wording in `PLAIN_ACCEPTED`.
 2. Each other match uses the main words of the key or of `PLAIN_WORDS`. It is always "to check", because the words do not show the meaning.
 3. When a question is right in other words, the expert adds its exact wording to `PLAIN_ACCEPTED`. It then counts in each run. This list has no effect on the first specification.
-4. For a missing question, the scorer looks for a sentence of the build that has its main words. If there is none, it gives the reason of the section that holds the quote. It then says that the reason does not name the question.
+4. For a missing question, the scorer reads the reason of the section that holds the quote. It gives the sentence with the main words of the question. If there is none, it gives the whole reason, and says that the reason does not name the question. When the plan left out the section, it says so. It uses the reason of another section only when no section holds the quote.
 
 ### The five pass marks
 
@@ -218,28 +222,32 @@ Nic agreed to these marks on 2026-12-26, for each of three real builds. On the s
 | 4. Each condition is correct | Each condition works. | The wording of the question or of its control is not certain. The condition is absent and the build asks about it. | A condition is wrong, or it is absent with no question from the build. |
 | 5. At most 15 minutes | The time is in the limit. | The run or its suggestions are not complete. | The time is more, or it is not known. |
 
-**Basic** means that a case can be set up, priced, or accepted wrongly without the question. That is who, what, and when, and each question that a rate, a referral, or a decline uses. The list has 50 of the 63 questions. **It is a proposal, and Nic did not approve it yet.** The report says so until `BASIC_APPROVAL` has a name.
+**Basic** means that a case can be set up, priced, or accepted wrongly without the question. That is who, what, and when, and each question that a rate, a referral, or a decline uses. The list has 51 of the 63 questions. **The approval is provisional.** Nic agreed to the list and to the rules below on 2026-12-26. Ask him again, with detail, at the first scored results. The report says so until `BASIC_APPROVAL` is not provisional.
 
-A basic question that cannot do its job counts as missing. This rule is also a proposal. It applies in these cases:
+A basic question that cannot do its job counts as missing. It applies in these cases:
 
 - The list has no options, or none of the answers of the specification.
+- The list does not have each answer that a rule or a rate names, such as HMO. `NEEDED_ANSWERS` in `basic.ts` has these answers.
+- The build asks it one time for the policy, and the key puts it on each property.
 - The person cannot give each of the answers Yes and No. A tick box is an example.
 - The price or a rule needs a number, and the type is text or a list.
 - The answer needs a choice, and the type has none. Or the answer is words, and the type is a list.
 - The start date does not have the type Inception Date.
 - The question never shows, or it shows only after the quote.
 
+For each basic question that is missing or cannot do its job, the report has a row. The row gives the question, the words of the specification, what the build has or says, and the effect on a case.
+
 The report also has these parts. No mark uses the first two:
 
 - The count of the built questions, and how many have no fault.
 - The faults of the built questions: type, place, options, columns, required flag, wording, and label. The basic questions come first.
-- A table of the missing questions. It has the words of the specification beside the words of the build. A person uses it for mark 2: does the reason help the underwriter?
+- A table of the other missing questions. It has the words of the specification beside the words of the build. A person uses it, with the rows of the basic questions, for mark 2: does the reason help the underwriter?
 
 ### Choices for Nic
 
 The pass marks do not decide these points. The judge uses the stricter reading, but not in choice 1.
 
-1. A basic question with a fault that still permits the answer fails no mark. Examples are one missing option, or a property question that is on the policy. With a missing option such as HMO, a referral can be lost.
+1. A basic question with a fault that still permits the answer fails no mark. An example is a missing option that no rule and no rate names, such as "Not listed" or "Owner occupied".
 2. A question that only a rule needs, such as demolition, is "to check" in mark 3. In the first specification, such a question is not a fault.
 3. A condition that is absent counts as a fault of mark 4. It is "to check" only when the build asks about it.
 4. A failed call is not a reason. Its questions are lost with no message.

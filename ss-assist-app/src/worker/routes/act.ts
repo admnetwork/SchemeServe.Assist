@@ -704,8 +704,8 @@ function readSubmission(value: unknown): string | ActResult {
 const MAPPING_EFFORT: ReasoningEffort = "high";
 
 // The reasoning effort of the build-sections, build-checklist, and build-suggest tasks, Nic, 2026-12-26. In E4 with the plain
-// specification, one run at the default took 130 s to find the sections, 1146 s in all list calls, and 130 s for the suggestions. One run
-// at high took 20 s, 33 s, and 63 s. Its quality was not lower. There is one run for each setting (docs/model-results.md).
+// specification, one run at the default took 130 s to find the sections, 1146 s to the end of the list calls, and 130 s for the
+// suggestions. One run at high took 20 s, 33 s, and 63 s. Its quality was not lower. There is one run for each setting (docs/model-results.md).
 // Every other act task sends no effort. The runner of E4 uses this constant too.
 export const BUILD_READING_EFFORT: ReasoningEffort = "high";
 
