@@ -65,10 +65,19 @@ In a specification with no headings, a model finds the sections, so a unit can d
 
 `result.ts` holds the shape of a result and refuses each fault of the spec. `record.ts` makes the rule record of the bundle.
 
-- [ ] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
-- [ ] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
-- [ ] "Any of six declarations" gives six rules in one item.
-- [ ] `parseRules` and `words.ts` read each record with no problem.
+- [x] Code refuses an unknown question, an unknown answer, a number test on a text question, and an empty value.
+- [x] A "less than" test on a number gets a second condition, so that an empty answer does not fire it.
+- [x] "Any of six declarations" gives six rules in one item.
+- [x] `parseRules` and `words.ts` read each record with no problem.
+
+Notes for the later tasks:
+
+- `untested` in a result holds what no question can test, such as an agreement or a missing question. Such a result has no fault, and Tasks 7 and 8 ask the person.
+- When the specification gives no authority level, the result has none. `ruleItems` then takes the level that the person chose, so Task 8 must ask for it.
+- Give `ruleItems` all units in one call, with the set that the bundle holds. The reasons are different only in one call, and the total of a column names the place of the column.
+- Task 9 must call `withSchemeId` with the bundle id. Without it, the import finds no scheme for the rule.
+- The priority of a rule is its place in the list, from 1. In Task 11, the rule that removes endorsements must come before all of them.
+- `words.ts` got words for `Table Column Total`. No saved rule uses that type, so look at R5 in the first build.
 
 **Dependencies:** none. **Size:** L. Split it if the record needs more than one session.
 

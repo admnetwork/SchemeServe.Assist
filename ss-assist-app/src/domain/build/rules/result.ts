@@ -1,0 +1,237 @@
+import { isNumberControl } from "../../ingest/check-mapping";
+import { isMultiRow, parseControlType } from "../../question-set/control-types";
+import type { ParseIssue } from "../../question-set/parse";
+import type { QuestionSet } from "../../question-set/types";
+import type { RuleOperator } from "../../rules/types";
+import { CONDITION_REASON, controlsOf, findControl, isListType, isTickWord, listAnswers, plainNumbers, type Control } from "../spec-conditions";
+
+// The result of the model for one unit of a specification (slice 18 Task 5), and the faults that code refuses. record.ts makes the
+// rule records from a checked result. docs/rule-engine.md has the facts about the rule engine that the checks use.
+//
+// The model names questions and answers only. Each id, each type number, and the insurer come from code.
+
+export const RESULT_KINDS = ["refer", "decline", "warning", "endorsement", "endorsement-trigger", "none"] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+// What a condition reads: the answer of a question, the number of rows of a table, or the total of a column.
+export const MEASURES = ["answer", "row-count", "total"] as const;
+export const RESULT_TESTS = ["is", "is-not", "more-than", "at-least", "less-than", "at-most"] as const;
+export type ResultTest = (typeof RESULT_TESTS)[number];
+
+// question is a form name, or "<table>_<column>". More than one answer means "one of these" for "is", and "none of these" for "is-not".
+export type RuleResultCondition = { question: string; measure: (typeof MEASURES)[number]; test: ResultTest; answers: string[] };
+
+// - anyOf: each entry is a list of conditions that must all be true. One true entry is sufficient, so each one becomes a rule.
+// - reason: the reason of a referral or a decline, or the text of a warning.
+// - authorityLevel: null when the specification gives none.
+// - endorsement: the identifier in the specification.
+// - untested: what the conditions do not test, in words, such as an agreement or a question that the build does not have. A person
+//   decides about it.
+export type RuleResult = {
+  unitId: string;
+  kind: ResultKind;
+  anyOf: RuleResultCondition[][];
+  reason: string | null;
+  authorityLevel: number | null;
+  endorsement: string | null;
+  untested: string | null;
+};
+
+const RESULT_KEYS = ["unitId", "kind", "anyOf", "reason", "authorityLevel", "endorsement", "untested"];
+const CONDITION_KEYS = ["question", "measure", "test", "answers"];
+
+export function ruleResultSchema(): Record<string, unknown> {
+  const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+  const textOrNull = (description: string) => ({ type: ["string", "null"], description });
+  const condition = object({
+    question: { type: "string", minLength: 1, description: "The form name of a question or a table, or <table>_<column> for a column." },
+    measure: { type: "string", enum: [...MEASURES], description: "answer: the answer. row-count: the number of rows of a table. total: the total of a number column over all rows." },
+    test: { type: "string", enum: [...RESULT_TESTS] },
+    answers: { type: "array", items: { type: "string", minLength: 1 }, description: "One number for a test of a number. For is: one of these answers. For is-not: none of these answers." },
+  });
+  return object({
+    unitId: { type: "string", minLength: 1 },
+    kind: { type: "string", enum: [...RESULT_KINDS] },
+    anyOf: { type: "array", items: { type: "array", items: condition }, description: "One true entry is sufficient. All conditions of an entry must be true." },
+    reason: textOrNull("The reason of a referral or a decline, or the text of a warning."),
+    authorityLevel: { type: ["integer", "null"], description: "The authority level of a referral, from 1 to 10. Null when the specification gives none." },
+    endorsement: textOrNull("The identifier of the endorsement in the specification."),
+    untested: textOrNull("What the conditions do not test, such as an agreement or a question that does not exist. Null when they test all of it."),
+  });
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const hasOnly = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+const isOneOf = (list: readonly string[], value: unknown) => typeof value === "string" && list.includes(value);
+
+// Read one result strictly. Only its form can fail here. A wrong name or answer is a fault of checkResult.
+export function readRuleResult(value: unknown, path: string): { ok: true; result: RuleResult } | { ok: false; issues: ParseIssue[] } {
+  if (!hasOnly(value, RESULT_KEYS)) return { ok: false, issues: [{ path, message: `expected an object with only ${RESULT_KEYS.join(", ")}` }] };
+  const issues: ParseIssue[] = [];
+  const need = (isRight: boolean, at: string, message: string) => void (isRight || issues.push({ path: `${path}.${at}`, message }));
+  need(typeof value.unitId === "string", "unitId", "expected a text");
+  need(isOneOf(RESULT_KINDS, value.kind), "kind", `expected one of: ${RESULT_KINDS.join(", ")}`);
+  for (const key of ["reason", "endorsement", "untested"]) need(value[key] === null || typeof value[key] === "string", key, "expected a text or null");
+  need(value.authorityLevel === null || Number.isInteger(value.authorityLevel), "authorityLevel", "expected a whole number or null");
+  need(Array.isArray(value.anyOf), "anyOf", "expected a list");
+  for (const [index, entry] of (Array.isArray(value.anyOf) ? value.anyOf : []).entries()) {
+    need(Array.isArray(entry), `anyOf[${index}]`, "expected a list of conditions");
+    for (const [place, condition] of (Array.isArray(entry) ? entry : []).entries()) {
+      const at = `anyOf[${index}][${place}]`;
+      if (!hasOnly(condition, CONDITION_KEYS)) {
+        need(false, at, `expected an object with only ${CONDITION_KEYS.join(", ")}`);
+        continue;
+      }
+      need(typeof condition.question === "string", `${at}.question`, "expected a form name");
+      need(isOneOf(MEASURES, condition.measure), `${at}.measure`, `expected one of: ${MEASURES.join(", ")}`);
+      need(isOneOf(RESULT_TESTS, condition.test), `${at}.test`, `expected one of: ${RESULT_TESTS.join(", ")}`);
+      need(Array.isArray(condition.answers) && condition.answers.every((answer) => typeof answer === "string"), `${at}.answers`, "expected a list of texts");
+    }
+  }
+  // Each field has its type now.
+  return issues.length > 0 ? { ok: false, issues } : { ok: true, result: value as RuleResult };
+}
+
+// The words of each fault. The model gets them for its one correction, and a person reads them in the review.
+export const RULE_FAULT = {
+  question: CONDITION_REASON.missing,
+  option: CONDITION_REASON.option,
+  tick: (name: string) => `${name} is a tick box. Its only answer is "ticked", with the test "is" or "is-not".`,
+  type: (name: string, type: string) => `Assist builds no rule on an answer of ${name}, because its type is ${type}.`,
+  notNumber: (name: string, options: readonly string[]) => `${name} does not hold a number, so a rule cannot compare it with a limit.${options.length === 0 ? "" : ` Its answers are: ${options.join(", ")}.`}`,
+  number: (name: string) => `The test of ${name} needs one plain number.`,
+  noAnswer: (name: string) => `The condition on ${name} has an empty value.`,
+  rowCount: (name: string) => `${name} has no rows to count. Only a table has rows.`,
+  total: (name: string) => `${name} is not a column of a table that holds a number, so it has no total.`,
+  noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty.`,
+  twoTables: "The conditions read the rows of two tables, or the rows and a total. SchemeServe can then match the wrong row.",
+  noCondition: "The rule has no condition, so it would apply to each case.",
+  reason: "The rule has no reason.",
+  warning: "The warning has no text.",
+  level: "The authority level must be a whole number from 1 to 10.",
+  endorsement: (identifier: string) => `The specification has no endorsement "${identifier}".`,
+  noEndorsement: "The result names no endorsement.",
+} as const;
+
+// question is the name that the model gave. It is there for a missing question only, so that the review can suggest one.
+export type RuleFault = { kind: keyof typeof RULE_FAULT; text: string; question?: string };
+
+// One condition of a rule. question is the form name of the table when column is a column. An empty testValue tests for an empty answer.
+export type RuleTest = { measure: RuleResultCondition["measure"]; question: string; column: string | null; operator: RuleOperator; testValue: string };
+
+// A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule.
+export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][] };
+
+// endorsements holds the identifiers of the specification.
+export type CheckContext = { set: QuestionSet; endorsements: readonly string[] };
+
+const OPERATORS: Readonly<Record<ResultTest, RuleOperator>> = {
+  is: "Equal_To",
+  "is-not": "Not_Equal_To",
+  "more-than": "Greater_Than",
+  "at-least": "Greater_Than_Or_EqualTo",
+  "less-than": "Less_Than",
+  "at-most": "Less_Than_Or_Equal_To",
+};
+
+const isBlank = (text: string | null): boolean => text === null || text.trim() === "";
+
+// Each way to make the condition true, with the tests that must then all be true. Or its fault.
+type Ways = { ways: RuleTest[][] } | { fault: RuleFault };
+
+function valuesOf({ name, field }: Control, { measure, test, answers }: RuleResultCondition): { values: string[] } | { fault: RuleFault } {
+  const type = parseControlType(field.controlType);
+  if (measure !== "answer" || isNumberControl(field.controlType)) {
+    const values = plainNumbers(answers);
+    const isOne = values?.length === 1 || test === "is" || test === "is-not";
+    return values === null || !isOne ? { fault: { kind: "number", text: RULE_FAULT.number(name) } } : { values };
+  }
+  const isList = isListType(field.controlType);
+  const { options, found } = isList ? listAnswers(field, answers) : { options: [], found: [] };
+  if (test !== "is" && test !== "is-not") return { fault: { kind: "notNumber", text: RULE_FAULT.notNumber(name, options) } };
+  // A tick box holds "checked" (see spec-conditions.ts).
+  if (type === "CheckBox") return answers.every(isTickWord) ? { values: ["checked"] } : { fault: { kind: "tick", text: RULE_FAULT.tick(name) } };
+  if (!isList) return { fault: { kind: "type", text: RULE_FAULT.type(name, field.controlType ?? "") } };
+  const wrong = found.indexOf(undefined);
+  if (wrong !== -1) return { fault: { kind: "option", text: RULE_FAULT.option(answers[wrong]!, name, options) } };
+  return { values: [...new Set(found.flatMap((value) => value ?? []))] };
+}
+
+function waysOf(controls: readonly Control[], condition: RuleResultCondition): Ways {
+  const { question: asked, measure, test, answers } = condition;
+  const control = findControl(controls, asked);
+  if (control === undefined) return { fault: { kind: "question", text: RULE_FAULT.question(asked), question: asked } };
+  const { name, own, table, field } = control;
+  if (measure === "row-count" && !isMultiRow(field.controlType)) return { fault: { kind: "rowCount", text: RULE_FAULT.rowCount(name) } };
+  if (measure === "total" && (table === null || !isNumberControl(field.controlType))) return { fault: { kind: "total", text: RULE_FAULT.total(name) } };
+  if (answers.length === 0 || answers.some(isBlank)) return { fault: { kind: "noAnswer", text: RULE_FAULT.noAnswer(name) } };
+  const read = valuesOf(control, condition);
+  if ("fault" in read) return read;
+  const testOf = (operator: RuleOperator, testValue: string): RuleTest => ({ measure, question: table?.formName ?? name, column: table === null ? null : own, operator, testValue });
+  const tests = read.values.map((value) => testOf(OPERATORS[test], value));
+  if (test === "is") return { ways: tests.map((item) => [item]) };
+  // An empty answer is less than each number, and it is not equal to any answer. A count and a total are never empty. A box with no
+  // tick has an empty answer, so its "is-not" must be true for one.
+  const passesEmpty = measure === "answer" && ["is-not", "less-than", "at-most"].includes(test) && parseControlType(field.controlType) !== "CheckBox";
+  return { ways: [passesEmpty ? [...tests, testOf("Not_Equal_To", "")] : tests] };
+}
+
+// The rule engine matches two conditions on rows by the key of the row, and a total marks the first row only.
+function rowFault(tests: readonly RuleTest[], set: QuestionSet): RuleFault[] {
+  const onRows = tests.filter(({ column }) => column !== null);
+  if (new Set(onRows.map(({ measure, question }) => `${measure} ${question}`)).size > 1) return [{ kind: "twoTables", text: RULE_FAULT.twoTables }];
+  const [first, second] = onRows;
+  if (first === undefined || second === undefined || first.measure === "total") return [];
+  const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === first.question);
+  return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
+}
+
+// The rules of one entry: one for each combination of the ways of its conditions.
+function rulesOfEntry(controls: readonly Control[], set: QuestionSet, entry: readonly RuleResultCondition[]): { rules: RuleTest[][]; faults: RuleFault[] } {
+  if (entry.length === 0) return { rules: [], faults: [{ kind: "noCondition", text: RULE_FAULT.noCondition }] };
+  const all = entry.map((condition) => waysOf(controls, condition));
+  const faults = all.flatMap((item) => ("fault" in item ? [item.fault] : []));
+  if (faults.length > 0) return { rules: [], faults };
+  const rules = all.reduce<RuleTest[][]>((sofar, item) => ("ways" in item ? sofar.flatMap((tests) => item.ways.map((way) => [...tests, ...way])) : sofar), [[]]);
+  // Each rule of an entry reads the same questions, so one rule shows the fault of all.
+  return { rules, faults: rowFault(rules[0] ?? [], set) };
+}
+
+// The identifier as the specification writes it.
+function identifierOf(given: string, endorsements: readonly string[]): string | undefined {
+  const same = endorsements.filter((item) => item.trim().toLowerCase() === given.trim().toLowerCase());
+  return endorsements.find((item) => item === given) ?? (same.length === 1 ? same[0] : undefined);
+}
+
+export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
+  const { unitId, kind, anyOf } = result;
+  const untested = isBlank(result.untested) ? null : result.untested;
+  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested };
+  const faults: RuleFault[] = [];
+
+  if (kind === "refer" || kind === "decline" || kind === "warning") {
+    checked.reason = result.reason?.trim() ?? "";
+    if (checked.reason === "") faults.push(kind === "warning" ? { kind: "warning", text: RULE_FAULT.warning } : { kind: "reason", text: RULE_FAULT.reason });
+  }
+  if (kind === "refer") {
+    checked.authorityLevel = result.authorityLevel;
+    if (result.authorityLevel !== null && !(Number.isInteger(result.authorityLevel) && result.authorityLevel >= 1 && result.authorityLevel <= 10)) faults.push({ kind: "level", text: RULE_FAULT.level });
+  }
+  if (kind === "endorsement" || kind === "endorsement-trigger") {
+    const given = result.endorsement ?? "";
+    const known = identifierOf(given, endorsements);
+    checked.endorsement = known ?? given;
+    if (isBlank(given)) faults.push({ kind: "noEndorsement", text: RULE_FAULT.noEndorsement });
+    else if (known === undefined) faults.push({ kind: "endorsement", text: RULE_FAULT.endorsement(given) });
+  }
+  if (kind !== "none" && kind !== "endorsement") {
+    const controls = controlsOf(set).filter(({ page }) => !page.isPostQuote);
+    const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry));
+    checked.rules = entries.flatMap(({ rules }) => rules);
+    faults.push(...entries.flatMap((entry) => entry.faults));
+    // With words about what no question can test, a person decides.
+    if (anyOf.length === 0 && untested === null) faults.push({ kind: "noCondition", text: RULE_FAULT.noCondition });
+  }
+  const once = faults.filter(({ text }, index) => faults.findIndex((fault) => fault.text === text) === index);
+  return once.length > 0 ? { ok: false, faults: once } : { ok: true, result: checked };
+}

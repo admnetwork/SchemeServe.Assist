@@ -177,7 +177,7 @@ All paths start at `ss-assist-app/src/`.
 | `worker/prompts/build-rules.ts` | New. The prompt of the match call. |
 | `ui/build/RulesReview.tsx` | New. The review list. |
 
-These parts stay as they are: `createRule` in `client/rules.ts`, `domain/rules/words.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`.
+These parts stay as they are: `createRule` in `client/rules.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`. `domain/rules/words.ts` only gets words for `Table Column Total`.
 The experiment has a design for the same rule shape, `add_rule` in `../ss-intent-assistant/src/operations.ts`. Carry over the design, not the code.
 
 ## Commands and code style

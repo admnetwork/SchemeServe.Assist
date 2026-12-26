@@ -111,7 +111,7 @@ describe("the reason of a referral", () => {
 });
 
 describe("the reference of a unit", () => {
-  const referencesOf = (text: string) => specUnits([{ id: "section-1", title: "Rules", text }]).units.map(referenceOf);
+  const referencesOf = (text: string) => specUnits([{ id: "section-1", title: "Rules", start: 0, end: text.length, text }]).units.map(referenceOf);
 
   it("is the code at the start of a row or of an item", () => {
     expect(referencesOf("Rules\n\n| Ref | Trigger |\n| --- | --- |\n| R8 | Thatch roof |\n| DCL10 | Turf roof |\n| Thatch over 50 | R9 |\n")).toEqual(["R8", "DCL10", null]);
