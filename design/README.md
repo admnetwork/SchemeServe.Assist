@@ -8,6 +8,7 @@ design/
   PROMPT-rules-view.md            # brief: the rules view and the rule test, for slice 3
   PROMPT-ingestion-quotes.md      # brief: the facts review, the validation check, and the quote steps, for slice 5
   PROMPT-scheme-export-import.md  # brief: the export and import panels, for slice 7
+  PROMPT-long-panels.md           # draft brief: one way to navigate a long build, import, or export
   handoff/assist-main-screen/     # what Claude Design returned on 2026-11-25, with the R, C, S, and E artboards that followed
 ```
 
