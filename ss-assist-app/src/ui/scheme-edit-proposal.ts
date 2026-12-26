@@ -8,6 +8,7 @@ import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/ch
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
 import { type AddInsurer, type OneChange } from "../domain/change/one-change";
 import type { RuleTestValueEdit } from "../domain/change/rule-test-values";
+import { keyText } from "../domain/notes/table";
 import { planNoteMoves, type NoteMoves, type NotesRead } from "../domain/notes/move";
 import type { OutsideReads } from "../domain/change/system-id-references";
 import { buildWritePlan, ruleTestValueKey, textTokenKey, type PublishPlace, type WritePlan, type WriteStep } from "../domain/change/write-steps";
@@ -418,8 +419,8 @@ function notesStepOf(planned: WriteStep, schemeId: number, destination: Destinat
     operation: "notes.move",
     target: `scheme ${schemeId}, notes`,
     destination,
-    before: Object.fromEntries(moves.map(({ n, from }) => [`Note ${n}`, from])),
-    after: Object.fromEntries(moves.map(({ n, to }) => [`Note ${n}`, to])),
+    before: Object.fromEntries(moves.map(({ n, from }) => [`Note ${n}`, keyText(from)])),
+    after: Object.fromEntries(moves.map(({ n, to }) => [`Note ${n}`, keyText(to)])),
     checks: [],
     included: true,
     dependsOn: planned.dependsOn,

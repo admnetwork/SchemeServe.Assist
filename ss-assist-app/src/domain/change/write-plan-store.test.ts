@@ -317,8 +317,8 @@ describe("the notes step (slice 13 Task 29)", () => {
     expect([notesWait(plan), canLeaveNotes(plan)]).toEqual([waits, canLeave]);
   });
 
-  it("does not offer it while a note has an unknown result", () => {
-    const plan = withStepResult(planOf("done"), 2, "outcome unknown", [{ id: 1, write: "unknown" }]);
+  it.each(["unknown", "differs"] as const)("does not offer it while the result of a note is %s", (write) => {
+    const plan = withStepResult(planOf("done"), 2, "outcome unknown", [{ id: 1, write }]);
     expect(canLeaveNotes(withStepResult(plan, 2, "not run"))).toBe(false);
     expect(canLeaveNotes(withStepResult(plan, 2, "not run", [{ id: 1, write: "not written" }]))).toBe(true);
   });

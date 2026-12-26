@@ -2,7 +2,7 @@ import { contentHash } from "../change/content-hash";
 import type { ChangeSystemId } from "../change/one-change";
 import type { QuestionSet } from "../question-set/types";
 import { renameNotes, type NoteMoveProblem } from "./items";
-import { itemKey, parseItemKey, type Note } from "./note";
+import { foldKey, itemKey, parseItemKey, type Note } from "./note";
 
 // The move of the notes as a step of the write of a system id change (slice 13 Task 29). Pure functions.
 
@@ -54,11 +54,11 @@ export function applyNoteMoves(notes: readonly Note[], records: readonly NoteMov
   if (!states.every((state) => state === "waiting")) return { kind: "changed" };
   const targets = new Map(records.map(({ from, to }) => [from, parseItemKey(to)]));
   if ([...targets.values()].includes(undefined)) return { kind: "changed" };
-  return {
-    kind: "waiting",
-    notes: notes.map((note) => {
-      const item = targets.get(itemKey(note.item));
-      return item === undefined ? note : { ...note, item };
-    }),
-  };
+  const moved = notes.map((note) => {
+    const item = targets.get(itemKey(note.item));
+    return item === undefined ? note : { ...note, item };
+  });
+  // Another person wrote a note on a new system id, so two notes would have one key.
+  if (new Set(moved.map(({ item }) => foldKey(itemKey(item)))).size < moved.length) return { kind: "changed" };
+  return { kind: "waiting", notes: moved };
 }

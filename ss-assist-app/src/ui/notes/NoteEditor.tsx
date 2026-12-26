@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { noteOf, noteState, shortItemName, type SchemeItems } from "../../domain/notes/items";
-import { foldKey, itemKey, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
+import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { downloadFile } from "../bundle/download";
 import { numberText } from "../case/find-format";
@@ -12,9 +12,10 @@ import { MicrophoneButton, MicrophoneLine } from "../voice/Microphone";
 import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
-import { itemText, NOTE_TEXT } from "./note-text";
+import { NOTE_TEXT } from "./note-text";
 import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "./save-note";
 import type { Editing, Notes } from "./useNotes";
+import { useUnloadAsk } from "./useUnloadAsk";
 
 // The one editor of a note, for each kind of item (slice 13 Task 28). Spec: docs/specs/doing/slice-13-chat-and-generation.md,
 // "How a note is saved". Only a click on Confirm writes. No key and no speech confirms. The draft is in this component only,
@@ -103,7 +104,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   }, [isRecording, onRecording]);
 
   const isChanged = draft !== boxText(base);
-  const { hold, asks } = notes;
+  const { hold, asks, asksForDraft } = notes;
   // A click handler reads the state of the last render.
   const hasText = isChanged || dictation.busy || conflict !== null;
   const hasFile = files.some(({ isLost, isDownloaded }) => isLost && !isDownloaded);
@@ -128,8 +129,11 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     return () => void (hold.current = null);
   }, [hold]);
   useEffect(() => {
-    if (asks) keep.current?.focus();
-  }, [asks]);
+    if (!asks) return;
+    // The chat asked, and the person can be in the message box. Enter or Space there must not press a button.
+    if (asksForDraft) top.current?.scrollIntoView?.({ block: "start" });
+    else keep.current?.focus();
+  }, [asks, asksForDraft]);
 
   // The button of the save or of the load is off or gone then, so the browser puts the focus on the page.
   useEffect(() => {
@@ -140,16 +144,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (active !== null && active === keep.current) return;
     if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
   }, [work]);
-  useEffect(() => {
-    if (!canLose) return;
-    const ask = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Some browsers read returnValue only.
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [canLose]);
+  useUnloadAsk(canLose);
 
   const items: SchemeItems | undefined = notes.scheme?.items.schemeId === schemeId ? notes.scheme.items : undefined;
   const { load } = notes;

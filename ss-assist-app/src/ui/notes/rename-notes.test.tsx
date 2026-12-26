@@ -113,6 +113,7 @@ describe("a change of a system id with a note", () => {
     expect((await result(hidden ? 2 : 3)).getByText(MOVE_NOTES_TEXT.done(1))).toBeTruthy();
     expect(api.texts()).toEqual({ "question:StoreName": "Why ShopName.", "question:ShopType": "Why ShopType." });
     // The page shows the note on the new system id.
+    fireEvent.click(screen.getByRole("button", { name: /^Shop details/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Open the note on the question StoreName" }));
     expect((noteOf("question StoreName").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Why ShopName.");
     expect(screen.queryByText(/Item not found/)).toBeNull();

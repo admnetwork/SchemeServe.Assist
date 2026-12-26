@@ -3,8 +3,10 @@ import { createApiClient, type ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import type { Session } from "../client/session";
 import {
+  canLeaveNotes,
   continueKind,
   forgetWritePlan,
+  leaveNotes,
   loadWritePlan,
   nothingWritten,
   saveWritePlan,
@@ -135,19 +137,25 @@ export function useWriteResume({ session, fetch, storage, schemeId, onPublished,
   // The plan of the open scheme. version makes it read again after each change.
   const entry = useMemo(() => (schemeId === undefined ? undefined : entryOf(schemeId)), [schemeId, entryOf, version]);
 
-  // Continue the write of the open scheme. Only the person's click on the continue button calls it. It gives the plan
+  // Continue the write of the open scheme. Only the person's click on a continue button calls it. leavesNotes: that button leaves the
+  // notes as they are, so the notes step does not run. It gives the plan
   // after the continue, or undefined when it did not run.
-  const continueRun = useCallback(async (): Promise<StoredWritePlan | undefined> => {
+  const continueRun = useCallback(async (leavesNotes = false): Promise<StoredWritePlan | undefined> => {
     if (running.current || schemeId === undefined || session.identity.readOnly) return undefined;
     const current = entryOf(schemeId);
     const kind = current ? continueKind(current.plan) : undefined;
     if (!current || (kind !== "continue" && kind !== "check-save")) return undefined;
+    if (leavesNotes && !canLeaveNotes(current.plan)) return undefined;
+    const plan = leavesNotes ? leaveNotes(current.plan) : current.plan;
+    // persist forgets a finished plan and its client, so the client comes first.
+    const client = clients.current.get(writePlanStorageKey(environment, userId, schemeId)) ?? api;
+    if (leavesNotes) persist(plan);
+    if (writeFinished(plan)) return plan;
     running.current = true;
     setContinuing(true);
     try {
       const id = schemeId;
-      const client = clients.current.get(writePlanStorageKey(environment, userId, id)) ?? api;
-      const result = await continueWrite({ api: client, plan: current.plan, onChange: persist, onPublished: (set, raw) => onPublished?.(id, set, raw), onNotesFile: (file) => onNotesFile?.(id, file) });
+      const result = await continueWrite({ api: client, plan, onChange: persist, onPublished: (set, raw) => onPublished?.(id, set, raw), onNotesFile: (file) => onNotesFile?.(id, file) });
       if (mounted.current) setMessages({ schemeId, messages: result.messages });
       return result.plan;
     } finally {

@@ -1,4 +1,4 @@
-import { foldKey, itemKey, keyProblem, letterText, NOTE_LIMIT, parseItemKey, validSavedAt, type KeyProblem, type Note, type NoteKind } from "./note";
+import { foldKey, itemKey, itemText, keyProblem, letterText, NOTE_KINDS, NOTE_LIMIT, parseItemKey, validSavedAt, type KeyProblem, type Note, type NoteKind } from "./note";
 
 // The notes of a scheme as the columns and rows of one data lookup, and back. Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "Where the notes live". Pure functions: the client reads and writes.
@@ -225,6 +225,14 @@ const count = (value: number) => value.toLocaleString("en-GB");
 // A value of the lookup in a text, cut to 80 characters.
 const SHOWN_LIMIT = 80;
 export const shown = (value: string) => `"${value.length > SHOWN_LIMIT ? `${value.slice(0, SHOWN_LIMIT)}...` : value}"`;
+
+// The item of a key in words, such as "the question ShopName". A key that is not valid shows its id as a quotation.
+export function keyText(key: string): string {
+  const item = parseItemKey(key);
+  if (item) return itemText(item);
+  const kind = NOTE_KINDS.find((known) => key.startsWith(`${known}:`));
+  return kind === undefined ? `the item ${shown(key)}` : `the ${kind} ${shown(key.slice(kind.length + 1))}`;
+}
 
 function columnsText(issue: ColumnsIssue): string {
   switch (issue.wrong) {

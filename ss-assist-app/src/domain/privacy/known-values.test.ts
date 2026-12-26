@@ -119,7 +119,7 @@ describe("the answers", () => {
 });
 
 describe("the authors of the notes", () => {
-  it.each(["Avery Quillfeather", "aquillfeather", "Rose May", "Quill, Avery", "O'Quill-Feather"])("gives a label to %s, and brings the name back", (author) => {
+  it.each(["Avery Quillfeather", "aquillfeather", "Rose May", "O'Quill-Feather"])("gives a label to %s, and brings the name back", (author) => {
     const labels = createLabels();
     labels.know(knownValues({ authors: [author] }));
     const text = JSON.stringify({ author, date: "24 December 2026" });

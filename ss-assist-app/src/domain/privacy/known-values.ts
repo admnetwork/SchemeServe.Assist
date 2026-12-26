@@ -47,6 +47,8 @@ export type PersonalData = Readonly<{
   client?: Readonly<Partial<Record<keyof ClientDetail, string | number | null>>>;
   answers?: readonly CaseAnswer[];
   set?: QuestionSet;
+  // The names of the users who wrote the notes of the scheme (slice 13 Task 29).
+  authors?: readonly string[];
 }>;
 
 type Who = "Client" | "Contact";
@@ -545,7 +547,7 @@ const CLIENT_FIELDS = [
 ] as const satisfies readonly (readonly [keyof ClientDetail, Part])[];
 
 // The known values of a case. The order is stable: the client record first, then the answers in their order.
-export function knownValues({ client = {}, answers = [], set }: PersonalData): KnownValue[] {
+export function knownValues({ client = {}, answers = [], set, authors = [] }: PersonalData): KnownValue[] {
   const values: KnownValue[] = [];
   const add = (role: Role, text: string) => {
     if (text !== "") values.push(...valuesOf(role, text));
@@ -575,6 +577,7 @@ export function knownValues({ client = {}, answers = [], set }: PersonalData): K
     } else add(role, cleanFor(role.part, value));
   }
   for (const one of pairsOfNames.values()) values.push(...people(one.client ? "Client" : "Contact", one.first, one.last));
+  for (const author of authors) add({ part: "person", client: false }, cleanFor("person", author));
   // The one gate for each value, from each source.
   return values.filter(({ kind, text }) => isUseful(text) && (!saysNothing(text) || (/last name$/.test(kind) && TITLE_NAMES.has(plainWord(text)))));
 }

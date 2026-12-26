@@ -1,6 +1,6 @@
 import type { Issue } from "../../domain/proposal";
 import { notesOnNewQuestions } from "../../domain/notes/items";
-import type { Note, NoteItem } from "../../domain/notes/note";
+import type { Note } from "../../domain/notes/note";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { numberText } from "../case/find-format";
 
@@ -57,11 +57,6 @@ export const NOTE_TEXT = {
   oldNoteReason: ({ author, savedAt }: Note) =>
     `The notes of this scheme have a note with this system id, by ${author}, from ${noteTime(savedAt)}. No question has it now. After the save, the new question shows that note. Read the note after the save, and correct it if it is wrong.`,
 } as const;
-
-// The item in words. The id stays, because two items can have the same name.
-export function itemText({ kind, id }: NoteItem): string {
-  return kind === "scheme" ? "the scheme" : `the ${kind} ${id}`;
-}
 
 export function noteTime(savedAt: string): string {
   return new Date(savedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });

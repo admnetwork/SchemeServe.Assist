@@ -13,21 +13,27 @@ const count = (moves: number) => (moves === 1 ? "1 note" : `${moves} notes`);
 export const MOVE_NOTES_TEXT = {
   done: (moves: number) => `Assist moved ${count(moves)} to the new system id. Assist read each note back, and each one is correct.`,
   already: "Each note has the new system id already, so Assist did not write the notes.",
-  changed: "The notes changed after the proposal, so Assist did not move them. No note is lost. Read the notes of the scheme, and correct them there.",
+  changed: "The notes changed after the proposal, so Assist did not move them. No note is lost. Leave the notes as they are, and then copy the text of the old note into the note on the question. Assist cannot move or remove the old note. A master user can remove it from the data lookup in SchemeServe.",
   changedBefore: "The notes changed after the proposal, so Assist saved nothing. Send the request again.",
+  changedRead: "Assist can read the notes now, and it could not read them for the proposal. Assist saved nothing. Send the request again.",
+  notReadBefore: "Assist could not read the notes before the save, so it saved nothing.",
   unknown: "Assist cannot tell if SchemeServe moved the notes. Continue the write. Assist then reads the notes again before it writes.",
   // The decision of the person before the save.
   decisionTitle: "Notes that need your decision",
   lead: "Assist cannot keep each note with its question:",
-  notRead: "Assist could not read the notes, so it cannot move a note to the new system id.",
+  notRead: "Assist could not read the notes. If the scheme has notes, a note can stay on the old system id, or show on another question.",
+  askMaster: "Ask a user of the master account to make this change, or continue without the notes.",
   effect: 'If you save, Assist leaves these notes as they are. It removes no note. A note with no question shows as "Item not found".',
   other: "To keep each note with its question, do not confirm. Send the request again with another system id.",
-  leave: "Save the change, and leave these notes as they are",
+  leave: "Leave the notes as they are when I confirm",
   decide: "Decide about the notes first.",
-  fileTitle: "File of the notes",
+  fileTitle: (schemeId: number, n: number, of: number) => (of === 1 ? `File of the notes, scheme ${schemeId}` : `File ${n} of ${of} of the notes, scheme ${schemeId}`),
   fileUse:
     "SchemeServe can have other notes than Assist sent. The file has all notes as Assist sent them. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   fileClose: "Throw away the file",
+  fileKeep: "Keep the file",
+  // The note editor, while the move is not done.
+  finishFirst: "A write of this scheme did not move the notes yet. Continue it, leave its notes as they are, or dismiss it. Then save this note.",
   noteSaves: "Assist saves a note now. Wait for the result.",
 } as const;
 
@@ -35,22 +41,25 @@ type MoveNotesInput = {
   api: ApiClient;
   schemeId: number;
   records: readonly NoteMove[];
+  // True when an earlier run of this step has no clear result.
+  isUnclear?: boolean;
   // Gets the file with all the notes when Assist cannot prove the write.
   onFile?: (file: NotesFile) => void;
 };
 
-export async function moveNotes({ api, schemeId, records, onFile }: MoveNotesInput): Promise<StepOutcome> {
+export async function moveNotes({ api, schemeId, records, isUnclear = false, onFile }: MoveNotesInput): Promise<StepOutcome> {
   const all = (write: RecordWrite): RecordResult[] => records.map(({ n }) => ({ id: n, write }));
-  let found: "moved" | "waiting" | "changed" = "changed";
   const result = await changeNotes(api, schemeId, (notes) => {
     const applied = applyNoteMoves(notes, records);
-    found = applied.kind;
-    return applied.kind === "waiting" ? { notes: applied.notes, keys: records.map(({ to }) => to) } : null;
+    return applied.kind === "waiting" ? { notes: applied.notes, keys: records.map(({ to }) => to) } : applied.kind;
   });
   if ("file" in result && result.file !== null && result.state !== "not-saved") onFile?.(result.file);
   switch (result.state) {
+    case "not-read":
+      // With no read, an earlier unknown result stays unknown. No records here, so the plan keeps the earlier ones.
+      return isUnclear ? { state: "outcome unknown", message: `${result.message}\n${MOVE_NOTES_TEXT.unknown}` } : { state: "not run", message: result.message };
     case "no-write":
-      if ((found as string) === "moved") return { state: "done", message: MOVE_NOTES_TEXT.already, check: "matches", records: all("new names") };
+      if (result.why === "moved") return { state: "done", message: MOVE_NOTES_TEXT.already, check: "matches", records: all("new names") };
       return { state: "not run", message: MOVE_NOTES_TEXT.changed, records: all("not written") };
     case "saved":
       return { state: "done", message: MOVE_NOTES_TEXT.done(records.length), check: "matches", records: all("written") };

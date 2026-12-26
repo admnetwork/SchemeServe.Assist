@@ -984,7 +984,10 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           // The person confirmed the moves of the proposal. With other notes now, nothing is saved.
           if (moves !== undefined) {
             const now = planNoteMoves(await loadNotes(api, schemeId), moves.changes, save.base.set);
-            if (now === undefined || !sameNoteMoves(moves, now)) return { state: "not run", message: MOVE_NOTES_TEXT.changedBefore };
+            if (now === undefined || !sameNoteMoves(moves, now)) {
+              const message = now?.failed !== undefined ? `${MOVE_NOTES_TEXT.notReadBefore}\n${now.failed}` : moves.failed !== undefined ? MOVE_NOTES_TEXT.changedRead : MOVE_NOTES_TEXT.changedBefore;
+              return { state: "not run", message };
+            }
           }
           try {
             const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });

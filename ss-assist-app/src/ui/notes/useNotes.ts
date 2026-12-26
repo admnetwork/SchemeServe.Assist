@@ -58,6 +58,8 @@ export type Notes = {
   editing: Editing | null;
   // True while the editor asks if the person wants to leave the text.
   asks: boolean;
+  // The question is about a draft of the chat, and not about something that the person pressed.
+  asksForDraft: boolean;
   hold: MutableRefObject<EditorHold | null>;
   // True while the editor saves. Another write of the notes waits for it.
   isSaving: boolean;
@@ -192,6 +194,7 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     view,
     editing,
     asks: wanted !== null,
+    asksForDraft: wanted?.next?.draft !== undefined,
     hold,
     isSaving,
     setSaving,

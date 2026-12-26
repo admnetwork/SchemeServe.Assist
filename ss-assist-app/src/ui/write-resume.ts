@@ -45,6 +45,10 @@ export const WRITE_RESUME_TEXT = {
   dismissNote: "Dismiss makes Assist forget this write. It does not undo a step that Assist wrote.",
   continuing: "Assist is continuing the write.",
   leftOut: "you left out this step.",
+  leaveNotes: "Leave the notes as they are and continue",
+  leaveNotesNote: 'With "Leave the notes as they are and continue", Assist does not move the notes. It removes no note.',
+  leftNotes: "you left the notes as they are. The notes did not move to the new system ids.",
+  finishedNoNotes: "Assist finished the write. The notes did not move to the new system ids, because you left them as they are. Each other step is done.",
   finished: "Assist finished the write. Each step is done.",
   blocked: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
   savedChanged: "The saved set changed after step 1, so Assist did not publish it. Check the saved set in SchemeServe.",
@@ -155,7 +159,7 @@ async function checkSave(api: ApiClient, plan: StoredWritePlan): Promise<{ plan:
   return { plan: { ...plan, saveUnclear: true }, message: WRITE_RESUME_TEXT.saveUnclear };
 }
 
-function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPublished: OnPublished, onNotesFile?: (file: NotesFile) => void): Promise<StepOutcome> {
+function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPublished: OnPublished, isUnclear: boolean, onNotesFile?: (file: NotesFile) => void): Promise<StepOutcome> {
   switch (step.operation) {
     case "question-set.publish":
       return publishAgain(api, plan, onPublished);
@@ -167,7 +171,7 @@ function runStep(api: ApiClient, plan: StoredWritePlan, step: StoredStep, onPubl
     case "email-templates.update":
       return textStep({ api, step });
     case "notes.move":
-      return moveNotes({ api, schemeId: plan.schemeId, records: step.records.flatMap((record) => (record.kind === "note" ? [record] : [])), onFile: onNotesFile });
+      return moveNotes({ api, schemeId: plan.schemeId, isUnclear, records: step.records.flatMap((record) => (record.kind === "note" ? [record] : [])), onFile: onNotesFile });
     default:
       // The set save never runs again: its set is not in storage. continueKind stops a continue before it.
       return Promise.resolve({ state: "not run" });
@@ -203,11 +207,12 @@ export async function continueWrite({
   }
   for (const step of current.steps) {
     if (!step.included || step.state === "done") continue;
+    const isUnclear = step.state === "running" || step.state === "outcome unknown";
     current = withStepResult(current, step.n, "running");
     onChange(current);
     let outcome: StepOutcome;
     try {
-      outcome = await runStep(api, current, step, onPublished, onNotesFile);
+      outcome = await runStep(api, current, step, onPublished, isUnclear, onNotesFile);
     } catch {
       outcome = { state: "outcome unknown", message: RUNNER_TEXT.unexpected };
     }

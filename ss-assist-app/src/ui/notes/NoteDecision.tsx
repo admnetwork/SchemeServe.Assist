@@ -15,6 +15,7 @@ export function NoteDecision({ moves: { problems, failed }, isDecided, locked, o
         <>
           <p className="proposal-part__text">{MOVE_NOTES_TEXT.notRead}</p>
           {failed !== "" && <p className="note-message">{failed}</p>}
+          <p className="proposal-part__text">{MOVE_NOTES_TEXT.askMaster}</p>
         </>
       )}
       {problems.length > 0 && (
@@ -27,7 +28,7 @@ export function NoteDecision({ moves: { problems, failed }, isDecided, locked, o
           </ul>
         </>
       )}
-      <p className="proposal-part__text">{MOVE_NOTES_TEXT.effect}</p>
+      {problems.length > 0 && <p className="proposal-part__text">{MOVE_NOTES_TEXT.effect}</p>}
       {problems.length > 0 && <p className="proposal-part__text">{MOVE_NOTES_TEXT.other}</p>}
       <label className="find-filter__check">
         <input type="checkbox" checked={isDecided} disabled={locked} onChange={(event) => onDecide(event.target.checked)} /> {MOVE_NOTES_TEXT.leave}

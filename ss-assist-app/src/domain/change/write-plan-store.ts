@@ -99,6 +99,26 @@ export function nothingWritten(plan: StoredWritePlan): boolean {
   return save?.state === "not run" || save?.state === "failed";
 }
 
+// The notes step that the person included and that is not done (slice 13 Task 29).
+const waitingNotes = (plan: StoredWritePlan) => plan.steps.find((step) => step.operation === "notes.move" && step.included && step.state !== "done");
+
+// True while the move of the notes can still run. A new note on a new system id would then stop it for good.
+export const notesWait = (plan: StoredWritePlan): boolean => waitingNotes(plan) !== undefined;
+
+// True when the person can leave the notes as they are: the notes step stopped the write, and Assist knows that it did not pass. An
+// unknown result, or a read-back that differs, needs a new read first: a Continue.
+export function canLeaveNotes(plan: StoredWritePlan): boolean {
+  const step = waitingNotes(plan);
+  if (step === undefined || (step.state !== "failed" && step.state !== "not run")) return false;
+  const first = plan.steps.find(({ included, state }) => included && state !== "done");
+  return first === step && !step.results?.some(({ write }) => write === "unknown" || write === "differs");
+}
+
+// The plan with the notes step left out. The step keeps its state, so it never counts as done.
+export function leaveNotes(plan: StoredWritePlan): StoredWritePlan {
+  return { ...plan, steps: plan.steps.map((step) => (step.operation === "notes.move" ? { ...step, included: false } : step)) };
+}
+
 // "continue" when the set save is done and a step is not done. "check-save" when the set save has no clear result and
 // the plan has the hash of the confirmed set: a continue first reads the saved set to see if the save landed.
 // "before-save" when Assist cannot continue: the set is not in storage. "finished" when each included step is done.

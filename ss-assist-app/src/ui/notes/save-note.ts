@@ -231,17 +231,18 @@ async function writeNotes(api: ApiClient, schemeId: number, before: Extract<Load
   return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...texts.slice(0, DIFFERENCE_LINES), more), differences: all, file, sent, warning };
 }
 
-// Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or null for no write.
+// Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or why there is no write.
+// "not-read": the read before the write failed, so nobody knows what the notes are now.
 // The save of a renamed system id uses it (move-notes.ts). It reads before each write, so a second run never sends old notes.
-export async function changeNotes(
+export async function changeNotes<Why extends string>(
   api: ApiClient,
   schemeId: number,
-  change: (notes: readonly Note[]) => { notes: Note[]; keys: readonly string[] } | null,
-): Promise<WriteNotesResult | { state: "no-write" }> {
+  change: (notes: readonly Note[]) => { notes: Note[]; keys: readonly string[] } | Why,
+): Promise<WriteNotesResult | { state: "no-write"; why: Why } | { state: "not-read"; message: string }> {
   const before = await load(api, schemeId);
-  if (!before.ok) return { state: "not-saved", message: before.message, file: null, warning: null };
+  if (!before.ok) return { state: "not-read", message: before.message };
   const { record } = before.found;
   if (record !== null && hasNoRows(record)) return { state: "not-saved", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId), file: null, warning: before.found.warning };
   const next = change(before.notes);
-  return next === null ? { state: "no-write" } : writeNotes(api, schemeId, before, next.notes, next.keys);
+  return typeof next === "string" ? { state: "no-write", why: next } : writeNotes(api, schemeId, before, next.notes, next.keys);
 }

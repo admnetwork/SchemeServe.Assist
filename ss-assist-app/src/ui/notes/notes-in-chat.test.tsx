@@ -187,20 +187,20 @@ describe("the notes for the model", () => {
   });
 
   it.each([
-    ["real", '"author":"Second Author"'],
+    ["real", '"author":"Mirela Quillfeather"'],
     ["hide", '"author":"[Contact name 1]"'],
   ])("have the author as the choice %s says, in the request itself", async (choice, sent) => {
     localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
-    const answer = choice === "hide" ? "[Contact name 1] wrote it." : "Second Author wrote it.";
-    const api = server([makeNote({ kind: "rule", id: "5010" }, "Second Author saw a loss.")], [[done(callOf("c1", "read_notes"))], [say(answer), done()]]);
+    const answer = choice === "hide" ? "[Contact name 1] wrote it." : "Mirela Quillfeather wrote it.";
+    const api = server([{ ...makeNote({ kind: "rule", id: "5010" }, "Mirela Quillfeather saw a loss."), author: "Mirela Quillfeather" }], [[done(callOf("c1", "read_notes"))], [say(answer), done()]]);
     await start(api);
     await send("Who wrote the note?", api, 2);
     expect(api.result()).toContain(sent);
-    if (choice === "hide") expect(api.chats().join()).not.toMatch(/Second|Author\b(?! 1)/);
+    if (choice === "hide") expect(api.chats().join()).not.toMatch(/Mirela|Quillfeather/);
     // The page puts the real name back.
-    expect(await screen.findByText("Second Author wrote it.")).toBeTruthy();
+    expect(await screen.findByText("Mirela Quillfeather wrote it.")).toBeTruthy();
     await send("Go on.", api, 3);
-    if (choice === "hide") expect(api.chats()[2]).not.toMatch(/Second Author/);
+    if (choice === "hide") expect(api.chats()[2]).not.toMatch(/Mirela|Quillfeather/);
   });
 
   it("do not go out while the person does not share the scheme", async () => {
