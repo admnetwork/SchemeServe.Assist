@@ -217,7 +217,7 @@ function byColumnName(condition: RuleCondition, facts: Facts, parameters: Parame
 }
 
 // Reading COLUMN_INDEX: the first column is 0. The engine does not use the count of rows. It reads the rows from 0, and stops
-// at the first row with no value.
+// at the first row with no stored answer or a null value. An empty text does not stop it.
 const byColumnIndex =
   (type: "table" | "multi-page") =>
   (condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome => {

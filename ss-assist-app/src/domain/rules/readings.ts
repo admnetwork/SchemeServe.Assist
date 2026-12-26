@@ -507,7 +507,7 @@ export const COLUMN_INDEX: Reading = {
   id: "column-index",
   topic: "Get Table Column, Get Multipage",
   reading:
-    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated. The condition reads the rows from 0 and stops at the first row with no value. It does not read the rows after that row.",
+    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated. The condition reads the rows from 0 and stops at the first row with no stored answer or a null value. It does not stop at an empty text. It does not read the rows after the row where it stops.",
   basis: "source",
   source:
     "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: Endorsement.GetTableColumn. No test on dev has proved it yet. docs/rule-engine.md. Nic decided on 2026-11-26 that the first column is 0. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. The order: the experiment's dev reads.",
