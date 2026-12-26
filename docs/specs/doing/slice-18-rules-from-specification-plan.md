@@ -10,7 +10,7 @@ cardLabel: S18
 # Plan: Slice 18, rules, warnings, and endorsements from a specification
 
 Status: draft for Nic's review, 2026-12-26. Spec: [Slice 18](slice-18-rules-from-specification.md).
-Start after the merge of `feat/slice-11-par-faults`, because Tasks 2, 6, and 9 change the same build files.
+The faster build of slice 11 is on `main` since 2026-12-26, so this plan can start.
 
 - [Phase 1: Facts and an honest page](#phase-1-facts-and-an-honest-page)
 - [Phase 2: Referral and decline rules](#phase-2-referral-and-decline-rules)
@@ -37,7 +37,7 @@ The plan page of a build names the parts that Assist cannot build, with counts, 
 - [ ] The test specification shows referral rules, decline rules, warnings, and endorsements by name.
 - [ ] Sections that need no build, such as "Purpose", are apart from these and start closed.
 
-**Dependencies:** the merge of slice 11. **Size:** S.
+**Dependencies:** none. **Size:** S.
 
 ### Task 3: Prove the engine on dev
 
