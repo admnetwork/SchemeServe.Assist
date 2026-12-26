@@ -1,5 +1,5 @@
 import type { DataLookup } from "../domain/change/lookups";
-import { isNotesLookupName, NOTES_COLUMNS, type NotesTable } from "../domain/notes/table";
+import { NOTES_COLUMNS, notesLookupName, type NotesTable } from "../domain/notes/table";
 import type { ApiClient, ApiResult, ErrorTextResult } from "./api";
 import { REQUEST_ID } from "../domain/quote/quote-answers";
 import type { UploadIds } from "./documents";
@@ -238,12 +238,12 @@ export type NotesLookupBody = Pick<DataLookupCreateBody, "displayName" | "organi
 //   Then it fills a new table, makes the key, drops the old table, and renames the new one (DataLookupDb.cs:399-444).
 //   So a duplicate key gives 400 and the old rows stay. A failure between the drop and the rename loses the table.
 // - Core drops a row with too few cells, with no error (DataLookupDb.cs:355-365). So a body with such a row is not sent.
-// This function sends the name and the columns of a notes lookup only, so it cannot replace another table with another
-// name. It cannot tell what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
+// This function sends only the name of the notes lookup of the given scheme, with the columns of the notes. It cannot tell
+// what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
 // after it, and is the only caller. A write is never sent twice (api.ts).
-export async function replaceNotesLookup(api: ApiClient, id: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {
+export async function replaceNotesLookup(api: ApiClient, id: number, schemeId: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {
   const { displayName, organiseDirectory, columns, rows } = body;
-  const isNotes = isNotesLookupName(displayName) && JSON.stringify(columns) === JSON.stringify(NOTES_COLUMNS) && rows.every(({ items }) => items.length === NOTES_COLUMNS.length);
+  const isNotes = isId(schemeId) && displayName === notesLookupName(schemeId) && JSON.stringify(columns) === JSON.stringify(NOTES_COLUMNS) && rows.every(({ items }) => items.length === NOTES_COLUMNS.length);
   if (!isId(id) || !isNotes) return { ok: false, kind: "bad-path" };
   return api.put(`/datalookups/${id}`, { displayName, organiseDirectory, columns, rows }, { errorText: true });
 }

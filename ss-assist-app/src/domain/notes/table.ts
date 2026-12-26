@@ -35,11 +35,6 @@ export function notesLookupName(schemeId: number): string {
   return `Assist notes - scheme ${schemeId}`;
 }
 
-// True for the name of a notes lookup of any scheme.
-export function isNotesLookupName(name: string): boolean {
-  return /^Assist notes - scheme [1-9]\d{0,9}$/.test(name);
-}
-
 // Cells that must not go to Core as they are.
 // FORMULA_CELL: Excel can run a cell that starts with one of these characters as a formula.
 // The mark protects the start of a cell only. It does not protect the CSV file that Core makes from the lookup: Core

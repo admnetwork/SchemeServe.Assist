@@ -4,9 +4,12 @@ import { json, type FetchHandler } from "./fake-fetch";
 // A fake of the lookup service of Core, in memory, for the notes (slice 13 Task 27). It does what the code of Core does
 // at 8274e3ec7. DL is SchemeServe.DataLookupsApi. Nobody has proved PUT on a real Core, so a pass here is not that proof.
 // - PUT replaces every row and column (DL/BLL/DataLookupService.cs:150-169).
-// - A row with fewer cells than columns goes away with no error (DL/DAL/DataLookupDb.cs:355-365).
+// - A row with fewer cells than columns goes away with no error (DL/DAL/DataLookupDb.cs:355-365). A row with more cells
+//   becomes a row with one cell, because Core puts the list of cells in a new list as one item (:363). The cell is then
+//   the name of the list type, and the other cells are null. This comes from the code, and nobody ran it.
 // - Two keys that differ only in case, or in spaces at the end, give 400 before the drop of the old table (:412-437).
-// - The file of the lookup is written before the table, so a refused save changes it (DL/DAL/DataLookupData.cs:66-70).
+// The fake has no file of the lookup. Core writes that file before the table, so a refused save changes it
+// (DL/DAL/DataLookupData.cs:66-70). A test can only check that nothing asks for it.
 // - A cell that is only an ISO date and time, or only a /Date()/ text, comes back as a date.
 // - A user who is not a master user cannot create (BaseApi/Controllers/CrudController.cs:158-161), and gets 403 for each
 //   lookup of the account (DataLookupsController.cs:65-73).
@@ -26,6 +29,9 @@ export type FakeLookups = {
   // The body of each write.
   bodies: Body[];
 };
+
+// ToString() of a .NET List<object>.
+const LIST_NAME = "System.Collections.Generic.List`1[System.Object]";
 
 function throughCell(cell: string | null, isKey: boolean): string | null {
   if (cell === null) return null;
@@ -56,7 +62,10 @@ export function fakeLookups(start: FakeLookup[] = [], options: { master?: boolea
   const keep = (lookup: FakeLookup, body: Body): Response => {
     lookup.displayName = body.displayName;
     lookup.organiseDirectory = body.organiseDirectory ?? lookup.organiseDirectory;
-    const rows = body.rows.filter(({ items }) => items.length >= body.columns.length).map(({ items }) => items.map((cell, index) => throughCell(cell, index === 0)));
+    const width = body.columns.length;
+    const rows = body.rows
+      .filter(({ items }) => items.length >= width)
+      .map(({ items }) => (items.length > width ? body.columns.map((_, index) => (index === 0 ? LIST_NAME : null)) : items.map((cell, index) => throughCell(cell, index === 0))));
     const keys = new Set<string>();
     for (const [key] of rows) {
       const fold = String(key).toLowerCase().trimEnd();

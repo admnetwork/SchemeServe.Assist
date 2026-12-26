@@ -28,13 +28,22 @@ export const SAVE_NOTE_TEXT = {
   needsSet: "Assist did not read the question set, so it cannot save a note on a page or a question. Load the scheme again.",
   notSent: "Assist did not send the save, because this session cannot write now. Nothing was saved.",
   refused: "SchemeServe refused the save. The notes did not change.",
-  notMaster: "This scheme has no notes yet. The first note makes a data lookup, and SchemeServe lets only a master user do that. Ask a master user of the account to save the first note.",
+  refusedOnly: "SchemeServe refused the save.",
+  notMaster:
+    "This scheme has no notes yet, and SchemeServe refused to create the data lookup for them. A possible cause is that only a master user can create a data lookup. Ask a master user of the account to save the first note.",
   noAccess: "SchemeServe does not let you read the data lookups of this account. The notes of a scheme are in a data lookup, so ask a master user of the account.",
   unknown: "Assist did not get a clear answer from SchemeServe. The note is not there now, but SchemeServe can still save it. Load the notes again before you save.",
   readBackFailed: "Assist sent the save, but it could not read the notes back. SchemeServe may have saved the note. Load the notes again before you save.",
-  differs: "The notes in SchemeServe are not the notes that Assist sent. Another person can have saved at the same time, or SchemeServe changed the text. Download the file with all the notes before you do more.",
+  differs:
+    "The notes in SchemeServe are not the notes that Assist sent. Another person can have saved at the same time, or SchemeServe changed the text. The file holds the table that Assist tried to save. It does not have a newer change of another person. An import of the file removes that change. Download the file, then compare it with the notes in SchemeServe. Load the notes again before you save.",
+  more: (count: number) => (count === 1 ? "There is 1 more difference." : `There are ${count} more differences.`),
   readFailed: "Assist could not read all the notes.",
-  noTable: (name: string, id: number) => `The data lookup "${name}" (id ${id}) has no columns. SchemeServe can have lost its table. Assist does not write to it. Correct the lookup in SchemeServe, then load the notes again.`,
+  renamed: "The name of the data lookup of the notes changed during the read, so Assist did not use it. Load the notes again.",
+  // The save of another person can show this state for a moment, between the drop and the rename of the table.
+  noTable: (name: string, id: number) =>
+    `The data lookup "${name}" (id ${id}) has no columns, so Assist does not write to it. Another person can have a save in progress. Load the notes again first. If the message stays, SchemeServe can have lost the table. Then correct the lookup in SchemeServe.`,
+  noRows: (name: string, id: number) =>
+    `The data lookup "${name}" (id ${id}) has no rows. Assist never saves a table with no rows, so notes can be lost. Assist does not save a note until a person corrects or deletes this lookup in SchemeServe. After a delete, the next save creates a new lookup.`,
   wrongLookup: (name: string, id: number) => `Assist cannot use the data lookup "${name}" (id ${id}).`,
   twoLookups: (name: string, used: number, others: readonly number[]) =>
     `SchemeServe has ${others.length + 1} data lookups with the name "${name}". Assist uses the one with the lowest id, ${used}. It does not use ${others.join(", ")}.`,
@@ -43,7 +52,10 @@ export const SAVE_NOTE_TEXT = {
 // The whole table that the save wanted, as a file for the person. downloadFile in bundle/download.ts takes the three.
 export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 
-// warning is a text for the person, or null. It names a second lookup of the same name.
+// The most differences that a message names. The message gives the count of the others, and differences has them all.
+const DIFFERENCE_LINES = 10;
+
+// warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
 export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | { ok: false; message: string };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
@@ -83,6 +95,8 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
     if (id === undefined) return { ok: true, record: null, warning: null };
     const read = await readDataLookup(api, id);
     if (!read.ok) return readFailure(read);
+    // Another person can change the name between the two reads. Then the id no longer names the notes of this scheme.
+    if (read.data.displayName !== name) return { ok: false, message: SAVE_NOTE_TEXT.renamed };
     return { ok: true, record: read.data, warning: others.length === 0 ? null : SAVE_NOTE_TEXT.twoLookups(name, id, others) };
   } catch {
     // The session ended or changed during the read.
@@ -103,20 +117,29 @@ async function load(api: ApiClient, schemeId: number): Promise<LoadResult> {
   return { ok: true, found, notes: read.notes };
 }
 
+// Assist never writes a table with no rows. So the notes were lost, or a person removed the rows. By the code of Core, two
+// saves at the same time can do it: the second save makes the shared temporary table again, with no rows, and the first
+// save renames it (DL/DAL/DataLookupDb.cs:403-406, :436-440, :556-557).
+const hasNoRows = ({ rows }: DataLookupRecord) => rows.length === 0;
+
+const lines = (...texts: string[]) => texts.filter((text) => text !== "").join("\n");
+
 // The notes of a scheme. A scheme with no lookup has no notes, and lookupId is then null.
 export async function loadNotes(api: ApiClient, schemeId: number): Promise<LoadedNotes> {
   const loaded = await load(api, schemeId);
   if (!loaded.ok) return loaded;
-  return { ok: true, lookupId: loaded.found.record?.dataLookupId ?? null, notes: loaded.notes, warning: loaded.found.warning };
+  const { record, warning } = loaded.found;
+  const texts = [warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : ""];
+  return { ok: true, lookupId: record?.dataLookupId ?? null, notes: loaded.notes, warning: lines(...texts) || null };
 }
 
-// What the answer to the write says. "refused" is a 4xx other than 401. "unclear" is no answer, a 5xx, a 401 after the
-// send, or a 200 that Assist cannot read.
+// What the answer to the write says. "refused" is a 4xx other than 401 and 408. "unclear" is no answer, a 5xx, a 401
+// after the send, a 408, or a 200 that Assist cannot read.
 type Answer = { kind: "ok" | "unclear" } | { kind: "not-sent" } | { kind: "refused"; status: number; reason: string };
 
 function failedAnswer({ kind, status }: { kind: ApiFailureKind; status?: number }, reason: string): Answer {
   if (NOT_SENT_FAILURES.has(kind)) return { kind: "not-sent" };
-  if (kind === "http" && status !== undefined && status >= 400 && status < 500) return { kind: "refused", status, reason };
+  if (kind === "http" && status !== undefined && status >= 400 && status < 500 && status !== 408) return { kind: "refused", status, reason };
   return { kind: "unclear" };
 }
 
@@ -129,7 +152,7 @@ async function write(api: ApiClient, schemeId: number, record: DataLookupRecord 
       return failedAnswer(made, "");
     }
     // The directory goes back as the read gave it. The name is the one that findLookup matched.
-    const replaced = await replaceNotesLookup(api, record.dataLookupId, { displayName: record.displayName, organiseDirectory: record.organiseDirectory, ...table });
+    const replaced = await replaceNotesLookup(api, record.dataLookupId, schemeId, { displayName: record.displayName, organiseDirectory: record.organiseDirectory, ...table });
     if (replaced.ok) return { kind: "ok" };
     return failedAnswer(replaced, "body" in replaced ? (coreMessage(replaced.body) ?? "") : "");
   } catch {
@@ -137,8 +160,6 @@ async function write(api: ApiClient, schemeId: number, record: DataLookupRecord 
     return { kind: "unclear" };
   }
 }
-
-const lines = (...texts: string[]) => texts.filter((text) => text !== "").join("\n");
 
 // Save one note after the Confirm of the person.
 export async function saveNote({ api, items, opened, note }: SaveNoteInput): Promise<SaveNoteResult> {
@@ -150,6 +171,7 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   const before = await load(api, schemeId);
   if (!before.ok) return stop(before.message);
   const { record } = before.found;
+  if (record !== null && hasNoRows(record)) return stop(SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId), before.found.warning);
   const current = noteOf(before.notes, note.item, items) ?? null;
   if (!sameNotes(current === null ? [] : [current], opened === null ? [] : [opened])) {
     return { state: "conflict", current, message: SAVE_NOTE_TEXT.conflict, warning: before.found.warning };
@@ -178,10 +200,13 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (isUnchanged && answer.kind === "refused") {
     // Core refuses a create of a user who is not a master user (BaseApi/Controllers/CrudController.cs:158-161).
     if (record === null && answer.status === 403) return { state: "not-saved", message: SAVE_NOTE_TEXT.notMaster, file, warning };
-    return { state: "not-saved", message: [SAVE_NOTE_TEXT.refused, answer.reason].filter((text) => text !== "").join(" "), file, warning };
+    return { state: "not-saved", message: `${SAVE_NOTE_TEXT.refused} ${answer.reason}`.trim(), file, warning };
   }
   if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, warning };
   // The lookup is gone when back.record is null, so each row is missing.
   const all = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
-  return { state: "differs", message: lines(SAVE_NOTE_TEXT.differs, ...all.map(differenceText)), differences: all, file, warning };
+  // The table can change after a refusal too, by the save of another person. The refusal and its reason come first.
+  const refusal = answer.kind === "refused" ? `${SAVE_NOTE_TEXT.refusedOnly} ${answer.reason}`.trim() : "";
+  const more = all.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(all.length - DIFFERENCE_LINES) : "";
+  return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...all.slice(0, DIFFERENCE_LINES).map(differenceText), more), differences: all, file, warning };
 }

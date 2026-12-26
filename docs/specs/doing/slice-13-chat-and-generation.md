@@ -553,7 +553,10 @@ A note save is a write to SchemeServe, so the note editor has its own `Confirm`.
 3. The first note of a scheme creates the lookup with `POST /datalookups/`. Each later save uses `PUT /datalookups/{id}`, a new route in the write allowlist.
 4. Assist reads the lookup back and compares every row. If a row differs, it says so and offers the full table as a file.
 
-Core has no version check. Two saves in the same second can still lose one of them, and the read-back finds this only for the later save.
+Core has no version check. Two saves in the same second can lose one note. By the code of Core, they can also lose the whole table, because both saves use one temporary table. The read-back finds a loss that is there when it reads.
+
+Assist never saves a table with no rows. If the lookup has no rows, notes can be lost, so Assist shows a warning and does not save. A person must fix or remove that lookup in SchemeServe. After it is gone, the next save creates a new lookup.
+
 Assist accepts only a lookup with this name and these columns. If two exist, it uses the one with the lowest id and shows a warning.
 Assist does not offer the notes lookup as an answer list of a question. The chat can read it only as notes.
 A copy of a scheme to another environment does not take the notes, because the rule ids differ there. The shape and this limit are for UAT with Ben.

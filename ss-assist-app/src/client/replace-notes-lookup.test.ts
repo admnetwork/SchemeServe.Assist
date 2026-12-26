@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { NOTES_COLUMNS } from "../domain/notes/table";
@@ -64,9 +65,28 @@ describe("replaceNotesLookup", () => {
   });
 });
 
-// The uses of put as a member of an object: with a dot, in brackets, or in a destructuring.
+const isPut = (node: ts.Node | undefined): boolean => node !== undefined && ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) ? node.text === "put" : ts.isComputedPropertyName(node) && isPut(node.expression));
+
+// The uses of put as a member of an object: with a dot, in brackets, or in a destructuring. It does not find a member
+// whose name the code builds.
 function putUses(text: string): number {
-  return [...text.matchAll(/\.put\(/g)].length;
+  if (!/\bput\b/.test(text)) return 0;
+  let uses = 0;
+  // inTarget is true inside the left side of an assignment, where an object literal reads the members.
+  const visit = (node: ts.Node, inTarget: boolean): void => {
+    if (ts.isPropertyAccessExpression(node) && isPut(node.name)) uses += 1;
+    if (ts.isElementAccessExpression(node) && isPut(node.argumentExpression)) uses += 1;
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && isPut(node.propertyName ?? node.name)) uses += 1;
+    if (inTarget && (ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node)) && isPut(node.name)) uses += 1;
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      visit(node.left, true);
+      visit(node.right, false);
+      return;
+    }
+    ts.forEachChild(node, (child) => visit(child, inTarget));
+  };
+  visit(ts.createSourceFile("file.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX), false);
+  return uses;
 }
 
 describe("the places that send the PUT", () => {
