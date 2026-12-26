@@ -5,7 +5,7 @@ import { e4InputHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { dividedInput, loadE4, type E4Summary } from "./build";
-import { scoreSavedRun } from "./saved";
+import { savedScoreText, scoreSavedRun } from "./saved";
 
 // E4 with a long specification with no heading (slice 11 Task 35): the parts of the text, the list calls beside the plan call, the
 // general sentences, and the effort of the calls that read text. The specification is synthetic, and the AI binding is a fake.
@@ -82,8 +82,8 @@ describe("the calls of a long text", () => {
     // The plan call ends only after the start of a list call.
     const first = harness({ plan: async (body) => (await isStarted, planOf(body)), list: () => (started(), { questions: [] }) });
     await first.run();
-    // The section that explains is on a page, so it gets its call after the plan. The one on no page got it before.
-    expect(first.ids("list~").sort()).toEqual(Array.from({ length: 16 }, (_, index) => `list~section-${index + 1}`).sort());
+    // The section that explains is on a page, so it gets its call after the plan. The last one is on no page, so it gets none after it.
+    expect(first.ids("list~").sort()).toEqual(Array.from({ length: 15 }, (_, index) => `list~section-${index + 1}`).sort());
     expect(first.ids("list~").indexOf("list~section-2")).toBeGreaterThan(0);
     const again = harness({}, first.files);
     await again.run();
@@ -100,7 +100,14 @@ describe("the calls of a long text", () => {
   });
 
   it("report the questions of a section that the plan leaves out, and do not correct it", async () => {
-    const { run, summary, ids, text } = harness({ list: ({ section }) => ({ questions: (section as { title: string }).title === "Title 15" ? [listed("Subject 15 asks for fact 15", "Fact 15")] : [] }) });
+    let read = () => {};
+    const isRead = new Promise<void>((done) => (read = done));
+    const list = ({ section }: Body) => {
+      if ((section as { title: string }).title !== "Title 15") return { questions: [] };
+      read();
+      return { questions: [listed("Subject 15 asks for fact 15", "Fact 15")] };
+    };
+    const { run, summary, ids, text } = harness({ plan: async (body) => (await isRead, planOf(body)), list });
     await run();
     expect(summary().leftOutAsks).toEqual([{ sectionId: "section-16", title: "Title 15", questions: ["Fact 15"] }]);
     expect(ids("fix-")).toEqual([]);
@@ -133,31 +140,49 @@ it("reads the line of a run from before the parts", async () => {
   expect(input.sections.find(({ start }) => start > 0)!.title).toMatch(/^Three/);
 });
 
-describe("--text-effort", () => {
-  it("sets the effort of the calls that read text only, and is in their lines and in the hash", async () => {
-    const { run, efforts, lines, files } = harness({ list: ({ section }) => ({ questions: (section as { title: string }).title === "Title 3" ? [listed("Subject 3 asks for fact 3", "Fact 3")] : [] }) });
-    await run("--text-effort", "high");
-    for (const [id, effort] of efforts) expect([id, effort]).toEqual([id, /^(sections|list)~/.test(id) ? "high" : undefined]);
-    for (const line of lines()) expect([line.caseId, line.effort]).toEqual([line.caseId, /^(sections|list)~/.test(line.caseId) ? "high" : undefined]);
-    const [own, usual] = [await e4InputHash(loadE4("plain"), "high"), await e4InputHash(loadE4("plain"))];
-    expect(own).not.toBe(usual);
+describe("the efforts of a run", () => {
+  const kindOf = (id: string) => (id.startsWith("sections") ? "low" : id.startsWith("list~") ? "max" : id.startsWith("suggest~") ? "high" : undefined);
+
+  it("sets each kind of call apart, and has it in the lines and in the hash", async () => {
+    const { run, efforts, lines, files, text } = harness();
+    await run("--sections-effort", "low", "--list-effort", "max", "--suggest-effort", "high");
+    const suggestText = files.get("/out/e4-plain-suggest.jsonl")!;
+    for (const [id, effort] of efforts) expect([id, effort]).toEqual([id, kindOf(id)]);
+    for (const line of [...lines(), ...readLines(suggestText)]) expect([line.caseId, line.effort]).toEqual([line.caseId, kindOf(line.caseId)]);
+    expect([...efforts.keys()].some((id) => id.startsWith("suggest~"))).toBe(true);
+    const own = await e4InputHash(loadE4("plain"), { sections: "low", list: "max" });
+    expect(new Set([own, await e4InputHash(loadE4("plain")), await e4InputHash(loadE4("plain"), { list: "low", sections: "max" })]).size).toBe(3);
     expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([own]));
-    expect(await scoreSavedRun(files.get("/out/e4-plain.jsonl")!, undefined, "plain")).toMatchObject({ sameInputs: true, textEffort: "high" });
-    await expect(harness({}, files).run()).rejects.toThrow(/another prompt hash/);
+    const score = await scoreSavedRun(text(), suggestText, "plain");
+    expect(score).toMatchObject({ sameInputs: true, efforts: { sections: "low", list: "max", suggest: "high" }, suggestions: { state: "ok" } });
+    expect(savedScoreText(score)).toContain("Efforts of the run: sections low, list max, suggest high");
+    await expect(harness({}, files).run()).rejects.toThrow(/prompt/);
   });
 
-  it("sends no effort without the option", async () => {
+  it("sets the effort of the suggestions with no other line of the build", async () => {
+    const first = harness();
+    await first.run();
+    first.files.delete("/out/e4-plain-suggest.jsonl");
+    const again = harness({}, first.files);
+    await again.run("--suggest-effort", "high");
+    expect(new Set([...again.efforts.values()])).toEqual(new Set(["high"]));
+    expect(again.bodies.every(({ caseId }) => caseId.startsWith("suggest~"))).toBe(true);
+  });
+
+  it("sends no effort without an option", async () => {
     const { run, efforts, lines } = harness();
     await run();
     expect([...efforts.values()].every((effort) => effort === undefined)).toBe(true);
-    expect(lines().every((line) => !("effort" in line))).toBe(true);
+    expect(lines().every(({ effort }) => effort == null)).toBe(true);
   });
 
-  it("needs a plain specification and a known effort", () => {
-    expect(() => parseRunArgs(["--set", "e4", "--text-effort", "high"])).toThrow(/--text-effort needs --spec/);
-    expect(() => parseRunArgs(["--set", "e4", "--spec", "tables", "--text-effort", "high"])).toThrow(/--text-effort needs --spec/);
-    expect(() => parseRunArgs(["--set", "e4", "--spec", "plain", "--text-effort", "more"])).toThrow(/--text-effort takes/);
-    expect(() => parseRunArgs(["--set", "e3", "--text-effort", "high"])).toThrow(/--text-effort needs --spec/);
+  it("needs E4, a known effort, and a specification that has the calls", () => {
+    const parse = (...argv: string[]) => () => parseRunArgs(["--set", ...argv]);
+    expect(parse("e4", "--sections-effort", "high")).toThrow(/need --spec plain/);
+    expect(parse("e4", "--spec", "tables", "--list-effort", "high")).toThrow(/need --spec plain/);
+    expect(parse("e4", "--suggest-effort", "more")).toThrow(/--suggest-effort takes/);
+    expect(parse("e3", "--suggest-effort", "high")).toThrow(/need --set e4/);
+    expect(parse("e4", "--suggest-effort", "high")().efforts).toEqual({ suggest: "high" });
   });
 
   it("is refused by the Worker for another call", async () => {

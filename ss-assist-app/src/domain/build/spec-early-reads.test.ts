@@ -69,6 +69,19 @@ describe("startEarly", () => {
     expect(run.close().size).toBe(0);
   });
 
+  it("loses no result when the build takes over at the moment that a call ends", async () => {
+    for (let ticks = 0; ticks < 8; ticks += 1) {
+      const { ends, call } = held();
+      const heard: string[] = [];
+      const run = startEarly(["a"], call, { limit: 1, onEnd: (id) => (heard.push(id), "next") });
+      await until();
+      ends.get("a")!("1");
+      for (let tick = 0; tick < ticks; tick += 1) await Promise.resolve();
+      expect([...run.close().keys(), ...heard]).toEqual(["a"]);
+      await run.ended;
+    }
+  });
+
   it("stops at a stop, and after three failures in a row", async () => {
     const made: string[] = [];
     const run = (end: "stop" | "failed") => startEarly(["a", "b", "c", "d", "e"], async (id) => (made.push(id), id), { limit: 1, onEnd: () => end }).ended;
