@@ -174,7 +174,8 @@ export function createLabels(): Labels {
     const people = new Set([...own].filter(({ kind }) => kind !== AUTHOR_KIND));
     const values = people.size > 0 ? people : short.size > 0 ? short : own;
     const [first] = values;
-    if (values.size === 1 && (own.size > 0 || !initial)) return first;
+    // A form with an initial can be another person than the client: it gets a label of its own, also when it is the name of an author.
+    if (values.size === 1 && (people.size > 0 || short.size === 0 || !initial)) return first;
     const text = rule === "name" ? asName(oneSpace(written)) : oneSpace(written);
     const id = `shared:${wordsKey(written)}`;
     let entry = entries.get(id);

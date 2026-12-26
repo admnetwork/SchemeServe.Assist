@@ -75,8 +75,8 @@ function hideMessage(message: ChatTurnMessage, labels: Labels, body: ChatRequest
   return hidden;
 }
 
-// hasLabels comes from the data choice here, so that it always agrees with the text. The history of the page has the real values, so with real data
-// no message has a label.
+// hasLabels comes from the data choice here, so that it always agrees with the text. The history of the page has the real values. The one
+// exception is the label of an author whose name is one common word: after a change to real data, it stays in an older reply.
 export function outgoingText(body: ChatRequestBody, privacy: ChatPrivacy): OutgoingText {
   if (privacy.data === "real") return JSON.stringify({ ...body, hasLabels: false }) as OutgoingText;
   if (privacy.data !== "hide" || privacy.labels === undefined) throw new Error("Assist cannot hide the personal data.");

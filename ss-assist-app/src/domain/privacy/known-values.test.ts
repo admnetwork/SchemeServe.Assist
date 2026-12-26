@@ -141,6 +141,19 @@ describe("the authors of the notes", () => {
     expect(labels.hideData(kept)).toBe("[Note author 1] wrote it.");
   });
 
+  // The words can be about the author, so the label must not bring back the full name of the client.
+  it.each(["the client", "the author"])("do not give the label of a client to an author with an initial, when code learns %s first", (first) => {
+    const labels = createLabels();
+    const client = () => labels.know(knownValues({ client: { firstname: "Anna", surname: "Sample" } }));
+    if (first === "the client") client();
+    labels.know(knownValues({ authors: ["A Sample"] }));
+    if (first === "the author") client();
+    const hidden = labels.hide("A Sample called.");
+    expect(hidden).toMatch(/^\[[^\]]+\] called\.$/);
+    expect(reply(labels, hidden).show).toBe("A Sample called.");
+    expect(reply(labels, labels.hide("Anna Sample called.")).show).toBe("Anna Sample called.");
+  });
+
   it("hide the full name in a text, and not its parts", () => {
     const labels = labelsOf("Mark Field", "J", "Mark");
     expect(labels.hide("Mark Field asked for it.")).toBe("[Note author 1] asked for it.");
