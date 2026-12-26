@@ -11,8 +11,8 @@ import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 import { SPEC_READ_TEXT } from "./spec-read";
 
-// The calls of a specification with no heading that run at the same time (slice 11 Task 35): the parts of the text, and the first calls that
-// list questions beside the plan call. Synthetic values only.
+// The first calls of a specification with no heading (slice 11 Task 35): the parts of the text at the same time, then the calls that list the
+// questions of each section, and then the plan call with these questions. Synthetic values only.
 
 configure({ asyncUtilTimeout: 4000 });
 afterEach(() => {
@@ -45,58 +45,58 @@ async function make(api: ReturnType<typeof specAct>, text = TEXT) {
 const confirm = async () => fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
 const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
 
-describe("the first calls that list questions", () => {
-  it("run beside the plan call, for each section that asks or can ask", async () => {
-    const plan = deferred<Response>();
-    const api = specAct({ divide: () => divided([STARTS[0]!, { quote: "Each dog needs a breed", title: "Dogs" }, STARTS[2]!]), plan: () => plan.promise, section });
+describe("the calls that list questions before the plan", () => {
+  it("run for each section that asks or can ask, and the plan call waits for them and gets the questions", async () => {
+    const list = deferred<Response>();
+    const api = specAct({
+      divide: () => divided([STARTS[0]!, { quote: "Each dog needs a breed", title: "Dogs" }, STARTS[2]!]),
+      plan: planOf(["section-1", "section-2", "section-3"]),
+      section,
+      list: ({ section: { title } }) => (title === "Dogs" ? list.promise : questionsReply([])),
+    });
     await make(api);
     await waitFor(() => expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs"]));
-    expect(status()).toContain(SPEC_BUILD_TEXT.planning);
-    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(2, 2)));
-    await act(async () => plan.resolve(planOf(["section-1", "section-2", "section-3"])()));
+    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.listing(1, 2)));
+    expect(api.bodies("build-plan")).toEqual([]);
+    await act(async () => list.resolve(questionsReply([listed("Each dog needs a breed", "Breed of each dog")])));
+    await waitFor(() => expect(api.bodies("build-plan")).toHaveLength(1));
+    expect(api.bodies("build-plan")[0]!.sections).toEqual([
+      { id: "section-1", title: "Owner", questions: [] },
+      { id: "section-2", title: "Dogs", questions: [{ text: "Breed of each dog" }] },
+      { id: "section-3", title: "Team", asks: false },
+    ]);
     await confirm();
     await finished();
     // The plan put a section on a page that said that it asks nothing, so it gets its call now. No other call is made again.
     expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team"]);
   });
 
-  it("go on after the plan, and the build waits for them without a second call", async () => {
-    const list = deferred<Response>();
-    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => (body.section.title === "Dogs" ? list.promise : questionsReply([])) });
-    await make(api);
-    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
-    expect(screen.getByText(SPEC_PLAN_TEXT.readNow(1, 2))).toBeTruthy();
-    await confirm();
-    await waitFor(() => expect(titlesOf(api, "build-page")).toEqual(["Owner", "Dogs"]));
-    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(0, 1)));
-    expect(api.bodies("build-correct")).toEqual([]);
-    await act(async () => list.resolve(questionsReply([listed("Each dog needs a breed", "Postcode of each dog")])));
-    await waitFor(() => expect(api.bodies("build-correct")).toHaveLength(1));
-    expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs"]);
-  });
-
-  it("show the questions of a section that the plan leaves out", async () => {
+  it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {
     const api = specAct({ divide: () => divided(), plan: planOf(["section-1"], ["section-2", "section-3"]), section, list: (body) => questionsReply(body.section.title === "Dogs" ? [listed("Each dog needs a breed", "Breed of each dog")] : []) });
     await make(api);
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
-    await waitFor(() => expect(screen.getByText(SPEC_PLAN_TEXT.leftOutAsks(1))).toBeTruthy());
-    const items = within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.leftOutTitle })).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual([SPEC_PLAN_TEXT.leftOutItem("Dogs", ["Breed of each dog"])]);
+    const shown = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.placedTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(shown()).toEqual([SPEC_PLAN_TEXT.placedItem("Dogs", "Kennel", "It asks nothing.")]);
+    expect(within(screen.getByRole("list", { name: "Sections of Kennel" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.leftOutTitle })).toBeNull();
     await confirm();
     await finished();
-    expect(screen.getByText(SPEC_PLAN_TEXT.leftOutAsks(1))).toBeTruthy();
+    expect(titlesOf(api, "build-page")).toEqual(["Owner", "Dogs"]);
+    expect(shown()).toHaveLength(1);
   });
 
-  it("say that a section on no page asks for something also when the call failed", async () => {
-    await make(specAct({ divide: () => divided(), plan: planOf(["section-1"], ["section-2", "section-3"]), section, list: () => modelFailure() }));
-    expect(await screen.findByText(SPEC_PLAN_TEXT.leftOutItem("Dogs", null))).toBeTruthy();
-  });
-
-  it("stop with the plan call, and the next plan makes only the calls that are left", async () => {
-    let isHeld = true;
-    const api = specAct({ divide: () => divided(), plan: () => (isHeld ? deferred<Response>().promise : planOf(["section-1", "section-2"], ["section-3"])()), section, list: (body) => (isHeld && body.section.title === "Dogs" ? deferred<Response>().promise : questionsReply([])) });
+  it("say that a section on no page asks for something when its call failed", async () => {
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1"], ["section-2", "section-3"]), section, list: () => modelFailure() });
     await make(api);
-    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.reading(1, 2)));
+    expect(await screen.findByText(SPEC_PLAN_TEXT.leftOutItem("Dogs", null))).toBeTruthy();
+    expect(api.bodies("build-plan")[0]!.sections[1]).toEqual({ id: "section-2", title: "Dogs", asks: true });
+  });
+
+  it("keep their results at a stop, and the next plan makes only the calls that are left", async () => {
+    let isHeld = true;
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => (isHeld && body.section.title === "Dogs" ? deferred<Response>().promise : questionsReply([])) });
+    await make(api);
+    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.listing(1, 2)));
     fireEvent.click(button(SPEC_BUILD_TEXT.stop));
     expect(api.calls.at(-1)!.init.signal!.aborted).toBe(true);
     isHeld = false;
@@ -108,22 +108,26 @@ describe("the first calls that list questions", () => {
   });
 
   it("stop when the person loads another file", async () => {
-    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: () => deferred<Response>().promise });
+    const api = specAct({ divide: () => divided(), section, list: () => deferred<Response>().promise });
     await make(api);
-    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    await waitFor(() => expect(titlesOf(api, "build-checklist")).toHaveLength(2));
     load(SPEC);
     await screen.findByText(/^4 sections,/);
     const lists = api.calls.filter(({ init }) => String(init.body).includes('"build-checklist"'));
     expect(lists.map(({ init }) => init.signal!.aborted)).toEqual([true, true]);
+    expect(api.bodies("build-plan")).toEqual([]);
   });
 
-  it("end the session one time", async () => {
-    const ended = await make(specAct({ divide: () => divided(), plan: () => deferred<Response>().promise, list: () => json(401, { error: "session-ended" }) }));
+  it("end the session one time, and make no plan call", async () => {
+    const api = specAct({ divide: () => divided(), list: () => json(401, { error: "session-ended" }) });
+    const ended = await make(api);
     await waitFor(() => expect(ended).toHaveBeenCalled());
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
     expect(ended).toHaveBeenCalledTimes(1);
+    expect(api.bodies("build-plan")).toEqual([]);
   });
 
-  it("keep the limit of the calls with the plan call and with the sections", async () => {
+  it("keep the limit of the calls at the same time", async () => {
     const many = Array.from({ length: 12 }, (_, index) => ({ quote: `Subject ${index} asks`, title: `Subject ${index}`, asks: true }));
     const text = many.map(({ quote }) => `${quote} for one fact. ${"It says why. ".repeat(15)}`).join("\n\n");
     let [atWork, most] = [0, 0];
@@ -138,8 +142,15 @@ describe("the first calls that list questions", () => {
     await confirm();
     await finished();
     expect(most).toBe(CALLS_IN_FLIGHT);
-    expect(new Set(titlesOf(api, "build-checklist")).size).toBe(12);
     expect(api.bodies("build-checklist")).toHaveLength(12);
+  });
+
+  it("are not made for a specification with headings before the Confirm", async () => {
+    const api = specAct();
+    await make(api, SPEC);
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(api.bodies("build-checklist")).toEqual([]);
+    expect(api.bodies("build-plan")[0]!.sections.every((one) => Object.keys(one).join() === "id,title")).toBe(true);
   });
 });
 

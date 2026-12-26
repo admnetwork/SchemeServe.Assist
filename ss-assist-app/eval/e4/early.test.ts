@@ -4,10 +4,10 @@ import { partsToDivide } from "../../src/domain/build/spec-divide";
 import { e4InputHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
-import { dividedInput, loadE4, type E4Summary } from "./build";
+import { dividedInput, loadE4, planOf, type E4Summary, type TimedLine } from "./build";
 import { savedScoreText, scoreSavedRun } from "./saved";
 
-// E4 with a long specification with no heading (slice 11 Task 35): the parts of the text, the list calls beside the plan call, the
+// E4 with a long specification with no heading (slice 11 Task 35): the parts of the text, the list calls before the plan call, the
 // general sentences, and the effort of the calls that read text. The specification is synthetic, and the AI binding is a fake.
 
 const { TEXT, RULE } = vi.hoisted(() => {
@@ -25,7 +25,7 @@ const NOTHING = { operations: [], notBuilt: "It holds no question.", conditions:
 
 type Answers = Partial<Record<"sections" | "plan" | "list" | "page", (body: Body) => unknown>>;
 // The plan leaves out the last section.
-const planOf = ({ sections }: Body) => {
+const planReply = ({ sections }: Body) => {
   const ids = (sections as { id: string }[]).map(({ id }) => id);
   return { pages: [{ title: "Client Details", sections: ids.slice(0, -1).map((id) => ({ id, needs: [] })) }], notUsed: [{ sectionId: ids.at(-1), reason: "It asks nothing." }] };
 };
@@ -42,7 +42,7 @@ function harness(answers: Answers = {}, files = new Map<string, string>()) {
       const run = async (model: string, inputs: Record<string, unknown>) => {
         efforts.set(body.caseId, inputs.reasoning_effort);
         const kind = body.caseId.startsWith("sections") ? "sections" : body.caseId === "plan" ? "plan" : body.caseId.startsWith("list~") ? "list" : body.caseId.startsWith("page-") ? "page" : null;
-        const defaults: Required<Answers> = { sections: subjectsOf, plan: planOf, list: () => ({ questions: [] }), page: () => NOTHING };
+        const defaults: Required<Answers> = { sections: subjectsOf, plan: planReply, list: () => ({ questions: [] }), page: () => NOTHING };
         const value = kind === null ? (body.caseId.startsWith("fix-") ? { questions: [], remove: [], operations: [], conditions: [], reasons: [], same: [], settings: [] } : { suggestions: [], notes: [] }) : await (answers[kind] ?? defaults[kind])(body);
         return new FakeAi([value === null ? { error: platformError(504) } : reply(value)]).run(model, inputs);
       };
@@ -76,15 +76,22 @@ describe("the calls of a long text", () => {
     expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4("plain"))]));
   });
 
-  it("list the questions beside the plan call, only for a section that asks, and never two times", async () => {
-    let started = () => {};
-    const isStarted = new Promise<void>((done) => (started = done));
-    // The plan call ends only after the start of a list call.
-    const first = harness({ plan: async (body) => (await isStarted, planOf(body)), list: () => (started(), { questions: [] }) });
+  it("list the questions before the plan call, only for a section that asks, and never two times", async () => {
+    const first = harness({ list: ({ section }) => ({ questions: (section as { title: string }).title === "Title 3" ? [listed("Subject 3 asks for fact 3", "Fact 3")] : [] }) });
     await first.run();
-    // The section that explains is on a page, so it gets its call after the plan. The last one is on no page, so it gets none after it.
-    expect(first.ids("list~").sort()).toEqual(Array.from({ length: 15 }, (_, index) => `list~section-${index + 1}`).sort());
-    expect(first.ids("list~").indexOf("list~section-2")).toBeGreaterThan(0);
+    const ids = first.bodies.map(({ caseId }) => caseId);
+    const [before, after] = [ids.slice(0, ids.indexOf("plan")), ids.slice(ids.indexOf("plan"))].map((some) => some.filter((id) => id.startsWith("list~")));
+    // The section that explains is on a page, so it gets its call after the plan.
+    expect(before).toHaveLength(15);
+    expect(before).not.toContain("list~section-2");
+    expect(after).toEqual(["list~section-2"]);
+    const { sections } = first.bodies.find(({ caseId }) => caseId === "plan")! as unknown as { sections: object[] };
+    expect(sections.slice(0, 4)).toEqual([
+      { id: "section-1", title: "Title 0", questions: [] },
+      { id: "section-2", title: "Title 1", asks: false },
+      { id: "section-3", title: "Title 2", questions: [] },
+      { id: "section-4", title: "Title 3", questions: [{ text: "Fact 3" }] },
+    ]);
     const again = harness({}, first.files);
     await again.run();
     expect(again.bodies).toEqual([]);
@@ -99,32 +106,45 @@ describe("the calls of a long text", () => {
     expect(by("fix-").map(({ general }) => general)).toEqual([[RULE]]);
   });
 
-  it("report the questions of a section that the plan leaves out, and do not correct it", async () => {
-    let read = () => {};
-    const isRead = new Promise<void>((done) => (read = done));
-    const list = ({ section }: Body) => {
-      if ((section as { title: string }).title !== "Title 15") return { questions: [] };
-      read();
-      return { questions: [listed("Subject 15 asks for fact 15", "Fact 15")] };
-    };
-    const { run, summary, ids, text } = harness({ plan: async (body) => (await isRead, planOf(body)), list });
+  const last = ({ section }: Body) => ({ questions: (section as { title: string }).title === "Title 15" ? [listed("Subject 15 asks for fact 15", "Fact 15")] : [] });
+
+  it("put a section with questions on a page when the plan leaves it out, and report it", async () => {
+    const { run, summary, ids, text } = harness({ list: last });
     await run();
-    expect(summary().leftOutAsks).toEqual([{ sectionId: "section-16", title: "Title 15", questions: ["Fact 15"] }]);
-    expect(ids("fix-")).toEqual([]);
-    const score = await scoreSavedRun(text(), undefined, "plain");
-    expect(score).toMatchObject({ sameInputs: true, complete: true });
+    expect(summary().placed).toEqual([{ sectionId: "section-16", title: "Title 15", page: "Client Details", reason: "It asks nothing." }]);
+    expect(summary()).not.toHaveProperty("leftOutAsks");
+    expect(ids("page-")).toContain("page-1~section-16");
+    expect(await scoreSavedRun(text(), undefined, "plain")).toMatchObject({ sameInputs: true, complete: true });
   });
 
-  it("go on with the list calls in progress when a call of the plan fails, and a resume keeps the sections", async () => {
+  it("keep the plan of a run from before this order, whose list calls ended after the start of the plan call", async () => {
+    const { run, lines } = harness({ list: last });
+    await run();
+    const input = dividedInput(loadE4("plain"), lines());
+    const plan = lines().find(({ caseId }) => caseId === "plan")! as TimedLine;
+    const old = lines().map((line) => (line.caseId.startsWith("list~") ? { ...line, runAt: plan.runAt, startMs: plan.startMs, endMs: plan.endMs! + 1 } : line));
+    const [now, before] = [planOf(lines(), input), planOf(old, input)].map((one) => (one.ok ? one : null));
+    expect(now!.placed).toHaveLength(1);
+    expect(before!.placed).toEqual([]);
+    expect(before!.plan.notUsed.map(({ sectionId }) => sectionId)).toEqual(["section-16"]);
+  });
+
+  it("report a section on no page when its list call failed", async () => {
+    const { run, summary } = harness({ list: (body) => ((body.section as { title: string }).title === "Title 15" ? { wrong: true } : { questions: [] }) });
+    await run();
+    expect(summary().leftOutAsks).toEqual([{ sectionId: "section-16", title: "Title 15", questions: null }]);
+    expect(summary()).not.toHaveProperty("placed");
+  });
+
+  it("stay in the file when the plan call fails, and a resume makes only the plan call and the ones after it", async () => {
     const first = harness({ plan: () => null });
     await first.run().catch(() => undefined);
-    expect(first.lines().filter(({ caseId }) => caseId.startsWith("list~")).length).toBeGreaterThan(0);
+    expect(first.lines().filter(({ caseId }) => caseId.startsWith("list~"))).toHaveLength(15);
     const second = harness({}, first.files);
     await second.run();
     expect(second.ids("sections")).toEqual([]);
+    expect(second.ids("list~")).toEqual(["list~section-2"]);
     expect(second.summary().complete).toBe(true);
-    const made = [...first.lines(), ...[]].map(({ caseId }) => caseId).filter((id) => id.startsWith("list~"));
-    expect(new Set(made).size).toBe(made.length);
   });
 
   it("cut a failed part with code", async () => {

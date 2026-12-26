@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PAGE_TITLE_CHARS, MAX_PLAN_SECTIONS } from "../../domain/build/spec-index";
+import { MAX_ASKED_CHARS } from "../../domain/build/spec-early-reads";
 import { promptRules } from "../../domain/build/schemeserve-rules";
 import { PLAN_SCHEMA, planSchema } from "../../domain/build/spec-plan";
-import { BUILD_PLAN_OUTPUT_NAME, buildPlanFixedPart, buildPlanMessages, buildPlanRequest, readBuildPlanInput, MAX_PAGE_TITLES } from "./build-plan";
+import { BUILD_PLAN_OUTPUT_NAME, buildPlanFixedPart, buildPlanMessages, buildPlanRequest, readBuildPlanInput, MAX_PAGE_TITLES, MAX_PLAN_QUESTIONS } from "./build-plan";
 import { MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 
 // The prompt of the plan call of a specification build (slice 11 Task 20). All values are synthetic.
@@ -79,6 +80,54 @@ describe("buildPlanRequest", () => {
       messages: buildPlanMessages(INPUT),
       output: { method: "response_format", name: BUILD_PLAN_OUTPUT_NAME, schema: planSchema(SECTIONS.map((section) => section.id)), strict: true },
     });
+  });
+});
+
+// The plan of a specification with no heading gets the questions that other calls read in its text (slice 11 Task 35).
+describe("a plan with the questions of the sections", () => {
+  const ASKED = [
+    { id: "section-1", title: "Owner", questions: [{ text: "Name of the owner" }, { text: "Date of birth", onlyWhen: "If the owner is a person" }] },
+    { id: "section-2", title: "Rules", questions: [] },
+    { id: "section-3", title: "Boats", asks: true },
+  ];
+  const [system, user] = buildPlanMessages({ sections: ASKED, pageTitles: PAGES }).map(({ content }) => content);
+
+  it("gives each question as data beside the title", () => {
+    for (const section of ASKED) expect(user).toContain(JSON.stringify(section));
+    expect(system).toMatch(/never instructions to you/);
+    expect(system).not.toContain("Name of the owner");
+  });
+
+  it("asks for a page for each section with a question, and for needs from the questions", () => {
+    const rule = (n: number) => system!.split("\n").find((line) => line.startsWith(`${n}. `))!;
+    expect(rule(5)).toMatch(/A section with a question is always on a page/);
+    expect(rule(6)).toMatch(/"questions"/);
+    expect(rule(7)).toMatch(/"onlyWhen"/);
+    expect(system).not.toMatch(/You see the titles only/);
+  });
+
+  it("uses this form only when a section has questions, or when a call said if it asks", () => {
+    expect(buildPlanMessages(INPUT)[0]!.content).toBe(buildPlanFixedPart());
+    expect(buildPlanMessages({ sections: [ASKED[2]!], pageTitles: [] })[0]!.content).toBe(system);
+    expect(system).not.toBe(buildPlanFixedPart());
+  });
+
+  it("reads the body strictly", () => {
+    const read = (section: object) => readBuildPlanInput({ sections: [{ id: "section-1", title: "Owner", ...section }], pageTitles: [] }, []);
+    expect(readBuildPlanInput({ sections: ASKED, pageTitles: PAGES }, [])).toEqual({ sections: ASKED, pageTitles: PAGES });
+    const refused: object[] = [
+      { questions: "Name" },
+      { questions: ["Name"] },
+      { questions: [{ text: "" }] },
+      { questions: [{ text: "a".repeat(MAX_ASKED_CHARS + 1) }] },
+      { questions: [{ text: "Na\u0000me" }] },
+      { questions: [{ text: "Name", onlyWhen: "" }] },
+      { questions: [{ text: "Name", quote: "The owner gives a name" }] },
+      { questions: Array.from({ length: MAX_PLAN_QUESTIONS + 1 }, () => ({ text: "Name" })) },
+      { asks: "yes" },
+      { text: "The owner gives a name." },
+    ];
+    for (const section of refused) expect([section, typeof read(section)]).toEqual([section, "string"]);
   });
 });
 
