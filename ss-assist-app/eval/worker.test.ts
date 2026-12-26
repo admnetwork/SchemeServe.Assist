@@ -366,6 +366,38 @@ describe("eval worker, the tasks of the act route", () => {
   });
 });
 
+describe("eval worker, the effort of a run", () => {
+  const act = (path: string, task: Record<string, unknown>) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(task) });
+
+  it.each(["/e1", "/e5", "/e6"])("%s sends the effort of the address, and records it", async (path) => {
+    const caseId = { "/e1": first.id, "/e5": (e5CasesJson as E5Case[])[0]!.id, "/e6": (e6CasesJson as E6Case[])[0]!.id }[path];
+    const { env, ai } = makeEnv([{ reply: choicesReply("{}") }]);
+    expect((await call(env, post({ caseId, method: "json" }, `${path}?effort=high`))).body).toMatchObject({ effort: "high" });
+    expect(ai.calls[0]?.inputs.reasoning_effort).toBe("high");
+  });
+
+  it("sends and records no effort when the address has none", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply("{}") }]);
+    expect((await call(env, post({ caseId: first.id, method: "json" }))).body).toMatchObject({ effort: null });
+    expect(ai.calls[0]?.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("sends the effort of the address on a task of the act route", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply('{"items":[]}') }]);
+    expect((await call(env, act("/personal?effort=high", { task: "find-personal", text: "Jane Testley" }))).status).toBe(200);
+    expect(ai.calls[0]?.inputs.reasoning_effort).toBe("high");
+  });
+
+  it("refuses an unknown effort, and an effort for Clef or for a path that takes none", async () => {
+    const { env, ai } = makeEnv([]);
+    const status = e6CasesJson.find((item) => "expectedStatus" in item) ?? e6CasesJson[0]!;
+    expect((await call(env, post({ caseId: first.id, method: "json" }, "/e1?effort=none"))).status).toBe(400);
+    expect((await call(env, post({ caseId: status.id, method: "clef" }, "/e6?effort=high"))).status).toBe(400);
+    expect((await call(env, post({}, "/e4?effort=high"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
 describe("eval worker, POST /chat", () => {
   const body = { messages: [{ role: "user", content: "Hello" }], mode: "fast", tools: [] };
   const postChat = (path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
