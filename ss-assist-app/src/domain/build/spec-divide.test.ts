@@ -3,7 +3,8 @@ import { SUBMISSION_MAX_CHARACTERS } from "../ingest/submission";
 import { LAST_PIECE_CHARS, LONG_SUBJECT_CHARS, MAX_SUBJECT_TITLE_CHARS, SAFE_SECTION_CHARS, divideText, parseSubjects, type Division, type SubjectStart } from "./spec-divide";
 import { MAX_PLAN_SECTIONS, MAX_SECTION_TITLE_CHARS } from "./spec-index";
 import { specSections, startOnly } from "./spec-sections";
-import { specQuotePlaces } from "./spec-quote";
+import { specChecklist } from "./spec-checklist";
+import { specQuoteFinder, specQuotePlaces } from "./spec-quote";
 import { specParts } from "./spec-suggest-parts";
 import { specUnits } from "./rules/units";
 
@@ -50,9 +51,38 @@ describe("divideText, with the places of the model", () => {
     expectWhole(PROSE, division);
   });
 
-  it("cuts at the start of the line when a quote starts inside a line", () => {
+  it("cuts at the quote itself when it follows a sentence end inside a line", () => {
     const division = divideText("One line here.\nEnd of it. Dogs need a breed.\nMore.", [start("Dogs need a breed", "Dogs")]);
-    expect(division.sections.map(({ text }) => text)).toEqual(["One line here.\n", "End of it. Dogs need a breed.\nMore."]);
+    expect(division.sections.map(({ text }) => text)).toEqual(["One line here.\nEnd of it. ", "Dogs need a breed.\nMore."]);
+  });
+
+  it("gives each of the subjects of one paragraph its own section and title", () => {
+    const text = "The owner gives a name. Each dog needs a breed. The fence is one of wood or wire. Refer a kennel over 20 dogs.\n";
+    const division = divideText(text, [start("The owner gives", "Owner"), start("Each dog needs", "Dogs"), start("The fence is", "Fence"), start("Refer a kennel", "Referral rules")]);
+    expect(division).toMatchObject({ by: "model", notPlaced: 0 });
+    expect(division.sections.map(({ title, text: own }) => [title, own.trim()])).toEqual([["Owner", "The owner gives a name."], ["Dogs", "Each dog needs a breed."], ["Fence", "The fence is one of wood or wire."], ["Referral rules", "Refer a kennel over 20 dogs."]]);
+    expectWhole(text, division);
+  });
+
+  it("cuts at the start of the sentence when a quote starts inside a sentence, also over a line end", () => {
+    const text = "The owner gives a name. For the kennel\nwe need the breed of each dog. More.\n";
+    for (const quote of ["we need the breed", "the breed of each dog"]) {
+      expect(divideText(text, [start(quote, "Dogs")]).sections.map(({ text: own }) => own)).toEqual(["The owner gives a name. ", "For the kennel\nwe need the breed of each dog. More.\n"]);
+    }
+  });
+
+  it("names both subjects and counts the second one when one sentence has both", () => {
+    const text = "Start here. The owner gives a name and each dog needs a breed. Then more.\n";
+    const division = divideText(text, [start("The owner gives", "Owner"), start("each dog needs", "Dogs")]);
+    expect(division.notPlaced).toBe(1);
+    expect(titles(division)).toEqual(["Start here.…", "Owner and Dogs"]);
+  });
+
+  it("names a subject in a table under its header, and counts it", () => {
+    const text = "Intro.\n\n| Ref | Question |\n| --- | --- |\n| Q1 | Breed of the dog |\n| Q2 | Age of the dog |\n";
+    const division = divideText(text, [start("Ref | Question", "Questions"), start("Age of the dog", "Age")]);
+    expect(division.notPlaced).toBe(1);
+    expect(titles(division)[1]).toBe("Questions and Age");
   });
 
   it("keeps a bold line with the text that it introduces", () => {
@@ -80,9 +110,10 @@ describe("divideText, with the places of the model", () => {
     expect(division.sections[1]!.text).toBe("Dogs and cats\nneed a breed.\n");
   });
 
-  it("puts places that are not in order in text order, and keeps the first title of a double place", () => {
-    const division = divideText(PROSE, [start("Each dog needs", "Dogs"), start("For the owner", "Owner"), start("For the owner we need", "Owner again")]);
-    expect(titles(division).slice(1)).toEqual(["Owner", "Dogs"]);
+  it("puts places that are not in order in text order, and names both titles of a double place", () => {
+    const division = divideText(PROSE, [start("Each dog needs", "Dogs"), start("For the owner", "Owner"), start("For the owner we need", "Address")]);
+    expect(titles(division).slice(1)).toEqual(["Owner and Address", "Dogs"]);
+    expect(division.notPlaced).toBe(1);
     expectWhole(PROSE, division);
   });
 
@@ -160,6 +191,22 @@ describe("divideText, with no usable place", () => {
     expect(division.sections.filter(({ text: part }) => part.includes("| Q1 |") && !part.includes(row))).toEqual([]);
   });
 
+  it("cuts a run of bold lines at the start of a line, and never inside a question", () => {
+    const bold = Array.from({ length: 150 }, (_, index) => `**Question ${index}: what is the value of item ${index}?**`).join("\n");
+    const division = divideText(bold, null);
+    expect(division.sections.length).toBeGreaterThan(1);
+    expect(division.sections.filter(({ text: part }) => !part.startsWith("**Question"))).toEqual([]);
+  });
+
+  it("cuts the text of a PDF with no empty line after the last line of a paragraph", () => {
+    const paragraph = (index: number) => `${Array.from({ length: 5 }, () => "This line of the paragraph is as long as the page is wide.").join("\n")}\nParagraph ${index} ends here.`;
+    const pdf = `Page 1\n${Array.from({ length: 40 }, (_, index) => paragraph(index)).join("\n")}\n`;
+    const division = divideText(pdf, null);
+    expect(division.sections.length).toBeGreaterThan(1);
+    expect(division.sections.slice(0, -1).filter(({ text: part }) => !/Paragraph \d+ ends here\.\n$/.test(part))).toEqual([]);
+    expectWhole(pdf, division);
+  });
+
   it("does not put the lines of the convert route or a page mark in a title or in a section of their own", () => {
     const converted = `# submission.docx\n\n${text}`;
     const division = divideText(converted, null);
@@ -188,6 +235,51 @@ describe("divideText, with no usable place", () => {
   });
 });
 
+// Each text took 5 to 53 seconds on the main thread before.
+describe("divideText, with a hostile text", () => {
+  const many = (sign: string, count: number) => sign.repeat(count);
+  it.each<[string, string, SubjectStart[] | null]>([
+    ["spaces before a line end", `Ask this.${many(" ", 100_000)}\nAsk that.`, null],
+    ["open image marks", many("![", 50_000), null],
+    ["image marks with no end", `${many("![", 50_000)}](a`, null],
+    ["signs of a table line", `${many("-|", 50_000)}x`, null],
+    ["a quote with thousands of places", many("Ask the name of the dog. ", 8000), Array.from({ length: 300 }, () => start("Ask"))],
+  ])("takes a short time for %s", (_name, text, starts) => {
+    const before = performance.now();
+    const division = divideText(text, starts);
+    expect(performance.now() - before).toBeLessThan(3000);
+    expectWhole(text, division);
+  });
+});
+
+// A title of a model or of code is not a part of the specification.
+describe("the title of a divided section", () => {
+  const TABLE = "| Ref | Question | Type | Required |\n| --- | --- | --- | --- |\n| K2 | Breed of the dog | Text | Yes |\n";
+  const text = `| Ref | Question | Type | Required |\n| --- | --- | --- | --- |\n| K1 | Is there a dog? | Yes/No | Yes |\n\nSome words here.\n\n${TABLE}`;
+  const divided = (title: string) => divideText(text, [start("Is there a dog", "First"), start("Some words here", title)]).sections;
+
+  it.each(["Asked if K1 is Yes", "Questions to ask when a client has dogs", "Optional breed of the dog"])("gives no condition and no doubt to a question: %s", (title) => {
+    const sections = divided(title);
+    expect(sections[1]!.title).toBe(title);
+    const checklist = specChecklist(sections);
+    expect(checklist.sections[1]!.items[0]).toMatchObject({ required: "required", condition: null });
+    expect(checklist.sections[1]!.items[0]!.doubt).toBeUndefined();
+    expect(checklist.sections.map((section) => section.title)).toEqual(["", ""]);
+  });
+
+  it("does not take a line of the text away when it equals the title", () => {
+    const sections = divided("Some words here.");
+    expect(specChecklist(sections).sections[1]!.notRead).toEqual([{ kind: "text", text: "Some words here." }]);
+    expect(specUnits(sections).leftOut.filter(({ reason }) => reason === "title")).toEqual([]);
+    expect(specUnits(sections).units.map((unit) => unit.text)).toContain("Some words here.");
+  });
+
+  it("still uses the title of a heading", () => {
+    const sections = specSections(`1. Dogs\n| Ref | Question | Type | Required |\n| --- | --- | --- | --- |\n| K1 | Is there a dog? | Yes/No | Yes |\n2. Asked if K1 is Yes\n${TABLE}`);
+    expect(specChecklist(sections).sections[1]).toMatchObject({ title: "2. Asked if K1 is Yes", items: [{ doubt: { text: "2. Asked if K1 is Yes" } }] });
+  });
+});
+
 describe("parseSubjects", () => {
   it("reads the reply", () => {
     expect(parseSubjects({ subjects: [{ quote: "a", title: "b" }] })).toEqual({ ok: true, starts: [{ quote: "a", title: "b" }] });
@@ -204,5 +296,19 @@ describe("specQuotePlaces", () => {
     const text = "Dogs bark. The Dogs\nbark. Hotdogs bark.";
     expect(specQuotePlaces(text)("dogs bark").map((place) => text.slice(place.start, place.end))).toEqual(["Dogs bark", "Dogs\nbark"]);
     expect(specQuotePlaces(text)("cats")).toEqual([]);
+  });
+
+  it("finds a quote that goes on after a page mark, and the page mark itself", () => {
+    const text = "Page 1\nThe owner gives a name\nPage 2\nand an address.\nPage 3\nThe end.";
+    const [place] = specQuotePlaces(text)("The owner gives a name and an address");
+    expect(text.slice(place!.start, place!.end)).toBe("The owner gives a name\nPage 2\nand an address");
+    expect(specQuoteFinder(text)("a name and an address")).not.toBeNull();
+    expect(specQuotePlaces(text)("Page 3")).toHaveLength(1);
+    expect(specQuotePlaces(text)("a name\nPage 2\nand an address")).toHaveLength(1);
+  });
+
+  it("gives no place of a quote that has more places than the limit", () => {
+    expect(specQuotePlaces("Ask it. ".repeat(20), 10)("Ask it")).toEqual([]);
+    expect(specQuotePlaces("Ask it. ".repeat(10), 10)("Ask it")).toHaveLength(10);
   });
 });

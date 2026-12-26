@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { buildSectionsMessages } from "../../src/worker/prompts/build-sections";
+import { specSections } from "../../src/domain/build/spec-sections";
 import { e4InputHash, e4SectionsPromptHash } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
@@ -62,6 +63,19 @@ it("cuts the text with code when the call fails, as the product, and a resume ke
   const second = harness([NOTHING, NOTHING, step({ suggestions: [], notes: [] })], first.files);
   await second.run();
   expect(second.lines().filter(({ caseId }) => caseId === E4_SECTIONS_ID)).toHaveLength(1);
+});
+
+it("has the version of the cut in the hash of a divided text only", async () => {
+  const hashWith = async (version: number, sections: ReturnType<typeof specSections>) => {
+    vi.resetModules();
+    vi.doMock("../../src/domain/build/spec-divide", async (original) => ({ ...(await original<object>()), DIVISION_VERSION: version }));
+    const { e4InputHash: hash } = await import("../prompt");
+    vi.doUnmock("../../src/domain/build/spec-divide");
+    return hash({ sections, base: loadE4().base });
+  };
+  const [plain, headed] = [specSections(TEXT), specSections(`1. Owner\n${TEXT}`)];
+  expect(await hashWith(1, plain)).not.toBe(await hashWith(2, plain));
+  expect(await hashWith(1, headed)).toBe(await hashWith(2, headed));
 });
 
 it("has a prompt hash of its own", async () => {
