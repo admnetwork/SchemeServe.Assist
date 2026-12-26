@@ -99,7 +99,11 @@ describe("judgePlainMarks", () => {
       ["options", "Q2", (set) => void ownOf(set, "Q2").options!.pop()],
       ["required", "P2", (set) => void (ownOf(set, "P2").required = false)],
       ["type", "Q1", (set) => void (ownOf(set, "Q1").controlType = "Text")],
-      ["place", "P11", both(remove("P11"), (set) => void set.questionPages[1]!.questions.push(newQuestion({ formName: "FP11", text: "Number of units", controlType: "Number", required: true, options: [] })))],
+      ["place", "P5", (set) => {
+        const { text, options } = ownOf(set, "P5");
+        remove("P5")(set);
+        set.questionPages[1]!.questions.push(newQuestion({ formName: "FP5", text: text!, controlType: "DropDown", required: true, options: options! }));
+      }],
       ["columns", "CL2", (set) => void ((ownOf(set, "CL2") as Question).columns = (ownOf(set, "CL2") as Question).columns.filter(({ text }) => text !== "Status"))],
       ["wording", "P28", (set) => void (ownOf(set, "P28").text = "Any history of subsidence?")],
       ["label", "P9", (set) => void (ownOf(set, "P9").options![0]!.key = "No listing")],
