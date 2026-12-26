@@ -34,8 +34,8 @@ Write `docs/rule-engine.md` from the table of the spec. Change the readings `ALL
 
 The plan page of a build names the parts that Assist cannot build, with counts, such as "Referral rules: 22 rows, not built yet". They come first in the list. The text "make the plan again" goes away for them.
 
-- [ ] The test specification shows referral rules, decline rules, warnings, and endorsements by name.
-- [ ] Sections that need no build, such as "Purpose", are apart from these and start closed.
+- [x] The test specification shows referral rules, decline rules, warnings, and endorsements by name.
+- [x] Sections that need no build, such as "Purpose", are apart from these and start closed.
 
 **Dependencies:** none. **Size:** S.
 
@@ -64,9 +64,9 @@ An agent writes a Postman collection. Nic runs it on dev on a small test scheme 
 
 `units.ts` gives one unit for each table row and each note, with its section and its text.
 
-- [ ] The test specification gives all 22 referral rows, 12 decline rows, 6 warnings, and 20 endorsement rows.
-- [ ] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
-- [ ] Each unit has one id that stays the same for the same text.
+- [x] The test specification gives all 22 referral rows, 12 decline rows, 6 warnings, and 20 endorsement rows.
+- [x] The notes of questions P8, P10, P18, P19, P23, and P26 are units.
+- [x] Each unit has one id that stays the same for the same text.
 
 **Dependencies:** none. **Size:** M.
 
