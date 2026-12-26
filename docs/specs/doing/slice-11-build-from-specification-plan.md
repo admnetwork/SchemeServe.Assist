@@ -954,6 +954,11 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - Such a section can run again. Code puts all replies together again, so there is no second copy. The first result stays when the new one is not better (`spec-rerun.ts`). The correction then starts again.
     - The view shows the longest call after 2 minutes. The person can stop that call only, and Assist makes it again (`open-calls.ts`). There is no limit for the total time.
     - A condition that the build does not have always fails mark 4 of the plain specification.
+    - The parts that Assist cannot check are in two groups (`spec-not-checked.ts`). The title and the status show the count of each group.
+        - The parts to decide are open, because the build can be wrong there. Each part that code cannot sort for certain is here.
+        - The parts to compare are closed. Each one has the condition of the specification and the condition of the build. They do not block the import.
+        - A question has one row. Columns of a table with the same words and the same condition also share a row.
+        - A type or a required setting that the specification does not give is one closed line with the count.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 

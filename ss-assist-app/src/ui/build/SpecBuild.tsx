@@ -421,8 +421,10 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const faults = spec.corrections === undefined ? 0 : openFaults(spec.corrections).filter(({ id }) => !id.startsWith("no-options:")).length;
   const actions = [...(faults === 0 ? [] : [CORRECTION_TEXT.canCheck(faults)]), ...(open === 0 ? [] : [SUGGEST_TEXT.canAccept(open)])];
   const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
+  const parts = spec.notCheckedCounts;
+  const toCheck = parts.decide + parts.compare === 0 ? "" : ` ${CORRECTION_TEXT.notCheckedStatus(parts.decide, parts.compare)}`;
   const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
-  return `${added}${leadText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
+  return `${added}${leadText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
 // How far the build is, for the compare view (Task 17).
