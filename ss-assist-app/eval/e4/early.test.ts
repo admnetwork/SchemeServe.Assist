@@ -103,6 +103,7 @@ describe("the calls of a long text", () => {
     const by = (start: string) => bodies.filter(({ caseId }) => caseId.startsWith(start));
     expect(by("plan")[0]!.general).toEqual([RULE]);
     for (const body of [...by("page-"), ...by("list~")]) expect(body.general).toEqual((body.section as { title: string }).title === "Title 1" ? undefined : [RULE]);
+    for (const body of [...by("page-"), ...by("fix-")]) expect(body.divided).toBe(true);
     expect(by("fix-").map(({ general }) => general)).toEqual([[RULE]]);
   });
 

@@ -25,6 +25,29 @@ const answer = (state: CorrectionState, fields: object) => {
 };
 const setting = (state: { build: SpecBuild }, name: string) => fieldOf(state.build, name)!.required;
 
+describe("a question that is left out because the value can be calculated", () => {
+  const BODY = "We ask the number of dogs. It can be calculated from the table or entered. We ask the name of the vet.\n";
+  const DOGS = listed("We ask the number of dogs", "Number of dogs", { type: "number" });
+  const REASON = "The number of dogs is not asked as a question, because SchemeServe can calculate it from the table.";
+  const start = (notBuilt = REASON) => startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt }), read([BODY], [DOGS]));
+
+  it("goes to the correction one time, with the reason of the build", () => {
+    let state = start();
+    const input = correctionInputOf(state, sectionsOf(BODY))!;
+    expect(input.faults).toMatchObject([{ id: "missing:section-1/item:1" }]);
+    expect(input.faults[0]!.text).toContain(REASON);
+    state = answer(state, { reasons: [{ fault: "missing:section-1/item:1", reason: "The text says that it is only calculated." }] });
+    expect(state.next).toBeNull();
+    expect(openFaults(state)).toMatchObject([{ reason: "The text says that it is only calculated." }]);
+  });
+
+  it("stays left out for each other reason, and for a row of a table", () => {
+    expect(start("The number of dogs is not asked, because SchemeServe already has it.").next).toBeNull();
+    const table = specChecklist(sectionsOf(rows("K1 | Number of dogs | Number | Yes | ")));
+    expect(startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: "The number of dogs is calculated." }), table).next).toBeNull();
+  });
+});
+
 describe("a required setting of the model", () => {
   const BODY = "We keep a list of kennels. We must have the breed of the dog. Tell us the colour too.\n";
   const BREED = listed("We must have the breed of the dog", "Breed of the dog", { required: "required", requiredQuote: "We must have the breed of the dog" });

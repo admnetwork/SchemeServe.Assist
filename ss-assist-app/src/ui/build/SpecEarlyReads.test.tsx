@@ -167,6 +167,7 @@ describe("the general sentences", () => {
     await finished();
     expect(api.bodies("build-plan")[0]!.general).toEqual([RULE]);
     const general = (task: "build-page" | "build-checklist") => Object.fromEntries(api.bodies(task).map((body) => [body.section.title, body.general]));
+    for (const task of ["build-page", "build-correct"] as const) expect(api.bodies(task).every(({ divided }) => divided === true)).toBe(true);
     expect(general("build-page")).toEqual({ Owner: [RULE], Team: undefined });
     expect(general("build-checklist")).toEqual({ Owner: [RULE], Dogs: [RULE], Team: undefined });
     expect(api.bodies("build-correct")[0]!.general).toEqual([RULE]);

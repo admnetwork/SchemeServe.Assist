@@ -181,8 +181,19 @@ describe("what the build says about a missing question of the plain specificatio
   });
 
   it("says that the reason of the section does not name the question, and uses the section that holds its words", () => {
+    const reasons = [{ ...client, reason: "One part is not clear." }, properties];
+    expect(statementsOf(reasons, "Q12", "P28")).toEqual({ said: { Q12: 'The reason does not name the question: "One part is not clear."' }, silent: ["P28"] });
+  });
+
+  it("does not give the reason of another section that has the same words", () => {
+    const other = "Is the history of subsidence for the whole site?";
+    expect(statementsOf([{ ...client, reason: other }, properties], "P28")).toEqual({ said: {}, silent: ["P28"] });
+    expect(statementsOf([{ ...client, reason: other }, { ...properties, reason: "One part is not clear." }], "P28").said).toEqual({ P28: 'The reason does not name the question: "One part is not clear."' });
+  });
+
+  it("says when the plan left out the section", () => {
     const reasons = [{ ...client, state: "not-used", reason: "It is an introduction." }, properties];
-    expect(statementsOf(reasons, "Q12", "P28")).toEqual({ said: { Q12: 'The reason does not name the question: "It is an introduction."' }, silent: ["P28"] });
+    expect(statementsOf(reasons, "Q12").said).toEqual({ Q12: 'The plan left out the section "The client" with this reason: "It is an introduction."' });
   });
 
   it("does not take a failed call or a rule that uses the answer for a reason", () => {

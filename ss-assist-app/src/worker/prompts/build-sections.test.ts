@@ -22,6 +22,18 @@ describe("the fixed part", () => {
   });
 });
 
+describe("the rule about the general sentences", () => {
+  const rule = buildSectionsFixedPart().split("\n").find((line) => line.startsWith("12. "))!;
+
+  it("asks for a sentence that changes where a question or a choice of cover goes, or if an answer is needed", () => {
+    for (const part of [/each item or one time for the policy/, /covers/, /if an answer is needed/, /exception/]) expect(rule).toMatch(part);
+  });
+
+  it("refuses a wish about the style, an introduction, and the work of the team", () => {
+    for (const part of [/style/, /introduc/, /work of the team/]) expect(rule).toMatch(part);
+  });
+});
+
 describe("the request", () => {
   it("is strict, with no effort and no token cap", () => {
     expect(buildSectionsRequest({ text: TEXT })).toEqual({ task: "build-sections", messages: buildSectionsMessages({ text: TEXT }), output: { method: "response_format", name: BUILD_SECTIONS_OUTPUT_NAME, schema: SUBJECTS_SCHEMA, strict: true } });

@@ -19,6 +19,7 @@ const CASES: [string, Case][] = [
   ["build-checklist", { request: buildChecklistRequest, read: readBuildChecklistInput, body: { section, known: [] } }],
   ["build-correct", { request: buildCorrectRequest, read: readBuildCorrectInput, body: { pageTitle: "Boats", pageId: "Page1", section, faults: [{ id: "missing:a", question: null, text: "It is missing." }], questions: [], controls: [], index } }],
 ];
+const DIVIDED = CASES.filter(([task]) => task === "build-page" || task === "build-correct");
 const textsOf = ({ messages }: ModelRequest) => (messages as ChatMessage[]).map(({ content }) => String(content));
 
 describe.each(CASES)("the general sentences in %s", (_task, { request, read, body }) => {
@@ -40,5 +41,24 @@ describe.each(CASES)("the general sentences in %s", (_task, { request, read, bod
 
   it.each([["an empty list", []], ["a value that is not a text", [1]], ["a blank text", [" "]], ["a long text", ["a".repeat(MAX_GENERAL_CHARS + 1)]], ["too many texts", Array(MAX_GENERAL_SENTENCES + 1).fill("a")], ["no list", "a"]])("refuse %s", (_name, general) => {
     expect(typeof read({ ...body, general }, [])).toBe("string");
+  });
+});
+
+// A specification with no heading is running text. It can say that a value is calculated or entered, and Assist cannot build a calculation.
+describe.each(DIVIDED)("the mark of a specification with no heading in %s", (_task, { request, read, body }) => {
+  const make = (value: Record<string, unknown>) => request(read(value, []) as never);
+
+  it("asks for each value that the specification permits to calculate or to enter, and changes nothing else", () => {
+    const [plain, full] = [make(body), make({ ...body, divided: true })];
+    expect(full.output).toEqual(plain.output);
+    expect(textsOf(full)[0]).toBe(textsOf(plain)[0]);
+    expect(textsOf(full)[1]).toMatch(/calculated or entered, ask for it/);
+    expect(textsOf(plain)[1]).not.toMatch(/calculated or entered/);
+  });
+
+  it("is only true or absent", () => {
+    expect(read(body, [])).not.toHaveProperty("divided");
+    expect(read({ ...body, divided: true }, [])).toMatchObject({ divided: true });
+    for (const divided of [false, "yes", null]) expect(typeof read({ ...body, divided }, [])).toBe("string");
   });
 });
