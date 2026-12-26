@@ -183,7 +183,7 @@ The code follows slice 11. The modules in `domain/` are small and pure. The prom
 
 ## Testing strategy
 
-- **Unit tests** use made-up units and a fake model. Each check has a test that fails without it.
+- **Unit tests** use made-up units and a fake model. Each refusal has a test that fails without it.
 - **E4** gets an answer key for the rules, warnings, and endorsements. An underwriter approves it. The method is in [Model Quality](../../model-quality.md).
 - **The scenarios of section 13** of the test specification are the test on dev. T3 to T9 and T12 are about rules and endorsements. One example is T3: an HMO property gives a referral and the HMO endorsement.
 - **The rule test of slice 3** runs the built rules on a case.
@@ -237,4 +237,4 @@ Nic decides, with Ben or James for how to build a scheme:
 2. For endorsements that say "accepted", must the rule add them when the answer is declared, or must the underwriter add them by hand? Proposed: ask the person for each one, with "add when declared" as the default for HMO, listed building, and building works.
 3. Who approves the answer key of E4 for the rules?
 
-A person in Wonderwriters who supports brokers checks the text of the six extra questions. Nic has not named that person. It does not block the slice.
+A person in Wonderwriters who supports brokers reads the text of the six extra questions. Nic has not named that person. It does not block the slice.
