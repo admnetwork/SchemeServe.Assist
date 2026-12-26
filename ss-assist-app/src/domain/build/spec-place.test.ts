@@ -532,6 +532,30 @@ describe("a cover that a model read in the text", () => {
     expect(whyOf(moved(`${EACH} Hull cover is only available where the boat is moored.`, [item]))).toEqual(["used-elsewhere"]);
   });
 
+  describe("when a correction call said which question asks for each cover", () => {
+    const WANTED = "The broker then says which covers are wanted.";
+    const SUMS = "Where hull cover is wanted we must have the hull sum insured, and where trailer cover is wanted the trailer value.";
+    const cover = (text: string) => listed("The broker then says which covers are wanted", text);
+    const amount = (quote: string, text: string, conditionQuote: string, requiredQuote: string) => listed(quote, text, { type: "money", required: "required", conditionQuote, requiredQuote });
+    // The quote of the trailer value joins the clause of the other cover, or it does not.
+    const WIDE = "we must have the hull sum insured, and where trailer cover is wanted the trailer value";
+    const SAME: Readonly<Record<string, string>> = { "Hull cover (yes or no)": "HullYN", "Trailer cover (yes or no)": "TrailerYN" };
+    const resultOf = (requiredQuote: string) => {
+      const sections = sectionsOf(`${SUMS}\n`, `${EACH} ${WANTED}\n`);
+      const reads = withTextReads(specChecklist(sections), sections, ["section-1", "section-2"], {
+        "section-1": { questions: [amount("Where hull cover is wanted we must have the hull sum insured", "Hull sum insured", "Where hull cover is wanted", "we must have the hull sum insured"), amount("where trailer cover is wanted the trailer value", "Trailer value", "where trailer cover is wanted", requiredQuote)] },
+        "section-2": { questions: [cover("Hull cover (yes or no)"), cover("Trailer cover (yes or no)")] },
+      });
+      const list = { sections: reads.sections.map((section) => ({ ...section, items: section.items.map((one) => (SAME[one.text] === undefined ? one : { ...one, sameAs: SAME[one.text]! })) })) };
+      return moveCovers(marina(), list);
+    };
+
+    it.each([["wide", WIDE], ["narrow", "where trailer cover is wanted the trailer value"], ["empty", ""]])("moves both covers with a %s quote of the need", (_, quote) => {
+      const { moves, doubts } = resultOf(quote);
+      expect([moves.map(({ from }) => from), doubts]).toEqual([["HullYN", "TrailerYN"], []]);
+    });
+  });
+
   it("stays when the text gives it to the policy", () => {
     expect(moved(`${EACH} ${ASKED} Hull cover is for the whole policy.`).moves).toEqual([]);
   });

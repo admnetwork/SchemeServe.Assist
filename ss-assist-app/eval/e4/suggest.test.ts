@@ -42,6 +42,8 @@ describe("scoreSuggestions", () => {
     const set = structuredClone(SET);
     set.questionPages[0]!.questions[0]!.text = "How many employees does the insured have?";
     expect(score([], set).inBuild).toEqual([SUPPORTED_QUESTIONS[1]!.about]);
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 1, completionTokens: 2, callsMs: 0, parts: [], calls: [], score: score([], set) }).join("\n");
+    expect(text).toContain("found 0 of 6 cases. The build asks 1 of the other cases already.");
     expect(score([], set).missed).toHaveLength(5);
   });
 });
