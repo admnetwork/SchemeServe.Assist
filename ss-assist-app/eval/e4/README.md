@@ -29,6 +29,8 @@ It has the pages Client Details, General Questions, Cover Details, Additional No
 4. Code gives each new page its id, and adds it one time. `spec-assemble.ts` puts the replies together in an order that comes from the plan only. So the order of the replies has no effect on the build.
 5. `recordSection` gives each question its position, applies the reply to the set, and runs the checks, as in the product. A section that fails keeps the set as it was before the section.
 
+   Beside the sections, the `build-checklist` call lists the questions in a text that code cannot read. Its case id is `list~section-<m>`. `sectionsToRead` in `src/domain/build/spec-checklist-text.ts` gives the sections, as in the product. A second run makes a failed call again, but not after a correction call. A saved run from before these calls has none, and its score stays the same.
+
 6. Code sets the required settings, and it compares the build with the checklist of the specification (`src/domain/build/spec-checklist.ts`).
 7. Each section with a fault gets one correction call, one at a time. The call has only the faults of the section, the questions that have them, and the questions that a condition can need. There are at most 2 rounds. A round that corrects nothing is the last one. After 3 failed correction calls in a row the run stops, as the build of the product does. A second run continues with the next call.
 
@@ -38,7 +40,7 @@ When the needs are not usable, or the plan has none, the sections run one at a t
 
 The report gives the time that the person waits. For the sections, it is the time from the first start to the last end.
 
-The model gets the checklist and never the answer key. Code makes the checklist from `specification.txt` only. The correction starts when each section has a result.
+The model gets the checklist and never the answer key. The checklist comes from `specification.txt` only: from code, and from the `build-checklist` calls. The correction starts when each section has a result.
 
 Each call uses `response_format` with `strict: true`, the model's default effort, and no token cap, as the act route does. E4 makes no second `build-page` call for a section that has a model result.
 
