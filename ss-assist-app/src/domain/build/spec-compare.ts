@@ -6,7 +6,7 @@ import { conditionRecords, type SectionState, type SpecBuild } from "./spec-buil
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
 import { resolveCondition } from "./spec-condition-text";
 import type { ConditionRecord } from "./spec-conditions";
-import { optionsCell } from "./spec-fault-words";
+import { faultWords, optionsCell } from "./spec-fault-words";
 import { isPromptOption } from "./spec-rule-notes";
 import { canBeSame, canComeFrom, contentWords, optionKey, plainWords, statementFor, withoutNote } from "./spec-texts";
 
@@ -15,6 +15,8 @@ import { canBeSame, canComeFrom, contentWords, optionKey, plainWords, statementF
 // - A question matches only by its whole text. Case, punctuation, and one note in brackets at the end have no effect. When
 //   the match is not certain, unsure gives both texts, and it is not a fault and not right.
 // - When code cannot judge a part of a question, notChecked gives the words of the specification.
+// - When code is not certain that two questions are the same, notChecked has a line for each difference that they then have. notSaid has
+//   the parts that the specification does not give. So no doubt ends in silence.
 // - A question that a model read in the text (ChecklistItem.from) is less certain than a row of a table. spec-checklist-text.ts says which
 //   faults it can give.
 
@@ -66,6 +68,8 @@ export type SectionComparison = {
   leftOut: { itemId: string; text: string; reason: string }[];
   unsure: Unsure[];
   notChecked: NotChecked[];
+  // The matched questions for which the specification does not say the type of the answer, or if it is required.
+  notSaid: { what: "type" | "required"; names: string[] }[];
 };
 
 // A question, a table, or a column that a section built. name is the name that Core uses for it.
@@ -138,9 +142,12 @@ function pairUp(allItems: readonly ChecklistItem[], allBuilt: readonly BuiltFiel
   const result: Paired = { matches: [], repeated: [], items: [...allItems], built: [...allBuilt] };
   const textOf = new Map(allBuilt.map((one) => [one, withoutRef(one.text, allItems)]));
   for (const [ofItem, ofBuilt] of WAYS) {
-    for (const key of new Set(result.items.map(({ text }) => ofItem(text)))) {
-      const items = result.items.filter(({ text }) => ofItem(text) === key);
-      const built = result.built.filter((one) => ofBuilt(textOf.get(one)!) === key);
+    // The words of each text one time, because a big section has many pairs.
+    const itemKeys = new Map(result.items.map((item) => [item, ofItem(item.text)]));
+    const builtKeys = new Map(result.built.map((one) => [one, ofBuilt(textOf.get(one)!)]));
+    for (const key of new Set(itemKeys.values())) {
+      const items = result.items.filter((item) => itemKeys.get(item) === key);
+      const built = result.built.filter((one) => builtKeys.get(one) === key);
       if (key === "" || built.length === 0) continue;
       if (items.length === 1 && built.length === 1) result.matches.push({ item: items[0]!, built: built[0]! });
       else result.repeated.push(...items.map((item) => ({ item, built })));
@@ -155,8 +162,9 @@ const isTableItem = ({ type }: ChecklistItem) => type !== null && answerType(typ
 
 // The certain pairs of a section. A column matches only when its table is the place of the questions of the section: more
 // than half of the columns that the section built match. Else the table can be about something else, such as the date of
-// birth of a second driver. When the section also asks for a table that the build does not have by name, this table can be
-// that one, so then all its columns must match. The other pairs are doubts. A table that the section asks for is not open
+// birth of a second driver. A table can also have the name of another one that the section asks for and that the build does not have. The
+// rows after the row of that table can be its columns, so they are certain only when all columns match. The rows before it cannot, so they stay
+// certain. The other pairs are doubts. A table that the section asks for is not open
 // for the table that has it as a column, such as "Claims details" of each property. The build makes such a column a TextArea, and it can have
 // other words, such as "Claims details: any claims at this property". So a TextArea that shares a word with the table is enough.
 // A question that code moved has its place from the ruling of Nic, so it matches there, and it does not count for the others.
@@ -165,16 +173,16 @@ function pairSection(items: readonly ChecklistItem[], built: readonly BuiltField
   const all = pairUp(outside.items, built.filter(({ table }) => table !== null));
   const isInRow = (asked: ChecklistItem, table: Question | null) =>
     all.matches.some(({ item, built: one }) => item === asked && one.table === table) || all.built.some((one) => one.table === table && parseControlType(one.field.controlType) === "TextArea" && rewordingOf(asked, one.text) !== null);
-  const hasOpenTable = (table: Question | null) => outside.items.some((asked) => isTableItem(asked) && !isInRow(asked, table));
-  const isPlace = ({ table, isMoved }: BuiltField) => {
+  const isAfterOpenTable = (item: ChecklistItem, table: Question | null) => outside.items.some((asked) => isTableItem(asked) && !isInRow(asked, table) && items.indexOf(asked) < items.indexOf(item));
+  const isPlace = ({ item, built: { table, isMoved } }: Match) => {
     if (isMoved) return true;
     const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table && !one.isMoved).length;
     const [matched, count] = [own([...all.matches.map((match) => match.built), ...all.repeated.flatMap((one) => one.built)]), own(built)];
-    return matched === count || (matched * 2 > count && !hasOpenTable(table));
+    return matched === count || (matched * 2 > count && !isAfterOpenTable(item, table));
   };
   return {
-    matches: [...outside.matches, ...all.matches.filter((match) => isPlace(match.built))],
-    doubts: all.matches.filter((match) => !isPlace(match.built)),
+    matches: [...outside.matches, ...all.matches.filter(isPlace)],
+    doubts: all.matches.filter((match) => !isPlace(match)),
     repeated: [...outside.repeated, ...all.repeated],
     items: all.items,
     built: [...outside.built, ...all.built],
@@ -260,8 +268,8 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
     }
     const isOpen = ({ table, isMoved }: BuiltField) => table !== null && [...(isMoved ? [] : [section]), ...homeOf(table)].some((one) => canBeEmpty(table, one, items));
     movedToEmpty.push(...built.filter((one) => one.isMoved && isOpen(one)).map((one) => ({ sectionId: section.sectionId, built: one })));
-    const matches = paired.matches.map((match) => (isOpen(match.built) ? { ...match, tableCanBeEmpty: true } : match));
-    return { section, state, built, paired: { ...paired, matches }, several };
+    const withOpen = (match: Match): Match => (isOpen(match.built) ? { ...match, tableCanBeEmpty: true } : match);
+    return { section, state, built, paired: { ...paired, matches: paired.matches.map(withOpen), doubts: paired.doubts.map(withOpen) }, several };
   });
   return { build, movedToEmpty, sections, records: conditionRecords(build), items, fieldOf: new Map(sections.flatMap(({ paired }) => paired.matches).map(({ item, built }) => [item.id, built])) };
 }
@@ -280,16 +288,30 @@ const IS_CALCULATED = /\b(?:calculat\w*|deriv(?:e|es|ed|ing))\b/i;
 const NOT_ASKED = /\b(?:not|never|no)\b.*\b(?:ask(?:ed)?|buil[dt]|add(?:ed)?|includ\w*|creat\w*|questions?)\b/i;
 const isLostValue = (given: { text: string; isLeftOut: boolean } | null) => given !== null && IS_CALCULATED.test(given.text) && (given.isLeftOut || NOT_ASKED.test(given.text));
 
-// The faults of the questions that are in one of the two lists only.
-function compareLists({ section, state, paired, several }: SectionPairs, { sections }: Context): Pick<SectionComparison, "faults" | "leftOut" | "unsure"> {
-  const result: Pick<SectionComparison, "faults" | "leftOut" | "unsure"> = { faults: [], leftOut: [], unsure: [] };
+// The questions that share the most words with the item. The others of a doubt are only in the list of the questions to compare.
+function nearestOf(item: ChecklistItem, built: readonly BuiltField[]): BuiltField[] {
+  const own = contentWords(item.text);
+  const shared = ({ text }: BuiltField) => [...contentWords(text)].filter((word) => own.has(word)).length;
+  const most = Math.max(0, ...built.map(shared));
+  return built.filter((one) => shared(one) === most);
+}
+
+type Lists = Pick<SectionComparison, "faults" | "leftOut" | "unsure" | "notChecked"> & { possible: Match[] };
+
+// The faults of the questions that are in one of the two lists only. possible has the pairs of the doubts.
+function compareLists({ section, state, paired, several }: SectionPairs, { sections }: Context): Lists {
+  const result: Lists = { faults: [], leftOut: [], unsure: [], notChecked: [], possible: [...paired.doubts] };
+  const doubt = (why: Unsure["why"], item: ChecklistItem, built: readonly BuiltField[]) => {
+    result.unsure.push({ why, item: { id: item.id, text: item.text }, built: built.map(shown) });
+    result.possible.push(...nearestOf(item, built).map((one) => ({ item, built: one })));
+  };
   const all = [...paired.matches.map(({ built }) => built), ...paired.doubts.map(({ built }) => built), ...paired.repeated.flatMap(({ built }) => built), ...several.flatMap(({ boxes }) => boxes)];
   const partOf = (names: ReadonlySet<string | null>) => ({ table }: BuiltField) => table !== null && names.has(table.formName);
   // A table that holds a question of the checklist is the place of that question. The specification does not name it.
   const isPlace = (left: readonly BuiltField[]) => (one: BuiltField) => isTable(one) && all.concat(left).some(partOf(new Set([one.name])));
   const askedTables = new Set(all.filter(isTable).map(({ name }) => name));
   const candidates = paired.built.filter((one) => !isPlace([])(one));
-  for (const { item, built } of paired.repeated) result.unsure.push({ why: "repeated", item: { id: item.id, text: item.text }, built: built.map(shown) });
+  for (const { item, built } of paired.repeated) doubt("repeated", item, built);
   for (const { item, built } of paired.doubts) result.unsure.push({ why: "reworded", item: { id: item.id, text: item.text }, built: [shown(built)] });
 
   const reason = state?.state === "built" ? state.notBuilt : state?.state === "not-built" ? state.reason : null;
@@ -298,12 +320,11 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const used: BuiltField[] = [];
   const everywhere = sections.flatMap(({ built }) => built).filter((one) => !isTextOnly(one));
   for (const item of paired.items) {
-    const place = { id: item.id, text: item.text };
     // The correction call gave the name before the move. A question that code moved to a table keeps its form name as the column.
     const same = item.sameAs === undefined ? undefined : everywhere.find((one) => one.name === item.sameAs) ?? everywhere.find(({ isMoved, field }) => isMoved && field.formName === item.sameAs);
     if (same !== undefined) {
       used.push(same);
-      result.unsure.push({ why: "same", item: place, built: [shown(same)] });
+      doubt("same", item, [same]);
       continue;
     }
     const near = candidates.filter((one) => rewordingOf(item, one.text) === "near" || (isSeveral(item) && isBox(one)));
@@ -313,11 +334,11 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
     const elsewhere = pairUp([item], others);
     const found = [...elsewhere.matches.map(({ built }) => built), ...elsewhere.repeated.flatMap(({ built }) => built)];
     const given = reason === null ? null : statementFor(item, reason);
-    if (found.length > 0) result.unsure.push({ why: "other-section", item: place, built: found.map(shown) });
+    if (found.length > 0) doubt("other-section", item, found);
     else if (section.isDivided && item.from !== undefined && isLostValue(given)) result.faults.push({ kind: "missing", itemId: item.id, text: item.text, statement: given!.text });
     else if (similar.length > 0) {
       used.push(...similar);
-      result.unsure.push({ why: "reworded", item: place, built: similar.map(shown) });
+      doubt("reworded", item, similar);
     } else if (given?.isLeftOut) result.leftOut.push({ itemId: item.id, text: item.text, reason: given.text });
     else result.faults.push({ kind: "missing", itemId: item.id, text: item.text, ...(given === null ? {} : { statement: given.text }) });
   }
@@ -331,7 +352,7 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
     for (const one of built) named.add(one);
     result.unsure.push({ why: "unread-text", item: { id: `${section.sectionId}/row:${index + 1}`, text }, built: built.map(shown) });
   }
-  const wholeTables = new Set([...askedTables, ...used.filter(isTable).map(({ name }) => name), ...left.filter(isTable).map(({ name }) => name)]);
+  const wholeTables = new Set<string | null>([...askedTables, ...used.filter(isTable).map(({ name }) => name), ...left.filter(isTable).map(({ name }) => name)]);
   const missingElsewhere = sections.filter((other) => other.section !== section).flatMap(({ paired: other }) => other.items);
   for (const one of left) {
     if (named.has(one) || partOf(wholeTables)(one) || pairUp(missingElsewhere, [one]).built.length === 0) continue;
@@ -339,8 +360,18 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
     if (section.notRead.length > 0 || section.model !== undefined || isTextOnly(one)) result.unsure.push({ why: "unread-text", item: null, built: [shown(one)] });
     else result.faults.push({ kind: "invented", ...shown(one) });
   }
+  // The columns of a table that the specification asks for. It can list them in words that code does not read.
+  const isInvented = (name: string) => result.faults.some((fault) => fault.kind === "invented" && fault.name === name);
+  for (const name of [...wholeTables].flatMap((one) => (one == null || isInvented(one) ? [] : [one]))) {
+    const columns = left.filter((one) => !named.has(one) && one.table?.formName === name);
+    // A table with no question of the specification has its own line.
+    const itemId = paired.matches.find(({ built }) => built.name === name)?.item.id ?? result.unsure.find(({ item, built }) => item !== null && built.some((one) => one.name === name))?.item?.id;
+    if (columns.length > 0 && itemId !== undefined) result.notChecked.push({ itemId, name, what: "columns", text: `${NOT_LISTED} ${columns.map(({ text }) => `"${text}"`).join(", ")}.` });
+  }
   return result;
 }
+
+const NOT_LISTED = "Assist did not find these columns of the table in the specification:";
 
 type Judged = { faults: Fault[]; notChecked: NotChecked[] };
 
@@ -508,10 +539,13 @@ export function expectedRequired({ item, built, tableCanBeEmpty }: Match, record
   return isInRow ? { value: true, kept: null } : { value: false, kept: isInTableControl(table) ? "table-column" : "table-can-be-empty" };
 }
 
+// The words of the required column that code does not know.
+const requiredCell = ({ other }: ChecklistItem) => other.find(({ heading }) => /required|mandatory|compulsory|optional|^m\/o/i.test(heading) && !/answer/i.test(heading))?.text;
+
 function compareRequired(of: Of, match: Match, records: readonly ConditionRecord[]): Judged {
   const { item, built } = match;
   const expected = expectedRequired(match, records);
-  const cell = item.other.find(({ heading }) => /required|mandatory|compulsory|optional|^m\/o/i.test(heading) && !/answer/i.test(heading))?.text;
+  const cell = requiredCell(item);
   const notChecked = (texts: (string | false | undefined)[]) => texts.flatMap((text): NotChecked[] => (text ? [{ ...of, what: "required", text }] : []));
   if (expected === null || item.required === null) return { faults: [], notChecked: notChecked([cell]) };
   const isTick = expected.value && parseControlType(built.field.controlType) === "CheckBox";
@@ -566,15 +600,41 @@ function compareText(of: Of, { item, built }: Match): Judged {
 // A question with one CheckBox for each answer. Each one is optional, because a person can choose only some.
 function compareBoxes({ item, boxes, missing }: Boxes): Judged {
   const of = { itemId: item.id, name: boxes[0]!.name };
-  if (item.from !== undefined && missing.length * 2 > item.options!.length) return { faults: [], notChecked: [{ ...of, what: "options", text: item.options!.join(", ") }] };
+  const asBoxes: NotChecked[] = item.required === "required" ? [{ ...of, what: "required", text: BOXES_TEXT }] : [];
+  if (item.from !== undefined && missing.length * 2 > item.options!.length) return { faults: [], notChecked: [{ ...of, what: "options", text: item.options!.join(", ") }, ...asBoxes] };
   const wrong = item.from === undefined && item.options!.length > 1 ? boxes.find(({ field }) => field.required) : undefined;
   return {
     faults: [
       ...(missing.length === 0 ? [] : [{ ...of, kind: "options" as const, missing, added: [] }]),
       ...(wrong === undefined ? [] : [{ itemId: item.id, name: wrong.name, kind: "required" as const, asked: item.required ?? "optional", expected: false, built: true }]),
     ],
-    notChecked: item.required === "required" ? [{ ...of, what: "required", text: BOXES_TEXT }] : [],
+    notChecked: asBoxes,
   };
+}
+
+// A pair that is not certain, or a tick box of a question with more than one answer. The result is a line for each fault that it then has. A
+// missing condition has its own line (leftOutConditions).
+function linesFor(match: Match, pairs: SectionPairs, context: Context, isBoxOf = false): NotChecked[] {
+  const { item, built } = match;
+  const of = { itemId: item.id, name: built.name };
+  const judged = [...(isBoxOf ? [] : [compareText(of, match), compareType(of, item, built), compareRequired(of, match, context.records)]), compareCondition(of, match, pairs, context)];
+  const lead = isBoxOf ? "" : plainWords(built.text) === plainWords(item.text) ? `If ${built.table === null ? "" : `the column of "${built.table.text ?? ""}" `}"${built.text}" is the question of the specification: ` : `If "${built.text}" is the question "${item.text}" of the specification: `;
+  return judged.flatMap(({ faults, notChecked }) => [
+    ...notChecked,
+    ...faults.flatMap((fault): NotChecked[] =>
+      fault.kind === "type" || fault.kind === "options" || fault.kind === "required" || (fault.kind === "condition" && fault.why !== "none") ? [{ ...of, what: fault.kind, text: `${lead}${faultWords(fault, item, { text: built.text, type: built.field.controlType ?? "" })}` }] : [],
+    ),
+  ]);
+}
+
+// The parts that the specification does not give for the matched questions. A doubt has the words that can give the setting.
+function notSaidOf(matches: readonly Match[], several: readonly Boxes[]): SectionComparison["notSaid"] {
+  const ofBoxes = several.map(({ item, boxes }): Match => ({ item, built: boxes[0]! }));
+  const parts = {
+    type: matches.filter(({ item }) => item.type === null),
+    required: [...matches, ...ofBoxes].filter(({ item }) => item.required === null && item.doubt === undefined && !isConditional(item) && requiredCell(item) === undefined),
+  };
+  return (["type", "required"] as const).flatMap((what) => (parts[what].length === 0 ? [] : [{ what, names: parts[what].map(({ built }) => built.name) }]));
 }
 
 // One fault for each list with no options that the section built, also for a question with no certain match.
@@ -590,7 +650,7 @@ function emptyListFaults({ built, paired }: SectionPairs, unsure: readonly Unsur
 // The lists with no options that the sections built.
 export const emptyListsOf = (build: SpecBuild): BuiltField[] => build.pages.flatMap((page) => page.sections).flatMap((state) => builtFields(build.set, state)).filter(({ field }) => isEmptyList(field));
 
-const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [] };
+const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [], notSaid: [] };
 
 function compareSection(pairs: SectionPairs, context: Context): SectionComparison {
   const { section, state, paired } = pairs;
@@ -613,6 +673,11 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   // The words of the specification are in this fault, so the options have no other fault and no doubt.
   const empty = emptyListFaults(pairs, lists.unsure);
   const isOther = (name: string) => !empty.some((fault) => fault.name === name);
+  const own = [...judged.flatMap(({ notChecked }) => notChecked), ...lists.possible.flatMap((match) => linesFor(match, pairs, context))];
+  // A line with the words of the specification for the columns of a table is enough.
+  const lines = [...own, ...lists.notChecked.filter(({ name }) => !own.some((one) => one.name === name && one.what === "columns")), ...pairs.several.flatMap(({ item, boxes }) => boxes.slice(0, 1).flatMap((built) => linesFor({ item, built }, pairs, context, true)))];
+  const keyOf = ({ name, what, text }: NotChecked) => JSON.stringify([name, what, text]);
+  const seen = new Set<string>();
   return {
     sectionId,
     state: "compared",
@@ -620,7 +685,8 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...empty],
     leftOut: lists.leftOut,
     unsure: lists.unsure,
-    notChecked: judged.flatMap(({ notChecked }) => notChecked).filter(({ what, name }) => what !== "options" || isOther(name)),
+    notChecked: lines.filter((one) => (one.what !== "options" || isOther(one.name)) && !seen.has(keyOf(one)) && seen.add(keyOf(one)) !== undefined),
+    notSaid: notSaidOf(matches, pairs.several),
   };
 }
 
@@ -662,10 +728,7 @@ export function leftOutConditions(checklist: Checklist, build: SpecBuild): LeftO
       const names = [...matches.filter(({ itemId }) => itemId === item.id).map(({ name }) => name), ...unsure.filter((one) => one.item?.id === item.id).flatMap(({ built }) => built.map(({ name }) => name))];
       const candidates = names.flatMap((name) => byName.get(name) ?? []);
       // More than one question can be the item, such as two tables of claims. The ones that share the most words with it decide.
-      const own = contentWords(item.text);
-      const shared = ({ text }: BuiltField) => [...contentWords(text)].filter((word) => own.has(word)).length;
-      const most = Math.max(0, ...candidates.map(shared));
-      const built = candidates.filter((one) => shared(one) === most);
+      const built = nearestOf(item, candidates);
       return words === null || built.length === 0 || built.some(hasRecord) ? [] : [{ sectionId, itemId: item.id, text: item.text, words }];
     });
   });

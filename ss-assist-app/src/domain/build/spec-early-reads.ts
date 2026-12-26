@@ -1,6 +1,6 @@
 import type { Checklist, ChecklistItem, ChecklistSection } from "./spec-checklist";
 import { needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
-import { withItemNeeds } from "./spec-item-needs";
+import { unclearItems, withItemNeeds, type UnclearItems } from "./spec-item-needs";
 import type { PlanSection, SpecPlan } from "./spec-plan";
 import type { SpecSection } from "./spec-sections";
 
@@ -58,13 +58,14 @@ export type PlacedSection = { sectionId: string; page: string; reason: string };
 // The section gets the needs of the one before it, and that one too, because its questions are often about the same items. It gets none
 // when a section of the plan needs it, because two sections must not need each other.
 //
-// At the end, code adds the needs that a general sentence of the specification gives (withItemNeeds).
-export function placeAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
+// At the end, code adds the needs that a general sentence of the specification gives (withItemNeeds). unclear has the sentences that gave none,
+// because code cannot say which section makes the table.
+export function placeAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[]; unclear: UnclearItems[] } {
   const all = withAsked(plan, checklist, sections, reads);
   // The checklist has no title that a model made. It is good enough for a need, which only gives the order and what a call can see.
   const titles = new Map(sections.map(({ id, title }) => [id, title]));
   const read = [...readOf(checklist, sections, reads).values()].map((section) => ({ ...section, title: titles.get(section.sectionId) ?? section.title }));
-  return { ...all, plan: withItemNeeds(all.plan, { sections: read }) };
+  return { ...all, plan: withItemNeeds(all.plan, { sections: read }), unclear: unclearItems(all.plan, { sections: read }) };
 }
 
 function withAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {

@@ -946,6 +946,14 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - A cover moves to each item together with its sums insured. If code is not certain, the view shows one doubt.
     - A missing condition always gives a fault, also when code is not certain of the table of its question.
     - The view gives one line for each condition of the specification that the build does not have. The code is `leftOutConditions` in `spec-compare.ts`.
+  - After the review of 2026-12-26, these rules also changed:
+    - When code is not certain, the view always has a line. This applies to the compare, the place of a cover, and the questions of a text.
+    - A question with the same text matches for certain, also when its table has more columns. An exception is a table that can be another one.
+    - A correction also gets free names. A part that does not apply no longer loses the other changes.
+    - A section with parts that Assist did not use has the state "Built in part". The status and the import step give the count, and the import stays possible.
+    - Such a section can run again. Code puts all replies together again, so there is no second copy. The first result stays when the new one is not better (`spec-rerun.ts`). The correction then starts again.
+    - The view shows the longest call after 2 minutes. The person can stop that call only, and Assist makes it again (`open-calls.ts`). There is no limit for the total time.
+    - A condition that the build does not have always fails mark 4 of the plain specification.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 

@@ -223,7 +223,7 @@ Nic agreed to these marks on 2026-12-26, for each of three real builds. On the s
 | 1. Nothing basic is missing | Each basic question is built. | A basic question has other words, or a question with no match can be the missing one. | A basic question is missing, also with a reason. |
 | 2. Each question that is not built is named | No question is missing. | Each missing question has a reason or a question. A section failed. | A question is missing with no message, or the run is not complete. |
 | 3. Nothing is invented | Each question and each condition is in the text. | A question can be a missing one in other words, or only a rule needs it. | An invented question, a second copy, or a condition on a question that always applies. |
-| 4. Each condition is correct | Each condition works. | The wording of the question or of its control is not certain. The condition is absent and the build asks about it. | A condition is wrong, or it is absent with no question from the build. |
+| 4. Each condition is correct | Each condition works. | The wording of the question or of its control is not certain. | A condition is wrong or absent, also when the build asks about it. |
 | 5. At most 15 minutes | The time is in the limit. | The run or its suggestions are not complete. | The time is more, or it is not known. |
 
 **Basic** means that a case can be set up, priced, or accepted wrongly without the question. That is who, what, and when, and each question that a rate, a referral, or a decline uses. The list has 51 of the 63 questions. **The approval is provisional.** Nic agreed to the list and to the rules below on 2026-12-26. Ask him again, with detail, at the first scored results. The report says so until `BASIC_APPROVAL` is not provisional.
@@ -253,7 +253,7 @@ The pass marks do not decide these points. The judge uses the stricter reading, 
 
 1. A basic question with a fault that still permits the answer fails no mark. An example is a missing option that no rule and no rate names, such as "Not listed" or "Owner occupied".
 2. A question that only a rule needs, such as demolition, is "to check" in mark 3. In the first specification, such a question is not a fault.
-3. A condition that is absent counts as a fault of mark 4. It is "to check" only when the build asks about it.
+3. A condition that is absent fails mark 4, also when the build says that it left out the condition. The report gives the words of the build.
 4. A failed call is not a reason. Its questions are lost with no message.
 
 These points are not clear in the first specification, and the plain text keeps them open. The key has an answer for each one.

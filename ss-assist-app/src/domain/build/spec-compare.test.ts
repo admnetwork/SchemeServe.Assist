@@ -220,9 +220,10 @@ describe("a section with no result", () => {
 });
 
 describe("a table that holds the questions of its section", () => {
-  const body = rows("K1 | Dog name | Text | Yes | ", "K2 | Vet fee cover | Yes/No | Yes | ", "K3 | Vet fee limit | Money | Conditional | Required where vet fee cover selected", "K4 | Bite details | Table | Conditional | Required if bites declared");
+  const dog = ["K1 | Dog name | Text | Yes | ", "K2 | Vet fee cover | Yes/No | Yes | ", "K3 | Vet fee limit | Money | Conditional | Required where vet fee cover selected"];
+  const bites = "K4 | Bite details | Table | Conditional | Required if bites declared";
   const columns = (last: object) => [item("Name", { text: "Dog name", required: true }), item("VetYN", { text: "Vet fee cover", controlType: "YesNo", required: true }), item("VetLimit", { text: "Vet fee limit", controlType: "Money" }), last];
-  const compared = (last: object) => compare(body, { operations: [addTable("PageKennel", "Dogs", [], { columns: columns(last), text: "Dogs" })] });
+  const compared = (last: object, body = rows(...dog, bites)) => compare(body, { operations: [addTable("PageKennel", "Dogs", [], { columns: columns(last), text: "Dogs" })] });
   const conditionFaults = ({ faults }: SectionComparison) => faults.filter(({ kind }) => kind === "condition").map((fault) => "name" in fault && fault.name);
 
   it("is their place, also when the table inside a row is a text box in other words", () => {
@@ -232,7 +233,8 @@ describe("a table that holds the questions of its section", () => {
   });
 
   it("gives a fault for a missing condition, also when code is not certain that the table is their place", () => {
-    const found = compared(item("Other", { text: "Colour" }));
+    // The rows after the row of the missing table can be its columns.
+    const found = compared(item("Other", { text: "Colour" }), rows(bites, ...dog));
     expect(found.matches).toEqual([]);
     expect(conditionFaults(found)).toEqual(["Dogs_VetLimit"]);
   });

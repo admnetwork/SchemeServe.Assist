@@ -9,7 +9,7 @@ import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
-  applyAll,
+  applyUsable,
   checksOf,
   conditionRecords,
   conditionsOf,
@@ -28,9 +28,11 @@ import {
   type BuildChange,
   type BuildOptions,
   type BuiltItem,
+  type JoinRecord,
   type SectionState,
   type SpecBuild,
 } from "./spec-build";
+import { takenIn, withFreeNames } from "./spec-free-names";
 import { conditionWords } from "./spec-fault-words";
 import { setFreedOptional, setRequired, withSettings, type RequiredChange } from "./spec-required";
 import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
@@ -48,7 +50,7 @@ import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 //
 // Code applies a change only to the parts of a question that have a fault, and only when the reply gives no reason for that
 // fault. It adds only a question or an answer that is missing, or that can be a rewording of it. The compare then gives a doubt. It refuses each other change and records it. The changes
-// that are left apply together or not at all. When they make the build worse, the build stays as it was (NotKept).
+// that apply stay, and each one that does not apply is in refused. When the changes make the build worse, the build stays as it was (NotKept).
 
 // A new version of a question or a column in its place. It gives no required setting, because code sets that from the
 // specification (spec-required.ts).
@@ -190,9 +192,10 @@ export type CorrectionChange =
 // - table-type: a question cannot become a table in its place, and a table cannot become a question.
 // - unclear-name: the name without its table fits columns of more than one table.
 // - one-of-more: the question asks for more than the fact, so it is not the question for it.
+// - not-applied: SchemeServe does not accept it. problems says why.
 // text is here for a question that the reply adds, because the build has no text for its name.
 export type VersionPart = "text" | "type" | "options";
-export type Refused = { what: "question" | "remove" | "condition" | "add" | "setting" | "same"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" | "one-of-more" };
+export type Refused = { what: "question" | "remove" | "condition" | "add" | "setting" | "same"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" | "one-of-more" | "not-applied"; problems?: ApplyProblem[] };
 
 // Why the build has none of the changes of the reply.
 export type NotKept =
@@ -217,6 +220,8 @@ export type CorrectionResult = {
   // The answers of the model for the faults that stay.
   reasons: FaultReason[];
   refused: Refused[];
+  // The new questions of the reply whose system name code changed (spec-free-names.ts).
+  renamed: JoinRecord[];
   notKept: NotKept | null;
 };
 
@@ -413,8 +418,7 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   return { version: isChanged ? next : null, refused, isRenamed };
 }
 
-function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: Permits, wanted: Wanted): ApplyProblem[] {
-  const problems: ApplyProblem[] = [];
+function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: Permits, wanted: Wanted): void {
   for (const given of versions) {
     const { name, isUnclear } = findName(draft.set, given.name);
     const faults = permits.byName.get(name ?? "") ?? [];
@@ -439,12 +443,14 @@ function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: P
     }
     if (refused.length > 0) refuse("no-fault", refused);
     const applied = withVersion(draft.set, version);
-    if (applied.ok) draft.set = applied.set;
-    else problems.push(...applied.problems);
+    if (!applied.ok) {
+      draft.refused.push({ what: "question", name, why: "not-applied", problems: applied.problems });
+      continue;
+    }
+    draft.set = applied.set;
     draft.changed.add(name);
     if (isRenamed) draft.renamed.add(name);
   }
-  return problems;
 }
 
 function applyRemovals(draft: Draft, names: readonly string[], { byName, answered }: Permits): void {
@@ -529,21 +535,24 @@ function permittedAdditions(draft: Draft, operations: readonly BuildChange[], wa
 }
 
 // Add each missing question at its place in the order of the specification: before the questions of the section that the
-// checklist has after it.
-function applyAdditions(draft: Draft, { build, checklist, sectionId }: CorrectionJob, additions: readonly Addition[]): ApplyProblem[] {
+// checklist has after it. As in a section call, a part that does not apply goes to refused, and the others stay. The result is true for a
+// condition that names such a part, and that would go to another question with that name.
+function applyAdditions(draft: Draft, { build, checklist, sectionId }: CorrectionJob, additions: readonly Addition[]): (condition: SpecCondition) => boolean {
+  const unclear: ((condition: SpecCondition) => boolean)[] = [];
   const order = checklist.sections.find((section) => section.sectionId === sectionId)?.items ?? [];
   const placeOf = new Map(compareBuild(checklist, build).flatMap(({ matches }) => matches).map(({ itemId, name }) => [name, order.findIndex(({ id }) => id === itemId)]));
   for (const { operation, itemId } of additions) {
     const place = order.findIndex(({ id }) => id === itemId);
     const own = [...itemsOf(findSection({ set: draft.set, pages: draft.pages }, sectionId).state), ...draft.added];
     const later = place === -1 ? [] : own.filter((item) => (placeOf.get(itemName(item) ?? "") ?? -1) > place);
-    const applied = applyAll(draft.set, [operation], sectionId, [...later, ...itemsAfter({ set: draft.set, pages: draft.pages }, sectionId)]);
-    if (applied.failed.length > 0) return applied.failed.flatMap(({ problems }) => problems);
+    const applied = applyUsable(draft.set, [operation], [], sectionId, [...later, ...itemsAfter({ set: draft.set, pages: draft.pages }, sectionId)], () => []);
+    draft.refused.push(...applied.skipped.map(({ text: words, problems }): Refused => ({ what: "add", name: "", text: words, why: "not-applied", problems })));
+    unclear.push(applied.isUnclear);
     draft.set = applied.set;
     draft.added.push(...applied.items);
     for (const item of applied.items) if (place !== -1 && itemName(item) !== null) placeOf.set(itemName(item)!, place);
   }
-  return [];
+  return (condition) => unclear.some((isUnclear) => isUnclear(condition));
 }
 
 // The conditions of the reply that code permits, and which conditions of the build they replace.
@@ -698,17 +707,28 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const result = (fields: Partial<CorrectionResult>): CorrectionResult => {
     const left = new Set(sendableFaults(compareBuild(checklist, fields.build ?? build), sectionId).map(faultId));
     const isOpen = (id: string) => left.has(id) && faults.some((fault) => faultId(fault) === id);
-    return { build, changes: [], required: [], corrected: [], notKept: null, ...fields, refused: draft.refused, reasons: reply.reasons.filter(({ fault }) => isOpen(fault)) };
+    // The problems of a reply with no part that applies are in notKept.
+    const refused = fields.notKept?.kind === "not-applied" ? draft.refused.filter(({ why }) => why !== "not-applied") : draft.refused;
+    return { build, changes: [], required: [], corrected: [], renamed: [], notKept: null, ...fields, refused, reasons: reply.reasons.filter(({ fault }) => isOpen(fault)) };
   };
 
-  const problems = applyVersions(draft, reply.questions, permits, wanted);
+  applyVersions(draft, reply.questions, permits, wanted);
   applyRemovals(draft, reply.remove, permits);
-  problems.push(...applyAdditions(draft, job, permittedAdditions(draft, reply.operations, wanted)));
-  if (problems.length > 0) return result({ notKept: { kind: "not-applied", problems, texts: textsOf(reply) } });
+  const permitted = permittedAdditions(draft, reply.operations, wanted);
+  const free = withFreeNames({ operations: permitted.map(({ operation }) => operation), conditions: reply.conditions, notBuilt: null }, takenIn(draft.set));
+  draft.refused.push(...free.unclear.map(({ what, text: words }): Refused => ({ what: what === "condition" ? "condition" : "add", name: "", text: words, why: "unclear-name" })));
+  const isUnclear = applyAdditions(draft, job, free.reply.operations.map((operation, index) => ({ operation, itemId: permitted[free.places[index]!]!.itemId })));
+  const given = (free.reply.conditions ?? []).filter((condition) => {
+    if (!isUnclear(condition)) return true;
+    draft.refused.push({ what: "condition", name: condition.show[0] ?? "", why: "unclear-name" });
+    return false;
+  });
+  const problems = draft.refused.flatMap((one) => one.problems ?? []);
+  if (problems.length > 0 && draft.changed.size + draft.removed.size + draft.added.length === 0) return result({ notKept: { kind: "not-applied", problems, texts: textsOf(reply) } });
 
   const records = conditionRecords(build);
   const own = namesOf(draft.added);
-  const { asked: conditions, targets: newTargets, left: answersLeft } = permittedConditions(draft, reply.conditions, records, permits);
+  const { asked: conditions, targets: newTargets, left: answersLeft } = permittedConditions(draft, given, records, permits);
   const settings = permittedSettings(draft, job, permits);
   if (draft.changed.size + draft.removed.size + draft.added.length + conditions.length + settings.size === 0) return result({});
 
@@ -761,6 +781,7 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
     build: { set: next.set, pages: mapStates(next.pages, (state) => (state.sectionId === sectionId && state.state === "built" ? { ...state, checks: nextChecks } : state)) },
     changes: changesOf(build, next, draft),
     required: required.filter(({ name }) => !own.has(name)),
+    renamed: free.renamed.filter((one) => one.kind === "renamed" && own.has(one.to)),
     corrected: faults.filter((fault) => !left.has(faultId(fault))),
   });
 }

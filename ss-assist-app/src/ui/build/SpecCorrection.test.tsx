@@ -14,6 +14,7 @@ import { parseCorrectionReply } from "../../domain/build/spec-correct";
 import { recordCorrection, startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SECTION_NOTE_TEXT } from "./SpecSectionNotes";
 import { specChecklist } from "../../domain/build/spec-checklist";
 import { withTextReads } from "../../domain/build/spec-checklist-text";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
@@ -186,10 +187,18 @@ it("names a list with no options, and says that it blocks the import", () => {
   expect(screen.getByText(CORRECTION_TEXT.openLead).textContent).toMatch(/A list with no options blocks the import/);
 });
 
-it("explains a system name that SchemeServe keeps", () => {
+it("shows the system name that a new question of a correction got, and why", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("ClientName", "Kennel name")] }), body);
-  expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe keeps the system name "ClientName" for its own use, so "Kennel name" cannot have it.');
+  expect(items(CORRECTION_TEXT.changed).join()).toContain(SECTION_NOTE_TEXT.freed("Kennel name", "ClientName", "ClientName2", "reserved"));
+});
+
+it("names the part of a correction that SchemeServe does not accept, and shows the other changes", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet name | Text | Yes | ");
+  const lost = { ...q("Vet", "Vet name"), page: "PageNone" };
+  showState(reply(startCorrections(kennel({ operations: [q("Fax", "Fax line")] }), checklistOf(body)), { operations: [q("KennelName", "Kennel name"), lost] }), body);
+  expect(items(CORRECTION_TEXT.changed).join()).toContain('Assist added "Kennel name".');
+  expect(items(CORRECTION_TEXT.notUsed).join()).toContain('SchemeServe does not accept "Vet name". SchemeServe does not accept the page of the correction.');
 });
 
 it("does not show a reason from before a change as if it is still true", () => {
@@ -203,12 +212,31 @@ it("does not show a reason from before a change as if it is still true", () => {
   expect(text).toMatch(new RegExp(`${CORRECTION_TEXT.oldReason}.*No such answer\\.`));
 });
 
-it("says in plain words that two system names differ only in capital letters", () => {
+it("gives a free system name to a question whose name differs only in capital letters", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet name | Text | Yes | ");
   showState(reply(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body)), { operations: [q("kennelname", "Vet name")] }), body);
-  const text = items(CORRECTION_TEXT.notUsed).join();
-  expect(text).toMatch(/"Vet name"/);
-  expect(text).not.toMatch(/"(Kennel|Vet) name" differs only in case|kennelname/i);
+  expect(items(CORRECTION_TEXT.changed).join()).toContain('Assist added "Vet name".');
+  expect(screen.queryByRole("list", { name: CORRECTION_TEXT.notUsed })).toBeNull();
+});
+
+it("shows the covers with a sum insured first, and the other covers of a general sentence in one line", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const cover = (text: string, more: object = {}) => ({ sectionId: "section-1", text, because: null, tableText: "Boats", name: text, isGeneral: true as const, dependents: [], why: "not-clear" as const, ...more });
+  showState({ ...state, notMoved: [cover("Legal cover"), cover("Hull cover", { dependents: ["Hull sum insured"], hasAmount: true, why: "checks" }), cover("Crew cover", { why: "used-elsewhere" }), cover("Mast value", { isAmount: true })] }, body);
+  const lines = items(CORRECTION_TEXT.notMoved);
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toMatch(/^"Hull cover" .*"Hull sum insured"/);
+  expect(lines[1]).toMatch(/^"Mast value" .*it is not clear that each item needs its own answer/);
+  expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
+});
+
+it("lists the parts of the questions that the specification does not say", () => {
+  const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
+  show(body, q("KennelName", "Kennel name"), q("Vet", "Vet name"));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notChecked) }));
+  expect(screen.getByText('The specification does not say if these questions are required: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
+  expect(screen.getByText('The specification does not give the type of the answer for these questions: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
 });
 
 // The covers of a boat (Nic, 2026-12-24): a cover with its sum insured for each item is asked in each item.

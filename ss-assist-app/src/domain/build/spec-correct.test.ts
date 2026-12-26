@@ -70,6 +70,48 @@ describe("a new version of a question", () => {
   });
 });
 
+describe("a part of the reply that SchemeServe does not accept", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Kennel total | Number | Yes | ", "K3 | Correspondence address | Address | Yes | ", "K4 | Vet name | Text | Conditional | Only when there is a total"));
+  const start = () => kennel({ operations: [q("KennelName", "Kennel name", "Number")] });
+
+  it("gives a reserved name a free one, and loses no question of the reply", () => {
+    const operations = [q("Total", "Kennel total", "Number"), q("CorrespondenceAddress", "Correspondence address", "Address")];
+    const result = correct(checklist, start(), { operations });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Total2", "CorrespondenceAddress2"]);
+    expect(result.renamed).toMatchObject([{ from: "Total", to: "Total2", why: "reserved" }, { from: "CorrespondenceAddress", to: "CorrespondenceAddress2", why: "reserved" }]);
+  });
+
+  it("lets the conditions of the reply follow the new name", () => {
+    const list3 = checklistOf(rows("K1 | Notes kept | Yes/No | Yes | ", "K2 | Vet name | Text | Conditional | Only when notes kept is Yes"));
+    const result = correct(list3, kennel({ operations: [q("Vet", "Vet name")] }), { operations: [q("Notes", "Notes kept", "YesNo")], conditions: [when("Notes", ["Yes"], "Vet")] });
+    expect(result.notKept).toBeNull();
+    expect(triggersOf(result.build, "Vet")).toEqual([[["Notes2", "Yes"]]]);
+  });
+
+  it("keeps the other changes when one new question or one new version does not apply", () => {
+    const result = correct(checklist, start(), { questions: [version("KennelName", "Kennel name", "Slider")], operations: [q("KennelTotal", "Kennel total", "Slider"), q("Post", "Correspondence address", "Address")] });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Post"]);
+    expect(result.refused).toMatchObject([{ what: "question", name: "KennelName", why: "not-applied", problems: [{}] }, { what: "add", text: "Kennel total", why: "not-applied", problems: [{}] }]);
+  });
+
+  it("keeps the good columns of a table, and leaves out only the wrong one", () => {
+    const dogs = checklistOf(rows("K1 | Dog name | Text | Yes | ", "K2 | Dog weight | Number | Yes | "));
+    const columns = [item("Name", { text: "Dog name" }), item("Weight", { text: "Dog weight", controlType: "Slider" })];
+    const result = correct(dogs, kennel({ operations: [q("Other", "Unrelated fact")] }), { operations: [addTable("PageKennel", "Dogs", [], { columns, text: "Dogs" })] });
+    expect(result.notKept).toBeNull();
+    expect(fieldOf(result.build, "Dogs_Name")).toBeDefined();
+    expect(result.refused).toMatchObject([{ what: "add", text: "Dog weight", why: "not-applied" }]);
+  });
+
+  it("uses nothing when no part applies", () => {
+    const result = correct(checklist, start(), { operations: [q("KennelTotal", "Kennel total", "Slider")] });
+    expect(result.notKept).toMatchObject({ kind: "not-applied" });
+    expect(result.build).toBe(result.start);
+  });
+});
+
 describe("the conditions of the other questions", () => {
   it("does not keep new options that break the condition of another question", () => {
     const checklist = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Monitoring firm | Text | Yes | Ask when it applies"));

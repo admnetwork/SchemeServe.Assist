@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { correction, fieldOf, kennel, q, rows, sectionsOf, version } from "../../../test/spec-kennel";
-import { buildCorrectFixedPart, buildCorrectMessages, buildCorrectRequest, readBuildCorrectInput } from "../../worker/prompts/build-correct";
 import { specChecklist, type Checklist } from "./spec-checklist";
 import { withTextReads, type ListedQuestion } from "./spec-checklist-text";
 import { compareBuild } from "./spec-compare";
@@ -169,36 +168,9 @@ describe("a fact that is a part of another question", () => {
     const both = listed("Give the address of the kennel", "Which address and postcode does it have?");
     expect(openFaults(answer(start("Address", both), same))).toEqual([]);
   });
-
-  it("is in the instructions of a call with such a fault only", () => {
-    const input = correctionInputOf(start("Address"), sectionsOf(BODY))!;
-    const { asked: _asked, ...old } = input;
-    expect(buildCorrectMessages(input)[1]!.content).toContain("a part of another question or control does not count as that question");
-    expect(buildCorrectMessages(input)[1]!.content).toContain("A question for two facts is not the same as a question for one of them");
-    expect(JSON.stringify(buildCorrectMessages(old))).not.toContain("a part of another question or control");
-  });
 });
 
 describe("the request", () => {
-  const BODY = "Tell us if the proposer is a smoker.\n";
-  const state = startCorrections(kennel({ operations: [q("Smoke", "Does the owner smoke?", "YesNo")] }), read([BODY], [listed("Tell us if the proposer is a smoker", "Is the proposer a smoker?")]));
-  const input = correctionInputOf(state, sectionsOf(BODY))!;
-
-  it("asks for the two answers only with such a fault, and the fixed part stays the same", () => {
-    const keys = (request: object) => Object.keys((request as { output: { schema: { properties: object } } }).output.schema.properties);
-    const { asked: _asked, ...old } = input;
-    expect(keys(buildCorrectRequest(input))).toEqual([...keys(buildCorrectRequest(old)), "settings", "same"]);
-    const [system, user] = buildCorrectMessages(input);
-    expect(system!.content).toBe(buildCorrectFixedPart());
-    expect(user!.content).toContain(JSON.stringify(input.asked));
-    expect(buildCorrectMessages(old)[1]!.content).not.toContain('"same"');
-  });
-
-  it("reads the list of the questions in the body, and refuses another form", () => {
-    expect(readBuildCorrectInput({ task: "build-correct", ...input }, ["task"])).toEqual(input);
-    expect(typeof readBuildCorrectInput({ ...input, asked: [{ name: "Smoke" }] }, [])).toBe("string");
-  });
-
   it("sends no such list for a fault of a table", () => {
     const body = rows("K1 | Kennel name | Text | Yes | ");
     const table = startCorrections(kennel({ operations: [q("Fence", "Type of fence")] }), specChecklist(sectionsOf(body)));

@@ -208,7 +208,11 @@ function readOptions(draft: Draft): Pick<ChecklistItem, "options" | "optionsAre"
   const { listed, item } = draft;
   const none = { options: null, other: [] };
   const options = listed.options.map((option) => option.trim()).filter((option, index, all) => option !== "" && all.findIndex((one) => optionKey(one) === optionKey(option)) === index);
-  if (options.length === 0 || (item.type !== null && answerType(item.type).kind === "yes-no")) return none;
+  if (options.length === 0) return none;
+  if (item.type !== null && answerType(item.type).kind === "yes-no") {
+    if (!options.every((option) => ["yes", "no"].includes(optionKey(option)))) draft.dropped.push({ itemId: item.id, part: "options", text: cut(options.join(", ")) });
+    return none;
+  }
   const words = supportOf(draft, listed.optionsQuote);
   const has = (option: string) => plainWords(option) !== "" && ` ${plainWords(words ?? "")} `.includes(` ${plainWords(option)} `);
   if (words !== null && options.length > 1 && options.every((option) => option.length <= MAX_OPTION_CHARS && has(option))) return { options, optionsAre: { isOpen: true }, other: [] };
@@ -260,7 +264,7 @@ function isNotAsked(finder: Finder, at: Place): boolean {
   return NOT_ASKED.test(finder.wordsAt({ start, end: at.end }).split(CLAUSE).at(-1) ?? "") && !LIMITED.test(sentenceOf(finder, at));
 }
 
-// Makes the items of one reply, with no condition. A question that a table has, and one question two times at one place, give no item.
+// Makes the items of one reply, with no condition. A question that a table has gives no item. One question two times at one place gives one item, and a line when its parts differ.
 function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly ListedQuestion[]): { drafts: Draft[]; refused: Refused[] } {
   const finder = finderOf(section, read);
   const drafts: Draft[] = [];
@@ -292,6 +296,9 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
         from: { by: "model", quote: finder.wordsAt(at), start: section.start + at.start, end: section.start + at.end, sentence: sentenceOf(finder, at) },
       };
       drafts.push({ item, listed: one, at, finder, dropped: [] });
+    } else {
+      const partsOf = ({ quote: _quote, text: _text, ...parts }: ListedQuestion) => JSON.stringify(parts);
+      if (!drafts.some((draft) => isSame(draft) && partsOf(draft.listed) === partsOf(one))) refuse("two-times");
     }
   }
   return { drafts, refused };

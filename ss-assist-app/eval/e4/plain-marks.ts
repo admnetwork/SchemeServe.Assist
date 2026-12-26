@@ -119,7 +119,8 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
   const findingsOf = ({ failed, notJudged }: KeyMeasure, name: string): (Finding & { ref: string })[] => [
     ...failed.map(({ ref, why }) => {
       const asked = why === NO_CONDITION ? conditionAsked(refOf(ref), sections) : null;
-      return { ref: refOf(ref), ...(asked === null ? wrong(`${ref}, ${name}: ${why}`) : open(`${ref}, ${name}: ${why} The build says: "${asked}"`)) };
+      // A condition must work, so what the build says about a missing one is information only.
+      return { ref: refOf(ref), ...wrong(`${ref}, ${name}: ${why}${asked === null ? "" : ` The build says: "${asked}"`}`) };
     }),
     ...notJudged.filter(({ ref }) => built.has(refOf(ref))).map(({ ref, why }) => ({ ref: refOf(ref), ...open(`${ref}, ${name}, not judged: ${why}`) })),
   ];

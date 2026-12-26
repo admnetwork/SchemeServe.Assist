@@ -3,8 +3,8 @@ import { isMultiRow } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
-import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SpecBuild, type SpecNameIndex } from "./spec-build";
-import { freeName, withFreeNames } from "./spec-free-names";
+import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SkippedPart, type SpecBuild, type SpecNameIndex } from "./spec-build";
+import { freeName, takenIn, withFreeNames } from "./spec-free-names";
 import { canMisread, readNames } from "./spec-names";
 import { pageKey } from "./spec-plan";
 import { allNeeds, buildOrder, type SectionNeeds } from "./spec-schedule";
@@ -316,12 +316,6 @@ export function againRecords(draft: SpecDraft): AgainRecord[] {
   });
 }
 
-// The names of a set, in lower case, also the ones that Core adds.
-function takenIn(set: QuestionSet): Set<string> {
-  const { entries, addedByCore } = buildNameIndex(set);
-  return new Set([...entries, ...addedByCore].map(({ name }) => lower(name)));
-}
-
 const FREED = new WeakMap<SectionOutcome, { start: SpecBuild; freed: ReturnType<typeof withFreeNames> }>();
 
 // The reply with only names that SchemeServe accepts. taken has the names of the base set, and not those that the sections of the start built,
@@ -335,11 +329,17 @@ function freed({ start }: SpecDraft, outcome: SectionOutcome & { reply: SectionR
   return made;
 }
 
+// The build with the parts of the reply that are not clear (withFreeNames) in the list of the section.
+function withUnclear(build: SpecBuild, sectionId: string, unclear: readonly SkippedPart[]): SpecBuild {
+  const { state } = findSection(build, sectionId);
+  return unclear.length > 0 && state.state === "built" ? withState(build, { ...state, skipped: [...(state.skipped ?? []), ...unclear] }) : build;
+}
+
 // The outcome of a section applied to the build so far, when the sections run one after the other.
 function recordedNext(draft: SpecDraft, build: SpecBuild, sectionId: string, outcome: SectionOutcome): SpecBuild {
   if ("failure" in outcome || findSection(build, sectionId).state.state === "built") return recorded(draft, build, sectionId, outcome);
-  const { reply, renamed } = withFreeNames(outcome.reply, takenIn(build.set));
-  const next = recorded(draft, build, sectionId, { reply });
+  const { reply, renamed, unclear } = withFreeNames(outcome.reply, takenIn(build.set));
+  const next = withUnclear(recorded(draft, build, sectionId, { reply }), sectionId, unclear);
   const { state } = findSection(next, sectionId);
   return renamed.length > 0 && (state.state === "built" || state.state === "not-built") ? withState(next, { ...state, joined: renamed }) : next;
 }
@@ -451,15 +451,17 @@ function withSection(draft: SpecDraft, now: Assembled, sectionId: string, outcom
   // A section that the start holds as built keeps its result (recordSection).
   if ("failure" in outcome || findSection(now.build, sectionId).state.state === "built") return { ...now, build: recorded(draft, now.build, sectionId, outcome) };
   let joined: Joined;
+  let unclear: SkippedPart[];
   try {
-    const { reply, renamed } = freed(draft, outcome);
+    const { reply, renamed, unclear: parts } = freed(draft, outcome);
+    unclear = parts;
     joined = joinReply(draft, now, sectionId, reply);
     joined.records.unshift(...renamed);
   } catch (error) {
     if (draft.options.fault === undefined) throw error;
     return { ...now, build: recorded(draft, now.build, sectionId, { failure: draft.options.fault }) };
   }
-  const build = recorded(draft, now.build, sectionId, { reply: joined.reply }, joined.seen);
+  const build = withUnclear(recorded(draft, now.build, sectionId, { reply: joined.reply }, joined.seen), sectionId, unclear);
   const { state } = findSection(build, sectionId);
   const next = withJoins(state, joined);
   if (!isWell(next)) return { ...now, build: withState(build, next) };

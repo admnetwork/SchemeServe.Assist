@@ -97,7 +97,7 @@ describe("placeAsked", () => {
 
   it("leaves a section with no question, with a failed call, or with no call on no page", () => {
     const plan = planWith([["Owner", [1]]], [2, 3, 4]);
-    expect(place(4, plan, { "section-2": { questions: [] }, "section-3": { failure: "The call failed." } })).toEqual({ plan, placed: [] });
+    expect(place(4, plan, { "section-2": { questions: [] }, "section-3": { failure: "The call failed." } })).toEqual({ plan, placed: [], unclear: [] });
   });
 
   it("gives the section the needs of the one beside it, and never a circle", () => {

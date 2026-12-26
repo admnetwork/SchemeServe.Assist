@@ -585,6 +585,19 @@ describe("recordSection: a part that does not apply", () => {
     expect(pageOf(build.set)!.questionTriggers).toEqual([]);
   });
 
+  it.each([["a column that it left out", ["Name", "Vet"]], ["a table that it left out", []]])("does not give the condition of %s to another question with the short name", (_, columns) => {
+    const set = validSet();
+    pageOf(set, set.questionPages[0]!.questionPageId!)!.questions.push(question("Fee", "YesNo"));
+    const wrong = { ...newColumn("Fee", "Slider") };
+    const table = addTable([...columns.map((name) => newColumn(name)), wrong]);
+    const conditions = [{ show: ["Tenants_Vet"], question: "Fee", test: "is" as const, answers: ["Yes"] }, { show: ["Tenure"], question: "Tenants_Fee", test: "is" as const, answers: ["Yes"] }];
+    const build = record(start([A], set), A, { ...reply(addPage(), addQuestion("Tenure"), table), conditions } as SectionReply);
+    const state = stateOf(build, A);
+    expect(state.state === "built" && state.skipped?.map(({ what }) => what)).toEqual([columns.length === 0 ? "table" : "column", "condition"]);
+    const triggersOf = (one: typeof set) => one.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
+    expect(triggersOf(build.set)).toEqual(triggersOf(set));
+  });
+
   it("has no skipped part when all parts apply", () => {
     expect(stateOf(record(start(), A, REPLY), A)).not.toHaveProperty("skipped");
   });

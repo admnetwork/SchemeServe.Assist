@@ -619,7 +619,8 @@ export function applyAll(set: QuestionSet, operations: readonly BuildChange[], s
   return { set: current, items, failed };
 }
 
-type Usable = { set: QuestionSet; items: BuiltItem[]; conditions: readonly SpecCondition[]; skipped: SkippedPart[]; failed: { index: number; problems: ApplyProblem[] }[] };
+// isUnclear is true for a condition that names a part that code left out, and that would go to another question with that name.
+type Usable = { set: QuestionSet; items: BuiltItem[]; conditions: readonly SpecCondition[]; isUnclear: (condition: SpecCondition) => boolean; skipped: SkippedPart[]; failed: { index: number; problems: ApplyProblem[] }[] };
 
 const PART: Readonly<Record<BuildChange["op"], SkippedPart["what"]>> = { "add-page": "page", "add-question": "question", "add-table": "table", "add-columns": "column", "add-option": "answer" };
 
@@ -642,24 +643,33 @@ function withColumns(operation: TableOperation | ColumnsOperation, columns: Tabl
 // question is worse than a part that the person reads in a list. So code leaves out the operation, or only the wrong columns of it, and
 // applies the others again.
 // - A later answer or column for a question that code left out is left out too. When the set has another question with that name, it would go
-//   to the wrong one. For the same reason, code leaves out each condition with such a name.
+//   to the wrong one. For the same reason, code leaves out each condition with such a name. A condition can name a column without its table.
 // - A condition of a question that is not there stays, because conditionRecords gives the reason.
 // - failures gives the checks that a set newly fails. Code leaves out the first operation that causes them, if one operation does.
 // failed has the problems of the first try, with the places of the operations.
-function applyUsable(from: QuestionSet, operations: readonly BuildChange[], conditions: readonly SpecCondition[], sectionId: string, later: readonly BuiltItem[], failures: (set: QuestionSet) => string[]): Usable {
+export function applyUsable(from: QuestionSet, operations: readonly BuildChange[], conditions: readonly SpecCondition[], sectionId: string, later: readonly BuiltItem[], failures: (set: QuestionSet) => string[]): Usable {
   const key = (name: string) => name.trim().toLowerCase();
   let left = operations.map((operation, index) => ({ operation, index }));
   const apply = (list: typeof left) => applyAll(from, list.map(({ operation }) => operation), sectionId, later);
   const first = apply(left);
-  if (first.failed.length === 0 && failures(first.set).length === 0) return { ...first, conditions, skipped: [] };
+  if (first.failed.length === 0 && failures(first.set).length === 0) return { ...first, conditions, isUnclear: () => false, skipped: [] };
   const skipped: SkippedPart[] = [];
-  // The names of the questions that code left out, with their place.
+  // The names of the questions that code left out, with their place. lostColumns has the short name of each column.
   const lost = new Map<string, number>();
+  const lostColumns = new Set<string>();
+  const loseColumns = (table: string, columns: readonly { formName: string }[], index: number) => {
+    for (const { formName } of columns) {
+      if (!lost.has(key(`${table}_${formName}`))) lost.set(key(`${table}_${formName}`), index);
+      lostColumns.add(key(formName));
+    }
+  };
   const skip = (index: number, problems: ApplyProblem[], checkIds?: string[]) => {
     const at = left.findIndex((one) => one.index === index);
     const { operation } = left[at]!;
     for (const text of textsOf(operation)) skipped.push({ what: PART[operation.op], text, problems, ...(checkIds === undefined ? {} : { checkIds }) });
     if ((operation.op === "add-question" || operation.op === "add-table") && !lost.has(key(operation.question.formName))) lost.set(key(operation.question.formName), index);
+    if (operation.op === "add-table") loseColumns(operation.question.formName, operation.question.columns, index);
+    if (operation.op === "add-columns") loseColumns(operation.formName, operation.columns, index);
     left.splice(at, 1);
   };
   for (let applied = first; ; applied = apply(left)) {
@@ -673,7 +683,9 @@ function applyUsable(from: QuestionSet, operations: readonly BuildChange[], cond
         const works = (columns: typeof all) => !apply([...before, { index, operation: withColumns(operation, columns) }]).failed.some((one) => one.index === before.length);
         const good = all.reduce<typeof all>((kept, column) => (works([...kept, column]) ? [...kept, column] : kept), []);
         if (good.length > 0 && good.length < all.length) {
-          skipped.push(...all.filter((column) => !good.includes(column)).map(({ text }): SkippedPart => ({ what: "column", text: text.trim(), problems: wrong.problems })));
+          const wrongOnes = all.filter((column) => !good.includes(column));
+          skipped.push(...wrongOnes.map(({ text }): SkippedPart => ({ what: "column", text: text.trim(), problems: wrong.problems })));
+          loseColumns(operation.op === "add-table" ? operation.question.formName : operation.formName, wrongOnes, index);
           at.operation = withColumns(operation, good);
           continue;
         }
@@ -691,14 +703,21 @@ function applyUsable(from: QuestionSet, operations: readonly BuildChange[], cond
       skip(cause.index, [], checkIds);
       continue;
     }
-    const names = new Set([...lost.keys()].filter((name) => namesInSet(applied.set).has(name)));
+    const { full, short } = namesInSet(applied.set);
+    // A question that the reply adds with the short name of a column comes first.
+    const own = new Set(left.flatMap(({ operation }) => (operation.op === "add-question" || operation.op === "add-table" ? [key(operation.question.formName)] : [])));
+    const names = new Set([...[...lost.keys(), ...[...lostColumns].filter((name) => !own.has(name))].filter((name) => full.has(name) || short.has(name))]);
     const isUnclear = ({ show, question }: SpecCondition) => [...show, question].some((name) => names.has(key(name)));
     skipped.push(...conditions.filter(isUnclear).map(({ show, question }): SkippedPart => ({ what: "condition", text: `${show.map((name) => textOfQuestion(applied.set, name)).join(", ")}: ${textOfQuestion(applied.set, question)}`, problems: [] })));
-    return { ...applied, conditions: conditions.filter((condition) => !isUnclear(condition)), skipped, failed: first.failed };
+    return { ...applied, conditions: conditions.filter((condition) => !isUnclear(condition)), isUnclear, skipped, failed: first.failed };
   }
 }
 
-const namesInSet = (set: QuestionSet) => new Set(buildNameIndex(set).entries.map(({ name }) => name.toLowerCase()));
+// The names of the set in lower case. short has the names of the columns without their table.
+const namesInSet = (set: QuestionSet) => ({
+  full: new Set(buildNameIndex(set).entries.map(({ name }) => name.toLowerCase())),
+  short: new Set(set.questionPages.flatMap((page) => page.questions).flatMap(({ columns }) => columns.map(({ formName }) => (formName ?? "").toLowerCase()))),
+});
 
 const textOfQuestion = (set: QuestionSet, name: string): string => pageWith(set, name)?.questions.find(({ formName }) => formName === name)?.text ?? name;
 

@@ -255,7 +255,7 @@ describe("the section calls", () => {
     await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "1. Proposer" ? reply : REPLIES[body.section.title]) }));
     await finished();
     const row = section("1. Proposer");
-    expect(row.getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(row.getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
     expect(row.getByText(SPEC_BUILD_TEXT.skipped)).toBeTruthy();
     expect(row.getByText(/^The question "Fax line"\. /).textContent).toContain("PageNone");
     expect(row.getByText('SchemeServe keeps the system name CorrespondenceAddress for its own use. So the question "Postal address" has the system name CorrespondenceAddress2.')).toBeTruthy();

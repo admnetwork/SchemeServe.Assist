@@ -66,10 +66,10 @@ export type NotRead = { kind: "text" | "table" | "row"; text: string };
 export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead; isDivided?: true };
 // What the call that reads the text of a section gave. It is absent for a section that needs no such call.
 // - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long, or its
-//   sentence says that the fact is not needed.
+//   sentence says that the fact is not needed. two-times: the model gave the question already, at the same place and with other parts.
 // - dropped: the parts of a question that the words of the specification do not support. A general part is a sentence about all questions.
 export type TextRead =
-  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string }[] }
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string }[] }
   | { state: "failed"; why: string }
   | { state: "not-run" };
 // One entry for each section of the specification, in order.

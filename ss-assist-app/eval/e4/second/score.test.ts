@@ -237,8 +237,8 @@ describe("what code cannot decide is to check", () => {
     expect(aboutOf("conditions", change)).toMatch(/D12.*D4 has an answer/);
   });
 
-  it("leaves a lost condition to check only when the build asks about it", () => {
-    expect(statesAfter(drop("FC9"), said("Should the employer reference number show only when the cover is chosen?"))).toEqual({ conditions: "to-check" });
+  it("fails a lost condition also when the build asks about it", () => {
+    expect(statesAfter(drop("FC9"), said("Should the employer reference number show only when the cover is chosen?"))).toEqual({ conditions: "fail" });
   });
 });
 
