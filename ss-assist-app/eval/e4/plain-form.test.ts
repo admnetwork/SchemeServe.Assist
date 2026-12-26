@@ -128,6 +128,14 @@ describe("the answer key with a build of the plain specification", () => {
     expect(score.invented).toEqual([]);
   });
 
+  it("finds the cover for loss of rent by its name alone, as a real build has it", () => {
+    const set = perfectBuild();
+    ownOf(set, "C5").text = "Loss of rent";
+    const score = scoreKey(set, BUILT, FORM);
+    expect(score.toCheck.map(({ ref }) => ref)).toEqual(["C5"]);
+    expect(score.invented).toEqual([]);
+  });
+
   it("does not use the extra words for the first specification", () => {
     const score = scoreKey(reworded(["P24", "P16", "P28"]), PERFECT_REASONS);
     expect(score.missingWithoutReason.map(({ ref }) => ref)).toEqual(["P16", "P28"]);

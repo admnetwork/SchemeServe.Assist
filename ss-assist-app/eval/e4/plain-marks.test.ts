@@ -124,6 +124,11 @@ describe("judgePlainMarks", () => {
     });
   });
 
+  it("counts the failures apart from the items to check", () => {
+    const change = both(remove("P27"), (set) => void (ownOf(set, "P28").text = "Has there been any ground movement?"));
+    expect(markOf("basic", change)).toMatchObject({ state: "fail", found: 1, toCheck: 1 });
+  });
+
   describe("2. each question that is not built is named", () => {
     it("fails a question that is lost with no message", () => {
       expect(statesAfter(remove("P5"))).toEqual({ named: "fail" });

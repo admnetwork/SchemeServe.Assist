@@ -71,7 +71,7 @@ const STATES = { pass: "PASS", fail: "FAIL", "to-check": "TO CHECK" } as const;
 const markText = (result: PassMarkResult | PlainMarkResult): string => {
   const { name, state, found, about } = result;
   const start = `${STATES[state]}. ${name}: ${found === null ? "not known" : Math.ceil(found * 10) / 10}.`;
-  if (!("most" in result)) return [start, ...(state === "pass" ? [] : about.map((item) => `    - ${item}`))].join("\n");
+  if (!("most" in result)) return [`${start}${result.toCheck > 0 ? ` To check: ${result.toCheck}.` : ""}`, ...(state === "pass" ? [] : about.map((item) => `    - ${item}`))].join("\n");
   return `${start} The mark is ${result.most === 0 ? "0" : `at most ${result.most}`}.${about.length === 0 || state === "pass" ? "" : ` ${about.join(", ")}`}`;
 };
 

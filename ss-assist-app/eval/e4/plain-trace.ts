@@ -135,7 +135,7 @@ export const PLAIN_WORDS: Readonly<Record<string, readonly Words[]>> = {
   C2: [w([["contents"], [...TAKEN, "cover"]], [...COVER_DETAIL, "accidental"])],
   C3: [w([["owners", "owner"], ["liability"]], COVER_DETAIL)],
   C4: [w([["employers", "employer"], ["liability"]], COVER_DETAIL)],
-  C5: [w([["rent", "rental"], [...TAKEN, "cover"]], COVER_DETAIL)],
+  C5: [w([["rent", "rental"], [...TAKEN, "cover"]], COVER_DETAIL), w([["loss"], ["rent"]], [...COVER_DETAIL, "insured"])],
   C6: [w([["terrorism"]], COVER_DETAIL)],
   C7: [w([["legal"], [...TAKEN, "cover", "expenses", "required"]], [...COVER_DETAIL, "name"])],
   C8: [w([["accidental"]], COVER_DETAIL)],

@@ -33,9 +33,9 @@ export const PLAIN_MARKS: readonly { id: PlainMarkId; name: string }[] = [
   { id: "minutes", name: `Minutes, at most ${MAX_MINUTES}` },
 ];
 
-// found is the time for minutes, and the number of items of about for the others.
+// found is the time for minutes, and the number of failures for the others. toCheck is the number of the other items of about.
 // to-check: a person reads each item of about and decides.
-export type PlainMarkResult = { id: PlainMarkId; name: string; state: PlainMarkState; found: number | null; about: string[] };
+export type PlainMarkResult = { id: PlainMarkId; name: string; state: PlainMarkState; found: number | null; toCheck: number; about: string[] };
 
 type Finding = { state: "fail" | "to-check"; text: string };
 const wrong = (text: string): Finding => ({ state: "fail", text });
@@ -86,7 +86,7 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
     }),
     ...notJudged.filter(({ ref }) => built.has(refOf(ref))).map(({ ref, why }) => ({ ref: refOf(ref), ...open(`${ref}, ${name}, not judged: ${why}`) })),
   ];
-  const wordings = score.toCheck.map(({ ref, text, why }) => ({ ref, ...open(`${ref}: ${why} Built "${text}".`) }));
+  const wordings = score.toCheck.length === 0 ? [] : [open(`${score.toCheck.length} questions have other words than the key. Read them in the list of faults: a question with another meaning is invented.`)];
 
   // Mark 2.
   const named = [
@@ -143,6 +143,6 @@ export function judgePlainMarks(score: E4KeyScore, { complete, failedSections, d
     const own = findings[id];
     const failures = own.filter(({ state }) => state === "fail");
     const about = [...failures, ...own.filter(({ state }) => state === "to-check")].map(({ state, text }) => (state === "to-check" && failures.length > 0 ? `To check: ${text}` : text));
-    return { id, name, state: failures.length > 0 ? "fail" : own.length > 0 ? "to-check" : "pass", found: id === "minutes" ? minutes : own.length, about };
+    return { id, name, state: failures.length > 0 ? "fail" : own.length > 0 ? "to-check" : "pass", found: id === "minutes" ? minutes : failures.length, toCheck: own.length - failures.length, about };
   });
 }
