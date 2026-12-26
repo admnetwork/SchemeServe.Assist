@@ -24,9 +24,9 @@ The faster build of slice 11 is on `main` since 2026-12-26, so this plan can sta
 
 Write `docs/rule-engine.md` from the table of the spec. Change the readings `ALL_CONDITIONS` and `MULTI_ROW_READINGS` in `src/domain/rules/readings.ts`. The rule test then gives a result when only some properties match.
 
-- [ ] Each fact names its class and the version of the package. No decompiled code is in the repo.
-- [ ] A rule with two conditions fires in the rule test only when one property matches both.
-- [ ] The rule test still shows "not evaluated" for a table with no key column when the readings differ.
+- [x] Each fact names its class and the version of the package. No decompiled code is in the repo.
+- [x] A rule with two conditions fires in the rule test only when one property matches both.
+- [x] The rule test still shows "not evaluated" for a table with no key column when the readings differ.
 
 **Dependencies:** none. **Size:** M.
 
