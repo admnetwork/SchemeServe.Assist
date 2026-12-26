@@ -24,6 +24,24 @@
   color: var(--text-strong);
 }
 
+/* An item of the tree with no note shows its mark on hover of the row and on keyboard focus. The mark takes no room before
+   that, and a screen reader finds it. A screen with no hover shows it always. */
+.qs-tree__line,
+.qs-tree__page-head {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .qs-tree .note-mark:not(.note-mark--on, :focus-visible, .qs-tree__line:hover *, .qs-tree__page-head:hover *) {
+    position: absolute;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* The page toggle of the question tree fills the row, and the mark stands beside it. */
 .qs-tree__page-head {
   display: flex;
@@ -86,10 +104,34 @@
   flex-direction: column;
   gap: 8px;
   margin-bottom: 14px;
+  scroll-margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
+}
+
+/* The base style puts this text below the line of the message box. */
+.note-editor .microphone__spoken {
+  order: 0;
+  flex-basis: auto;
+}
+
+.note-editor__result:focus {
+  outline: none;
+}
+
+.note-editor__result:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-editor__file {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .note-editor__head {

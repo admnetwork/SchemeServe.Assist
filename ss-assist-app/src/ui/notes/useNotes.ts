@@ -51,9 +51,11 @@ export type Notes = {
   hold: MutableRefObject<EditorHold | null>;
   close: () => void;
   leave: () => void;
+  // Asks as close does, and then runs go, such as a sign-out.
+  leaveTo: (go: () => void) => void;
   stay: () => void;
-  // The save starts, so the question of a close has no meaning now.
-  saving: () => void;
+  // A save starts or ends, so the question of a close has no meaning now.
+  unask: () => void;
   // The result is null when another load, a save, or another scheme replaced this load.
   reload: () => Promise<LoadedNotes | null>;
   saved: (schemeId: number, notes: readonly Note[], warning: string | null) => void;
@@ -66,8 +68,9 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const [store, setStore] = useState<{ schemeId: number; load: NotesLoad } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  // The editor that opens when the person leaves the text. next is null for a close.
-  const [wanted, setWanted] = useState<{ next: Editing | null } | null>(null);
+  // What happens when the person leaves the text: the next editor, null for a close, or go. inSave: the question came during
+  // a save.
+  const [wanted, setWanted] = useState<{ next: Editing | null; go?: () => void; inSave?: boolean } | null>(null);
   const hold = useRef<EditorHold | null>(null);
   const latest = useRef(0);
 
@@ -172,14 +175,23 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     hold,
     close: useCallback(() => change(null), [change]),
     leave: useCallback(() => {
+      const { next = null, go, inSave = false } = now.current.wanted ?? {};
       // The result of a save that runs needs the editor.
-      if (hold.current?.state() !== "busy") show(now.current.wanted?.next ?? null);
+      if (hold.current?.state() === "busy" && !inSave) return;
+      if (go === undefined) return show(next);
+      setWanted(null);
+      go();
     }, [show]),
+    leaveTo: useCallback((go) => {
+      const state = hold.current?.state() ?? "free";
+      if (state === "free") go();
+      else setWanted({ next: null, go, inSave: state === "busy" });
+    }, []),
     stay: useCallback(() => {
       setWanted(null);
       hold.current?.focus();
     }, []),
-    saving: useCallback(() => setWanted(null), []),
+    unask: useCallback(() => setWanted(null), []),
     reload,
     saved,
   };

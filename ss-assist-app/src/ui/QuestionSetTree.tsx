@@ -131,9 +131,9 @@ const Line = memo(function Line({ formName, copyName, noteId, facts, controlType
       ) : null}
       {!formName && <span className="qs-tree__none">No form name</span>}
       {copyName && <CopyButton name={copyName} />}
-      {noteId && <NoteButton item={{ kind: "question", id: noteId }} name={label || noteId} />}
       <Facts facts={facts} />
       <span className="qs-tree__spacer" />
+      {noteId && <NoteButton item={{ kind: "question", id: noteId }} name={label || noteId} />}
       <span className="qs-tree__type">{controlTypeLabel(controlType, options)}</span>
     </div>
   );

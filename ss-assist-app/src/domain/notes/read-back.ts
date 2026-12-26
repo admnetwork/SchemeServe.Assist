@@ -1,4 +1,5 @@
-import { columnsIssue, NOTES_COLUMNS, noteIssueText, shown, type ColumnsIssue, type NotesTable } from "./table";
+import { itemKey, parseItemKey, type Note } from "./note";
+import { columnsIssue, NOTES_COLUMNS, shown, type ColumnsIssue, type NotesTable } from "./table";
 
 // The compare of the notes table that Assist sent with the table that SchemeServe has, and the file of the whole table
 // (slice 13 Task 27). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "How a note is saved". Pure functions.
@@ -64,36 +65,39 @@ export function sameRows(a: unknown, b: unknown): boolean {
   return left.length === right.length && left.every((row, index) => row === right[index]);
 }
 
-const PART_LIMIT = 30;
-
-// The text of a cell from the place of the difference, with line ends as "\n" and "\r".
-function partOf(cell: string, at: number): string {
-  const rest = cell.slice(at - 1);
-  const size = `(${cell.length.toLocaleString("en-GB")} characters in the cell)`;
-  if (rest === "") return `no more text there ${size}`;
-  return `${JSON.stringify(rest.length > PART_LIMIT ? `${rest.slice(0, PART_LIMIT)}...` : rest)} there ${size}`;
+// The item of a key in the words of an author, with its name when the notes have it.
+function itemWords(row: string, notes: readonly Note[]): string {
+  const item = parseItemKey(row);
+  if (item === undefined) return `the item ${shown(row)}`;
+  if (item.kind === "scheme") return "the scheme";
+  const name = notes.find((note) => itemKey(note.item) === row)?.name ?? "";
+  return `the ${item.kind} ${item.id}${name === "" || name === item.id ? "" : `, "${name}",`}`;
 }
 
-// One difference in words, for the person. It can hold a part of a note. Render it as plain text.
-export function differenceText(difference: TableDifference): string {
-  switch (difference.kind) {
-    case "no-table":
-      return "The lookup has no columns and no rows. SchemeServe can have lost its table.";
-    case "columns":
-      return noteIssueText(difference.issue);
-    case "row-missing":
-      return `Row ${shown(difference.row)}: SchemeServe does not have this row.`;
-    case "row-extra":
-      return `Row ${shown(difference.row)}: SchemeServe has this row, but Assist did not send it.`;
-    case "row-twice":
-      return `Row ${shown(difference.row)}: SchemeServe has this row more than one time.`;
-    case "cell-count":
-      return `Row ${shown(difference.row)}: the row has ${difference.cells} ${difference.cells === 1 ? "cell" : "cells"}. Assist sent ${NOTES_COLUMNS.length}.`;
-    case "cell": {
-      const { row, column, wanted, found, at } = difference;
-      return `Row ${shown(row)}, column "${column}": the text differs from character ${at}. Assist sent ${partOf(wanted, at)}. SchemeServe has ${partOf(found, at)}.`;
+// The differences in words for the person: one line for each note. notes are the notes that Assist sent, for the names.
+// Render a line as plain text.
+export function differenceTexts(differences: readonly TableDifference[], notes: readonly Note[]): string[] {
+  const open = new Set(differences.flatMap((difference) => (difference.kind === "cell" ? [difference.row] : [])));
+  const hasText = new Set(differences.flatMap((difference) => (difference.kind === "cell" && difference.column.startsWith("Note") ? [difference.row] : [])));
+  return differences.flatMap((difference): string[] => {
+    if (difference.kind === "no-table") return ["SchemeServe has no notes of this scheme now. It can have lost them."];
+    if (difference.kind === "columns") return ["The lookup of the notes has another form in SchemeServe, so Assist cannot read the notes there."];
+    const item = itemWords(difference.row, notes);
+    switch (difference.kind) {
+      case "row-missing":
+        return [`The note on ${item} is missing in SchemeServe.`];
+      case "row-extra":
+        return [`SchemeServe has a note on ${item} that Assist did not send.`];
+      case "row-twice":
+        return [`SchemeServe has the note on ${item} more than one time.`];
+      case "cell-count":
+        return [`The note on ${item} is not complete in SchemeServe.`];
+      case "cell":
+        // The first cell of a note gives its one line.
+        if (!open.delete(difference.row)) return [];
+        return [`The note on ${item} has another ${hasText.has(difference.row) ? "text" : "name, author, or date"} in SchemeServe.`];
     }
-  }
+  });
 }
 
 const quoted = (cell: string) => `"${cell.replaceAll('"', '""')}"`;

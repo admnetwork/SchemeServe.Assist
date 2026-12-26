@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { markCurrentSaved } from "./planned-changes";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
@@ -132,6 +132,8 @@ export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
+  // Gives the page a function that asks before go drops the text of an open note (slice 13 Task 28).
+  leaveNote?: MutableRefObject<((go: () => void) => void) | null>;
   // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
   onHistory?: (history: SessionHistory) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
@@ -225,7 +227,7 @@ function ruleIdsOf({ rules, problems }: RulesData): number[] | null {
 const withIssues = (proposal: Proposal, issues: readonly Issue[]): Proposal =>
   issues.length === 0 ? proposal : { ...proposal, action: { ...proposal.action, issues: [...proposal.action.issues, ...issues] } };
 
-export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
   const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
@@ -780,6 +782,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     [openedSet, openedName, notedSet, notedRules],
   );
   const notes = useNotes({ session, fetch, scheme: scheme.status === "opened" ? notesScheme : undefined });
+  const { leaveTo: leaveNoteTo } = notes;
+  useEffect(() => {
+    if (leaveNote === undefined) return;
+    leaveNote.current = leaveNoteTo;
+    return () => void (leaveNote.current = null);
+  }, [leaveNote, leaveNoteTo]);
   const loadedNotes = notes.load.kind === "ready" && notes.scheme?.items.schemeId === shownSchemeId ? notes.load.notes : undefined;
   const newQuestions = edit.newQuestions;
   const proposalOfShown = shown?.proposal;

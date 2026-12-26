@@ -74,6 +74,9 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const sent = useRef<{ text: string; notes: readonly Note[] | null; differed: boolean }>({ text: "", notes: null, differed: false });
   const input = useRef<HTMLTextAreaElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
+  const top = useRef<HTMLElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const hasResult = useRef(false);
   const [titleId, warnId, countId] = [useId(), useId(), useId()];
   useGrow(input, draft);
 
@@ -96,10 +99,15 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const stateNow = useRef<"free" | "ask" | "busy">(state);
   stateNow.current = state;
   useLayoutEffect(() => {
-    hold.current = { state: () => stateNow.current, focus: () => input.current?.focus() };
-    // The caret goes to the end, so a new line and speech extend the note.
     const box = input.current;
-    box?.focus();
+    // The title and Close stay in view. jsdom has no scrollIntoView.
+    const focus = () => {
+      box?.focus({ preventScroll: true });
+      top.current?.scrollIntoView?.({ block: "start" });
+    };
+    hold.current = { state: () => stateNow.current, focus };
+    focus();
+    // The caret goes to the end, so a new line and speech extend the note.
     box?.setSelectionRange(box.value.length, box.value.length);
     return () => void (hold.current = null);
   }, [hold]);
@@ -107,6 +115,13 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (asks) keep.current?.focus();
   }, [asks]);
 
+  // The button of the save or of the load is off or gone then, so the browser puts the focus on the page.
+  useEffect(() => {
+    if (work !== null || !hasResult.current) return;
+    hasResult.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
+  }, [work]);
   useEffect(() => {
     if (!canLose) return;
     const ask = (event: BeforeUnloadEvent) => {
@@ -145,7 +160,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (stateNow.current === "busy" || reason !== undefined || items === undefined || author === undefined) return;
     // A second click before the next render must not send a second save.
     stateNow.current = "busy";
-    notes.saving();
+    notes.unask();
     setWork("save");
     setOutcome(null);
     setFiles((before) => before.filter(({ isLost }) => isLost));
@@ -167,6 +182,9 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       setOutcome({ message: SAVE_NOTE_TEXT.readBackFailed, warning: null });
       setMustLoad(true);
     } finally {
+      // A question during the save was about its result, and the result is here now.
+      notes.unask();
+      hasResult.current = true;
       setWork(null);
     }
   }
@@ -174,25 +192,27 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   async function loadAgain() {
     setWork("load");
     const result = await notes.reload();
+    hasResult.current = true;
     setWork(null);
     // Another load replaced this one, or the load failed. The person can load again.
     if (result === null || items === undefined) return;
     if (!result.ok) return setOutcome({ message: result.message, warning: null });
-    const say = (message: string) => setOutcome({ message, warning: result.warning });
     const current = noteOf(result.notes, item, items) ?? null;
     const hadSave = mustLoad;
     setMustLoad(false);
     const { text, notes: wanted, differed } = sent.current;
     const hasMine = hadSave && current !== null && boxText(current) === text;
     const isAsSent = hadSave && wanted !== null && sameNotes(result.notes, wanted);
+    const isOtherLost = hadSave && wanted !== null && !sameNotes(othersOf(result.notes, item), othersOf(wanted, item));
+    const say = (message: string) => setOutcome({ message: isOtherLost ? `${message}\n${NOTE_TEXT.lost}` : message, warning: result.warning });
     // The last file is the table of this save.
     if (isAsSent) setFiles((before) => before.slice(0, -1));
-    else if (hadSave && wanted !== null && (differed || hasMine || !sameNotes(othersOf(result.notes, item), othersOf(wanted, item)))) {
+    else if (hadSave && wanted !== null && (differed || hasMine || isOtherLost)) {
       setFiles((before) => before.map((entry, index) => (index === before.length - 1 ? { ...entry, isLost: true } : entry)));
     }
     if (hasMine) {
       setBase(current);
-      say(isAsSent ? NOTE_TEXT.wasSaved : NOTE_TEXT.mineOnly);
+      say(isAsSent ? NOTE_TEXT.wasSaved : NOTE_TEXT.mine);
     } else if (sameNotes(current === null ? [] : [current], base === null ? [] : [base])) {
       if (hadSave) say(NOTE_TEXT.notSaved);
       else if (outcome !== null) say(NOTE_TEXT.loaded);
@@ -217,29 +237,31 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     void downloadFile(chosen.file.name, chosen.file.bytes, chosen.file.type);
     setFiles((before) => before.map((entry) => (entry === chosen ? { ...entry, isDownloaded: true } : entry)));
   };
+  const isSaving = work === "save";
+  const leaveText = isSaving ? NOTE_TEXT.leaveSaving : hasFile ? (hasText ? NOTE_TEXT.leaveBoth : NOTE_TEXT.leaveFile) : NOTE_TEXT.leave;
   const isNear = draft.length > NEAR_LIMIT;
   const off = voice?.off ?? (work === null ? undefined : NOTE_TEXT.saving);
   return (
-    <section className="note-editor" aria-label={`Note on ${itemText(item)}`} data-clarity-mask="true">
+    <section ref={top} className="note-editor" aria-label={`Note on ${itemText(item)}`} data-clarity-mask="true">
       <div className="note-editor__head">
         <h2 id={titleId} className="note-editor__title">
           Note on {itemText(item)}
         </h2>
-        <button type="button" className="small-button" aria-label="Close the note" disabled={work === "save"} onClick={notes.close}>
+        <button type="button" className="small-button" aria-label="Close the note" disabled={isSaving} onClick={notes.close}>
           Close
         </button>
       </div>
-      <p className="note-text__meta">
-        {name}. {NOTE_TEXT.why}
-      </p>
+      <p className="note-text__meta">{name}</p>
+      <p className="note-text__meta">{NOTE_TEXT.why}</p>
       {asks && (
         <div role="group" aria-label={NOTE_TEXT.ask} className="import-close">
           <h3 className="export-card__label">{NOTE_TEXT.ask}</h3>
-          {(hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
-          {hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
+          {isSaving && <p className="compare__note">{NOTE_TEXT.leadSaving}</p>}
+          {!isSaving && (hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
+          {!isSaving && hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
           <div className="export-row">
             <button type="button" className="small-button" onClick={notes.leave}>
-              {hasFile && !hasText ? NOTE_TEXT.leaveFile : NOTE_TEXT.leave}
+              {leaveText}
             </button>
             <button ref={keep} type="button" className="small-button" onClick={notes.stay}>
               {NOTE_TEXT.keep}
@@ -247,12 +269,13 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
           </div>
         </div>
       )}
-      <h3 className="note-editor__label">In SchemeServe now</h3>
+      <h3 className="note-editor__label">{needsLoad ? NOTE_TEXT.before : NOTE_TEXT.now}</h3>
       {shown ? <NoteBody note={shown} /> : <p className="note-text__meta">{conflict === null ? NOTE_TEXT.none : NOTE_TEXT.gone}</p>}
       <h3 className="note-editor__label">Your text</h3>
       <p id={warnId} className="note-editor__warning">
         {NOTE_TEXT.clientData}
       </p>
+      {readOnly && <p className="note-editor__warning">{NOTE_TEXT.readOnly}</p>}
       <div className="composer__box">
         <textarea
           ref={input}
@@ -278,7 +301,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       )}
       {voice && <MicrophoneLine dictation={dictation} input={input} asSpoken={voice.asSpoken} note="" />}
       {/* The status element stays in the page, so a screen reader announces each result. */}
-      <div role="status">
+      <div ref={result} role="status" tabIndex={-1} className="note-editor__result">
         {outcome && <p className="note-message">{outcome.message}</p>}
         {outcome?.warning && <p className="note-message">{outcome.warning}</p>}
       </div>
@@ -301,14 +324,13 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
           )}
           {files.map((entry, index) => (
             <button key={index} type="button" className="small-button" onClick={() => download(entry)}>
-              {files.length === 1 ? "Download the table" : `Download table ${index + 1} of ${files.length}`}
+              {files.length === 1 ? NOTE_TEXT.download : `${NOTE_TEXT.download}, save ${index + 1} of ${files.length}`}
             </button>
           ))}
+          {files.length > 0 && <p className="note-editor__file">{NOTE_TEXT.fileUse}</p>}
         </div>
       )}
-      {readOnly ? (
-        <p className="confirm-box__reason">{NOTE_TEXT.readOnly}</p>
-      ) : (
+      {!readOnly && (
         <ConfirmBox count={1} environment={environment} text={NOTE_TEXT.what} state={reason === undefined ? { kind: "enabled", onConfirm: () => void save() } : { kind: "blocked", reason }} />
       )}
     </section>

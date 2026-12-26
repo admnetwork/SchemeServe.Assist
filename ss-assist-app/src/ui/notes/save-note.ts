@@ -3,7 +3,7 @@ import { coreMessage } from "../../client/core-message";
 import { createDataLookup, findDataLookups, readDataLookup, replaceNotesLookup, type DataLookupRecord } from "../../client/data-lookups";
 import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, type Note } from "../../domain/notes/note";
-import { differenceText, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
+import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
 import { failureText, type StepFailureKind } from "../step-failure";
 
@@ -35,7 +35,7 @@ export const SAVE_NOTE_TEXT = {
   unknown: "Assist did not get a clear answer from SchemeServe. The note is not there now, but SchemeServe can still save it. Load the notes again before you save.",
   readBackFailed: "Assist sent the save, but it could not read the notes back. SchemeServe may have saved the note. Load the notes again before you save.",
   differs:
-    "The notes in SchemeServe are not the notes that Assist sent. Another person can have saved at the same time, or SchemeServe changed the text. The file holds the table that Assist tried to save. It does not have a newer change of another person. An import of the file removes that change. Download the file, then compare it with the notes in SchemeServe. Load the notes again before you save.",
+    "SchemeServe does not have the same notes as Assist sent. Another person can have saved at the same time.\n1. Download the file. It holds all notes as Assist sent them. It does not have a newer change of another person.\n2. Load the notes again, then compare them with the file.",
   more: (count: number) => (count === 1 ? "There is 1 more difference." : `There are ${count} more differences.`),
   readFailed: "Assist could not read all the notes.",
   renamed: "The name of the data lookup of the notes changed during the read, so Assist did not use it. Load the notes again.",
@@ -213,6 +213,7 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person.
-  const more = all.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(all.length - DIFFERENCE_LINES) : "";
-  return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...all.slice(0, DIFFERENCE_LINES).map(differenceText), more), differences: all, file, sent, warning };
+  const texts = differenceTexts(all, sent);
+  const more = texts.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(texts.length - DIFFERENCE_LINES) : "";
+  return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...texts.slice(0, DIFFERENCE_LINES), more), differences: all, file, sent, warning };
 }

@@ -79,6 +79,7 @@ function ListViewer<T>({
   noun,
   columns,
   keyOf,
+  keepsWords = false,
 }: {
   reader: SourceReader;
   read: (skip: number, isCurrent: () => boolean) => Promise<PageRead<T>>;
@@ -87,10 +88,12 @@ function ListViewer<T>({
   noun: string;
   columns: readonly Column<T>[];
   keyOf: (item: T) => number;
+  // For a table with many short columns: no column gets smaller than its longest word.
+  keepsWords?: boolean;
 }) {
   const { pages, more, retry } = usePages(reader, read, pageSize);
   return (
-    <div className="source-viewer">
+    <div className={keepsWords ? "source-viewer source-viewer--words" : "source-viewer"}>
       {pages.items.length > 0 && <ItemTable name={name} items={pages.items} columns={columns} keyOf={keyOf} />}
       <PageControls pages={pages} noun={noun} onMore={more} onRetry={retry} />
     </div>
@@ -258,7 +261,7 @@ export function EndorsementsViewer({ reader, schemeId, name }: { reader: SourceR
   const hasNotes = useNotesReady(schemeId);
   return (
     <NotesScope schemeId={schemeId}>
-      <ListViewer reader={reader} read={read} name={name} noun="Endorsements" columns={hasNotes ? ENDORSEMENT_NOTE_COLUMNS : ENDORSEMENT_COLUMNS} keyOf={(item) => item.endorsementLibId} />
+      <ListViewer reader={reader} read={read} name={name} noun="Endorsements" columns={hasNotes ? ENDORSEMENT_NOTE_COLUMNS : ENDORSEMENT_COLUMNS} keyOf={(item) => item.endorsementLibId} keepsWords />
     </NotesScope>
   );
 }
