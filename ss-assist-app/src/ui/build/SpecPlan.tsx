@@ -51,6 +51,9 @@ export const SPEC_PLAN_TEXT = {
   readCalls: (count: number) => `Assist also makes ${plural(count, "call", "calls")} that ${count === 1 ? "reads" : "read"} the questions in the text of ${plural(count, "section", "sections")}, because no table lists them. Assist compares the build with these questions.`,
   general: "Sentences about more than one subject",
   generalLead: "The model found these sentences. They can say how to ask the questions of another section. So Assist gives them to the calls that plan the pages, and that read, build, or correct a section. The calls that suggest questions do not get them. Check that none is missing.",
+  changes: "Sentences that change an earlier statement",
+  changesLead: "The model found these sentences. Assist gives them to the calls that read, build, or correct an earlier section, and the later sentence wins. Check that each one is there.",
+  changesNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} about a change, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
   generalNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} of the model, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
   placedTitle: "Sections that Assist put on a page",
   placed: (count: number) => `The model left out ${plural(count, "section", "sections")} that ${count === 1 ? "has" : "have"} questions. Assist put ${count === 1 ? "it" : "each one"} on the page of the section beside it. Check the page.`,
@@ -100,6 +103,18 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
           </ul>
         </>
       )}
+      {division !== undefined && division.changes.length > 0 && (
+        <>
+          <h3 className="export-card__label">{SPEC_PLAN_TEXT.changes}</h3>
+          <p className="compare__note">{SPEC_PLAN_TEXT.changesLead}</p>
+          <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.changes}>
+            {division.changes.map(({ start, text: sentence }) => (
+              <li key={start}>{sentence}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {division !== undefined && division.changesNotUsed > 0 && <p className="compare__note">{SPEC_PLAN_TEXT.changesNotUsed(division.changesNotUsed)}</p>}
       {division !== undefined && division.generalNotUsed > 0 && <p className="compare__note">{SPEC_PLAN_TEXT.generalNotUsed(division.generalNotUsed)}</p>}
       <Disclosure label="the sections">
         {() => (

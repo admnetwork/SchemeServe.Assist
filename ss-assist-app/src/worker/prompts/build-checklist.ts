@@ -7,10 +7,10 @@
 // reading of the specification. Code checks each quote and each value (withTextReads in spec-checklist-text.ts). The request sets no token
 // cap and no reasoning effort, as build-page.
 
-import { LISTED_SCHEMA, type ListInput } from "../../domain/build/spec-checklist-text";
+import { CHANGED_LISTED_SCHEMA, LISTED_SCHEMA, type ListInput } from "../../domain/build/spec-checklist-text";
 import type { ChatMessage, ModelRequest } from "../model";
 import { MAX_SECTION_TEXT_CHARS, readSection } from "./build-page";
-import { generalBlock, readGeneral } from "./general-sentences";
+import { changesBlock, generalBlock, readChanges, readGeneral } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_CHECKLIST_OUTPUT_NAME = "build_checklist";
@@ -53,16 +53,23 @@ const RULES = [
   "14. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
-// The fixed part of the prompt: the system message.
-export function buildChecklistFixedPart(): string {
-  return [TASK, "The JSON schema of the reply:", JSON.stringify(LISTED_SCHEMA), RULES, `Example text: ${JSON.stringify(EXAMPLE_TEXT)}`, `Example: ${JSON.stringify(EXAMPLE)}`].join("\n\n");
+const CHANGES = [
+  "Give each question as it is after the change.",
+  "For a question of the section text, \"quote\" still has the words of the section that ask for it. The quote of each changed part has the exact words of the later sentence. \"options\" then has the complete list after the change.",
+  "For a known question that a later sentence changes, rule 4 does not apply. Give it with its exact known text. \"quote\" has the words of the later sentence, and the quote of each changed part too.",
+  "When a later sentence takes a question back, still give the question, with \"required\" as \"not asked\" and with the words of the later sentence in \"requiredQuote\".",
+].join(" ");
+
+// The fixed part of the prompt: the system message. The schema has one more setting when the call has later sentences.
+export function buildChecklistFixedPart(schema = LISTED_SCHEMA): string {
+  return [TASK, "The JSON schema of the reply:", JSON.stringify(schema), RULES, `Example text: ${JSON.stringify(EXAMPLE_TEXT)}`, `Example: ${JSON.stringify(EXAMPLE)}`].join("\n\n");
 }
 
 // Each part is JSON, so that the text cannot look like a part of the prompt.
-export function buildChecklistMessages({ section, known, general }: ListInput): ChatMessage[] {
+export function buildChecklistMessages({ section, known, general, changes }: ListInput): ChatMessage[] {
   return [
-    { role: "system", content: buildChecklistFixedPart() },
-    { role: "user", content: `The known questions:\n${JSON.stringify(known)}\n\n${generalBlock(general, "Use them only to understand the section below. They ask for nothing, and no quote of your reply comes from them.")}The section:\n${JSON.stringify({ title: section.title, text: section.text })}` },
+    { role: "system", content: buildChecklistFixedPart(changes === undefined ? LISTED_SCHEMA : CHANGED_LISTED_SCHEMA) },
+    { role: "user", content: `The known questions:\n${JSON.stringify(known)}\n\n${generalBlock(general, "Use them only to understand the section below. They ask for nothing, and no quote of your reply comes from them.")}${changesBlock(changes, CHANGES)}The section:\n${JSON.stringify({ title: section.title, text: section.text })}` },
   ];
 }
 
@@ -71,13 +78,13 @@ export function buildChecklistRequest(input: ListInput): ModelRequest {
   return {
     task: "build-checklist",
     messages: buildChecklistMessages(input),
-    output: { method: "response_format", name: BUILD_CHECKLIST_OUTPUT_NAME, schema: LISTED_SCHEMA, strict: true },
+    output: { method: "response_format", name: BUILD_CHECKLIST_OUTPUT_NAME, schema: input.changes === undefined ? LISTED_SCHEMA : CHANGED_LISTED_SCHEMA, strict: true },
   };
 }
 
 // The input of a build-checklist body, or the text of a 400. The body holds section, known, and the keys of extra only.
 export function readBuildChecklistInput(body: Record<string, unknown>, extra: readonly string[]): ListInput | string {
-  const keys = ["section", "known", "general", ...extra];
+  const keys = ["section", "known", "general", "changes", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-checklist body can hold only ${keys.join(", ")}.`;
   const section = readSection(body.section);
   if (typeof section === "string") return section;
@@ -86,7 +93,9 @@ export function readBuildChecklistInput(body: Record<string, unknown>, extra: re
   const isKnown = Array.isArray(known) && known.length <= MAX_KNOWN_QUESTIONS && known.every((one) => typeof one === "string") && known.join("").length <= MAX_SECTION_TEXT_CHARS;
   if (isKnown) {
     const general = readGeneral(body.general);
-    return typeof general === "string" ? general : { section, known: [...(known as string[])], ...general };
+    const changes = readChanges(body.changes);
+    if (typeof changes === "string") return changes;
+    return typeof general === "string" ? general : { section, known: [...(known as string[])], ...general, ...changes };
   }
   return `known must be a list of no more than ${MAX_KNOWN_QUESTIONS} texts, with no more than ${MAX_SECTION_TEXT_CHARS} characters together.`;
 }

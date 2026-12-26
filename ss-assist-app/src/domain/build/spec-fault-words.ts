@@ -76,7 +76,7 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
     case "required":
       if (fault.by === "model") {
         const { sentence, setting } = item?.from ?? {};
-        const words = [...new Set([sentence, setting].flatMap((one) => one ?? []))];
+        const words = [...new Set([sentence, setting, item?.neededBy].flatMap((one) => one ?? []))];
         return `${quoted(text)} is ${fault.built ? "required" : "optional"}. The words of the specification can make it ${fault.expected ? "required" : "optional"}: ${words.map(quoted).join(" and ")}.${fault.because === undefined ? "" : ` ${fault.because}`}`;
       }
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;

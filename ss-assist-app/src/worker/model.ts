@@ -221,7 +221,7 @@ export interface Transcriber {
   transcribe(request: TranscribeRequest, signal?: AbortSignal): Promise<TranscribeReply>;
 }
 
-export type ModelErrorKind = "rate-limited" | "unavailable" | "no-binding" | "bad-reply" | "bad-request" | "too-large" | "failed";
+export type ModelErrorKind = "rate-limited" | "unavailable" | "no-binding" | "bad-reply" | "bad-request" | "too-large" | "repeated" | "failed";
 
 const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
   "rate-limited": "The model has too many requests now. Try again in a minute.",
@@ -230,6 +230,7 @@ const ERROR_TEXT: Readonly<Record<ModelErrorKind, string>> = {
   "bad-reply": "The model sent a reply that Assist cannot read.",
   "bad-request": "Assist built a model request that the model does not accept.",
   "too-large": "The context is too large for the model.",
+  repeated: "The model repeated itself, so Assist stopped the call.",
   failed: "The model call failed.",
 };
 
@@ -586,6 +587,15 @@ function discard(stream: { cancel(): Promise<void> }): void {
 
 type Stop = Promise<typeof STOPPED>;
 
+// One piece of the stream: reasoning of the model, or text of the reply.
+export type ModelPiece = { kind: "thinking" | "writing"; text: string };
+// Looks for a model that repeats itself. A call gets its own watch, and the watch gets each piece in order. true stops the call as a failure of
+// the kind "repeated". The rule must look at repetition only. It must not limit the length, the time, or the reasoning (Nic).
+// The watch keeps the text in memory for the time of the call only, and it must log nothing.
+export type RepeatWatch = (piece: ModelPiece) => boolean;
+// No rule yet: a real call that writes without end was seen on 2026-12-26, and its text decides the rule.
+const noRepeatWatch = (): RepeatWatch => () => false;
+
 const SILENT = Symbol("silent");
 
 // Watches the chunks of one run call. silent resolves when no chunk of the model came for the limit. end stops the timer and gives the
@@ -635,7 +645,7 @@ async function accepted(call: Promise<unknown>, stopped: Stop, watch?: ChunkWatc
 
 // Read a stream to its end. An abort stops each wait: for the next chunk, and for onText. STOPPED is first in each race, so that
 // a fast stream cannot hide an abort. With a watch, a silence of the model stops the wait for the next chunk.
-async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}, watch?: ChunkWatch): Promise<ChatEnd> {
+async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}, watch?: ChunkWatch, repeats?: RepeatWatch): Promise<ChatEnd> {
   if (stream === STOPPED) return { end: "stopped" };
   if (!(stream instanceof ReadableStream)) throw new ModelError("bad-reply");
 
@@ -650,6 +660,8 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
       const step = reader.push(chunk.value);
       if (reader.fromModel) watch?.sign();
       if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
+      if (reader.thought !== "" && repeats?.({ kind: "thinking", text: reader.thought })) throw new ModelError("repeated");
+      if (step.text !== "" && repeats?.({ kind: "writing", text: step.text })) throw new ModelError("repeated");
       if (step.text === "" && reader.thinking) onThinking?.();
       if (step.text !== "" && (await Promise.race([stopped, onText?.(step.text)])) === STOPPED) return { end: "stopped" };
     }
@@ -663,11 +675,11 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
 
 // The whole reply of a run call, for readReply: the text and the tool calls of its stream, or a reply that came with no stream.
 // The second case is not expected. The docs of JSON Mode say that it has no stream, but both chat models give one.
-async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: ChunkWatch, signal: AbortSignal | undefined, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
+async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: ChunkWatch, signal: AbortSignal | undefined, repeats: RepeatWatch, onPhase?: (phase: ModelPhase) => void): Promise<unknown> {
   const stopped = stopOf(signal);
   const given = await accepted(call, stopped, watch);
   if (given !== STOPPED && !(given instanceof ReadableStream)) return given;
-  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") }, watch);
+  const last = await receive(given, reader, stopped, { onThinking: () => onPhase?.("thinking"), onText: () => onPhase?.("writing") }, watch, repeats);
   if (last.end === "stopped") throw new ModelStopped();
   if (last.end === "cut") throw new ModelError(reader.atLimit ? "bad-reply" : "unavailable");
   const calls = last.calls.map(({ name, arguments: args }) => ({ type: "function", function: { name, arguments: args } }));
@@ -675,8 +687,8 @@ async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: 
 }
 
 // observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
-// the inputs of env.AI.run.
-export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver): Model {
+// the inputs of env.AI.run. makeRepeatWatch gives the watch of each run call. A chat has none, because the person can stop it.
+export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver, makeRepeatWatch: () => RepeatWatch = noRepeatWatch): Model {
   return {
     async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply> {
       const ai = env.AI;
@@ -698,7 +710,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       const watch = watchChunks();
       let reply: unknown;
       try {
-        reply = await collect((async () => ai.run(model, sent))(), reader, watch, signal, onPhase);
+        reply = await collect((async () => ai.run(model, sent))(), reader, watch, signal, makeRepeatWatch(), onPhase);
       } catch (error) {
         const durationMs = elapsed(clock, started);
         const report = error instanceof ModelError ? errorReport(base, durationMs, error) : { ...base, outcome: "stopped" as const, durationMs };

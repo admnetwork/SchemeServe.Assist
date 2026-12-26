@@ -18,7 +18,7 @@ import type { ToolCall } from "./tool";
 export const CHAT_STREAM_TYPE = "application/x-ndjson";
 
 // time-limit: the platform stopped the call on time. Each other kind is a ModelErrorKind of src/worker/model.ts.
-export const CHAT_ERROR_KINDS = ["time-limit", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed"] as const;
+export const CHAT_ERROR_KINDS = ["time-limit", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "repeated", "failed"] as const;
 
 export type ChatErrorKind = (typeof CHAT_ERROR_KINDS)[number];
 

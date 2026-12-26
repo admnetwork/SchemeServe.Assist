@@ -89,7 +89,7 @@ function causeOf(fault: Fault, sectionId: string, { calls, problems }: Pick<Corr
   return refused.some(({ what, name }) => (fault.kind === "missing" ? what === "add" || what === "same" : name === fault.name)) ? "refused" : "no-reason";
 }
 
-const mapItems = ({ sections }: Checklist, edit: (item: ChecklistItem) => ChecklistItem): Checklist => ({ sections: sections.map((section) => ({ ...section, items: section.items.map(edit) })) });
+const mapItems = (checklist: Checklist, edit: (item: ChecklistItem) => ChecklistItem): Checklist => ({ ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map(edit) })) });
 
 // The checklist with the new name of each question that moved, in the answers of the correction calls (sameAs).
 function withMovedNames(checklist: Checklist, moves: readonly PlaceMove[]): Checklist {

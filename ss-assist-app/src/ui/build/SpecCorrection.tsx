@@ -68,6 +68,8 @@ export const CORRECTION_TEXT = {
   decide: "Parts to decide",
   decideLead: "The build can be wrong here. Read each one, and compare it with the specification. These points do not block the import.",
   decideShows: (shows: string) => `The build shows it only when ${shows}.`,
+  optional: (sentence: string, questions: string) => `The specification says: "${sentence}" The build has these questions as optional, and no other words of the specification are about it: ${questions}. Check if each one must be required.`,
+  keptLabel: (count: number) => `the ${plural(count, "question", "questions")} for which SchemeServe decides if an answer is required`,
   notUsedLabel: (count: number) => `the ${plural(count, "group", "groups")} of words that Assist did not use`,
   compareLabel: (count: number) => `the ${plural(count, "part", "parts")} to compare`,
   compareLead: "Each question has a condition in the specification and in the build. Assist cannot read if they say the same.",
@@ -174,6 +176,7 @@ function unsureText({ why, item, built }: Unsure, model: ChecklistSection["model
   // A row that code cannot read can have no question in the build that looks like it.
   if (why === "unread-text" && item !== null) return `Assist cannot read this row of the specification: "${item.text}".${built.length === 0 ? " Compare it with the build." : ` The build has ${quoted(built.map(({ text }) => text))}.`}`;
   const has = `The build has ${quoted(built.map(({ text }) => text))}`;
+  if (why === "two-times") return `${has}. They can be one question, because the specification asks for it in two places. Keep one of them if they ask for the same fact.`;
   if (item === null && model?.state === "read") return `${has}. The model did not find it in the specification, but it can come from other words of the text.`;
   if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;
   const asks = `The specification asks "${item.text}".`;
@@ -205,7 +208,7 @@ function uncheckedText(title: string, state: SectionComparison["state"] | "missi
   }
 }
 
-const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed", "two-times": "the model gave it two times, with different parts" } as const;
+const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed", "two-times": "the model gave it two times, with different parts", "taken-back": "a later sentence of the specification takes it back", "change-unclear": "a later sentence of the specification changes it, and Assist cannot read how. Compare it with the build", "changes-earlier": "it only changes a question of an earlier section" } as const;
 const DROPPED_WORDS = { options: "answers", required: "required setting", general: "sentence", condition: "condition", place: "place" } as const;
 
 // Words that the model read and that code did not use, with all the questions and sections that they are for.
@@ -304,7 +307,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
   const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
   const parts = useMemo(() => partsNotChecked(checklist, build), [checklist, build]);
-  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
+  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
@@ -379,6 +382,17 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
               <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>
               <CompareRows rows={parts.compare} titleOf={titleOf} />
             </>
+          )}
+        </Disclosure>
+      )}
+      {parts.kept.length > 0 && (
+        <Disclosure label={CORRECTION_TEXT.keptLabel(parts.kept.reduce((sum, one) => sum + one.questions.length, 0))} of={CORRECTION_TEXT.title}>
+          {() => (
+            <ul className="build-limits">
+              {parts.kept.map(({ text, questions }) => (
+                <li key={text}>{`${quoted(questions)}: ${text}`}</li>
+              ))}
+            </ul>
           )}
         </Disclosure>
       )}

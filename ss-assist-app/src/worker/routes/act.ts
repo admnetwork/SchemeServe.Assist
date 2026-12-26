@@ -197,7 +197,7 @@ export type BuildSuggestReply = { reply: SuggestReply | null; model: string; dur
 
 // The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
 // issue. The Worker does not look for the quotes in the text. The browser does.
-export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; model: string; durationMs: number; issues: Issue[] };
+export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; changes: string[]; model: string; durationMs: number; issues: Issue[] };
 
 // The reply of the build-checklist task. questions is null when the model reply does not parse, and issues then holds one blocking
 // issue. The Worker does not look for the quotes in the text. The browser does.
@@ -945,7 +945,7 @@ async function buildSectionsTask(body: Record<string, unknown>, model: Model): P
   if ("status" in reply) return reply;
 
   const parsed = parseSubjects(reply.value);
-  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, general: parsed.ok ? parsed.general : [], model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
+  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, general: parsed.ok ? parsed.general : [], changes: parsed.ok ? parsed.changes : [], model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
   return { status: 200, body: result };
 }
 

@@ -1,8 +1,9 @@
 import type { Checklist } from "./spec-checklist";
 import { conditionRecords, type SpecBuild } from "./spec-build";
-import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked } from "./spec-compare";
+import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked, type SectionComparison } from "./spec-compare";
 import { answerType } from "./spec-answer-types";
 import { isMultiRow } from "../question-set/control-types";
+import type { Question, TableColumn } from "../question-set/types";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
@@ -30,10 +31,14 @@ export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]
 export type PartsNotChecked = {
   decide: DecideRow[];
   compare: CompareRow[];
+  // The optional questions of the build that a sentence about all the questions can need, and no other words are about their setting.
+  optional: { sentence: string; questions: string[] }[];
+  // The questions that such a sentence needs, and for which a rule of SchemeServe decides. text says the rule.
+  kept: { text: string; questions: string[] }[];
   notUsed: NotUsed[];
   notUsedClosed: NotUsed[];
   notSaid: { sectionId: string; what: "type" | "required"; questions: { text: string; unused: string | null }[] }[];
-  // The numbers for the title and the status. decide has the rows of decide and of notUsed.
+  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed.
   counts: { decide: number; compare: number };
 };
 
@@ -44,6 +49,29 @@ function leftOutOf(checklist: Checklist, build: SpecBuild): LeftOutCondition[] {
     // The list of the left out conditions is then empty, so each line stays here.
     return [];
   }
+}
+
+// For each sentence that says that each answer is needed: the optional questions of the build that no words make optional or conditional. When the sentence is
+// certain, a question with a certain match is a fault already (neededBy), so only the other ones are here. A question that is certainly a
+// question of a table can stay optional, because SchemeServe can check the first row of an empty table.
+function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonly SectionComparison[], showsOf: (name: string) => string | null): PartsNotChecked["optional"] {
+  if (checklist.needed === undefined) return [];
+  const fields = new Map<string, Question | TableColumn>(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question): [string, Question | TableColumn][] => (question.columns.length > 0 ? question.columns.map((column): [string, TableColumn] => [`${question.formName ?? ""}_${column.formName ?? ""}`, column]) : [[question.formName ?? "", question]])));
+  const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
+  const isOptional = (name: string) => fields.get(name)?.required === false && showsOf(name) === null;
+  const canNeed = (id: string | undefined) => {
+    const item = id === undefined ? undefined : itemById.get(id);
+    return item === undefined || item.canBeNeeded === true || item.neededBy !== undefined;
+  };
+  return checklist.needed.flatMap(({ text: sentence, isCertain, sectionId }) => {
+    const names = comparisons.filter((one) => sectionId === undefined || one.sectionId === sectionId).flatMap(({ matches, unsure }) => {
+      const matched = new Set(matches.map(({ name }) => name));
+      const certain = isCertain ? [] : matches.filter(({ itemId }) => itemById.get(itemId)?.canBeNeeded === true || itemById.get(itemId)?.neededBy !== undefined).map(({ name }) => name);
+      return [...certain, ...unsure.filter(({ item, why }) => why !== "two-times" && canNeed(item?.id)).flatMap(({ built }) => built.map(({ name }) => name)).filter((name) => !matched.has(name))];
+    });
+    const questions = [...new Set(names)].filter(isOptional).map((name) => fields.get(name)?.text ?? "");
+    return questions.length === 0 ? [] : [{ sentence, questions }];
+  });
 }
 
 // The words for the place that say "for each" or "for the policy". Only such words can show that the build is wrong.
@@ -71,6 +99,7 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
   const decide: DecideRow[] = [];
   const compare: CompareRow[] = [];
   const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
+  const kept = new Map<string, string[]>();
   const inTable: { sectionId: string; name: string; type: string }[] = [];
   for (const { sectionId, notChecked } of comparisons) {
     const byName = new Map<string, NotChecked[]>();
@@ -78,6 +107,10 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
     const isTableType = ({ itemId, name, what }: NotChecked) => what === "type" && tableOf.has(name) && answerType(itemById.get(itemId)?.type ?? "").kind === "table";
     const isInTable = (one: NotChecked) => isTableType(one) && notChecked.some((other) => isTableType(other) && other.itemId !== one.itemId && other.name !== one.name && tableOf.get(other.name) === tableOf.get(one.name));
     for (const one of notChecked) {
+      if (one.isKept === true) {
+        kept.set(one.text, [...(kept.get(one.text) ?? []), texts.get(one.name) ?? ""]);
+        continue;
+      }
       if (isInTable(one)) {
         inTable.push({ sectionId, name: one.name, type: itemById.get(one.itemId)?.type ?? "" });
         continue;
@@ -124,7 +157,8 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
   for (const { sectionId, items } of checklist.sections) {
     const matches = comparisons.find((one) => one.sectionId === sectionId)?.matches ?? [];
     for (const one of droppedOf.get(sectionId) ?? []) {
-      if (used.has(one)) continue;
+      // A sentence about all the questions has its own check (optionalOf).
+      if (used.has(one) || (one.part === "general" && checklist.needed?.some(({ text }) => text === one.text) === true)) continue;
       const item = items.find(({ id }) => id === one.itemId);
       const names = matches.filter(({ itemId }) => itemId === one.itemId).map(({ name }) => name);
       const table = names.length === 1 ? tableOf.get(names[0]!) : undefined;
@@ -145,7 +179,7 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
           continue;
         }
       }
-      const saysNothing = (one.part === "required" && item?.required === null) || (one.part === "place" && !SAYS_PLACE.test(one.text));
+      const saysNothing = (one.part === "required" && (item?.required === null || item?.neededBy !== undefined)) || (one.part === "place" && !SAYS_PLACE.test(one.text));
       const rows = saysNothing ? closed : notUsed;
       const key = `${one.part}\n${one.text}`;
       const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };
@@ -155,5 +189,6 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
       rows.set(key, row);
     }
   }
-  return { decide, compare, notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + notUsed.size, compare: compare.length } };
+  const optional = optionalOf(checklist, build, comparisons, showsOf);
+  return { decide, compare, optional, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length } };
 }

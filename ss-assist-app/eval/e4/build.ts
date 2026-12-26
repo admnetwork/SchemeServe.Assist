@@ -15,6 +15,8 @@ import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage
 import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
 import { divideParts, partsToDivide, parseSubjects, type Division, type SubjectsReply } from "../../src/domain/build/spec-divide";
 import { leftOutAsks, placeAsked, planQuestions, type PlacedSection } from "../../src/domain/build/spec-early-reads";
+import type { Change } from "../../src/domain/build/spec-changes";
+import { withNeeded } from "../../src/domain/build/spec-needed";
 import { dividedOf, generalOf, type GeneralSentence } from "../../src/domain/build/spec-general";
 import { specSections, startOnly, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
@@ -43,7 +45,7 @@ export const E4_SPECS = { tables: specification, plain, "plain-pdf": plainPdf } 
 export type E4SpecName = keyof typeof E4_SPECS;
 
 // spec is absent for the default specification. general has the sentences about more than one subject, which the calls for the sections find.
-export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown>; spec?: E4SpecName; general?: readonly GeneralSentence[] };
+export type E4Input = { sections: SpecSection[]; base: QuestionSet; expected: Record<string, unknown>; spec?: E4SpecName; general?: readonly GeneralSentence[]; changes?: readonly Change[] };
 
 // The sections of the specification, the set that the build starts from, and the expected set.
 export function loadE4(spec: E4SpecName = "tables"): E4Input {
@@ -78,19 +80,19 @@ function divisionOf(input: E4Input, lines: readonly E1Line[]): Division | null {
     const line = own.filter(({ caseId }) => caseId === id).at(-1);
     if (line === undefined || line.error !== undefined) return null;
     const parsed = parseSubjects(line.value);
-    return parsed.ok ? { starts: parsed.starts, general: parsed.general } : null;
+    return parsed.ok ? { starts: parsed.starts, general: parsed.general, changes: parsed.changes } : null;
   };
   return divideParts(text, parts, parts.map((_, index) => replyOf(sectionsId(index, parts.length))));
 }
 
-type E4Division = Pick<Division, "by" | "notPlaced" | "failedParts" | "generalNotUsed">;
+type E4Division = Pick<Division, "by" | "notPlaced" | "failedParts" | "generalNotUsed" | "changesNotUsed">;
 
 // The input of each call after these. With headings, it is the same input.
 export function dividedInput(input: E4Input, lines: readonly E1Line[]): E4Input & { division?: E4Division } {
   const division = divisionOf(input, lines);
   if (division === null) return input;
-  const { sections, by, notPlaced, failedParts, general, generalNotUsed } = division;
-  return { ...input, sections, division: { by, notPlaced, failedParts, generalNotUsed }, ...(general.length === 0 ? {} : { general }) };
+  const { sections, by, notPlaced, failedParts, general, generalNotUsed, changes, changesNotUsed } = division;
+  return { ...input, sections, division: { by, notPlaced, failedParts, generalNotUsed, changesNotUsed }, ...(general.length === 0 ? {} : { general }), ...(changes.length === 0 ? {} : { changes }) };
 }
 
 // One section call: the page of the plan and the section. The case id is "page-1~section-7": the number of the page in
@@ -108,7 +110,7 @@ function planSections(input: E4Input) {
 
 // lines has the calls that listed the questions before the plan call. A specification with headings has no such call, so its body has the titles only.
 export function planBody(input: ReturnType<typeof dividedInput>, lines: readonly E1Line[]): BuildPlanInput {
-  return { sections: input.division === undefined ? planSections(input) : planQuestions(specChecklist(input.sections), input.sections, readsOf(lines)), pageTitles: planPageTitles(input.base), ...generalOf(input.general ?? []) };
+  return { sections: input.division === undefined ? planSections(input) : planQuestions(specChecklist(input.sections), input.sections, readsOf(lines), input.changes), pageTitles: planPageTitles(input.base), ...generalOf(input.general ?? []) };
 }
 
 // The plan of the last plan line, or why there is no plan that a section call can use: the error kind of the call,
@@ -133,7 +135,7 @@ export function planOf(lines: readonly E1Line[], input: ReturnType<typeof divide
   const problems = checkPlanCoverage(parsed.plan, input.sections.map(({ id }) => id));
   if (problems.length > 0) return { ok: false, error: "coverage", problems };
   if (input.division === undefined) return { ok: true, plan: parsed.plan, placed: [] };
-  return { ok: true, ...placeAsked(parsed.plan, specChecklist(input.sections), input.sections, readsOf(readBefore(line, lines))) };
+  return { ok: true, ...placeAsked(parsed.plan, specChecklist(input.sections), input.sections, readsOf(readBefore(line, lines)), input.changes) };
 }
 
 // What the call of a section gave. The act route refuses a reply that does not parse or that is empty, and recordSection
@@ -170,7 +172,7 @@ export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Li
   const section = input.sections.find(({ id }) => id === call.sectionId);
   if (section === undefined) throw new Error("The plan names a section that is not in the specification.");
   const { others, ...place } = placeOf(draftOf(plan, lines, input), call.sectionId, caseId.endsWith(AGAIN));
-  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...dividedOf(input.division !== undefined, input.general, section) };
+  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text }, ...dividedOf(input.division !== undefined, input.general, section, input.changes) };
 }
 
 // The line of a call that can run at the same time as others. runAt is the start of the run of these calls, on the clock of the
@@ -188,14 +190,14 @@ const readsOf = (lines: readonly E1Line[]): TextReads => Object.fromEntries(line
 
 // The checklist of the specification with the questions of the lines, for the sections on a page. A run from before these calls has none, so
 // its checklist is the one of code. The list of a section on no page is in leftOutAsks only, as in the browser.
-export function checklistOf(plan: SpecPlan, lines: readonly E1Line[], { sections }: E4Input): Checklist {
+export function checklistOf(plan: SpecPlan, lines: readonly E1Line[], { sections, general, changes }: E4Input): Checklist {
   const [code, reads] = [specChecklist(sections), readsOf(lines)];
-  return withTextReads(code, sections, sectionsToRead(code, plan).filter((id) => reads[id] !== undefined), reads);
+  return withNeeded(withTextReads(code, sections, sectionsToRead(code, plan, sections, changes).filter((id) => reads[id] !== undefined), reads, changes), sections, general);
 }
 
 // The body of the call that lists the questions of a section.
 export function listBody(checklist: Checklist, input: E4Input, sectionId: string): ListInput {
-  return { ...listInput(checklist, input.sections, sectionId), ...generalOf(input.general ?? [], input.sections.find(({ id }) => id === sectionId)) };
+  return { ...listInput(checklist, input.sections, sectionId, input.changes), ...generalOf(input.general ?? [], input.sections.find(({ id }) => id === sectionId)) };
 }
 
 // Makes one section call, or one call that lists the questions in a text, writes its line, and gives it.
@@ -232,7 +234,7 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
   // that call used the checklist.
   const code = specChecklist(input.sections);
   const textOf = (sectionId: string) => ({ id: listId(sectionId), sectionId, page: "" });
-  const texts = saved.some(isFixLine) ? [] : sectionsToRead(code, plan).map(textOf);
+  const texts = saved.some(isFixLine) ? [] : sectionsToRead(code, plan, input.sections, input.changes).map(textOf);
   const isText = ({ id }: { id: string }) => listedSection(id) !== null;
   let failedTexts = 0;
   let building = 0;
@@ -342,7 +344,7 @@ export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: 
   const state = correctionsOf(plan, lines, input);
   const body = correctionInputOf(state, input.sections);
   const section = input.sections.find(({ id }) => id === state.next?.sectionId);
-  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...dividedOf(input.division !== undefined, input.general, section) } };
+  return body === null ? null : { id: nextId(state, lines), body: { ...body, ...dividedOf(input.division !== undefined, input.general, section, input.changes) } };
 }
 
 // - built: at least one change came from the section.
@@ -369,6 +371,7 @@ export type E4Call = {
   firstChunkMs?: number | null;
   longestGapMs?: number | null;
   silentTries?: E1Line["silentTries"];
+  repeatedTries?: E1Line["repeatedTries"];
   noAnswerTries?: number[];
   promptTokens: number | null;
   completionTokens: number | null;
@@ -410,6 +413,8 @@ export type E4Summary = {
   division?: E4Division;
   // The sentences about more than one subject that the calls got. Absent when there is none.
   general?: string[];
+  // The later sentences that change an earlier statement (spec-changes.ts).
+  changes?: string[];
   // The sections that the plan leaves out, but that ask for something. questions is null when no call gave them. Absent when there is none.
   leftOutAsks?: { sectionId: string; title: string; questions: string[] | null }[];
   // The sections with questions that the plan left out, and that code put on a page. reason is the one of the plan. Absent when there is none.
@@ -502,7 +507,7 @@ function withAnswers(items: readonly E4SectionRecord[], correction: E4Correction
 
 function leftOutOf(plan: SpecPlan | null, lines: readonly E1Line[], input: ReturnType<typeof dividedInput>): Pick<E4Summary, "leftOutAsks"> {
   if (plan === null || input.division === undefined) return {};
-  const found = leftOutAsks(specChecklist(input.sections), input.sections, plan, readsOf(lines));
+  const found = leftOutAsks(specChecklist(input.sections), input.sections, plan, readsOf(lines), input.changes);
   const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
   return found.length === 0 ? {} : { leftOutAsks: found.map(({ sectionId, questions }) => ({ sectionId, title: titleOf(sectionId), questions })) };
 }
@@ -560,6 +565,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
     ...(input.division === undefined ? {} : { division: input.division }),
     ...(input.general === undefined ? {} : { general: input.general.map(({ text }) => text) }),
+    ...(input.changes === undefined ? {} : { changes: input.changes.map(({ text }) => text) }),
     ...placedOf(read.ok ? read.placed : [], input),
     ...leftOutOf(plan, lines, input),
     ...textReadsOf(plan, lines, input),
@@ -594,6 +600,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
       completionTokens: line.completionTokens ?? null,
       ...(line.firstChunkMs === undefined ? {} : { firstChunkMs: line.firstChunkMs, longestGapMs: line.longestGapMs }),
       ...(line.silentTries === undefined ? {} : { silentTries: line.silentTries }),
+      ...(line.repeatedTries === undefined ? {} : { repeatedTries: line.repeatedTries }),
       ...(line.noAnswerTries === undefined ? {} : { noAnswerTries: line.noAnswerTries }),
       ...(line.refusal === undefined ? {} : { refusal: line.refusal }),
     })),

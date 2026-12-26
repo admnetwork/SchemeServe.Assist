@@ -1,5 +1,6 @@
 import { withoutImages } from "../ingest/convert-marks";
 import { MAX_PLAN_SECTIONS } from "./spec-index";
+import type { Change } from "./spec-changes";
 import { generalSentences, type GeneralSentence } from "./spec-general";
 import { specQuotePlaces } from "./spec-quote";
 import { cutsIn, specBlocks, type SpecBlock } from "./spec-rule-text";
@@ -47,8 +48,9 @@ const EDGE_CHARS = 1500;
 // The first words of a place where a new subject starts, and the title of the subject. asks says if the subject asks the broker for
 // something. It is absent in a reply from before this key.
 export type SubjectStart = { quote: string; title: string; asks?: boolean };
-// general has the quotes of the sentences about more than one subject (spec-general.ts).
-export type SubjectsReply = { starts: SubjectStart[]; general: string[] };
+// general has the quotes of the sentences about more than one subject (spec-general.ts), and changes has the ones that change an earlier
+// statement (spec-changes.ts).
+export type SubjectsReply = { starts: SubjectStart[]; general: string[]; changes?: string[] };
 
 const words = (description: string) => ({ type: "string", minLength: 1, description });
 export const SUBJECTS_SCHEMA: Record<string, unknown> = {
@@ -71,8 +73,9 @@ export const SUBJECTS_SCHEMA: Record<string, unknown> = {
       },
     },
     general: { type: "array", description: "The exact words of each sentence that is a rule for the questions or the covers of more than one subject: for each item or for the policy, or if an answer is needed. Empty when there is none.", items: words("One sentence, copied exactly.") },
+    changes: { type: "array", description: "The exact words of each sentence that changes, adds to, or takes back something that the text says at an earlier place. Empty when there is none.", items: words("One sentence, copied exactly.") },
   },
-  required: ["subjects", "general"],
+  required: ["subjects", "general", "changes"],
   additionalProperties: false,
 };
 
@@ -82,20 +85,22 @@ function isStart(value: unknown): value is SubjectStart {
   return isObject(value) && Object.keys(value).every((key) => key === "quote" || key === "title" || key === "asks") && typeof value.quote === "string" && typeof value.title === "string" && (value.asks === undefined || typeof value.asks === "boolean");
 }
 
-// Reads the shape of a reply strictly. divideParts checks each quote and each title. A saved reply can be from before asks and general.
-export function parseSubjects(value: unknown): ({ ok: true } & SubjectsReply) | { ok: false } {
-  if (!isObject(value) || Object.keys(value).some((key) => key !== "subjects" && key !== "general") || !Array.isArray(value.subjects) || !value.subjects.every(isStart)) return { ok: false };
+// Reads the shape of a reply strictly. divideParts checks each quote and each title. A saved reply can be from before asks, general, and changes.
+export function parseSubjects(value: unknown): ({ ok: true } & Required<SubjectsReply>) | { ok: false } {
+  if (!isObject(value) || Object.keys(value).some((key) => key !== "subjects" && key !== "general" && key !== "changes") || !Array.isArray(value.subjects) || !value.subjects.every(isStart)) return { ok: false };
   const general = value.general ?? [];
-  if (!Array.isArray(general) || !general.every((quote) => typeof quote === "string")) return { ok: false };
-  return { ok: true, starts: value.subjects.map(({ quote, title, asks }) => ({ quote, title, ...(asks === undefined ? {} : { asks }) })), general };
+  const changes = value.changes ?? [];
+  const isQuotes = (list: unknown): list is string[] => Array.isArray(list) && list.every((quote) => typeof quote === "string");
+  if (!isQuotes(general) || !isQuotes(changes)) return { ok: false };
+  return { ok: true, starts: value.subjects.map(({ quote, title, asks }) => ({ quote, title, ...(asks === undefined ? {} : { asks }) })), general, changes };
 }
 
 // by is "model" when at least one place of the model is in use. notPlaced counts the places with no section of their own: the quote is
 // not at one clear place, it is in a table under its header, or it is in the same sentence as the place before it. When code knows the
 // place, the title of the section also names that subject, so no text has only the title of an earlier subject.
 // failedParts counts the parts of the text with no usable reply. Code cut these parts at paragraphs. tooMany is true when the places gave more
-// sections than a plan can have. generalNotUsed counts the general quotes that code did not use.
-export type Division = { sections: SpecSection[]; by: "model" | "code"; notPlaced: number; failedParts: number; tooMany?: true; general: GeneralSentence[]; generalNotUsed: number };
+// sections than a plan can have. generalNotUsed and changesNotUsed count the quotes that code did not use.
+export type Division = { sections: SpecSection[]; by: "model" | "code"; notPlaced: number; failedParts: number; tooMany?: true; general: GeneralSentence[]; generalNotUsed: number; changes: Change[]; changesNotUsed: number };
 
 type Cut = { at: number; title: string };
 
@@ -360,7 +365,8 @@ export function divideParts(text: string, parts: readonly TextPart[], replies: r
   };
 
   const { general, notUsed: generalNotUsed } = generalSentences(text, replies.flatMap((reply) => reply?.general ?? []), failed);
-  const rest = { failedParts: failed.length, general, generalNotUsed };
+  const { general: changes, notUsed: changesNotUsed } = generalSentences(text, replies.flatMap((reply) => reply?.changes ?? []), []);
+  const rest = { failedParts: failed.length, general, generalNotUsed, changes, changesNotUsed };
   if (subjects.size === 0) return { sections: sectionsOf(piecesWith(0, text.length, "")), by: "code", notPlaced: given, ...rest };
   // The text of a failed part starts its own section, so it does not go under the title of the subject before it.
   const byCode = new Set(failed.map(({ start }) => start).filter((start) => !subjects.has(start)));

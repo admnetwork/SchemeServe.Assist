@@ -34,6 +34,8 @@ export type CorrectionInput = {
   asked?: { name: string; text: string }[];
   // The sentences about more than one subject that are not in the section (spec-general.ts). The caller adds them.
   general?: string[];
+  // The later sentences that change an earlier statement (spec-changes.ts). The caller adds them.
+  changes?: string[];
   // True for a specification with no heading. The caller adds it (dividedOf in spec-general.ts).
   divided?: true;
 };

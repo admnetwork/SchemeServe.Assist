@@ -962,6 +962,16 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - Words such as "for each item" have no line when the question is a column of the table of these items.
         - A question has one row. Columns of a table with the same words and the same condition also share a row.
         - A type or a required setting that the specification does not give is one closed line with the count.
+    - A sentence can say that each answer is needed (`spec-needed.ts`). An optional question with no other words about it is then a fault for the correction.
+        - A sentence that is about one part only is not certain. The optional questions are then one row in the parts to decide.
+    - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
+        - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
+        - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
+        - A specification with headings has no such call, so it has no later changes yet.
+    - Two sections can build the same question. The view then shows a doubt that names both, and Assist removes none of them.
+    - The adapter has a place for a check of repetition (`RepeatWatch` in `src/worker/model.ts`).
+        - It has no rule yet, so it stops no call.
+        - When a rule stops a call, the page makes that call one more time.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 
