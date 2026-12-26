@@ -5,9 +5,9 @@ import { openCookieSession } from "../../client/cookie-session";
 import { RawFile } from "../../client/api";
 import type { Session } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
-import { ACT_ROUTE, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, actResultLine } from "../../domain/act-stream";
+import { ACT_ROUTE, ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine, actResultLine } from "../../domain/act-stream";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
-import { changeMade, createJobs, openJob, USAGE_ROUTE, withJob } from "./job";
+import { changeMade, createJobs, NO_ANSWER_TEXT, openJob, USAGE_ROUTE, withJob } from "./job";
 
 function devSession(): Session {
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
@@ -124,6 +124,21 @@ describe("the jobs of a workflow", () => {
     open[0]!.enqueue(new TextEncoder().encode(actResultLine({ status: 200, body: {} })));
     expect((await one).status).toBe(200);
     expect(jobs.progress.get()).toEqual({ atWork: 0 });
+  });
+
+  it("gives a dead connection of an act call as a silent call, and makes no line at work", async () => {
+    vi.useFakeTimers();
+    try {
+      const jobs = createJobs("ingestion", devSession(), fakeFetch(() => new Promise<Response>(() => undefined)).fetch);
+      const sent = jobs.send(jobs.open())(ACT_ROUTE, { method: "POST" });
+      await vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS);
+      const reply = await sent;
+      expect(reply.status).toBe(502);
+      expect(await reply.json()).toEqual({ error: "unavailable", message: NO_ANSWER_TEXT, silent: true });
+      expect(jobs.progress.get()).toEqual({ atWork: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks for no other form for a route that is not act", async () => {

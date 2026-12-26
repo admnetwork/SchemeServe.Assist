@@ -3,6 +3,7 @@ import { isMultiRow } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
+import { canMisread, readNames } from "./spec-names";
 import { specQuoteFinder } from "./spec-quote";
 import { specOutline, type Marked } from "./spec-rule-text";
 import { isPromptOption } from "./spec-rule-notes";
@@ -354,9 +355,14 @@ function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
   const { text: words, type, options, table, sectionId } = suggestion;
   const page = table === null ? pageFor(set, suggestion) : null;
   const base = nameFor(suggestion);
+  const names = readNames(set);
   for (let n = 1; n <= MAX_NAME_TRIES; n += 1) {
+    const formName = n === 1 ? base : `${base}${n}`;
+    const name = table === null ? formName : `${table}_${formName}`;
+    // A section has the same rule for its new names (joinReply in spec-assemble.ts).
+    if (canMisread(name, table === null ? "question" : "column", names)) continue;
     const field: NewQuestion = {
-      formName: n === 1 ? base : `${base}${n}`,
+      formName,
       controlType: type,
       text: words,
       required: false,
@@ -368,7 +374,7 @@ function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
     const operation: BuildChange = table === null ? { op: "add-question", page: page ?? "", question: field } : { op: "add-columns", formName: table, columns: [field] };
     const applied = applyAll(set, [operation], sectionId, []);
     if (applied.failed.length === 0) {
-      return newFailures(checksOf(set, {}), checksOf(applied.set, {})).length > 0 ? null : { set: applied.set, name: table === null ? field.formName : `${table}_${field.formName}`, page };
+      return newFailures(checksOf(set, {}), checksOf(applied.set, {})).length > 0 ? null : { set: applied.set, name, page };
     }
     // The name is in use, or SchemeServe keeps it. Another name can be right.
     if (!applied.failed.flatMap(({ problems }) => problems).every(({ kind }) => kind.startsWith("name-"))) return null;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { planSchema, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { sectionReplySchema, specNameIndex, type BuildChange } from "../../src/domain/build/spec-build";
 import { correctionReplySchema } from "../../src/domain/build/spec-correct";
@@ -8,9 +8,12 @@ import { buildPageMessages } from "../../src/worker/prompts/build-page";
 import { buildPlanMessages } from "../../src/worker/prompts/build-plan";
 import { buildSuggestMessages } from "../../src/worker/prompts/build-suggest";
 import { suggestInput } from "../../src/domain/build/spec-suggest";
-import { PARTS_IN_FLIGHT, specParts } from "../../src/domain/build/spec-suggest-parts";
+import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
+import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
-import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
+import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
+import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
 import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
@@ -221,6 +224,102 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     const { run, summary } = harness([step(PLAN), step({ ...PROPOSER_REPLY, notBuilt: "A trigger." }), step(POLICY_REPLY), step(REFERRAL_REPLY)]);
     await run();
     expect(summary().sections.items.find((item) => item.sectionId === PROPOSER)).toMatchObject({ state: "built", reason: "A trigger." });
+  });
+
+  describe("with a call that gives no sign", () => {
+    // Only the timers of the model are fake. The clock of the runner is a double.
+    const quiet = () => ({ reply: fakeStream([sse(firstPart())], "wait").stream });
+    const steps = (...policy: FakeAiStep[]) => [step(PLAN), step(PROPOSER_REPLY), ...policy, step(REFERRAL_REPLY)];
+    const silentRun = async (...policy: FakeAiStep[]) => {
+      const pause = setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      try {
+        const test = harness(steps(...policy));
+        let isRunning = true;
+        const done = test.run().finally(() => (isRunning = false));
+        // A good call ends in the pause. Only a call with no sign still has its timer after it.
+        while (isRunning) {
+          await new Promise((resolve) => pause(resolve, 50));
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(MODEL_SILENCE_LIMIT_MS);
+        }
+        await done;
+        return test;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("makes the call one more time, as the browser does, and records the times of both tries", async () => {
+      const { lines, summary, progress } = await silentRun(quiet(), step(POLICY_REPLY));
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ attempts: 2, attemptDurationsMs: [MODEL_SILENCE_LIMIT_MS, expect.any(Number)], firstChunkMs: 0, longestGapMs: 0, silentTries: [{ firstChunkMs: 0, longestGapMs: MODEL_SILENCE_LIMIT_MS }] });
+      expect(line).not.toHaveProperty("silent");
+      expect(summary().complete).toBe(true);
+      expect(summary().calls.find(({ id }) => id === POLICY_CALL)).toMatchObject({ firstChunkMs: 0, longestGapMs: 0 });
+      expect(progress.join()).toContain("no sign");
+    });
+
+    it("fails the section after the second try, and makes no third one", async () => {
+      const { ai, lines, summary } = await silentRun(quiet(), quiet());
+      expect(ai.calls).toHaveLength(5);
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, longestGapMs: MODEL_SILENCE_LIMIT_MS });
+      expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
+    });
+
+    // The eval Worker itself gives nothing, not even its working line. hangs has the numbers of the section calls that hang.
+    const deadRun = async (hangs: readonly number[], ...policy: FakeAiStep[]) => {
+      const pause = setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+      try {
+        const test = harness(steps(...policy));
+        const { fetch } = test.io;
+        let calls = 0;
+        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? new Promise<Response>(() => undefined) : fetch(url, init));
+        let isRunning = true;
+        const done = test.run().finally(() => (isRunning = false));
+        while (isRunning) {
+          await new Promise((resolve) => pause(resolve, 50));
+          if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS + 5_000);
+        }
+        await done;
+        return { ...test, calls: () => calls };
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+
+    it("makes a call one more time when the eval Worker gives nothing, and records it apart from a silent model", async () => {
+      const { lines, summary, progress } = await deadRun([1], step(POLICY_REPLY));
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ attempts: 2, noAnswerTries: [expect.any(Number)], attemptDurationsMs: [expect.any(Number), expect.any(Number)] });
+      expect(line.noAnswerTries![0]).toBeGreaterThanOrEqual(ACT_SILENCE_LIMIT_MS);
+      expect(line.attemptDurationsMs[0]).toBe(line.noAnswerTries![0]);
+      expect(line).not.toHaveProperty("silentTries");
+      expect(summary().calls.find(({ id }) => id === POLICY_CALL)).toMatchObject({ noAnswerTries: line.noAnswerTries });
+      expect(summary().complete).toBe(true);
+      expect(progress.join()).toContain("the eval Worker gave no answer");
+    });
+
+    it("fails the section after the second try with no answer, and the run goes on", async () => {
+      const { calls, lines, summary } = await deadRun([1, 2]);
+      expect(calls()).toBe(2);
+      const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
+      expect(line).toMatchObject({ error: "unavailable", attempts: 2, noAnswerTries: [expect.any(Number), expect.any(Number)] });
+      expect(line).not.toHaveProperty("silent");
+      expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
+      expect(lines().map(({ caseId }) => caseId)).toContain(REFERRAL_CALL);
+    });
+
+    it("makes one second try in total, also when the two causes come together", async () => {
+      const { calls, lines } = await deadRun([1], quiet());
+      expect(calls()).toBe(2);
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, noAnswerTries: [expect.any(Number)] });
+    });
+
+    it("records the times of a call that fails", async () => {
+      const { lines } = await silentRun({ error: platformError(504) });
+      expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", attempts: 1, firstChunkMs: null, longestGapMs: null });
+    });
   });
 
   it("records a time-out as a failed section, and a second run calls only that section again, after the others", async () => {
@@ -506,7 +605,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
       return response;
     };
     await run();
-    expect(most).toBe(PARTS_IN_FLIGHT);
+    expect(most).toBe(CALLS_IN_FLIGHT);
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!, files.get(FILE)!);
     expect(saved.suggestions!.durationMs).toBe(PARTS.length * 1000);
     // The report never uses the sum of the calls for the mark.

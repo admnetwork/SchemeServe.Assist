@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
+import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
@@ -21,14 +22,15 @@ export const SPEC_PLAN_TEXT = {
   again: "Make the plan again",
   problems: "Assist cannot use the plan, and it built nothing.",
   title: "Page plan",
-  lead: "The model planned these pages from the section titles. Check that each section is on the correct page. Assist then builds the sections in this order.",
+  lead: "The model planned these pages from the section titles. Check that each section is on the correct page. The build puts the questions in this order.",
   newPage: "New page",
   oldPage: "A page of the base question set",
   notUsed: "Sections on no page",
   notUsedLead: "Assist does not build these sections. When a section must be built, make the plan again.",
   allUsed: "Each section is on a page.",
   confirm: "Confirm the plan and build",
-  calls: (count: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, one at a time. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
+  after: (titles: readonly string[]) => ` (Assist builds this section after ${titles.map((title) => `"${title}"`).join(" and ")})`,
+  calls: (count: number, atOnce: number) => `Assist makes ${plural(count, "model call", "model calls")}, one for each section, ${atOnce === 1 ? "one at a time" : `at most ${atOnce} at the same time`}. Most calls take 40 seconds to 2 minutes, and one can take more than 5 minutes.`,
   // The text of a section on no page goes to the model only in this call, so the person reads it before the Confirm.
   lastCall: "After the build, more calls get the text of the whole specification in parts, also the sections on no page, and the questions of the build. The model then suggests questions that the rules need. You can use the build while these calls run.",
   confirmNote: "A typed reply never confirms. This button starts model calls only. It writes nothing to SchemeServe.",
@@ -85,6 +87,11 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
   // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
   const known = new Set(specNameIndex(base).pages.map(({ title }) => pageKey(title)));
   const calls = plan.pages.reduce((sum, page) => sum + page.sectionIds.length, 0);
+  const needs = planNeeds(plan);
+  const after = (sectionId: string) => {
+    const titles = (needs?.get(sectionId) ?? []).map((need) => byId.get(need)?.title ?? need);
+    return titles.length === 0 ? "" : SPEC_PLAN_TEXT.after(titles);
+  };
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -99,7 +106,7 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
             <div className="build-open">
               <ul className="build-limits" aria-label={`Sections of ${page.title}`}>
                 {page.sectionIds.map((sectionId) => (
-                  <li key={sectionId}>{byId.get(sectionId)?.title}</li>
+                  <li key={sectionId}>{`${byId.get(sectionId)?.title ?? ""}${after(sectionId)}`}</li>
                 ))}
               </ul>
             </div>
@@ -110,7 +117,7 @@ export function PlanStep({ plan, sections, base, off, onConfirm }: { plan: SpecP
       <div className="confirm-box">
         <div className="confirm-box__row">
           <div className="confirm-box__step">
-            <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.calls(calls)}</p>
+            <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.calls(calls, needs === null ? 1 : CALLS_IN_FLIGHT)}</p>
             <p className="confirm-box__step-text">{SPEC_PLAN_TEXT.lastCall}</p>
           </div>
           <button type="button" className="primary-button" disabled={off} onClick={onConfirm}>

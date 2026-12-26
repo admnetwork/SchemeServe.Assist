@@ -27,7 +27,8 @@ import { pageKey, type PlanPage } from "./spec-plan";
 import { resolveTable, type ColumnsOperation, type TableOperation, type TableSettingRecords } from "./spec-table";
 
 // The section calls of a specification build (slice 11 Tasks 21 and 28). There is one call for each section of a page of
-// the plan, in plan order. The model gets the name index of the set so far, the page, and the text of the section. It
+// the plan. The sections that do not need each other run at the same time, and spec-assemble.ts puts their replies together. The
+// model gets the name index of the sections that it needs, the page, and the text of the section. It
 // gives slice 2 operations, and a reason for each part of the section that gives no operation. Spec:
 // docs/specs/doing/slice-11-build-from-specification.md, "The model build", steps 3 and 4.
 //
@@ -52,8 +53,9 @@ export const BUILD_OPS = [...CHAT_OPS, "add-table", "add-columns"] as const;
 export type BuildChange = Omit<AddPage, "after"> | Omit<AddQuestion, "after"> | AddOption | TableOperation | ColumnsOperation;
 
 // notBuilt is the reason of the model for each part of the section that gives no operation, or null when the operations
-// build all of it. conditions is absent when the reply gives none, as each reply before Task 31.
-export type SectionReply = { operations: BuildChange[]; conditions?: SpecCondition[]; notBuilt: string | null };
+// build all of it. conditions is absent when the reply gives none, as each reply before Task 31. needs has the ids of the sections that the call did
+// not see and that it must see (spec-assemble.ts). It is absent when the reply names none.
+export type SectionReply = { operations: BuildChange[]; conditions?: SpecCondition[]; notBuilt: string | null; needs?: string[] };
 
 // The name index that the model sees. It holds no question text, no option, and no rule.
 // - pages: the pages of the set so far, without Core's own pages. Each page has its form names in order, and a table has
@@ -92,12 +94,20 @@ export type SectionFailure =
 // conditions holds what the section asked for, and conditionRecords gives the state of each one. checks holds the results of
 // the checks on the set after the section. A section that gives only conditions of unknown questions is not built, and it
 // also keeps them, so that no condition goes without a record. refused holds the answers that the section gave to a list whose
-// options come from the person (BuildOptions.given).
+// options come from the person (BuildOptions.given). joined holds what code changed because another section, which the call did not
+// see, picked the same system name (spec-assemble.ts).
 export type SectionState =
   | { sectionId: string; state: "not-run" }
-  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[] }
-  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[] }
+  | { sectionId: string; state: "built"; items: BuiltItem[]; conditions?: AskedCondition[]; notBuilt: string | null; checks: CheckResult[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
+  | { sectionId: string; state: "not-built"; reason: string; conditions?: AskedCondition[]; refused?: RefusedOption[]; joined?: JoinRecord[] }
   | { sectionId: string; state: "failed"; failure: SectionFailure };
+
+// renamed: the question got another system name. text is the text of the question, and from is the name that the model gave. alsoIn is the
+// section that has the name, when its question also has the same text.
+// not-seen: the section gave answers for a list, or questions for a table, that it did not see. Code did not add them. name is the name that the
+// model gave, and items has the answers or the texts of the questions.
+// need-not-seen: the section named these sections as a need, and the call that sees them failed or did not start. So the result is from the first call.
+export type JoinRecord = { kind: "need-not-seen"; sectionIds: string[] } | { kind: "renamed"; text: string; from: string; to: string; alsoIn?: string } | { kind: "not-seen"; what: "answers" | "questions"; name: string; items: string[] };
 
 // question is the text of the question.
 export type RefusedOption = { question: string; option: string };
@@ -112,6 +122,9 @@ export type BuildOptions = {
   riskGroupsRead?: boolean;
   // The form names of the questions whose options the person gave (spec-given-options.ts). No section adds an option to them.
   given?: ReadonlySet<string>;
+  // The form names of the other sections that the section saw (spec-assemble.ts). A condition of the section can show only its own questions and
+  // these. With none, it can show each question that a section built.
+  seen?: ReadonlySet<string>;
 };
 
 const ONLY_REFUSED = "The section gives only answers for a list whose options you gave, so Assist did not use them.";
@@ -176,27 +189,33 @@ export function operationVariants(): Schema[] {
   return [...variants, ...addTableVariants(), addColumnsVariant()].map((variant) => withoutAfter(opOf(variant) === "add-question" ? narrowedQuestion(variant) : variant));
 }
 
-function replyShape(variants: Schema[]): Schema {
+// unseen has the ids that the needs can name. The prompt has no ids, because it is the same for each section.
+function needsSchema(unseen?: readonly string[]): Schema {
+  return { type: "array", description: "The ids of the sections that you do not see and that this section needs.", items: unseen === undefined ? { type: "string" } : { type: "string", enum: [...unseen] } };
+}
+
+function replyShape(variants: Schema[], needs?: Schema): Schema {
   return object(
     {
       operations: { type: "array", description: "The changes that build the section, in the order that they must apply.", items: { type: "object", anyOf: variants } },
       conditions: conditionsSchema(),
       notBuilt: { anyOf: [text, { type: "null" }], description: "Each part of the section that gives no change, with the reason, or null when the changes build all of it." },
+      ...(needs === undefined ? {} : { needs }),
     },
     "The changes that build one section of a page.",
   );
 }
 
 // The schema of the reply in the prompt. It is the same for each section, so that cached input applies.
-export const SECTION_REPLY_SCHEMA = replyShape(operationVariants());
-const EXISTING_PAGE_SCHEMA = replyShape(operationVariants().filter((variant) => opOf(variant) !== "add-page"));
+export const SECTION_REPLY_SCHEMA = replyShape(operationVariants(), needsSchema());
 
 // The response_format schema of one section call. When the page exists, a strict reply cannot add a second page.
-export function sectionReplySchema(pageId: string | null): Schema {
-  return pageId === null ? SECTION_REPLY_SCHEMA : EXISTING_PAGE_SCHEMA;
+// unseen has the ids of the sections that the call does not see. With none, the reply has no needs.
+export function sectionReplySchema(pageId: string | null, unseen: readonly string[] = []): Schema {
+  return replyShape(operationVariants().filter((variant) => pageId === null || opOf(variant) !== "add-page"), unseen.length === 0 ? undefined : needsSchema(unseen));
 }
 
-const REPLY_KEYS = ["operations", "conditions", "notBuilt"];
+const REPLY_KEYS = ["operations", "conditions", "notBuilt", "needs"];
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; issues: ParseIssue[] };
 
@@ -273,7 +292,8 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
       return { ok: false, issues: [{ path: "$", message: `expected an object with only ${REPLY_KEYS.join(", ")}` }] };
     }
     if (needsConditions && !Object.hasOwn(value, "conditions")) return { ok: false, issues: [{ path: "$.conditions", message: "expected a list" }] };
-    const { operations, conditions: given = [], notBuilt } = value;
+    const { operations, conditions: given = [], notBuilt, needs = [] } = value;
+    if (!Array.isArray(needs) || !needs.every((need): need is string => typeof need === "string")) return { ok: false, issues: [{ path: "$.needs", message: "expected a list of section ids" }] };
     if (!Array.isArray(operations)) return { ok: false, issues: [{ path: "$.operations", message: "expected a list" }] };
     const read = operations.map((item, index) => readOperation(item, `$.operations[${index}]`));
     const { conditions, issues: conditionIssues } = readConditions(given, "$.conditions");
@@ -282,7 +302,7 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
     if (notBuilt !== null && reason === null) issues.push({ path: "$.notBuilt", message: "expected a string that is not blank, or null" });
     if (issues.length > 0) return { ok: false, issues };
     const changes = read.flatMap((item) => (item.ok ? [item.value] : []));
-    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason } };
+    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason, ...(needs.length === 0 ? {} : { needs: [...needs] }) } };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
@@ -295,9 +315,9 @@ function buildsNothing(operations: readonly BuildChange[]): boolean {
   return operations.every(({ op }) => op === "add-page");
 }
 
-// True for a reply that builds nothing and gives no reason. The section must run again.
-export function isEmptyReply({ operations, conditions = [], notBuilt }: SectionReply): boolean {
-  return buildsNothing(operations) && conditions.length === 0 && notBuilt === null;
+// True for a reply that builds nothing, gives no reason, and names no need. The section must run again.
+export function isEmptyReply({ operations, conditions = [], notBuilt, needs = [] }: SectionReply): boolean {
+  return buildsNothing(operations) && conditions.length === 0 && notBuilt === null && needs.length === 0;
 }
 
 function isListed({ questionPageId: id }: QuestionPage): boolean {
@@ -622,7 +642,7 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   // A page with no question is not kept. The next section that builds adds the page.
   const applied = withoutEmptyPages(applyAll(build.set, buildsNothing(operations) ? [] : operations, sectionId, itemsAfter(build, sectionId)));
   if (applied.failed.length > 0) return fail({ kind: "not-applied", operations: applied.failed.map((one) => ({ ...one, index: places[one.index]! })) });
-  const asked = askedConditions(conditions, namesOf(applied.items), namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
+  const asked = askedConditions(conditions, namesOf(applied.items), options.seen ?? namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.
   if (applied.items.length === 0 && !asked.some(({ hasTarget }) => hasTarget)) {
     return withState({ sectionId, state: "not-built", reason: notBuilt ?? (asked.length > 0 ? CONDITION_REASON.section : ONLY_REFUSED), ...(asked.length === 0 ? {} : { conditions: asked }), ...refused });

@@ -222,7 +222,7 @@ export async function e4PromptHash(): Promise<string> {
   const input = { pageTitle: "Page", section: { title: "Title", text: "Text" }, index: { pages, otherNames: ["Other"] } };
   const question = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"] };
   const fix = { faults: [{ id: "fault", question: "Name", text: "Text" }], questions: [{ ...question, conditions: [], controls: [] }], controls: [question] };
-  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...input, pageId: "Page1" }), buildPageRequest({ ...input, pageId: null }), ...["Page1", null].map((pageId) => buildCorrectRequest({ ...input, ...fix, pageId }))]));
+  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...input, pageId: "Page1" }), buildPageRequest({ ...input, pageId: null }), buildPageRequest({ ...input, pageId: "Page1", others: [section] }), ...["Page1", null].map((pageId) => buildCorrectRequest({ ...input, ...fix, pageId }))]));
 }
 
 // The SHA-256, as hex, of the request that suggests questions (slice 11 Task 34). It is apart from e4PromptHash, so the

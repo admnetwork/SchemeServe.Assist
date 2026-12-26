@@ -1,5 +1,5 @@
 import { parseControlType } from "../question-set/control-types";
-import type { QuestionSet } from "../question-set/types";
+import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { conditionRecords, conditionsOf, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import { KEPT_TEXT, TICK_TEXT, boxFieldsOf, expectedRequired, matchesOf, movedToEmptyTable, type KeptReason } from "./spec-compare";
@@ -15,6 +15,8 @@ type Place = { sectionId: string; itemId: string | null; name: string; text: str
 export type RequiredChange = Place & { required: boolean; note?: string };
 // A question that the specification marks as required or conditional, and that stays optional.
 export type RequiredKept = Place & { reason: KeptReason };
+
+export const FREED_TEXT = "Assist removed the question that its condition tested, so it now always shows. The specification does not clearly ask for it in every case.";
 
 function withFlags(set: QuestionSet, flags: ReadonlyMap<string, boolean>): QuestionSet {
   const questionPages = set.questionPages.map((page) => ({
@@ -72,4 +74,20 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
     ),
   }));
   return { build: { set: withConditions(withFlags(build.set, flags), conditionsOf({ pages })), pages }, changes, kept };
+}
+
+// Make each question optional that lost its last condition with a removed question. It now shows in every quote, and a required one
+// would then stop a quote to which it does not apply. A question that the specification clearly asks for in every case keeps the setting
+// of setRequired, which ran before. freed has the section of each lost condition, by the name of its question.
+export function setFreedOptional(build: SpecBuild, checklist: Checklist, freed: ReadonlyMap<string, string>): { build: SpecBuild; changes: RequiredChange[] } {
+  const records = conditionRecords(build);
+  const matches = new Map(matchesOf(checklist, build).map((match) => [match.built.name, match]));
+  const fields = build.set.questionPages.flatMap((page) => page.questions).flatMap((question): [string, Question | TableColumn][] => [[question.formName ?? "", question], ...question.columns.map((column): [string, TableColumn] => [`${question.formName ?? ""}_${column.formName ?? ""}`, column])]);
+  const changes = fields.flatMap(([name, field]): RequiredChange[] => {
+    const sectionId = freed.get(name);
+    const match = matches.get(name);
+    if (sectionId === undefined || !field.required || records.some(({ target }) => target === name) || (match !== undefined && expectedRequired(match, records) !== null)) return [];
+    return [{ sectionId: match?.item.sectionId ?? sectionId, itemId: match?.item.id ?? null, name, text: field.text ?? "", required: false, note: FREED_TEXT }];
+  });
+  return { build: { ...build, set: withFlags(build.set, new Map(changes.map(({ name }) => [name, false]))) }, changes };
 }

@@ -991,6 +991,52 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 **Dependencies:** Tasks 34 and 36.
 **Estimated scope:** M.
 
+#### Task 39: Build sections at the same time
+
+Status: done on 2026-12-25. The last three E4 runs pass each mark, in 11, 12.4, and 10.2 minutes ([Model results](../../model-results.md), "Sections at the same time"). The prompts of the plan call and the section call changed, so the E4 hash is new.
+
+The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. The mark of Nic is 15 minutes for all of it. The section calls run one after the other, although most sections do not need another one.
+
+**Description:** The plan call also says which sections each section needs, for example the covers that go in the table of the properties. Code starts each section when the sections that it needs are complete, with a limit on the calls at one time. Code puts the results together in the order of the plan, so the build does not depend on which call ends first. The compare and the correction connect what one section could not see.
+
+**Acceptance criteria:**
+- [x] The same replies give the same build in each order of arrival.
+- [x] Two sections that pick the same system name lose no question.
+- [x] A section that fails stops only the sections that need it. "Go on with the build" and "Run again" continue from there.
+- [x] A plan with no needs, or with a circle, builds one section after the other, as before.
+- [x] Three E4 runs pass each quality mark, and build and suggestions together take at most 15 minutes.
+
+**Notes from the build:**
+- `src/domain/build/spec-schedule.ts` checks the needs and starts the calls. `src/domain/build/spec-assemble.ts` gives each section its view and puts the replies together. The browser and E4 use both.
+- Code gives a new page its id before the first call. So two sections of one new page use the same page.
+- Two sections that pick the same system name always give two questions. The later one gets a free name. When the text is also the same, the row of the section names the other section, and the person decides. Code never joins two questions, because a lost question is not visible.
+- SchemeServe reads a condition on a question from a column when the column has the same short name. So the later one of the two gets a free name, with no note.
+- A question that only the text of a section implies is a suggestion (Task 34). The section call does not add it.
+- When a correction takes out a question that the specification does not ask for, code also takes out the conditions that test it. The questions that it hid then always show. A required one becomes optional, unless the specification clearly asks for it in every case. "Changed by Assist" names each one.
+- A condition of a section can show only its own questions and those of the sections that it saw.
+- A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
+- The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
+- The plan call sees only the titles of the sections, so it can miss a need. A real run must show that the plan names the need of the covers.
+- The section call also gets the ids and titles of the sections that it does not see. Its reply can name the ones that it needs.
+- Its call then runs one more time, after these sections, and Assist uses the second reply. The first reply stays when the second call cannot start or fails.
+- When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
+- The second call can name no section. A plan with no usable needs has no second calls.
+- `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
+- After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
+- When the second call fails or cannot start, the row names the sections that the result did not see.
+- A model call stops when the model gives no sign for 2 minutes (`MODEL_SILENCE_LIMIT_MS` in `src/worker/model.ts`). A chunk of reasoning is a sign. A keep-alive line is not. There is no limit on the total time.
+- The build then makes that call one more time, in the browser and in E4. The status says so. After a second silence, the call fails.
+- The eval runner records `firstChunkMs` and `longestGapMs` of each call. In the 36 calls of `par7` to `par9`, the first chunk took at most 0.7 s, and the longest gap was 0.31 s.
+- The page and the eval runners also stop a request that gives no byte for 60 s (`ACT_SILENCE_LIMIT_MS` in `src/domain/act-stream.ts`). The Worker sends a line every 15 s, so the connection is then dead. A build makes that call one more time.
+- A proxy that holds back the stream until its end stops each call of more than 60 s. No value of the limit helps then.
+- A "Policy term" question of the type TermChoice has no answers, because Assist cannot set its terms. The compare gives it as a list with no options. The correction makes it a DropDown.
+- An accepted suggestion gets a free name when SchemeServe would read its name in a condition on another question.
+- With the call times of the runs `stream1` to `stream3`, the sections would take 4.3 to 5.5 minutes, and not 8.8 to 9.3.
+
+**Dependencies:** Tasks 33, 34, 36, and 38.
+**Files likely touched:** `src/domain/build/spec-plan.ts`, `src/domain/build/spec-build.ts`, `src/ui/build/useSpecBuild.ts`, `src/worker/prompts/build-plan.ts`, `eval/e4/`, `eval/runner.ts`.
+**Estimated scope:** L.
+
 ### Checkpoint 5: Specification build
 - [ ] Tests pass, the build is clean.
 - [ ] Success criteria 6 and 7 of the spec.
@@ -1015,6 +1061,19 @@ Nic decided this on 2026-12-24: "we need live progress for this", for the build 
 - [ ] Each phase ended with a feature that Nic used on dev.
 
 ## Follow-ups after this slice
+
+From Task 39, for a section that uses a name of a section that it did not see:
+
+- A condition on such a name uses the question of the other section when the name is the same by chance.
+- The page has no mark on such a condition, although the controlling name was a guess.
+
+From Task 39, for other cases:
+
+- A second call that is slow but still sends chunks can hold the build, although the first reply is usable. The silence limit does not stop it. Nic decides if the build then goes on with the first reply.
+- A correction can take out a question and add it again with other words and no condition. The questions that the old one controlled then lose the condition. Only "Changed by Assist" shows it.
+- The chat call has no silence limit. The person can press Stop.
+- A stream can give its finish reason and then stay open. The adapter then stops it after 2 minutes, and the build makes the call one more time. The adapter could use the complete reply.
+- The person can leave out a needed section and later set it back. "Run again" of the needed section then does not start a section that failed because of it.
 
 From Tasks 34, 36, and 38:
 

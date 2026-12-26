@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../test/fake-ai";
 import type { PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { VISION_MODEL } from "../src/worker/prompts/read-page";
 import { parseVisionArgs, runVision, VISION_LINES_FILE, VISION_SUMMARY_FILE, type VisionDeps, type VisionLine, type VisionSummary } from "./vision-runner";
+import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE, actResultLine } from "../src/domain/act-stream";
 import worker from "./worker";
 import { base64Of, bytesOfDataUri } from "../test/data-uri";
 import pdfUri from "./e3/vision/vision-form.pdf?inline";
@@ -72,6 +73,8 @@ describe("parseVisionArgs", () => {
 });
 
 describe("runVision", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("sends each page not read with its JPEG and its option words, checks the reply, and writes a line and a summary", async () => {
     const { deps, written, sent, ai } = setup([{ reply: withUsage(choicesReply(JSON.stringify({ lines: GOOD })), 2900, 120) }]);
     const summary = await runVision(ARGS, "/out", deps);
@@ -138,18 +141,44 @@ describe("runVision", () => {
     await expect(runVision(ARGS, "/out", deps)).rejects.toThrow("Assist could not read the PDF file.");
   });
 
-  // Nic, 2026-12-24: no page call has a time limit, as in the browser. A call that fails is an error of its page.
-  it("gives a page call no signal that can stop it, and marks a failed call", async () => {
+  // Nic, 2026-12-24: no page call has a time limit, as in the browser. Only a connection with no byte stops (slice 11 Task 39).
+  it("waits for a slow page that still gives lines", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const { deps, written } = setup([]);
-    const signals: unknown[] = [];
-    deps.fetch = async (_url, init) => {
-      signals.push(init.signal);
+    const encoder = new TextEncoder();
+    deps.fetch = async (_url, init) =>
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            for (let line = 0; line < 40; line += 1) {
+              controller.enqueue(encoder.encode(ACT_WORKING_LINE));
+              await vi.advanceTimersByTimeAsync(15_000);
+              if (init.signal?.aborted) return controller.error(init.signal.reason);
+            }
+            controller.enqueue(encoder.encode(actResultLine({ status: 200, body: { model: VISION_MODEL, value: { lines: GOOD } } })));
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": ACT_STREAM_TYPE } },
+      );
+    await runVision(ARGS, "/out", deps);
+    expect(lines(written)[0]).toMatchObject({ status: "read" });
+  });
+
+  it("marks a page with no byte as no-answer, and a call that breaks as failed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const silent = setup([]);
+    silent.deps.fetch = () => {
+      void vi.advanceTimersByTimeAsync(ACT_SILENCE_LIMIT_MS + 1_000);
+      return new Promise(() => undefined);
+    };
+    expect((await runVision(ARGS, "/out", silent.deps)).errors).toEqual({ "no-answer": 1 });
+    const broken = setup([]);
+    broken.deps.fetch = async () => {
       throw new Error("lost");
     };
-    const summary = await runVision(ARGS, "/out", deps);
-    expect(signals).toEqual([undefined]);
-    expect(lines(written)[0]).toMatchObject({ status: "error", error: "failed" });
-    expect(summary.errors).toEqual({ failed: 1 });
+    expect((await runVision(ARGS, "/out", broken.deps)).errors).toEqual({ failed: 1 });
+    expect(lines(broken.written)[0]).toMatchObject({ status: "error", error: "failed" });
   });
 
   it("gives the cost, and the time that a person waits with 2 pages at one time", async () => {

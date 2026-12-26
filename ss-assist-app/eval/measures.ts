@@ -1,5 +1,5 @@
 import type { FetchLike } from "../src/client/auth";
-import { ACT_STREAM_TYPE, wholeActReply } from "../src/domain/act-stream";
+import { ACT_STREAM_TYPE, fetchAct } from "../src/domain/act-stream";
 import { UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
 import { neuronsOf, usdOf, type CallCounts } from "../src/domain/usage/rates";
 import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
@@ -87,12 +87,21 @@ export function usageOf(envelope: unknown): CallUsage {
   return { model: typeof usage.model === "string" ? usage.model : null, ...counts, ...(typeof usage.atLimit === "boolean" ? { atLimit: usage.atLimit } : {}) };
 }
 
-// The reply of the eval Worker, and the usage of its envelope. The usage is on the last line of the stream. A reply of the
-// other form has no usage. It fails as wholeActReply does.
-export async function measuredReply(raw: Response): Promise<{ response: Response; usage: CallUsage }> {
-  if (!(raw.headers.get("Content-Type") ?? "").startsWith(ACT_STREAM_TYPE)) return { response: raw, usage: usageOf(null) };
-  const [response, text] = await Promise.all([wholeActReply(raw.clone()), raw.text()]);
-  return { response, usage: usageOf(JSON.parse(text.trimEnd().split("\n").at(-1)!)) };
+// One call of the eval Worker with fetchAct, and the usage of its envelope. The usage is on the last line of the stream, and
+// fetchAct drops it, so this reads a copy of the stream. A reply of the other form has no usage. It fails as fetchAct does.
+export async function measuredAct(send: FetchLike, url: string, init: RequestInit): Promise<{ response: Response; usage: CallUsage }> {
+  let copy: Response | undefined;
+  const response = await fetchAct(
+    async (to, options) => {
+      const raw = await send(to, options);
+      if ((raw.headers.get("Content-Type") ?? "").startsWith(ACT_STREAM_TYPE)) copy = raw.clone();
+      return raw;
+    },
+    url,
+    init,
+  );
+  if (copy === undefined) return { response, usage: usageOf(null) };
+  return { response, usage: usageOf(JSON.parse((await copy.text()).trimEnd().split("\n").at(-1)!)) };
 }
 
 // One call of a runner that uses the run of the browser, with its status, its time, and its usage. status is null when the
@@ -104,7 +113,7 @@ export async function measuredCall(send: FetchLike, url: string, init: RequestIn
   const started = Date.now();
   const time = () => seconds(Date.now() - started);
   try {
-    const { response, usage } = await measuredReply(await send(url, init));
+    const { response, usage } = await measuredAct(send, url, init);
     record({ status: response.status, seconds: time(), usage });
     return response;
   } catch (error) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { specSections } from "./spec-sections";
-import { LONG_SECTION_CHARS, MAX_PART_CHARS, PARTS_IN_FLIGHT, runParts, specParts, type SuggestPart } from "./spec-suggest-parts";
+import { CALLS_IN_FLIGHT } from "./spec-schedule";
+import { LONG_SECTION_CHARS, MAX_PART_CHARS, runParts, specParts, type SuggestPart } from "./spec-suggest-parts";
 
 // The parts of a specification for the calls that suggest questions (slice 11 Task 34). Synthetic values only.
 
@@ -81,8 +82,8 @@ describe("runParts", () => {
       now -= 1;
       return "next";
     });
-    expect(PARTS_IN_FLIGHT).toBe(3);
-    expect(most).toBe(PARTS_IN_FLIGHT);
+    expect(CALLS_IN_FLIGHT).toBe(3);
+    expect(most).toBe(CALLS_IN_FLIGHT);
     expect(started).toEqual(many.map(({ id }) => id));
   });
 
@@ -99,6 +100,6 @@ describe("runParts", () => {
   it("makes one call for each part, and no other call after a stop", async () => {
     let calls = 0;
     await runParts(many, async () => ((calls += 1), "stop"));
-    expect(calls).toBe(PARTS_IN_FLIGHT);
+    expect(calls).toBe(CALLS_IN_FLIGHT);
   });
 });

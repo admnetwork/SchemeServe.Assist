@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { addTable, item } from "../../../test/spec-build";
 import { checklistOf, correction, fieldOf, kennel, list, q, rows, sectionsOf, version } from "../../../test/spec-kennel";
+import type { Question } from "../question-set/types";
 import { handOver } from "./hand-over";
 import type { SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import { compareBuild, unlistedAnswers, type SectionComparison } from "./spec-compare";
 import { parseCorrectionReply } from "./spec-correct";
-import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionState } from "./spec-correct-loop";
+import { addOptions, correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionState } from "./spec-correct-loop";
 import { SPEC_REASON, specResult } from "./spec-result";
 import { withAccepted, type Suggestion } from "./spec-suggest";
 
@@ -103,6 +104,43 @@ describe("the correction", () => {
     const body = "Ask for the boarding term. It is 12 months as standard.\n";
     const state = answer(startCorrections(termBuild(), checklistOf(body)), { questions: [version("Term", "Boarding term", "DropDown", "12 months")] });
     expect(state.corrected.map(({ id }) => id)).toEqual([TERM_ID]);
+  });
+});
+
+// SchemeServe takes the answers of a TermChoice from its terms, and no operation of a build can set them.
+describe("a TermChoice", () => {
+  const sections = sectionsOf(TERM);
+  const start = () => startCorrections(termBuild("TermChoice"), checklistOf(TERM));
+
+  it("is a list with no options when it has no terms", () => {
+    expect(emptyLists(TERM, termBuild("TermChoice"))).toEqual([{ kind: "no-options", itemId: "section-1/item:1", name: "Term", text: "Boarding term", given: null }]);
+    const build = termBuild("TermChoice");
+    (fieldOf(build, "Term") as Question).terms = ["1-Year"];
+    expect(emptyLists(TERM, build)).toEqual([]);
+  });
+
+  it("gives the model the type that can hold the answers", () => {
+    expect(correctionInputOf(start(), sections)!.faults).toEqual([{ id: TERM_ID, question: "Term", text: expect.stringMatching(/12 months as standard.*Give the type DropDown/) }]);
+    expect(correctionInputOf(startCorrections(termBuild(), checklistOf(TERM)), sections)!.faults[0]!.text).not.toContain("Give the type DropDown");
+  });
+
+  it.each([["DropDown", "DropDown"], ["Radio", "Radio"], ["TermChoice", "DropDown"], ["Text", "DropDown"]])("becomes a list with the options of the reply, when the reply has the type %s", (given, controlType) => {
+    const state = answer(start(), { questions: [version("Term", "Boarding term", given, "12 months")] });
+    expect(fieldOf(state.build, "Term")).toMatchObject({ controlType, required: true, options: [{ key: "12 months", value: "12 months" }] });
+    expect(state.corrected.map(({ id }) => id)).toEqual([TERM_ID]);
+    expect(openFaults(state)).toEqual([]);
+  });
+
+  it("becomes a DropDown with the options of the person", () => {
+    const added = addOptions(start(), "Term", ["12 months"]);
+    if ("notKept" in added) throw new Error(JSON.stringify(added.notKept));
+    expect(fieldOf(added.state.build, "Term")).toMatchObject({ controlType: "DropDown", options: [{ value: "12 months" }] });
+    expect(openFaults(added.state)).toEqual([]);
+  });
+
+  it("blocks the import while it has no answers", () => {
+    const { importState } = specResult({ sections, plan: { pages: [{ title: "Kennel", sectionIds: ["section-1"] }], notUsed: [] }, build: termBuild("TermChoice"), leftOut: {} });
+    expect(importState.canImport).toBe(false);
   });
 });
 

@@ -50,7 +50,7 @@ function readLine(line: string): ActEnvelope | ModelPhase | "working" | null {
 // As a fetch that failed, so each caller shows it as a connection that broke, and never as an empty result.
 const endedEarly = () => new TypeError("The connection to Assist ended before the result.");
 
-async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onLine?: (phase?: ModelPhase) => void): Promise<ActEnvelope> {
+async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onLine?: (phase?: ModelPhase) => void, onBytes?: () => void): Promise<ActEnvelope> {
   const reader = stream?.getReader();
   const decoder = new TextDecoder();
   let rest = "";
@@ -58,6 +58,7 @@ async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onLine?: (p
     for (;;) {
       const chunk = await reader?.read();
       if (chunk === undefined || chunk.done) break;
+      onBytes?.();
       const lines = (rest + decoder.decode(chunk.value, { stream: true })).split("\n");
       rest = lines.pop() ?? "";
       for (const line of lines) {
@@ -74,12 +75,74 @@ async function envelopeOf(stream: ReadableStream<Uint8Array> | null, onLine?: (p
 }
 
 // The reply with the status and the body of the envelope, after the whole stream came. A reply of the old form comes back
-// unchanged. onLine hears of each working line, with its phase when it has one. It fails when the stream ends with no envelope. A read that fails, such as an abort, gives its own error.
-export async function wholeActReply(response: Response, onLine?: (phase?: ModelPhase) => void): Promise<Response> {
+// unchanged. onBytes hears of each piece of the stream. onLine hears of each working line, with its phase when it has one. It fails when the stream ends with no envelope. A read that fails, such as an abort, gives its own error.
+export async function wholeActReply(response: Response, onLine?: (phase?: ModelPhase) => void, onBytes?: () => void): Promise<Response> {
   if (!(response.headers.get("Content-Type") ?? "").startsWith(ACT_STREAM_TYPE)) return response;
-  const { status, body, usageEvent } = await envelopeOf(response.body, onLine);
+  const { status, body, usageEvent } = await envelopeOf(response.body, onLine, onBytes);
   const headers = new Headers(response.headers);
   headers.set("Content-Type", "application/json");
   if (usageEvent !== undefined) headers.set(USAGE_EVENT_HEADER, usageEvent);
   return new Response(JSON.stringify(body), { status, headers });
+}
+
+// The longest wait for a byte of the streamed form. The Worker sends a line at once and then one every 15 s, so a wait of 60 s means that
+// four lines are missing. The connection or the server is then dead, and the limit of the model in the Worker cannot help.
+export const ACT_SILENCE_LIMIT_MS = 60_000;
+// The first byte comes only after the whole request went out. The image of a page has up to 6 MiB, so a request gets more time for its
+// size: 50 KB in a second.
+const UPLOAD_BYTES_PER_MS = 50;
+// A timer that ends this much too late means that the computer slept, or that the browser held back a page in the background.
+const LATE_MS = 5_000;
+
+// No byte came for ACT_SILENCE_LIMIT_MS, so fetchAct stopped the request.
+export class ActNoAnswer extends Error {
+  constructor() {
+    super("The server of Assist gave no answer.");
+    this.name = "ActNoAnswer";
+  }
+}
+
+// One act call and its whole reply (wholeActReply). It fails with ActNoAnswer when the connection is dead, and with the reason of the abort
+// when the caller stops it. After a sleep of the computer, the limit starts one more time, because the reply can still be on its way.
+export async function fetchAct(send: (url: string, init: RequestInit) => Promise<Response>, url: string, init: RequestInit, onLine?: (phase?: ModelPhase) => void): Promise<Response> {
+  const own = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let hasSlept = false;
+  let refuse!: (error: unknown) => void;
+  const stopped = new Promise<never>((_, reject) => (refuse = reject));
+  stopped.catch(() => undefined);
+  const stop = (error: unknown) => {
+    refuse(error);
+    own.abort(error);
+  };
+  const wait = (ms: number) => {
+    clearTimeout(timer);
+    const due = Date.now() + ms;
+    timer = setTimeout(() => {
+      if (hasSlept || Date.now() < due + LATE_MS) return stop(new ActNoAnswer());
+      hasSlept = true;
+      wait(ACT_SILENCE_LIMIT_MS);
+    }, ms);
+  };
+  const sign = () => {
+    hasSlept = false;
+    wait(ACT_SILENCE_LIMIT_MS);
+  };
+  // The listener stays after the call, because the caller can still read the body of a reply of the old form.
+  const { signal } = init;
+  if (signal?.aborted) stop(signal.reason);
+  signal?.addEventListener("abort", () => stop(signal.reason), { once: true });
+  wait(ACT_SILENCE_LIMIT_MS + (typeof init.body === "string" ? init.body.length / UPLOAD_BYTES_PER_MS : 0));
+  const whole = async () => {
+    const response = await send(url, { ...init, signal: own.signal });
+    sign();
+    return wholeActReply(response, onLine, sign);
+  };
+  const reply = whole();
+  try {
+    return await Promise.race([stopped, reply]);
+  } finally {
+    clearTimeout(timer);
+    reply.catch(() => undefined).finally(() => clearTimeout(timer));
+  }
 }

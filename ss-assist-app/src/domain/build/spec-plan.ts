@@ -20,7 +20,10 @@ export type PlanPage = { title: string; sectionIds: string[] };
 // A section that no page reads, with the reason of the model.
 export type NotUsedSection = { sectionId: string; reason: string };
 
-export type SpecPlan = { pages: PlanPage[]; notUsed: NotUsedSection[] };
+// needs holds, for each section of a page, the ids of the sections whose questions or tables its call must see (slice 11
+// Task 39). It is as the model gave it, and planNeeds in spec-schedule.ts checks it. It is absent for a plan from before that
+// task, and when the reply does not give it for each section.
+export type SpecPlan = { pages: PlanPage[]; notUsed: NotUsedSection[]; needs?: Record<string, string[]> };
 
 // What the coverage check finds. Each problem holds an id that code gave, or a place in the reply. It never holds an id
 // of the model that is not a section id.
@@ -64,7 +67,14 @@ function planReplySchema(sectionId: Record<string, unknown>): Record<string, unk
         items: object(
           {
             title: { ...text, description: "The title of the page. Use the title of a page of the reference set when the page is the same." },
-            sectionIds: { type: "array", items: sectionId, description: "The ids of the sections that the page reads, at least one." },
+            sections: {
+              type: "array",
+              description: "The sections that the page reads, at least one.",
+              items: object(
+                { id: sectionId, needs: { type: "array", items: sectionId, description: "The ids of the other sections whose questions or tables the call of this section must see. Most sections need none." } },
+                "One section of the page.",
+              ),
+            },
           },
           "One page of the built set.",
         ),
@@ -103,13 +113,29 @@ function filledText(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
-function readPage(value: unknown): PlanPage | null {
-  if (!isObject(value) || !hasExactly(value, ["title", "sectionIds"])) return null;
+const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+
+type ReadPage = PlanPage & { needs: [string, string[] | null][] };
+
+// A page has sections, each with its id and its needs, or sectionIds. The second form is the one of a plan that code read
+// before, and of a reply from before Task 39. Needs that code cannot read do not make the plan unusable.
+function readPage(value: unknown): ReadPage | null {
+  if (!isObject(value)) return null;
   const title = filledText(value.title);
-  const { sectionIds } = value;
-  if (title === null || !Array.isArray(sectionIds) || sectionIds.length === 0) return null;
-  if (!sectionIds.every((id): id is string => typeof id === "string")) return null;
-  return { title, sectionIds: [...sectionIds] };
+  if (title === null) return null;
+  if (hasExactly(value, ["title", "sectionIds"])) return isTexts(value.sectionIds) && value.sectionIds.length > 0 ? { title, sectionIds: [...value.sectionIds], needs: [] } : null;
+  if (!hasExactly(value, ["title", "sections"]) || !Array.isArray(value.sections) || value.sections.length === 0) return null;
+  const sections = value.sections.map((section): [string, string[] | null] | null => {
+    if (!isObject(section) || typeof section.id !== "string" || Object.keys(section).some((key) => key !== "id" && key !== "needs")) return null;
+    return [section.id, isTexts(section.needs) ? [...section.needs] : null];
+  });
+  if (!sections.every((section) => section !== null)) return null;
+  return { title, sectionIds: sections.map(([id]) => id), needs: sections };
+}
+
+// The needs of a plan that code read before.
+function readNeeds(value: unknown): [string, string[] | null][] {
+  return isObject(value) ? Object.entries(value).map(([id, needs]) => [id, isTexts(needs) ? [...needs] : null]) : [];
 }
 
 function readNotUsed(value: unknown): NotUsedSection | null {
@@ -119,16 +145,20 @@ function readNotUsed(value: unknown): NotUsedSection | null {
   return { sectionId: value.sectionId, reason };
 }
 
-// Read a plan reply strictly: exactly pages and notUsed. Each page has a title that is not blank and at least one
-// section id. Each notUsed item has a section id and a reason that is not blank. No object has an extra field. Any other
-// value gives { ok: false }. This function does not check the ids. checkPlanCoverage does.
+// Read a plan reply strictly: exactly pages and notUsed, and needs for a plan that code read before. Each page has a title
+// that is not blank and at least one section. Each notUsed item has a section id and a reason that is not blank. No object
+// has an extra field. Any other value gives { ok: false }. This function does not check the ids. checkPlanCoverage does, and
+// planNeeds checks the ids of the needs.
 export function parsePlan(value: unknown): { ok: true; plan: SpecPlan } | { ok: false } {
-  if (!isObject(value) || !hasExactly(value, ["pages", "notUsed"])) return { ok: false };
+  if (!isObject(value) || !hasExactly(value, ["pages", "notUsed", ...(Object.hasOwn(value, "needs") ? ["needs"] : [])])) return { ok: false };
   if (!Array.isArray(value.pages) || !Array.isArray(value.notUsed)) return { ok: false };
   const pages = value.pages.map(readPage);
   const notUsed = value.notUsed.map(readNotUsed);
-  if (pages.some((page) => page === null) || notUsed.some((item) => item === null)) return { ok: false };
-  return { ok: true, plan: { pages: pages as PlanPage[], notUsed: notUsed as NotUsedSection[] } };
+  if (!pages.every((page) => page !== null) || !notUsed.every((item) => item !== null)) return { ok: false };
+  const lists = [...pages.flatMap(({ needs }) => needs), ...readNeeds(value.needs)];
+  const needs = new Map(lists.flatMap(([id, list]) => (list === null ? [] : [[id, list] as const])));
+  const isWhole = lists.every(([, list]) => list !== null) && pages.every(({ sectionIds }) => sectionIds.every((id) => needs.has(id)));
+  return { ok: true, plan: { pages: pages.map(({ title, sectionIds }) => ({ title, sectionIds })), notUsed, ...(isWhole && pages.length > 0 ? { needs: Object.fromEntries(needs) } : {}) } };
 }
 
 // The places, from 0, of the pages whose title the call of each of their sections refuses: a title over

@@ -10,13 +10,13 @@
 // The lines and the summary hold the text that the model read. Write them to inputs/, which git ignores. The runner
 // sends the page id "vision~page-<n>" and never the file name. It never calls SchemeServe.
 
-import { ACT_ACCEPT } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ActNoAnswer } from "../src/domain/act-stream";
 import { judgePage, pageOptions } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
 import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
 import { readPageLines, VISION_MODEL } from "../src/worker/prompts/read-page";
 import { VISION_PARALLEL_LIMIT } from "../src/ui/ingest/page-vision-run";
-import { costsOf, measuredReply, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
+import { costsOf, measuredAct, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
 import { DEFAULT_BASE_URL, readBase } from "./runner";
 
 export const VISION_LINES_FILE = "vision.jsonl";
@@ -25,8 +25,8 @@ export const VISION_SUMMARY_FILE = "vision-summary.json";
 export type VisionArgs = { pdf: string; images: string; baseUrl: string; outDir?: string };
 
 // The status of a page: read, unchecked, or not-read, as the browser judges it (judgePage), or error when the call gave
-// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), or the error
-// kind of the model call.
+// no reply to judge. error is no-image (no JPEG for the page), unreadable (a reply that does not parse), no-answer (no
+// byte in ACT_SILENCE_LIMIT_MS), or the error kind of the model call.
 export type VisionLine = {
   caseId: string;
   page: number;
@@ -156,18 +156,16 @@ export async function runVision(args: VisionArgs, outDir: string, deps: VisionDe
       const body = { caseId, image: `data:image/jpeg;base64,${base64Of(jpeg)}`, options: options.map((option) => option.word) };
       let record: Record<string, unknown> = {};
       try {
-        const { response, usage } = await measuredReply(
-          await deps.fetch(`${args.baseUrl}/read-page`, {
-            method: "POST",
-            headers: { "content-type": "application/json", accept: ACT_ACCEPT },
-            body: JSON.stringify(body),
-          }),
-        );
+        const { response, usage } = await measuredAct(deps.fetch, `${args.baseUrl}/read-page`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: ACT_ACCEPT },
+          body: JSON.stringify(body),
+        });
         const parsed: unknown = await response.json();
         const { model: _model, ...tokens } = usage;
         if (isObject(parsed)) record = { ...parsed, ...tokens };
-      } catch {
-        record = { error: "failed" };
+      } catch (error) {
+        record = { error: error instanceof ActNoAnswer ? "no-answer" : "failed" };
       }
       const call = {
         ...(typeof record.model === "string" ? { model: record.model } : {}),

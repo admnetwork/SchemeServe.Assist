@@ -6,7 +6,7 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { answerType } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
-import { compareBuild, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
+import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
   applyAll,
@@ -32,7 +32,7 @@ import {
   type SpecBuild,
 } from "./spec-build";
 import { conditionWords } from "./spec-fault-words";
-import { setRequired, type RequiredChange } from "./spec-required";
+import { setFreedOptional, setRequired, type RequiredChange } from "./spec-required";
 import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 
 // The correction of one section of a built specification (slice 11 Task 33). The model gets only the faults that code found
@@ -354,7 +354,10 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   const isRenamed = open.some(({ kind }) => kind === "invented") && take(wanted.open, SAME_TEXT, version.text) !== undefined;
   // A list becomes the first tick box of its question, and the text then has the words of one answer.
   const isFirstBox = ofType?.kind === "type" && needsBoxes(items.get(ofType.itemId)!) && take(wanted.open, [asAnswer], version.text, version.controlType) !== undefined;
-  const controlType = isRenamed || ofType !== undefined ? version.controlType : oldType;
+  // Only another type can hold the answers of a TermChoice (isEmptyList).
+  const isEmptyTerm = isTermChoice(oldType) && open.some(({ kind }) => kind === "no-options");
+  const listType = isSelect(version.controlType) ? version.controlType : "DropDown";
+  const controlType = isRenamed || ofType !== undefined ? version.controlType : isEmptyTerm ? listType : oldType;
   const canList = isRenamed || open.some(({ kind }) => kind === "options" || kind === "no-options") || !isSelect(oldType);
   const next: NewVersion = { name: version.name, text: isRenamed || isFirstBox ? version.text : (old.text ?? ""), controlType, options: !isSelect(controlType) ? [] : canList ? version.options : oldOptions };
   const values = (options: NewVersion["options"]) => JSON.stringify(options.map(({ value }) => value));
@@ -583,7 +586,7 @@ function lostAnswers(build: SpecBuild, next: SpecBuild, { changed, removed }: Dr
   const answersOf = (one: SpecBuild) => {
     const all = new Map<string, Set<string>>();
     for (const { state, target, question, test, answers } of conditionRecords(one)) {
-      if (state !== "built" || !changed.has(question) || removed.has(target) || byName.get(target)?.some(({ kind }) => kind === "condition")) continue;
+      if (state !== "built" || !changed.has(question) || removed.has(question) || removed.has(target) || byName.get(target)?.some(({ kind }) => kind === "condition")) continue;
       const own = all.get(target) ?? new Set<string>();
       for (const answer of answers) own.add(JSON.stringify([question, test, answer.toLowerCase()]));
       all.set(target, own);
@@ -656,11 +659,19 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
 
   // conditionRecords gives one record for each condition of the sections, in their order.
   const recordOf = new Map(conditionsOf(build).flatMap((section) => section.conditions).map((asked, index) => [asked, records[index]!]));
+  // The specification does not ask for a removed question, so it does not ask for a condition on it. The question that the condition hid then shows, and
+  // setRequired gives it the setting of the specification. With no clear setting, setFreedOptional makes it optional.
+  // freed has the section of the condition by the name of that question.
+  const freed = new Map<string, string>();
   const pages = mapStates(draft.pages, (state) => {
     if (!("conditions" in state) || state.conditions === undefined) return state;
     const { conditions: old, ...rest } = state;
     const kept = old.flatMap((asked) => {
       if (draft.removed.has(asked.target)) return [];
+      if (draft.removed.has(recordOf.get(asked)!.question)) {
+        freed.set(asked.target, state.sectionId);
+        return [];
+      }
       const answers = answersLeft(asked, recordOf.get(asked)!);
       return answers.length === asked.answers.length ? [asked] : answers.length === 0 ? [] : [{ ...asked, answers }];
     });
@@ -670,7 +681,7 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const asked = askedConditions(conditions, names, names, draft.set);
   const checks = checksOf(draft.set, job.options ?? {});
   // A page that the build added stays only while it has a question.
-  const all = withoutEmptyPages({ set: withoutTriggers(draft.set, new Set([...newTargets, ...draft.removed])), items: [...statesOf({ pages }).flatMap(itemsOf), ...draft.added] });
+  const all = withoutEmptyPages({ set: withoutTriggers(draft.set, new Set([...newTargets, ...draft.removed, ...freed.keys()])), items: [...statesOf({ pages }).flatMap(itemsOf), ...draft.added] });
   const isKept = (item: BuiltItem) => all.items.includes(item);
   const after = mapStates(pages, (state) => {
     const items = itemsOf(state).filter(isKept);
@@ -678,7 +689,9 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
     return stateAfter(state, [...items, ...draft.added.filter(isKept)], [...(("conditions" in state ? state.conditions : undefined) ?? []), ...asked], checks);
   });
   const set = withConditions(all.set, conditionsOf({ pages: after }));
-  const { build: next, changes: required } = setRequired({ set, pages: after }, checklist);
+  const settled = setRequired({ set, pages: after }, checklist);
+  const { build: next, changes: madeOptional } = setFreedOptional(settled.build, checklist, freed);
+  const required = [...settled.changes, ...madeOptional];
 
   const lost = lostAnswers(build, next, draft, permits, asked);
   if (lost.length > 0) return result({ notKept: { kind: "condition-lost", names: lost } });

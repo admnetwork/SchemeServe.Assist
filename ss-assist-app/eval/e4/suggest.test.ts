@@ -71,7 +71,7 @@ describe("suggestionsText", () => {
 
 describe("the hashes", () => {
   it("keeps the prompt hash of the build, so the saved runs stay comparable", async () => {
-    expect(await e4PromptHash()).toBe("93dafee6cfd9e25623666d23051a35524357156971efc5fecec9c302e25d11a4");
+    expect(await e4PromptHash()).toBe("ce991b19ed7f1f1ed1189d9e5004b2dd9b6ffb3efdb9260818241e3ea6c83ddf");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());

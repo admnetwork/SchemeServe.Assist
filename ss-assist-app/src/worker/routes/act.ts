@@ -492,8 +492,9 @@ async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
     const detail = { ...(failure.status === undefined ? {} : { status: failure.status }), ...(failure.code === undefined ? {} : { code: failure.code }) };
     console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind, ...detail }));
     const result = error(modelErrorStatus(failure.kind), failure.kind, failure.message);
-    // The body gives the code only, as a number, so that the UI can show it.
-    return failure.code === undefined ? result : { ...result, body: { ...(result.body as Record<string, unknown>), code: failure.code } };
+    // The body gives the code only, as a number, so that the UI can show it. silent tells the build to make the call one more time.
+    const more = { ...(failure.code === undefined ? {} : { code: failure.code }), ...(failure.silent ? { silent: true } : {}) };
+    return { ...result, body: { ...(result.body as Record<string, unknown>), ...more } };
   }
 }
 
@@ -837,7 +838,7 @@ async function buildPlan(body: Record<string, unknown>, model: Model): Promise<A
   return { status: 200, body: result };
 }
 
-// The build-page task. The body holds exactly task, pageTitle, pageId, section, and index. The index holds page ids, page
+// The build-page task. The body holds task, pageTitle, pageId, section, index, and maybe others. The index holds page ids, page
 // titles, and form names only, so a question text gives 400. The route sends no effort and no token cap. It keeps no
 // copy and logs no field. The route does not apply the operations.
 async function buildPageTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {

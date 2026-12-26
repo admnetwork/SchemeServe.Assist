@@ -184,7 +184,7 @@ describe("sectionReplySchema", () => {
   });
 
   it("offers no add-page when the page exists", () => {
-    expect(sectionReplySchema(null)).toEqual(SECTION_REPLY_SCHEMA);
+    expect(opsOf(sectionReplySchema(null))).toEqual(opsOf(SECTION_REPLY_SCHEMA));
     expect(opsOf(sectionReplySchema("PageProperty"))).toEqual(opsOf(SECTION_REPLY_SCHEMA).filter((op) => op !== "add-page"));
   });
 

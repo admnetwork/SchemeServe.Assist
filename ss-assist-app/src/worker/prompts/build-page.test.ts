@@ -67,6 +67,34 @@ describe("buildPageFixedPart", () => {
     expect(fixed).toMatch(/table that the set does not have, .* add them to the page to build, and name that table in "notBuilt"/);
   });
 
+  // Task 39: the sections run at the same time, so a section does not see each question of the set.
+  it("says which questions the call sees, and asks for no own question for an answer that it cannot see", () => {
+    expect(fixed).not.toMatch(/own call, in order/);
+    expect(fixed).toMatch(/shows the questions of the sections that this section needs/);
+    expect(fixed).toMatch(/at the same time/);
+    const line = fixed.split("\n").find((item) => item.includes("cannot see"))!;
+    expect(line).toMatch(/do not add a question of your own/i);
+    expect(line).toMatch(/say in "notBuilt"/);
+    // "If there is an alarm, ask its type" can be the only text about the alarm.
+    // A question that only the text of the section implies is a suggestion (Task 34).
+    expect(line).toMatch(/say in "notBuilt" which answer it needs\.$/);
+  });
+
+  it("says when to name a section in the needs, when not, and that the first reply must be complete", () => {
+    const line = fixed.split("\n").find((item) => item.includes('"needs" lists'))!;
+    for (const part of [/each row of a table/, /cannot be correct without/, /condition alone/, /order/, /empty list/, /full reply/]) expect(line).toMatch(part);
+    // The relation of the example is not the one of E4: covers in a table.
+    expect(/For example, [^.]*\./.exec(line)![0]).not.toMatch(/table|row|cover/);
+  });
+
+  it("lists the sections that the call does not see by id and title only, and has no list when it sees all", () => {
+    const others = [{ id: "section-4", title: "Crew" }];
+    expect(buildPageMessages({ ...INPUT, others })[1]!.content).toContain(`The sections that you do not see:\n${JSON.stringify(others)}`);
+    expect(buildPageMessages(INPUT)[1]!.content).not.toContain("do not see");
+    expect(readBuildPageInput({ ...INPUT, others }, [])).toEqual({ ...INPUT, others });
+    for (const wrong of ["x", [{ id: "x", title: "Crew" }], [{ ...others[0], text: "More" }], [others[0], others[0]]]) expect(typeof readBuildPageInput({ ...INPUT, others: wrong }, [])).toBe("string");
+  });
+
   it("asks for no page when the section only adds columns", () => {
     expect(fixed).toMatch(/When the section adds no question and no table to the page, do not give "add-page"/);
   });

@@ -74,9 +74,16 @@ const realOptions = (options: Question["options"]) => (options ?? []).flatMap(({
 
 // True for a list that has no answer and gets none from a lookup. SchemeServe refuses each answer to it, so a person cannot
 // complete a case.
-export function isEmptyList({ controlType, options, fileLookup }: Pick<Question | TableColumn, "controlType" | "options" | "fileLookup">): boolean {
-  return isSelect(controlType ?? "") && !fileLookup && realOptions(options).length === 0;
+//
+// Core takes the answers of a TermChoice from its Terms, and not from its options (../SchemeServe.Core,
+// SchemeServe.QuestionSetsApi/BLL/QuestionSetSerializerService.cs:708-721, :1029-1042). No operation of a build can set the terms
+// (newQuestion in ../change/apply.ts), so a new TermChoice never has an answer. The correction makes it a DropDown.
+export function isEmptyList(field: Question | TableColumn): boolean {
+  if (isTermChoice(field.controlType)) return !("terms" in field) || field.terms.length === 0;
+  return isSelect(field.controlType ?? "") && !field.fileLookup && realOptions(field.options).length === 0;
 }
+
+export const isTermChoice = (controlType: string | null | undefined): boolean => parseControlType(controlType ?? null) === "TermChoice";
 
 const isTable = ({ field, table }: BuiltField) => table === null && isMultiRow(field.controlType);
 const shown = ({ name, text }: BuiltField) => ({ name, text });
@@ -144,17 +151,18 @@ const isTableItem = ({ type }: ChecklistItem) => type !== null && answerType(typ
 // The certain pairs of a section. A column matches only when its table is the place of the questions of the section: more
 // than half of the columns that the section built match. Else the table can be about something else, such as the date of
 // birth of a second driver. When the section also asks for a table that the build does not have by name, this table can be
-// that one, so then all its columns must match. The other pairs are doubts.
+// that one, so then all its columns must match. The other pairs are doubts. A table that the section asks for is not open
+// for the table that has it as a column, such as "Claims details" of each property.
 // A question that code moved has its place from the ruling of Nic, so it matches there, and it does not count for the others.
 function pairSection(items: readonly ChecklistItem[], built: readonly BuiltField[]): Paired & { doubts: Match[] } {
   const outside = pairUp(items, built.filter(({ table }) => table === null));
   const all = pairUp(outside.items, built.filter(({ table }) => table !== null));
-  const hasOpenTable = outside.items.some(isTableItem);
+  const hasOpenTable = (table: Question | null) => outside.items.some((asked) => isTableItem(asked) && !all.matches.some(({ item, built: one }) => item === asked && one.table === table));
   const isPlace = ({ table, isMoved }: BuiltField) => {
     if (isMoved) return true;
     const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table && !one.isMoved).length;
     const [matched, count] = [own([...all.matches.map((match) => match.built), ...all.repeated.flatMap((one) => one.built)]), own(built)];
-    return matched === count || (matched * 2 > count && !hasOpenTable);
+    return matched === count || (matched * 2 > count && !hasOpenTable(table));
   };
   return {
     matches: [...outside.matches, ...all.matches.filter((match) => isPlace(match.built))],

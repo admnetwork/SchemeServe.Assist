@@ -1,13 +1,16 @@
-// The specification build of E4: the plan, one section at a time, the correction of the faults, and the report. It uses the domain code of the product
-// (src/domain/build/spec-*.ts). The state of the build comes only from the lines of the results file, in the order of
-// the file. So a run that stopped continues from the same state.
+// The specification build of E4: the plan, the sections, the correction of the faults, and the report. It uses the domain code of the product
+// (src/domain/build/spec-*.ts). The state of the build comes only from the lines of the results file. So a run that stopped
+// continues from the same state. When the plan has usable needs, the sections run at the same time (Task 39), and the order
+// of the lines has no effect. With no needs, as in each run before that task, the lines apply in the order of the file.
 
-import { parseSectionReply, recordSection, sectionPlace, startBuild, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
+import { againRecords, canCall, draftBuild, pendingAgain, placeOf, sectionsToRun, startDraft, startRun, waitsFor, withOutcome, type AgainRecord, type SpecDraft } from "../../src/domain/build/spec-assemble";
+import { parseSectionReply, startBuild, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
 import { specChecklist } from "../../src/domain/build/spec-checklist";
 import { parseCorrectionReply } from "../../src/domain/build/spec-correct";
 import type { CorrectionInput } from "../../src/domain/build/spec-correct-input";
 import { correctionInputOf, openFaults, recordCorrection, startCorrections, type CorrectionOutcome, type CorrectionState, type OpenFault } from "../../src/domain/build/spec-correct-loop";
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
+import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
 import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
 import type { QuestionSet } from "../../src/domain/question-set/types";
@@ -71,22 +74,83 @@ function outcomeOf(line: E1Line): SectionOutcome {
   return parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } };
 }
 
-// The build so far. The lines apply in the order of the file, because each section saw the set of the lines before it.
-export function buildOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input): SpecBuild {
+// The id of the second call of a section that named a need (spec-assemble.ts).
+const AGAIN = "~again";
+const isAgainLine = ({ caseId }: Pick<E1Line, "caseId">) => caseId.endsWith(AGAIN);
+const firstId = (caseId: string) => (caseId.endsWith(AGAIN) ? caseId.slice(0, -AGAIN.length) : caseId);
+
+// The draft of the build so far, as the browser has it (useSpecBuild.ts).
+export function draftOf(plan: SpecPlan, lines: readonly E1Line[], input: E4Input): SpecDraft {
   const calls = new Map(e4Calls(plan).map(({ id, sectionId }) => [id, sectionId]));
-  return lines.reduce((build, line) => {
-    const sectionId = calls.get(line.caseId);
-    return sectionId === undefined ? build : recordSection(build, sectionId, outcomeOf(line));
-  }, startBuild(input.base, plan.pages));
+  // The first replies come before the second ones, so the order of the lines has no effect.
+  return [...lines.filter((line) => !isAgainLine(line)), ...lines.filter(isAgainLine)].reduce((draft, line) => {
+    const sectionId = calls.get(firstId(line.caseId));
+    return sectionId === undefined ? draft : withOutcome(draft, sectionId, outcomeOf(line), isAgainLine(line));
+  }, startDraft(startBuild(input.base, plan.pages), planNeeds(plan)));
 }
 
-// The body of the call of one section, on the set so far.
+export const buildOf = (plan: SpecPlan, lines: readonly E1Line[], input: E4Input): SpecBuild => draftBuild(draftOf(plan, lines, input));
+
+// The body of the call of one section, on the lines so far.
 export function sectionBody(plan: SpecPlan, caseId: string, lines: readonly E1Line[], input: E4Input): BuildPageInput {
-  const call = e4Calls(plan).find(({ id }) => id === caseId);
+  const call = e4Calls(plan).find(({ id }) => id === firstId(caseId));
   if (call === undefined) throw new Error("The section is not in the plan.");
   const section = input.sections.find(({ id }) => id === call.sectionId);
   if (section === undefined) throw new Error("The plan names a section that is not in the specification.");
-  return { ...sectionPlace(buildOf(plan, lines, input), call.sectionId), section: { title: section.title, text: section.text } };
+  const { others, ...place } = placeOf(draftOf(plan, lines, input), call.sectionId, caseId.endsWith(AGAIN));
+  return { ...place, others: planSections(input).filter(({ id }) => others.includes(id)), section: { title: section.title, text: section.text } };
+}
+
+// The line of a call that can run at the same time as others. runAt is the start of the run of these calls, on the clock of the
+// runner. startMs and endMs are the times of the call after it, with each wait for a limit of the rate.
+export type TimedLine = E1Line & { runAt?: number; startMs?: number; endMs?: number };
+
+// Makes one section call, writes its line, and gives it.
+export type SectionRun = (caseId: string, body: BuildPageInput, runAt: number) => Promise<TimedLine>;
+
+const NO_REASONS = {};
+
+// A second call that failed with a platform error runs again on a resume, but not after a call that used the first reply.
+function withoutFailedAgain(plan: SpecPlan, lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean): E1Line[] {
+  if (lines.some(isFixLine)) return [...lines];
+  const calls = new Map(e4Calls(plan).map(({ id, sectionId }) => [id, sectionId]));
+  return lines.reduceRight<E1Line[]>((kept, line) => {
+    if (!isAgainLine(line) || hasResult(line)) return kept;
+    const without = kept.filter((one) => one !== line);
+    return canCall(draftOf(plan, without, input), NO_REASONS, calls.get(firstId(line.caseId)) ?? "", true) ? without : kept;
+  }, [...lines]);
+}
+
+// Makes the section calls that have no result, with the scheduler of the product. A section that failed with a platform error runs
+// again, and then the ones that waited for it. After maxFailed platform errors in a row, no other call starts, and the
+// function throws. The lines are in the file, so another run resumes.
+export async function runSections(plan: SpecPlan, saved: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, now: () => number, maxFailed: number, call: SectionRun): Promise<E1Line[]> {
+  const lines: E1Line[] = withoutFailedAgain(plan, saved, input, hasResult);
+  const made: E1Line[] = [];
+  const needs = planNeeds(plan);
+  const done = new Set(saved.filter(hasResult).map(({ caseId }) => caseId));
+  const runAt = now();
+  let last: string | undefined;
+  // The first calls that this run did not make yet. A line of the last run can hold a failure for one of them.
+  const toMake = new Map(e4Calls(plan).filter(({ id }) => !done.has(id)).map(({ id, sectionId }) => [id, sectionId]));
+  const draftNow = () => startRun(draftOf(plan, lines, input), [...toMake.values()]);
+  let draft = draftNow();
+  const { stopped } = await runPool(
+    [...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` }))].filter(({ id }) => !done.has(id)),
+    async ({ id }): Promise<CallEnd> => {
+      const line = await call(id, sectionBody(plan, id, lines, input), runAt);
+      lines.push(line);
+      made.push(line);
+      toMake.delete(id);
+      draft = draftNow();
+      if (hasResult(line)) return "next";
+      last = line.error;
+      return "failed";
+    },
+    { limit: needs === null ? 1 : CALLS_IN_FLIGHT, maxFailed, isReady: ({ id, sectionId }) => canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN)) },
+  );
+  if (stopped === "failures") throw new Error(`The run stops after ${maxFailed === 1 ? "1 error" : `${maxFailed} errors`} in a row of kind ${last ?? "failed"}. Check the eval Worker and the Cloudflare login, then run again to resume.`);
+  return [...saved, ...made];
 }
 
 // The case id of a correction call: its number in the run, the round, and the section. The number makes each id different,
@@ -104,6 +168,19 @@ function correctionOf(line: E1Line): CorrectionOutcome {
 export const isFailedFix = (line: E1Line): boolean => "failure" in correctionOf(line) && (line.refusal !== undefined || line.error !== undefined);
 
 export const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
+
+// The time that the person waits for calls at the same time: from the first start to the last end, for each run. A second run
+// adds its own time. A line with no such times has only the time of its call.
+export function waitOf(lines: readonly TimedLine[]): number {
+  const runs = new Map<number, number[]>();
+  let old = 0;
+  for (const line of lines) {
+    const { runAt, startMs, endMs } = line;
+    if (runAt === undefined || startMs === undefined || endMs === undefined) old += timeOf(line);
+    else runs.set(runAt, [...(runs.get(runAt) ?? []), startMs, endMs]);
+  }
+  return [...runs.values()].reduce((sum, times) => sum + Math.max(...times) - Math.min(...times), old);
+}
 
 // The correction so far, with the functions of the product. It starts after the lines of the sections, and code sets
 // required there, so a run with no correction call also gets the changes of code. The model gets the checklist of the
@@ -130,11 +207,23 @@ function nextId({ next }: CorrectionState, lines: readonly E1Line[]): string {
   return `fix-${Math.max(0, ...numbers) + 1}~round-${next!.round}~${next!.sectionId}`;
 }
 
-// The next correction call, or null at the end of the correction. A run makes no correction call while a section has no
-// result, because a second run calls that section first.
+// True when no section call is left. A section that waits for a failed one stays with no call, as in the product, when the
+// failed one has a result: the same call would give the same failure.
+function sectionsEnded(plan: SpecPlan, lines: readonly E1Line[], input: E4Input, done: ReadonlySet<string>): boolean {
+  const needs = planNeeds(plan);
+  if (pendingAgain(draftOf(plan, lines, input), NO_REASONS).length > 0) return false;
+  const build = buildOf(plan, lines, input);
+  const left = new Set(sectionsToRun(build, needs, {}));
+  const ended = new Set(e4Calls(plan).filter(({ id }) => done.has(id)).map(({ sectionId }) => sectionId));
+  const waits = (sectionId: string): boolean => left.has(sectionId) && waitsFor(build, needs, {}, sectionId).some((need) => ended.has(need.sectionId) || waits(need.sectionId));
+  return e4Calls(plan).every(({ sectionId }) => ended.has(sectionId) || waits(sectionId));
+}
+
+// The next correction call, or null at the end of the correction. A run makes no correction call while a section call is
+// left, because a second run makes that call first.
 export function nextCorrection(plan: SpecPlan, lines: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean): { id: string; body: CorrectionInput } | null {
   const done = new Set(lines.filter(hasResult).map(({ caseId }) => caseId));
-  if (!e4Calls(plan).every(({ id }) => done.has(id))) return null;
+  if (!sectionsEnded(plan, lines, input, done)) return null;
   const state = correctionsOf(plan, lines, input);
   const body = correctionInputOf(state, input.sections);
   return body === null ? null : { id: nextId(state, lines), body };
@@ -158,6 +247,11 @@ export type E4Call = {
   durationMs: number | null;
   attemptDurationsMs: number[];
   attempts: number;
+  // The times of the chunks, and of the try before it that gave no sign. A run from before the silence limit has none.
+  firstChunkMs?: number | null;
+  longestGapMs?: number | null;
+  silentTries?: E1Line["silentTries"];
+  noAnswerTries?: number[];
   promptTokens: number | null;
   completionTokens: number | null;
   // The text of the eval Worker when it refused the input of the call.
@@ -201,13 +295,22 @@ export type E4Summary = {
   score: E4Score;
   // The calls that suggest questions after the build. The runner adds it. No suggestion is in the build of the scores.
   suggestions?: E4Suggestions;
-  plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[] };
+  plan: { state: "ok" | "failed"; error?: string; problems: PlanProblem[]; sections: number; schemaBytes: number; pages: PlanPage[]; needs?: Record<string, readonly string[]> | "one after the other" };
   sections: { count: number; byState: Record<E4SectionState, number>; items: E4SectionRecord[] };
+  // What code changed because two sections picked the same system name. Absent when there is none.
+  joined?: { sectionId: string; records: JoinRecord[] }[];
+  // The sections that named a need that the plan missed, and what became of the second call. Absent when there is none.
+  again?: AgainRecord[];
   // page is the title of the page in the plan.
   failedSections: (E4SectionCall & { failure: SectionFailure })[];
   // One item for each line of the results file, in the order of the file, also for a call that a later call replaced.
   calls: E4Call[];
 };
+
+function needsReport(plan: SpecPlan): NonNullable<E4Summary["plan"]["needs"]> {
+  const needs = planNeeds(plan);
+  return needs === null ? "one after the other" : Object.fromEntries([...needs].filter(([, own]) => own.length > 0));
+}
 
 function statesOf(build: SpecBuild): Map<string, SectionState> {
   return new Map(build.pages.flatMap((page) => page.sections).map((section) => [section.sectionId, section]));
@@ -277,8 +380,11 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
   const firstItems = sectionRecords(input, plan, first === null ? new Map() : statesOf(first));
   const items = withAnswers(sectionRecords(input, plan, states), correction);
   const byState = Object.fromEntries(SECTION_STATES.map((state) => [state, items.filter((item) => item.state === state).length])) as Record<E4SectionState, number>;
+  const joined = [...states.values()].flatMap((state) => ("joined" in state && state.joined !== undefined ? [{ sectionId: state.sectionId, records: state.joined }] : []));
+  const draft = plan === null ? null : draftOf(plan, lines, input);
+  const again = draft === null ? [] : againRecords(draft);
   return {
-    complete: stopped === null && plan !== null && calls.every(({ id }) => done.has(id)) && correction.state !== "stopped",
+    complete: stopped === null && plan !== null && draft !== null && calls.every(({ id }) => done.has(id)) && pendingAgain(draft, NO_REASONS).length === 0 && correction.state !== "stopped",
     stopped,
     models: distinct(lines.map(({ model }) => model)),
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
@@ -293,8 +399,11 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
       sections: input.sections.length,
       schemaBytes: new TextEncoder().encode(JSON.stringify(planSchema(input.sections.map(({ id }) => id)))).byteLength,
       pages: plan?.pages ?? [],
+      ...(plan === null ? {} : { needs: needsReport(plan) }),
     },
     sections: { count: items.length, byState, items },
+    ...(joined.length === 0 ? {} : { joined }),
+    ...(again.length === 0 ? {} : { again }),
     failedSections: calls.flatMap((call) => {
       const section = states.get(call.sectionId);
       return section?.state === "failed" ? [{ ...call, failure: section.failure }] : [];
@@ -307,6 +416,9 @@ export function summarizeE4(lines: readonly E1Line[], input: E4Input, hasResult:
       attempts: line.attempts,
       promptTokens: line.promptTokens ?? null,
       completionTokens: line.completionTokens ?? null,
+      ...(line.firstChunkMs === undefined ? {} : { firstChunkMs: line.firstChunkMs, longestGapMs: line.longestGapMs }),
+      ...(line.silentTries === undefined ? {} : { silentTries: line.silentTries }),
+      ...(line.noAnswerTries === undefined ? {} : { noAnswerTries: line.noAnswerTries }),
       ...(line.refusal === undefined ? {} : { refusal: line.refusal }),
     })),
   };
