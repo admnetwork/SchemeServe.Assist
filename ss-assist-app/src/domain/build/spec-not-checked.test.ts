@@ -89,6 +89,15 @@ describe("partsNotChecked", () => {
     expect(find("Tell us when the roof leaks.").decide.map(({ name }) => name)).toEqual(["Vet"]);
   });
 
+  it("compares the words of a column with the condition of its table", () => {
+    const checklist = checklistOf(rows(SIZE, "K2 | Who came | Text | Yes | "));
+    const visits = addTable("PageKennel", "Visits", [], { text: "Visits", columns: [item("Who", { text: "Who came" })] });
+    const withDoubt = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((one) => (one.text === "Who came" ? { ...one, required: null, doubt: { text: "If so", canHide: true } } : one)) })) };
+    const rowsOf = (conditions: ReturnType<typeof when>[]) => partsNotChecked(withDoubt, kennel({ operations: [size, visits], conditions }));
+    expect(rowsOf([when("Size", ["big"], "Visits")]).compare).toMatchObject([{ name: "Visits_Who", asked: ["If so"], shows: '"Kennel size" is big' }]);
+    expect(rowsOf([]).compare).toEqual([]);
+  });
+
   it("counts the questions whose type or required setting the specification does not give", () => {
     const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
     const found = partsNotChecked(checklistOf(body), kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] }));
