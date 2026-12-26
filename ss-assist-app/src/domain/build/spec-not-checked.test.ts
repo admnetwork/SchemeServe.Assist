@@ -56,6 +56,16 @@ describe("partsNotChecked", () => {
     expect(all[0]).toMatchObject({ name: "Visits", columns: ["Day of the visit", "Who came"] });
   });
 
+  it("joins the columns with the same words also when their table has no line", () => {
+    const words = "Conditional | Required where many dogs stay";
+    const body = rows(SIZE, `K2 | Day of the visit | Date | ${words}`, `K3 | Who came | Text | ${words}`);
+    const visits = addTable("PageKennel", "Visits", [], { text: "Visits", columns: [item("Day", { text: "Day of the visit", controlType: "DatePicker" }), item("Who", { text: "Who came" })] });
+    const found = partsNotChecked(checklistOf(body), kennel({ operations: [size, visits], conditions: [when("Size", ["big"], "Visits")] }));
+    const all = [...found.decide, ...found.compare].filter(({ name }) => name !== "Visits");
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ text: "Day of the visit", columns: ["Who came"] });
+  });
+
   it("counts the questions whose type or required setting the specification does not give", () => {
     const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
     const found = partsNotChecked(checklistOf(body), kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name")] }));
