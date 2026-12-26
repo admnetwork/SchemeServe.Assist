@@ -119,12 +119,38 @@ describe("the answers", () => {
 });
 
 describe("the authors of the notes", () => {
-  it.each(["Avery Quillfeather", "aquillfeather", "Rose May", "O'Quill-Feather"])("gives a label to %s, and brings the name back", (author) => {
+  const labelsOf = (...authors: string[]) => {
     const labels = createLabels();
-    labels.know(knownValues({ authors: [author] }));
-    const text = JSON.stringify({ author, date: "24 December 2026" });
-    const hidden = labels.hideData(text);
-    expect(hidden).toMatch(/^\{"author":"\[[A-Z][a-z ]+ 1\]","date":"24 December 2026"\}$/);
-    expect(labels.restore(hidden)).toBe(text);
+    labels.know(knownValues({ authors }));
+    return labels;
+  };
+  const field = (author: string) => JSON.stringify({ author, date: "24 December 2026" });
+  // The reply as the conversation keeps it, and as the page shows it.
+  const reply = (labels: ReturnType<typeof createLabels>, text: string) => {
+    const reader = labels.reader((value) => value);
+    const parts = [reader.push(text), reader.end()];
+    return { text: parts.map((part) => part.text).join(""), show: parts.map((part) => part.show).join("") };
+  };
+
+  it.each(["Avery Quillfeather", "aquillfeather", "Mark Field", "Mark", "O'Quill-Feather", "J", "Dr No", "Unknown Other", "None"])("give a label to the author field of %s, and the page puts the name back", (author) => {
+    const labels = labelsOf(author);
+    expect(labels.hideData(field(author))).toBe(field("[Note author 1]"));
+    expect(reply(labels, "[Note author 1] wrote it.").show).toBe(`${author} wrote it.`);
+    // What the conversation keeps goes out with no name.
+    const kept = reply(labels, "[Note author 1] wrote it.").text;
+    expect(labels.hideData(kept)).toBe("[Note author 1] wrote it.");
+  });
+
+  it("hide the full name in a text, and not its parts", () => {
+    const labels = labelsOf("Mark Field", "J", "Mark");
+    expect(labels.hide("Mark Field asked for it.")).toBe("[Note author 1] asked for it.");
+    for (const text of ["Mark the question as required", "Field trials cost more", "J is a grade", '{"value":"Mark"}']) expect(labels.hideData(text)).toBe(text);
+  });
+
+  it("do not take the place of a client with the same name", () => {
+    const labels = labelsOf("Zephyrine Testley");
+    labels.know(knownValues({ client: { firstname: "Zephyrine", surname: "Testley" } }));
+    expect(labels.hide("Zephyrine Testley called.")).toBe("[Client name 1] called.");
+    expect(labels.hideData(field("Zephyrine Testley"))).toBe(field("[Note author 1]"));
   });
 });

@@ -121,6 +121,14 @@ describe("moveNotes", () => {
     expect(result.records).toBeUndefined();
   });
 
+  it("stays unknown when the lookup has no rows after an unknown outcome, because the first write can still land", async () => {
+    const empty = fakeLookups([lookupOf([])]);
+    const result = await moveNotes({ api: apiOf(empty), schemeId: 410, records: swap, isUnclear: true });
+    expect(result.state).toBe("outcome unknown");
+    expect(result.records).toBeUndefined();
+    expect(writes(empty)).toEqual([]);
+  });
+
   it("says that the notes differ after a save of another person, and gives the file", async () => {
     const core = fakeLookups([lookupOf(SWAPPED)], {
       onWrite: (apply, lookups) => {

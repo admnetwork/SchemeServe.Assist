@@ -173,6 +173,33 @@ describe("a draft of the chat", () => {
   });
 });
 
+describe("a draft after the chat read a note of Mark Field", () => {
+  const BY = { ...makeNote({ kind: "rule", id: "5010" }, "The insurer had a loss."), author: "Mark Field" };
+  async function draftAfterRead(choice: string, words: string) {
+    localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
+    const api = server([BY], [[done(callOf("c1", "read_notes"))], draft({ ...ON_NAME, text: words })]);
+    await start(api);
+    await send("Read the notes, and draft one.", api, 3);
+    return api;
+  }
+
+  it.each(["real", "hide"])("opens with a part of the name as a normal word, with the choice %s", async (choice) => {
+    await draftAfterRead(choice, "Mark the question as required. Field trials cost more.");
+    expect(text()).toBe("Mark the question as required. Field trials cost more.");
+  });
+
+  it("opens with the full name, with real data", async () => {
+    await draftAfterRead("real", "Mark Field asked for it.");
+    expect(text()).toBe("Mark Field asked for it.");
+  });
+
+  it("does not open with the full name, with hidden data", async () => {
+    const api = await draftAfterRead("hide", "[Note author 1] asked for it.");
+    expect(editors()).toHaveLength(0);
+    expect(api.result()).toContain("personal data: note author");
+  });
+});
+
 describe("the notes for the model", () => {
   it("come with the author and the date, with GET only, and not as a lookup", async () => {
     const calls = [done(callOf("c1", "read_notes", { kind: "rule", id: "5010" }), callOf("c2", "read_lookups", { lookupId: 71 }))];
@@ -188,10 +215,10 @@ describe("the notes for the model", () => {
 
   it.each([
     ["real", '"author":"Mirela Quillfeather"'],
-    ["hide", '"author":"[Contact name 1]"'],
+    ["hide", '"author":"[Note author 1]"'],
   ])("have the author as the choice %s says, in the request itself", async (choice, sent) => {
     localStorage.setItem("ss-assist.chat-data", storedChoice(choice));
-    const answer = choice === "hide" ? "[Contact name 1] wrote it." : "Mirela Quillfeather wrote it.";
+    const answer = choice === "hide" ? "[Note author 1] wrote it." : "Mirela Quillfeather wrote it.";
     const api = server([{ ...makeNote({ kind: "rule", id: "5010" }, "Mirela Quillfeather saw a loss."), author: "Mirela Quillfeather" }], [[done(callOf("c1", "read_notes"))], [say(answer), done()]]);
     await start(api);
     await send("Who wrote the note?", api, 2);

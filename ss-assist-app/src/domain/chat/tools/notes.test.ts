@@ -39,6 +39,11 @@ describe("read_notes", () => {
     expect(noteOf(outcome.text)).not.toMatch(/\bquote them\b/i);
   });
 
+  it("gives the authors of all the notes as personal data, also when it reads one note", async () => {
+    const notes = [noteOn("rule", "5010", "As Mirela Quillfeather said."), { ...noteOn("question", "ShopName"), author: "Mirela Quillfeather" }];
+    for (const args of [{}, { kind: "rule", id: "5010" }]) expect(await read(notes, args)).toMatchObject({ personal: { complete: true, data: { authors: ["Second Author", "Mirela Quillfeather"] } } });
+  });
+
   it("names the count of the other notes when the item has none", async () => {
     expect(noteOf((await read([noteOn("question", "ShopName")], { kind: "rule", id: "5010" })).text)).toContain("The scheme has 1 note on other items");
   });
