@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuestionSet } from "../question-set/types";
-import type { Note, NoteItem } from "./note";
-import { noteMoveText, noteOf, noteState, putNote, renameNotes, shortItemName } from "./items";
+import { itemKey, type Note, type NoteItem } from "./note";
+import { newQuestionNames, noteIndex, noteMoveText, noteOf, notesOnNewQuestions, noteState, putNote, renameNotes, shortItemName } from "./items";
 import { notesTable, readNotes } from "./table";
 
 // All data here is made up.
@@ -61,6 +61,45 @@ describe("noteOf", () => {
     expect(found?.text).toBe(text);
     // A save replaces the note that noteOf finds, and no other note.
     expect(putNote(notes, question(id, "new"), items)).toHaveLength(found === undefined ? 4 : 3);
+  });
+});
+
+describe("noteIndex", () => {
+  it.each([
+    ["the exact case", [question("RoofAge"), question("Claims")], itemsOf("RoofAge", "Claims", "Other")],
+    ["another case", [question("roofage"), question("Claims")], itemsOf("RoofAge", "Claims")],
+    ["the exact case and another case", [question("roofage", "other"), question("RoofAge", "exact")], itemsOf("RoofAge")],
+    ["two items that differ only in case", [question("roofage")], itemsOf("RoofAge", "ROOFAGE")],
+    ["a set that Assist did not read", [question("RoofAge")], { ...scheme, set: null }],
+  ])("gives the same note as noteOf with %s", (_, notes, items) => {
+    const index = noteIndex(notes, items);
+    const ids = ["RoofAge", "ROOFAGE", "roofage", "Claims", "Other"];
+    // An editor opens only for an item of the scheme, so only those ids and the keys of the notes count.
+    const known = items.set === null ? ids : ids.filter((id) => items.set.questionPages[0].questions.some(({ formName }) => formName === id) || notes.some((note) => note.item.id === id));
+    expect(known.length).toBeGreaterThan(0);
+    for (const id of known) expect(index.get(itemKey({ kind: "question", id }))).toBe(noteOf(notes, { kind: "question", id }, items));
+  });
+
+  it("holds the notes of each kind", () => {
+    const notes = [makeNote({ kind: "scheme", id: "410" }), makeNote({ kind: "page", id: "pageroof" }), makeNote({ kind: "rule", id: "1234" }), makeNote({ kind: "endorsement", id: "77" })];
+    const index = noteIndex(notes, scheme);
+    expect(["scheme:410", "page:PageRoof", "rule:1234", "endorsement:77"].map((key) => index.get(key))).toEqual(notes);
+  });
+});
+
+describe("the notes that a new question gets", () => {
+  it("names each question that only the new set has", () => {
+    expect(newQuestionNames(setOf("RoofAge", "Claims"), setOf("RoofAge", "Claims", "RoofType", "claims"))).toEqual(["RoofType", "claims"]);
+  });
+
+  it("gives an old note with the system id of a new question, also in another case", () => {
+    const old = question("rooftype", "old");
+    expect(notesOnNewQuestions([old, question("RoofAge")], ["RoofType"], setOf("RoofAge"))).toEqual([{ name: "RoofType", note: old }]);
+  });
+
+  it("gives no note that belongs to a question of the set before, and no note of another kind", () => {
+    const notes = [question("RoofAge"), makeNote({ kind: "page", id: "RoofType" })];
+    expect(notesOnNewQuestions(notes, ["RoofType", "ROOFAGE"], setOf("RoofAge"))).toEqual([]);
   });
 });
 

@@ -36,6 +36,7 @@ vi.mock("../../client/data-lookups", async (importOriginal) => {
       data: [
         { dataLookupId: 1003, displayName: "Synth Postcodes" },
         { dataLookupId: 1050, displayName: "Other Flood" },
+        { dataLookupId: 1060, displayName: "Assist notes - scheme 9" },
       ],
     }),
     readDataLookupColumns: (api: unknown, id: number) => readColumns(api, id),
@@ -79,6 +80,19 @@ function flood(result: ReturnType<typeof render>["result"]) {
   if (!item) throw new Error("no mapping of lookup 14");
   return item;
 }
+
+// Slice 13 Task 28.
+it("does not offer the notes lookup of a scheme for a lookup of the bundle", async () => {
+  const { manifest, files } = await bundle();
+  readColumns.mockImplementation((_api, id) => columnsOf(id));
+  const { result } = render();
+  await act(async () => {
+    await result.current.map(manifest, files, "dev");
+  });
+  const { read } = result.current;
+  if (read.status !== "ready") throw new Error(read.status);
+  expect(read.target.lookups.map(({ name }) => name)).toEqual(["Synth Postcodes", "Other Flood"]);
+});
 
 describe("useMapping, the column read of a picked lookup", () => {
   it("reads the picked lookup again after a new map, while the read of the last map is still open", async () => {

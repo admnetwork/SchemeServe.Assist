@@ -126,6 +126,16 @@ describe("the check missing-reference", () => {
   });
 });
 
+// Slice 13 Task 28.
+it("does not give the notes lookup of a scheme to the model", async () => {
+  const { fake, client } = setup({ "/datalookups/": () => json(200, page([{ dataLookupId: 1, displayName: "Vehicle makes" }, { dataLookupId: 2, displayName: "Assist notes - scheme 40001" }])) });
+  const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+  if (!opened.ok) throw new Error("no session");
+  const ports = chatPorts({ client, session: opened.session, store: newReadStore(), state: () => ({ environment: "dev", scheme: undefined, openId: 1 }), views, isCurrent: () => true });
+  expect(await ports.reads.listLookups()).toMatchObject({ ok: true, data: [{ dataLookupId: 1, displayName: "Vehicle makes" }] });
+  expect(fake.calls).toHaveLength(1);
+});
+
 describe("the reuse of a read in one turn", () => {
   it("reads the rules once for three calls", async () => {
     const { run, ruleReads, fake } = setup();

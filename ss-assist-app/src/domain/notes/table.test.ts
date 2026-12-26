@@ -75,6 +75,11 @@ describe("the shape of the table", () => {
   });
 });
 
+describe("isNotesLookupName", () => {
+  it.each([["Assist notes - scheme 1"], ["Assist notes - scheme 40001"], [notesLookupName(55)]])("is true for %s", (name) => expect(isNotesLookupName(name)).toBe(true));
+  it.each([["Assist notes - scheme"], ["Assist notes - scheme 0"], ["Assist notes - scheme 41 old"], ["Notes - scheme 41"], ["Postcodes"], [""]])("is false for %j", (name) => expect(isNotesLookupName(name)).toBe(false));
+});
+
 describe("the round trip through Core", () => {
   it("keeps an empty table", () => expect(roundTrip([])).toEqual([]));
 
