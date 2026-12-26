@@ -166,7 +166,7 @@ When code finds no heading in the specification, the run first makes the call wi
 
 - A text of more than about 10,000 characters goes in parts with a small overlap. The calls run at the same time, with the case ids `sections~1`, `sections~2`, and so on. Code joins the replies.
 - When a call fails, code cuts its part of the text at paragraphs, and the run goes on. The report has `division`, with who made the sections and the count of the failed parts.
-- The call also gives the sentences that say how to ask the questions of more than one subject. Each later call gets them with the key `general`. The report lists them in `general`.
+- The call also gives the sentences that say how to ask the questions of more than one subject. The calls that plan, list, build, and correct get them with the key `general`. The suggestion calls do not get them. The report lists them in `general`.
 - The list calls run before the plan call, for each section that asks something. At most 5 run at the same time. The plan call gets the text of each question that they found.
 - When a list call fails, the run stops before the plan, so that a resume can make the call again. The product goes on without that list.
 - When the plan leaves out a section with questions, code puts it on the page of the nearest section before it. The report names it in `placed`.

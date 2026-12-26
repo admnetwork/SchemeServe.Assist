@@ -45,14 +45,19 @@ export function plainForm(sections: readonly SpecSection[]): KeyForm {
     accepted: PLAIN_ACCEPTED,
     // A failed call is not a reason that helps the person, so its questions are lost with no message.
     statementOn(item, reasons) {
-      // The reason of another section can have the same words about something else, so it counts only when no section holds the words.
+      // The reason of another section can have the same words about something else. So it counts only when no section holds the words, or when
+      // that section gives no reason. A person then checks it.
       const ids = idsOf(item);
       const holding = reasons.filter(({ sectionId }) => sectionId !== undefined && ids.includes(sectionId));
       if (holding.length === 0) return sentencesOn(item, reasons)[0] ?? null;
       const [named] = sentencesOn(item, holding.filter(({ state }) => state !== "not-used"));
       if (named !== undefined) return named;
       const own = holding.find(({ state, reason }) => state !== "failed" && hasText(reason));
-      if (own === undefined) return null;
+      if (own === undefined) {
+        // A failed call lost its questions, and no other section can say why.
+        const [other] = holding.some(({ state }) => state === "failed") ? [] : sentencesOn(item, reasons.filter((one) => !holding.includes(one)));
+        return other === undefined ? null : `To check, another section says: "${other}"`;
+      }
       return own.state === "not-used" ? `The plan left out the section "${own.title}" with this reason: "${own.reason}"` : `The reason does not name the question: "${own.reason}"`;
     },
   };

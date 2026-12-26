@@ -89,8 +89,8 @@ import {
   e3ExtractMessages,
   e3Messages,
   e3PromptHash,
-  e4PromptHash,
-  e4ChecklistPromptHash,
+  e4BuildWorkerHash,
+  e4ListWorkerHash,
   e4SectionsPromptHash,
   e4SuggestPromptHash,
   E5_OUTPUT_NAME,
@@ -518,7 +518,7 @@ async function callE4(env: EvalEnv, body: unknown, observer: ModelObserver): Pro
   if (body.method !== "response_format" || body.strict !== true) return refuse("method must be response_format, and strict must be true.");
   const request = readE4Request(body);
   if (typeof request === "string") return refuse(request);
-  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSectionsId(body.caseId) ? e4SectionsPromptHash() : listedSection(body.caseId) !== null ? e4ChecklistPromptHash() : isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4PromptHash()), ...(request.effort === undefined ? {} : { effort: request.effort }) };
+  const base = { caseId: body.caseId as string, method: "response_format" as const, strict: true, promptHash: await (isSectionsId(body.caseId) ? e4SectionsPromptHash() : listedSection(body.caseId) !== null ? e4ListWorkerHash() : isSuggestId(body.caseId) ? e4SuggestPromptHash() : e4BuildWorkerHash()), ...(request.effort === undefined ? {} : { effort: request.effort }) };
   const started = Date.now();
   const { model: adapter, times } = timedModel(env, observer);
   try {

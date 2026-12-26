@@ -44,7 +44,8 @@ const itemNouns = (tableText: string) => new Set([...plainWords(tableText).split
 
 // A sentence as its clauses, because "refer if selected, one cover for the whole policy" says two things.
 type Sentence = string[];
-const sentencesOf = (text: string): Sentence[] => text.split(/(?<=[.;!?])\s+|\n/).map((sentence) => sentence.split(/[;:()]|,(?!\d)|\s[-–—]\s/).map(plainWords).filter((clause) => clause !== "")).filter((clauses) => clauses.length > 0);
+const clausesOf = (sentence: string): Sentence => sentence.split(/[;:()]|,(?!\d)|\s[-–—]\s/).map(plainWords).filter((clause) => clause !== "");
+const sentencesOf = (text: string): Sentence[] => text.split(/(?<=[.;!?])\s+|\n/).map(clausesOf).filter((clauses) => clauses.length > 0);
 
 // A clause with a number is about an amount, such as "maximum GBP 5m for the whole policy".
 function saysPolicy(clause: string, subject: ReadonlySet<string>): boolean {
@@ -147,19 +148,46 @@ export function askedItems(checklist: Checklist, cover: CoverWords): string[] {
 
 export const isItemOf = (noun: string, tableText: string) => itemNouns(tableText).has(noun);
 
-// Words that a sentence about the covers in general can have. Another word can name one cover, or another subject.
-const ABOUT_COVERS = contentWords("cover covers insurance arranged chosen selected asked taken given set separately individually each every per for by");
+// Words that a sentence about the covers in general can have, in its clause about the items and before it. Another word can name one
+// cover, another subject, or a case such as "in our old scheme".
+const ABOUT_COVERS = contentWords("cover covers insurance arranged arrange arranges chosen choose chooses selected select selects picked pick picks asked ask asks taken given set separate separately individual individually own different each every per for by client customer broker proposer");
+// Words that the clauses after it can also have: "with some optional covers at policy level where we say so".
+const AFTER_ITEMS = contentWords("optional policy level say says said state stated some other others we so");
+// The sentence denies, limits, or asks about what it says, or it is about the past.
+const NO_STATEMENT = /\?|\b(?:no|not|never|none|nor|cannot|without|rather|instead|but|however|although|though|only|or|same|if|when|unless|until|provided|subject|depend\w*|must|was|were|had|used|would|could|might|may)\b|n['’]t\b/i;
+const FOR_ITEMS = [EACH, /\b(\w+) by \1\b/g];
 
-// True when a sentence of the specification says that the covers in general are for each item: "Cover is arranged boat by boat". It is no
-// proof for the place of one cover, so it only permits a move that has another reason, such as an amount for each item.
-export function coversAreForItems(checklist: Checklist, tableText: string): boolean {
+// A judge of the sentences that a model reads in running text. It is stricter than placeWords, which reads the rows and the notes of a table.
+// A sentence says "each item" only as a whole: each word that code does not know makes the result "no proof". subject has the words of one
+// cover that the sentence can also have.
+function sayForItems(texts: readonly string[], tableText: string, subject: ReadonlySet<string>): boolean {
   const nouns = new Set([...itemNouns(tableText)].filter((noun) => !NO_ITEM.has(noun)));
-  const isForItems = (clause: string) => {
-    const each = [...clause.matchAll(EACH), ...clause.matchAll(/\b(\w+) by \1\b/g)].filter(([, noun]) => nouns.has(stem(noun!)));
-    if (each.length === 0 || !/\b(?:covers?|insurance)\b/.test(clause) || OTHER_SUBJECT.test(clause) || each.some(({ index }) => NEGATED.test(clause.slice(0, index)))) return false;
-    return !/\bsame\b/.test(clause) && [...contentWords(clause)].every((word) => ABOUT_COVERS.has(word) || nouns.has(stem(word)));
+  const hasOnly = (words: string, ...known: ReadonlySet<string>[]) => [...contentWords(words)].every((word) => nouns.has(stem(word)) || known.some((one) => one.has(word)));
+  const says = (sentence: string) => {
+    if (NO_STATEMENT.test(sentence) || EXCEPTION.test(sentence) || /\d/.test(sentence)) return false;
+    const clauses = clausesOf(sentence);
+    const at = clauses.findIndex((clause) => FOR_ITEMS.some((pattern) => [...clause.matchAll(pattern)].some(([, noun]) => nouns.has(stem(noun!)))));
+    if (at === -1) return false;
+    const until = clauses.slice(0, at + 1).join(" ");
+    // "Where" before the items is a condition. After them, it can say which covers are for the policy.
+    if (!/\b(?:covers?|insurance)\b/.test(until) || CONDITION.test(until) || ![...subject].every((word) => contentWords(until).has(word))) return false;
+    return hasOnly(until, ABOUT_COVERS, subject) && hasOnly(clauses.slice(at + 1).join(" "), ABOUT_COVERS, AFTER_ITEMS);
   };
-  return checklist.sections.some(({ notRead }) => notRead.some(({ text }) => sentencesOf(text).some((clauses) => !EXCEPTION.test(clauses.join(" ")) && clauses.some(isForItems))));
+  // A PDF breaks a sentence over lines, so a line is not a sentence here.
+  return texts.some((text) => text.split(/\n\s*\n/).flatMap((block) => block.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/)).some(says));
+}
+
+const textsOf = (sections: Checklist["sections"]) => sections.flatMap(({ notRead }) => notRead.map(({ text }) => text));
+
+// True when a sentence of the specification says that the covers in general are for each item: "Cover is arranged boat by boat", or "Each boat
+// has its own cover". It is no proof for the place of one cover, so it only permits a move that has another reason, such as an amount for each
+// item.
+export const coversAreForItems = (checklist: Checklist, tableText: string): boolean => sayForItems(textsOf(checklist.sections), tableText, new Set());
+
+// True when a sentence of the section of the cover names it and says that it is for each item: "Hull cover is asked for each boat".
+export function coverIsForItems(checklist: Checklist, { text, sectionId }: CoverWords, tableText: string): boolean {
+  const subject = subjectOf(text);
+  return subject.size > 0 && sayForItems(textsOf(checklist.sections.filter((section) => section.sectionId === sectionId)), tableText, subject);
 }
 
 // True when the words name the cover, such as "where hull cover is selected".

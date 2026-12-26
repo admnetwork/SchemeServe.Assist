@@ -228,8 +228,11 @@ function jobProblem(entry: Entry, { ref, types, options }: KeyItem): string | nu
   const has = (accepted: KeyOption) => choices.some((choice) => isOption(choice, accepted));
   if (isYesNo) return YES_NO_OPTIONS.every(has) ? null : "The person cannot give each of the answers Yes and No.";
   if (!options!.some(has)) return "The list has none of the answers of the specification.";
-  const absent = (NEEDED_ANSWERS[ref] ?? []).filter(({ answer }) => !has(options!.find(([name]) => name === answer) ?? [answer]));
-  return absent.length === 0 ? null : absent.map(({ answer, from }) => `The list has no ${answer}. Section ${sourceText(from)} needs it.`).join(" ");
+  const absent = (NEEDED_ANSWERS[ref] ?? []).filter(({ answer }) => {
+    const accepted = options!.find(([name]) => name === answer) ?? [answer];
+    return !has(accepted) || choices.some((choice) => namesOther(choice, [accepted]));
+  });
+  return absent.length === 0 ? null : absent.map(({ answer, from }) => `The list has no ${answer} that gives this answer. Section ${sourceText(from)} needs it.`).join(" ");
 }
 
 function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {

@@ -9,9 +9,12 @@ import type { SpecSection } from "./spec-sections";
 
 const CONTROLS = /[\u0000-\u001f\u007f]/g;
 
+// The model says that a section asks nothing only with asks: false. A question mark in the text shows that it can be wrong.
+const canAsk = ({ asks, text }: SpecSection) => asks !== false || text.includes("?");
+
 // The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
 export function earlySections(checklist: Checklist, sections: readonly SpecSection[]): string[] {
-  const asked = new Set(sections.filter(({ isMadeTitle, asks }) => isMadeTitle === true && asks !== false).map(({ id }) => id));
+  const asked = new Set(sections.filter((section) => section.isMadeTitle === true && canAsk(section)).map(({ id }) => id));
   return checklist.sections.filter((one) => asked.has(one.sectionId) && needsRead(one)).map(({ sectionId }) => sectionId);
 }
 
@@ -90,10 +93,12 @@ export type LeftOutAsks = { sectionId: string; questions: string[] | null };
 export function leftOutAsks(checklist: Checklist, sections: readonly SpecSection[], { notUsed }: { notUsed: readonly { sectionId: string }[] }, reads: TextReads): LeftOutAsks[] {
   const ids = new Set(notUsed.map(({ sectionId }) => sectionId));
   const read = withTextReads(checklist, sections, [...ids], reads);
-  return sections.flatMap(({ id, asks }): LeftOutAsks[] => {
+  return sections.flatMap((section): LeftOutAsks[] => {
+    const { id, asks } = section;
     const own = read.sections.find(({ sectionId }) => sectionId === id);
     if (!ids.has(id) || own === undefined) return [];
-    if (own.model?.state !== "read") return asks === true ? [{ sectionId: id, questions: null }] : [];
+    // A section with no text of its own can hold no question.
+    if (own.model?.state !== "read") return asks === true || (canAsk(section) && (needsRead(own) || own.items.length > 0)) ? [{ sectionId: id, questions: null }] : [];
     const questions = own.items.flatMap(({ from, text }) => (from === undefined ? [] : [text]));
     if (questions.length > 0) return [{ sectionId: id, questions }];
     return own.model.refused.some(({ why }) => why !== "not-asked") ? [{ sectionId: id, questions: null }] : [];

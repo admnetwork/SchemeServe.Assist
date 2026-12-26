@@ -66,7 +66,8 @@ export type SpecSection = {
   // specification. Code shows it, and gives it to the calls as the title only.
   isMadeTitle?: true;
   // If the model that found the sections says that this one asks the broker for something (divideParts in spec-divide.ts). Absent when that is
-  // not known. It only chooses the first calls that list questions. No question is left out because of it.
+  // not known. It chooses the calls that list questions before the plan. A section with false and no question mark
+  // gets such a call only when a page of the plan has it, so a wrong false can lose its questions.
   asks?: boolean;
 };
 

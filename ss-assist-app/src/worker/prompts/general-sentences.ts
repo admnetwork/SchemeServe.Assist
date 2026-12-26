@@ -9,10 +9,10 @@ const LEAD =
 // how says what this call does with the sentences.
 export const generalBlock = (general: readonly string[] | undefined, how: string): string => (general === undefined ? "" : `${LEAD} ${how}\n${JSON.stringify(general)}\n\n`);
 
-// For a call that builds or corrects a section of a specification with no heading. The text can permit a value to be calculated, and Assist
-// cannot build a calculation, so the value would be lost.
+// For a call that builds or corrects a section of a specification with no heading. The text can let code work out a value, and Assist
+// cannot build a calculation, so the value would be lost. The words here are not those of the test specification (eval/e4/prompt-phrases.test.ts).
 const CALCULATED =
-  "When the specification permits a value to be calculated or entered, ask for it: add a question for the value. Assist cannot build a calculation, so the build loses a value that you leave out. This comes before each rule that leaves out a value that SchemeServe calculates. Leave the value out only when the specification says that nobody enters it, such as the premium.";
+  "A specification can leave it open if code works out a value or a person types it. An example is the total sail area of a yacht, which is the sum of its sails. Add a question for each such value. Assist cannot build a calculation, so the build loses a value that you leave out. This comes before each rule that leaves out a value that SchemeServe calculates. Leave out a value only when the specification says that no person enters it, such as the premium.";
 export const dividedBlock = (divided: true | undefined): string => (divided === undefined ? "" : `${CALCULATED}\n\n`);
 
 export function readDivided(value: unknown): { divided?: true } | string {

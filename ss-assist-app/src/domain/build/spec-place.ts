@@ -8,7 +8,7 @@ import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import { withConditions, type ConditionRecord } from "./spec-conditions";
-import { askedItems, coversAreForItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, type CoverWords } from "./spec-place-words";
+import { askedItems, coverIsForItems, coversAreForItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, type CoverWords } from "./spec-place-words";
 import { hasAllWords, plainWords } from "./spec-texts";
 
 // The place of a cover (slice 11 Task 33). Nic, 2026-12-24: a cover with its sum insured or value for each item is asked in
@@ -149,10 +149,12 @@ function dependentsOf(name: string, item: ChecklistItem | undefined, { build, ch
   return [...fromRecords, ...fromSet, ...fromList];
 }
 
-function hasOwnCondition({ formName }: Question, pageId: string, item: ChecklistItem | undefined, { build, records }: Facts): boolean {
+function hasOwnCondition({ formName }: Question, pageId: string, item: ChecklistItem | undefined, { build, checklist, records }: Facts): boolean {
   if (item !== undefined && (item.condition !== null || item.required === "conditional")) return true;
-  // The text can limit when to ask the cover. Such a condition can need a question outside the table.
-  if (item?.from !== undefined && item.doubt?.canHide === true) return true;
+  // The text can limit when to ask the cover. Such a condition can need a question outside the table. The model can also give a condition
+  // that code refused, because its quote is not exact. The text can still have it.
+  const isRefused = checklist.sections.some(({ model }) => model?.state === "read" && model.dropped.some(({ itemId, part }) => part === "condition" && itemId === item?.id));
+  if (item?.from !== undefined && (item.doubt?.canHide === true || isRefused)) return true;
   const triggers = build.set.questionPages.flatMap((page) => page.questionTriggers);
   return records.some(({ target }) => target === formName) || triggers.some(({ targetQuestion }) => targetQuestion === formName) || build.set.pageTriggers.some(({ pageName }) => pageName === pageId);
 }
@@ -192,7 +194,9 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   const multiPages = tables.filter(isMultiPage);
   const doubt = (table: Question | null, because: string | null, why: PlaceDoubt["why"]): Found => ({ doubt: { sectionId, text, because, tableText: table === null ? null : (table.text ?? ""), name, why } });
   // The move to the table, or the doubt that says why it is not possible.
-  const placeIn = (table: Question, because: string | null, isClear: boolean): Found => {
+  const placeIn = (table: Question, because: string | null, isEach: boolean): Found => {
+    // The words of a running text need a stricter judge than the words of a table.
+    const isClear = isFromText ? coverIsForItems(checklist, words, table.text ?? "") : isEach;
     if (!hasRow || (item === undefined && isFromText)) return doubt(table, because, "not-clear");
     if (!isMultiPage(table)) return doubt(table, because, "grid");
     const outside = dependents.filter(({ target }) => !namesOf(table).includes(target)).map(({ certainty }) => certainty);

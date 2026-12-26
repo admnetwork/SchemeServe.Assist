@@ -66,6 +66,8 @@ type State = {
   reference: LoadedReference | undefined;
   // Absent for a specification with headings, and before the first plan.
   division?: SpecDivision;
+  // The replies of the calls that find the sections, by part, until the division has them. A stop keeps them for the next plan.
+  subjects?: readonly (SubjectsReply | null)[];
   plan?: SpecPlan;
   // The sections with questions that the plan left out, and that code put on a page. Absent when there is none.
   placed?: readonly PlacedSection[];
@@ -194,7 +196,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       change((old) => ({ ...old, plan: undefined, placed: undefined, planProblems: [], stopped: undefined, work: { step: isDivided ? "plan" : "divide", startedAt: Date.now() } }));
       if (!isDivided) {
         const parts = partsToDivide(read.text);
-        const replies = parts.map((_, index) => (known?.by === "model" ? (known.replies[index] ?? null) : null));
+        const replies = parts.map((_, index) => latest.current.subjects?.[index] ?? (known?.by === "model" ? known.replies[index] : null) ?? null);
         const whys: string[] = [];
         let hasEnded = false;
         await runPool(
@@ -203,8 +205,11 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             const found = await sectionsCall(send, signal, read.text.slice(from, to), parts.length === 1 ? undefined : { n: index + 1, of: parts.length });
             if (signal.aborted) return "stop";
             callers.current.onCall?.(!found.ok);
-            if (found.ok) replies[index] = { starts: found.starts, general: found.general };
-            else whys.push(found.why);
+            if (found.ok) {
+              replies[index] = { starts: found.starts, general: found.general };
+              const ended = [...replies];
+              change((old) => ({ ...old, subjects: ended }));
+            } else whys.push(found.why);
             hasEnded ||= !found.ok && found.ended;
             return hasEnded ? "stop" : "next";
           },
@@ -222,7 +227,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           return same === undefined || had === undefined ? [] : [[same.id, had] as const];
         }));
         const kept = reads;
-        change((old) => ({ ...old, division: next, reads: kept, work: { step: "plan", startedAt: Date.now() } }));
+        change((old) => ({ ...old, division: next, subjects: undefined, reads: kept, work: { step: "plan", startedAt: Date.now() } }));
       }
       const checklist = specChecklist(own);
       if (division !== undefined) {

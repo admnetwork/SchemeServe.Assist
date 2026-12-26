@@ -47,7 +47,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e3InputHash, e3PromptHash, e4ChecklistPromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, PRODUCT_EFFORTS, type E4Efforts } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4ListWorkerHash, e4InputHash, e4BuildWorkerHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, PRODUCT_EFFORTS, type E4Efforts } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
@@ -666,7 +666,7 @@ export type RunArgs = {
   path?: "chat";
   // E4 only: the specification. Absent means the default one.
   spec?: E4SpecName;
-  // E4 only: the reasoning effort of each kind of call. Absent means none, as in the product.
+  // E4 only: the reasoning effort of each kind of call that an option sets. Each other kind has the effort of the product (PRODUCT_EFFORTS).
   efforts?: E4Efforts;
   // E1 only: "parts" runs the small set of eval/e1/parts.json in place of the 83 cases.
   cases?: "parts";
@@ -978,8 +978,8 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     const efforts: E4Efforts = { ...PRODUCT_EFFORTS, ...args.efforts };
     const withEffort = (kind: keyof E4Efforts, body: Record<string, unknown>) => (efforts[kind] === undefined ? body : { ...body, effort: efforts[kind] });
     const hash = await e4InputHash(loaded, efforts);
-    const workerHash = await e4PromptHash();
-    const checklistHash = await e4ChecklistPromptHash();
+    const workerHash = await e4BuildWorkerHash();
+    const checklistHash = await e4ListWorkerHash();
     let lines = existing;
     // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
     // errors in a row, so the limit of the runner does not apply.

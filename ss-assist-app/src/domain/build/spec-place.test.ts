@@ -474,6 +474,10 @@ describe("a cover that a model read in the text", () => {
     "Covers aren't chosen for each boat.",
     "Each boat has its own cover note.",
     "Each boat must have cover.",
+    "If the client has more than five boats, cover is chosen for each boat.",
+    "If the client has more than five boats, hull cover is chosen for each boat.",
+    "Is hull cover asked for each boat?",
+    "In our old scheme, hull cover is asked per boat.",
   ])("stays with a doubt after: %s", (text) => {
     const result = moved(`${text} ${ASKED}`);
     expect([result.moves, whyOf(result)]).toEqual([[], ["not-clear"]]);
@@ -486,10 +490,16 @@ describe("a cover that a model read in the text", () => {
     "The broker selects cover for every boat.",
     "There is a separate cover for each boat.",
     "Insurance is taken per boat.",
+    "Hull cover is asked for each boat.",
     "Cover is arranged individually, boat by boat.",
     "Cover is arranged boat by boat, and some covers are optional.",
   ])("goes in the table after: %s", (text) => {
     expect(moved(`${text} ${ASKED}`).moves.map(({ from }) => from)).toEqual(["HullYN"]);
+  });
+
+  it("says that the place is clear only for a sentence that names the cover", () => {
+    const isClearAfter = (text: string) => moved(`${text} ${ASKED}`).moves.map(({ isClear }) => isClear);
+    expect([isClearAfter("Hull cover is asked for each boat."), isClearAfter("Covers are chosen for each boat.")]).toEqual([[true], [false]]);
   });
 
   it("stays with a doubt when code refused the condition of the cover", () => {

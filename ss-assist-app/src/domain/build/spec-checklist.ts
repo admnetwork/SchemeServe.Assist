@@ -62,7 +62,8 @@ export type ChecklistItem = {
 // - row: a row of a list of questions with no clear question, such as the heading of a group or a row with too many cells.
 export type NotRead = { kind: "text" | "table" | "row"; text: string };
 // title is in the words of the specification, or empty (ownTitle in spec-sections.ts), because the compare reads conditions in it.
-export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead };
+// isDivided is true for a section of a specification with no heading (spec-divide.ts).
+export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead; isDivided?: true };
 // What the call that reads the text of a section gave. It is absent for a section that needs no such call.
 // - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long, or its
 //   sentence says that the fact is not needed.
@@ -316,7 +317,7 @@ function readSection(section: SpecSection, lines: readonly string[]): ChecklistS
       else if (cells.some((cell) => cell !== "")) notRead.push({ kind: "row", text: row.trim() });
     }
   }
-  return { sectionId, title, items, notRead };
+  return { sectionId, title, items, notRead, ...(section.isMadeTitle ? { isDivided: true } : {}) };
 }
 
 // The checklist of the sections of one text, in order. The lines that the convert route adds are not content

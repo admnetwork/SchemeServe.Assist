@@ -37,7 +37,7 @@ const EXAMPLE = {
 
 const RULES = [
   "Rules:",
-  "1. List a question when the text asks for a fact from the client or the broker. The text can ask in many forms, such as \"we ask\", \"we need to know\", \"tell us\", or a plain question.",
+  "1. List a question when the text asks for a fact from the client or the broker. The text can ask in many forms, such as \"we ask\", \"the owner says\", \"tell us\", or a plain question.",
   "2. A rule, a price, a limit, a document, or a note for the team is not a question. A rule can use a fact. List that fact only when the text also asks for it.",
   "3. One sentence can ask for more than one fact. Give one item for each fact, and use the same quote.",
   "4. Never list a question that is in the known questions. Never list a question two times.",

@@ -56,7 +56,7 @@ describe("a question that is left out because the value can be calculated", () =
   });
 
   it("stays left out in a specification with headings", () => {
-    expect(missing(startCorrections(kennel({ operations: [q("Vet", "Name of the vet")], notBuilt: REASON }), read([BODY], [DOGS])))).toEqual([]);
+    expect(missing(startCorrections(kennel({ operations: [NEAR], notBuilt: REASON }), read([BODY], [DOGS])))).toEqual([]);
   });
 
   it("stays left out for a row of a table", () => {

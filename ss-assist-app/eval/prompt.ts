@@ -272,6 +272,11 @@ export async function e4DividedPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify([plan, buildPageRequest(page), fix]));
 }
 
+// What the eval Worker gives for a call that plans, builds, or corrects, and for a call that lists questions. They cover each form of the
+// request, so an eval Worker with old code stops the run also for a specification with no heading. The lines have e4InputHash.
+export const e4BuildWorkerHash = async (): Promise<string> => sha256Hex([await e4PromptHash(), await e4GeneralPromptHash(), await e4DividedPromptHash()].join("\n"));
+export const e4ListWorkerHash = async (): Promise<string> => sha256Hex([await e4ChecklistPromptHash(), await e4GeneralPromptHash()].join("\n"));
+
 // The effort of each kind of call in a run of E4: the calls that find the sections, that list the questions in a text, that suggest
 // questions, that plan the pages, that build a section, and that correct one. An absent one sends no effort.
 export type E4Efforts = { sections?: ReasoningEffort; list?: ReasoningEffort; suggest?: ReasoningEffort; plan?: ReasoningEffort; page?: ReasoningEffort; correct?: ReasoningEffort };

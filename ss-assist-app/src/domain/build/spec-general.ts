@@ -47,8 +47,10 @@ export function generalSentences(text: string, quotes: readonly string[], byCode
   };
   for (const quote of quotes) {
     const places = find(quote);
-    // A quote that starts or ends in a table is not a sentence.
-    const isUsed = places.some((place) => add(sentences.filter(({ start, end }) => start < place.end && end > place.start)));
+    // A quote that starts or ends in a table is not a sentence. A quote that fits two different sentences does not say which one it means.
+    const touched = places.map((place) => sentences.filter(({ start, end }) => start < place.end && end > place.start));
+    const isClear = new Set(touched.filter((all) => all.length > 0).map((all) => wordsOf(text.slice(all[0]!.start, all.at(-1)!.end)))).size === 1;
+    const isUsed = isClear && touched.some(add);
     if (!isUsed) notUsed += 1;
   }
   for (const part of byCode) {
