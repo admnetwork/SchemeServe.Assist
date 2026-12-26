@@ -48,7 +48,7 @@ Each call uses `response_format` with `strict: true` and no token cap, as the ac
 
 The answer key decides the quality of a build. [Model Quality](../../../docs/model-quality.md) gives the method. The key comes from the text of the specification only, and never from the expected set. It has one item for each of the 63 numbered requirements of sections 5.1 to 5.6.
 
-Nic approved the whole key on 2026-12-24, and `KEY_APPROVAL` records it. Nic answered 15 of its 22 questions on 2026-12-24, and `RULINGS` holds the answers. `OPEN_QUESTIONS` holds the 7 that nobody asked him one by one. After a change of an answer, set `KEY_APPROVAL` to null until Nic or Ben approves the key again. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
+Nic approved the whole key on 2026-12-24, and `KEY_APPROVAL` records it. Nic answered 15 of its 23 questions on 2026-12-24 and one on 2026-12-26. `RULINGS` holds the answers. P23 can always show, or it can show only when buildings cover is Yes. `OPEN_QUESTIONS` holds the 7 that nobody asked him one by one. After a change of an answer, set `KEY_APPROVAL` to null until Nic or Ben approves the key again. To write the sheet again after a change of the key, run `npx vitest run eval/e4/answer-key.test.ts -u`.
 
 ### The measures
 
@@ -102,6 +102,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 - Each line has two times in milliseconds: `firstChunkMs` to the first chunk of the model, and `longestGapMs` for the longest wait after it. A failed call has them too. They are null when no such chunk came.
 - When the model gives no sign, the adapter stops the call, and the runner makes it one more time. `silentTries` then has the two times of the first try. The time of both tries counts.
 - `noAnswerTries` is for another cause: the eval Worker gave no byte for 60 s, not even its working line. It has the time of each such try. A call has one second try in total.
+- The runner reads the usage of a call only to the line with the result. The connection can stay open after that line, and the runner does not wait for its end.
 - When a suggestion part has no reply, the time gives "TO CHECK" at best, because a full run can need more time.
 - The labels of the options (`otherLabels`) have no mark of their own.
 
@@ -112,6 +113,7 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 3. **To check, in the other measures.** The scorer also judges the other measures of a question to check. The question can control a condition too. So one unclear wording lowers `built` only. Read these results as those of the question that the scorer found.
 4. **One to one.** Each question matches at most one requirement. The scorer takes the best total for the whole set (`assignment.ts`). The order of the questions, the page titles, and the form names have no effect.
 5. **Claims.** Two pairs of requirements have almost the same words: P29 with CL1, and P30 with CL2. The place separates them. A column of the property table never matches the policy claims table (CL2). A policy table with no property column never matches the claims of a property (P30).
+   - The column of a claims table that names the property never matches the address or the postcode of the property.
    - P30 can be a table of the policy with a column that names the property, or a text area in each property.
    - One table of the policy can serve P30 and CL2. It must have each column of CL2 and a column that names the property.
    - The shared table must show when CL1 is Yes and when P29 is Yes, or it must always show. A trigger outside the MultiPage can test P29, and it matches when one property matches (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:47-67` at 8274e3ec7). So with a condition on CL1 only, P30 fails.
@@ -121,6 +123,8 @@ Nic approved each mark on 2026-12-24. The worst of three runs must pass each one
 9. **Required, for a conditional question.** The flag must be true, because the specification requires the answer when the question applies. The scorer judges it only when the condition is right.
 10. **Required, for other questions.** The specification does not decide the flag of the two claims tables, CL3, and CL4. So this measure leaves them out.
 11. **Reason.** A section that is not used, not built, or failed gives its reason for each of its requirements. For a built section, one sentence of `notBuilt` must have the ref or the whole text of the requirement. A sentence about a referral, a limit, or another rule does not count.
+    - For a failed section, the view names each question that Assist read in its text (`asked`). Such a question counts as missing with a reason.
+    - The view gives a line for each condition that the build does not have (`leftOut`). This line is a reason for the missing condition.
 
 The scorer does not check the points in the last part of `answer-key.md`, "What the scorer does not check".
 

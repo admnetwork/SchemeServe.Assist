@@ -3,7 +3,8 @@ import { MAX_FAILED_CALLS, MAX_ROUNDS, openFaults } from "../../domain/build/spe
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
-import type { BuiltItem, SectionFailure, SectionState } from "../../domain/build/spec-build";
+import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
+import type { LeftOutCondition } from "../../domain/build/spec-compare";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
@@ -68,6 +69,11 @@ export const SPEC_BUILD_TEXT = {
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
   open: "The model did not build this part of the section:",
+  lostQuestions: "The build does not have these questions of the section:",
+  lostUnknown: "The build does not have the questions of this section. Assist has no list of them, so read the section in the specification.",
+  leftOutConditions: "The build does not have these conditions of the specification. Each question always shows:",
+  leftOutCondition: (text: string, words: string) => `"${text}"${words === "" ? "" : `. The specification says: "${words}"`}`,
+  skipped: "Assist did not use these parts of the section. Compare them with the specification:",
   changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
   empty: "The model built no part of the section, and it gave no reason.",
@@ -392,6 +398,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const given = new Set(spec.corrections?.given.map(({ name }) => name));
   const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
+  const leftOutLines = spec.leftOutConditions;
   const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -414,6 +421,8 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         key={state.sectionId}
                         section={section}
                         state={state}
+                        asked={spec.asked?.sections.find(({ sectionId }) => sectionId === state.sectionId)?.items.map(({ text }) => text) ?? []}
+                        leftOut={leftOutLines.filter(({ sectionId }) => sectionId === state.sectionId)}
                         set={build.set}
                         withOptions={given}
                         changedLater={changed.has(state.sectionId)}
@@ -441,12 +450,12 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+type RowProps = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
 // withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A built section keeps its result, so it has no
 // "Run again". cannotRun turns "Run again" off, and notes then says why.
-function SectionRow({ section, state, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, asked, leftOut, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -474,6 +483,8 @@ function SectionRow({ section, state, set, withOptions, changedLater, openCondit
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
       </div>
       {!running && state.state === "failed" && <FailureText failure={state.failure} />}
+      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked} />}
+      {state.state === "built" && state.skipped !== undefined && <NoteList lead={SPEC_BUILD_TEXT.skipped} texts={state.skipped.map(skippedText)} />}
       {!running && state.state === "not-built" && <AssistSays text={state.reason} shortFor={title} />}
       {state.state === "built" && state.notBuilt !== null && (
         <>
@@ -494,6 +505,7 @@ function SectionRow({ section, state, set, withOptions, changedLater, openCondit
           {recordText(record)}
         </p>
       ))}
+      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ text, words }) => SPEC_BUILD_TEXT.leftOutCondition(text, words))} />}
       {items.length > 0 && (
         <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
           {() => (
@@ -545,6 +557,28 @@ function failureTexts(failure: SectionFailure): string[] {
     case "not-applied":
       return failure.operations.map(({ index, problems }) => `Change ${index + 1}: ${problems.map(problemText).join(" ")}`);
   }
+}
+
+const PART_WORDS: Readonly<Record<SkippedPart["what"], string>> = { page: "The page", question: "The question", table: "The table", column: "The question of a table", answer: "The answer", condition: "The condition" };
+
+function skippedText({ what, text, problems, checkIds }: SkippedPart): string {
+  const why = checkIds !== undefined ? failureTexts({ kind: "check-failed", checkIds }) : problems.length > 0 ? problems.map(problemText) : [what === "condition" ? "It names a question that the reply gives two times." : "It is for a question that Assist did not use."];
+  return `${PART_WORDS[what]} "${text}". ${[...new Set(why)].join(" ")}`;
+}
+
+function NoteList({ lead, texts }: { lead: string; texts: readonly string[] }) {
+  return (
+    <>
+      <p className="compare__note">{lead}</p>
+      {texts.length > 0 && (
+        <ul className="build-limits" aria-label={lead}>
+          {texts.map((text, index) => (
+            <li key={index}>{text}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 function FailureText({ failure }: { failure: SectionFailure }) {

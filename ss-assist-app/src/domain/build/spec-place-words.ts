@@ -157,10 +157,16 @@ const AFTER_ITEMS = contentWords("optional policy level say says said state stat
 const NO_STATEMENT = /\?|\b(?:no|not|never|none|nor|cannot|without|rather|instead|but|however|although|though|only|or|same|if|when|unless|until|provided|subject|depend\w*|must|was|were|had|used|would|could|might|may)\b|n['’]t\b/i;
 const FOR_ITEMS = [EACH, /\b(\w+) by \1\b/g];
 
+const SPEAKS_OF = { covers: /\b(?:covers?|insurance)\b/, questions: /\bquestions?\b/ } as const;
+const QUESTIONS = contentWords("question questions answer answered answers");
+
+// The items for which a sentence arranges the covers, or the questions, in general. noun is one word, such as "boat".
+export type GeneralItems = { noun: string; about: "covers" | "questions" };
+
 // A judge of the sentences that a model reads in running text. It is stricter than placeWords, which reads the rows and the notes of a table.
 // A sentence says "each item" only as a whole: each word that code does not know makes the result "no proof". subject has the words of one
-// cover that the sentence can also have.
-function sayForItems(texts: readonly string[], tableText: string, subject: ReadonlySet<string>): boolean {
+// cover that the sentence can also have. about tells what the sentence must speak of.
+function sayForItems(texts: readonly string[], tableText: string, subject: ReadonlySet<string>, about: GeneralItems["about"] = "covers"): boolean {
   const nouns = new Set([...itemNouns(tableText)].filter((noun) => !NO_ITEM.has(noun)));
   const hasOnly = (words: string, ...known: ReadonlySet<string>[]) => [...contentWords(words)].every((word) => nouns.has(stem(word)) || known.some((one) => one.has(word)));
   const says = (sentence: string) => {
@@ -170,12 +176,14 @@ function sayForItems(texts: readonly string[], tableText: string, subject: Reado
     if (at === -1) return false;
     const until = clauses.slice(0, at + 1).join(" ");
     // "Where" before the items is a condition. After them, it can say which covers are for the policy.
-    if (!/\b(?:covers?|insurance)\b/.test(until) || CONDITION.test(until) || ![...subject].every((word) => contentWords(until).has(word))) return false;
-    return hasOnly(until, ABOUT_COVERS, subject) && hasOnly(clauses.slice(at + 1).join(" "), ABOUT_COVERS, AFTER_ITEMS);
+    if (!SPEAKS_OF[about].test(until) || CONDITION.test(until) || ![...subject].every((word) => contentWords(until).has(word))) return false;
+    return hasOnly(until, ABOUT_COVERS, subject, ...(about === "questions" ? [QUESTIONS] : [])) && hasOnly(clauses.slice(at + 1).join(" "), ABOUT_COVERS, AFTER_ITEMS);
   };
   // A PDF breaks a sentence over lines, so a line is not a sentence here.
-  return texts.some((text) => text.split(/\n\s*\n/).flatMap((block) => block.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/)).some(says));
+  return texts.flatMap(sentencesIn).some(says);
 }
+
+const sentencesIn = (text: string) => text.split(/\n\s*\n/).flatMap((block) => block.replace(/\s+/g, " ").split(/(?<=[.!?])\s+/));
 
 const textsOf = (sections: Checklist["sections"]) => sections.flatMap(({ notRead }) => notRead.map(({ text }) => text));
 
@@ -183,6 +191,16 @@ const textsOf = (sections: Checklist["sections"]) => sections.flatMap(({ notRead
 // has its own cover". It is no proof for the place of one cover, so it only permits a move that has another reason, such as an amount for each
 // item.
 export const coversAreForItems = (checklist: Checklist, tableText: string): boolean => sayForItems(textsOf(checklist.sections), tableText, new Set());
+
+// The items of each such sentence, also when no table has them.
+export function generalItems(checklist: Checklist): GeneralItems[] {
+  const sentences = textsOf(checklist.sections).flatMap(sentencesIn);
+  const found = sentences.flatMap((sentence) => {
+    const nouns = new Set(FOR_ITEMS.flatMap((pattern) => [...plainWords(sentence).matchAll(pattern)].map(([, noun]) => stem(noun!))));
+    return [...nouns].flatMap((noun) => (["covers", "questions"] as const).filter((about) => !NO_ITEM.has(noun) && sayForItems([sentence], noun, new Set(), about)).map((about) => ({ noun, about })));
+  });
+  return found.filter((one, index) => found.findIndex(({ noun, about }) => noun === one.noun && about === one.about) === index);
+}
 
 // True when a sentence of the section of the cover names it and says that it is for each item: "Hull cover is asked for each boat".
 export function coverIsForItems(checklist: Checklist, { text, sectionId }: CoverWords, tableText: string): boolean {

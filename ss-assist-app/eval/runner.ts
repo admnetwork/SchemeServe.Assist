@@ -289,6 +289,12 @@ export function runE6(options: RunOptions): Promise<E1Line[]> {
   return runSet("e6", options);
 }
 
+// The reason of a failed fetch. Node puts the real one in cause, such as UND_ERR_BODY_TIMEOUT.
+function causeOf(error: unknown): string {
+  const { message, cause } = error as { message?: string; cause?: { code?: string; message?: string } };
+  return [message, cause?.code ?? cause?.message].filter((part) => part !== undefined).join(", ");
+}
+
 async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;
@@ -314,11 +320,13 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
 
   // Null when the eval Worker took the request and gave no byte (ACT_SILENCE_LIMIT_MS).
   const post = async (body: Record<string, unknown>) => {
+    const sentAt = Date.now();
+    let working = 0;
     try {
-      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) });
+      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }, () => (working += 1));
     } catch (error) {
       if (error instanceof ActNoAnswer) return null;
-      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker. The cause: ${causeOf(error)}, after ${Math.round((Date.now() - sentAt) / 1000)} s and ${working} working lines.`);
     }
   };
 

@@ -1,5 +1,6 @@
 import type { Checklist, ChecklistItem, ChecklistSection } from "./spec-checklist";
 import { needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
+import { withItemNeeds } from "./spec-item-needs";
 import type { PlanSection, SpecPlan } from "./spec-plan";
 import type { SpecSection } from "./spec-sections";
 
@@ -56,7 +57,17 @@ export type PlacedSection = { sectionId: string; page: string; reason: string };
 // one after it. A wrong plan would otherwise lose the questions.
 // The section gets the needs of the one before it, and that one too, because its questions are often about the same items. It gets none
 // when a section of the plan needs it, because two sections must not need each other.
+//
+// At the end, code adds the needs that a general sentence of the specification gives (withItemNeeds).
 export function placeAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
+  const all = withAsked(plan, checklist, sections, reads);
+  // The checklist has no title that a model made. It is good enough for a need, which only gives the order and what a call can see.
+  const titles = new Map(sections.map(({ id, title }) => [id, title]));
+  const read = [...readOf(checklist, sections, reads).values()].map((section) => ({ ...section, title: titles.get(section.sectionId) ?? section.title }));
+  return { ...all, plan: withItemNeeds(all.plan, { sections: read }) };
+}
+
+function withAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
   const read = readOf(checklist, sections, reads);
   const left = new Map(plan.notUsed.filter(({ sectionId }) => (read.get(sectionId)?.items.length ?? 0) > 0).map(({ sectionId, reason }) => [sectionId, reason]));
   if (left.size === 0) return { plan, placed: [] };

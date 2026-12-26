@@ -4,7 +4,8 @@
 // of the lines has no effect. The calls that list the questions in a text run beside them (Task 35). With no needs, as in each run before that task, the lines apply in the order of the file.
 
 import { againRecords, canCall, draftBuild, pendingAgain, placeOf, sectionsToRun, startDraft, startRun, waitsFor, withOutcome, type AgainRecord, type SpecDraft } from "../../src/domain/build/spec-assemble";
-import { parseSectionReply, startBuild, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionState, type SpecBuild } from "../../src/domain/build/spec-build";
+import { leftOutConditions } from "../../src/domain/build/spec-compare";
+import { parseSectionReply, startBuild, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionState, type SkippedPart, type SpecBuild } from "../../src/domain/build/spec-build";
 import { specChecklist, type Checklist } from "../../src/domain/build/spec-checklist";
 import { listInput, parseListed, sectionsToRead, withTextReads, type ListInput, type TextRead, type TextReads } from "../../src/domain/build/spec-checklist-text";
 import { parseCorrectionReply } from "../../src/domain/build/spec-correct";
@@ -354,7 +355,9 @@ export type E4SectionState = (typeof SECTION_STATES)[number];
 
 // reason is the text of the model for not-built and not-used, and the kind of the failure for failed. For built, it is
 // the text of the model for the part of the section that the call did not build, and it is absent when there is none.
-export type E4SectionRecord = { sectionId: string; title: string; state: E4SectionState; page?: string; reason?: string };
+// asked has the questions of a failed section, which the view gives to the person. It is absent when no call and no table gave them.
+// leftOut has the text of each condition of the specification that the build does not have, as the view gives it.
+export type E4SectionRecord = { sectionId: string; title: string; state: E4SectionState; page?: string; reason?: string; asked?: string[]; leftOut?: string[] };
 
 export type E4Call = {
   id: string;
@@ -426,6 +429,8 @@ export type E4Summary = {
   sections: { count: number; byState: Record<E4SectionState, number>; items: E4SectionRecord[] };
   // What code changed because two sections picked the same system name. Absent when there is none.
   joined?: { sectionId: string; records: JoinRecord[] }[];
+  // The parts of the replies that code did not use. Absent when there is none.
+  skipped?: { sectionId: string; parts: SkippedPart[] }[];
   // The sections that named a need that the plan missed, and what became of the second call. Absent when there is none.
   again?: AgainRecord[];
   // page is the title of the page in the plan.
@@ -449,13 +454,14 @@ function reasonOf(section: SectionState): string | null {
   return section.state === "not-built" ? section.reason : null;
 }
 
-function sectionRecords(input: E4Input, plan: SpecPlan | null, states: ReadonlyMap<string, SectionState>): E4SectionRecord[] {
+function sectionRecords(input: E4Input, plan: SpecPlan | null, states: ReadonlyMap<string, SectionState>, checklist: Checklist): E4SectionRecord[] {
   const placed = new Map<string, Omit<E4SectionRecord, "sectionId" | "title">>();
   for (const { sectionId, reason } of plan?.notUsed ?? []) placed.set(sectionId, { state: "not-used", reason });
   for (const { page, sectionId } of plan === null ? [] : e4Calls(plan)) {
     const section = states.get(sectionId) ?? { sectionId, state: "not-run" };
     const reason = reasonOf(section);
-    placed.set(sectionId, { state: section.state, page, ...(reason === null ? {} : { reason }) });
+    const asked = section.state === "failed" ? (checklist.sections.find((one) => one.sectionId === sectionId)?.items ?? []).map(({ text }) => text) : [];
+    placed.set(sectionId, { state: section.state, page, ...(reason === null ? {} : { reason }), ...(asked.length === 0 ? {} : { asked }) });
   }
   return input.sections.map(({ id, title }) => ({ sectionId: id, title, ...(placed.get(id) ?? { state: "not-run" }) }));
 }
@@ -477,8 +483,8 @@ function correctionReport(state: CorrectionState | null, lines: readonly E1Line[
     durationMs: sum(timeOf),
     promptTokens: sum(({ promptTokens }) => promptTokens),
     completionTokens: sum(({ completionTokens }) => completionTokens),
-    moves: (state?.moves ?? []).map(({ from, name, isClear }) => `${from} is now ${name}${isClear ? "" : ", and the specification does not say its place clearly"}`),
-    notMoved: (state?.notMoved ?? []).map(({ name, why }) => `${name}: ${why}`),
+    moves: (state?.moves ?? []).map(({ from, name, isClear, withCover }) => `${from} is now ${name}${withCover !== undefined ? `, with "${withCover}"` : isClear ? "" : ", and the specification does not say its place clearly"}`),
+    notMoved: (state?.notMoved ?? []).map(({ name, why, dependents = [] }) => `${name}: ${why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`),
     requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
     corrected: (state?.corrected ?? []).map(({ text }) => text),
     open: state === null ? [] : openFaults(state),
@@ -533,10 +539,16 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
   const done = new Set(lines.filter(hasResult).map(({ caseId }) => caseId));
   const calls = plan === null ? [] : e4Calls(plan);
   const states = build === null ? new Map<string, SectionState>() : statesOf(build);
-  const firstItems = sectionRecords(input, plan, first === null ? new Map() : statesOf(first));
-  const items = withAnswers(sectionRecords(input, plan, states), correction);
+  const checklist = plan === null ? { sections: [] } : checklistOf(plan, lines, input);
+  const firstItems = sectionRecords(input, plan, first === null ? new Map() : statesOf(first), checklist);
+  const leftOut = corrections === null ? [] : leftOutConditions(corrections.checklist, corrections.build);
+  const items = withAnswers(sectionRecords(input, plan, states, checklist), correction).map((item) => {
+    const own = leftOut.filter(({ sectionId }) => sectionId === item.sectionId);
+    return own.length === 0 ? item : { ...item, leftOut: own.map(({ text, words }) => `"${text}" always shows. The specification can hide it: "${words}"`) };
+  });
   const byState = Object.fromEntries(SECTION_STATES.map((state) => [state, items.filter((item) => item.state === state).length])) as Record<E4SectionState, number>;
   const joined = [...states.values()].flatMap((state) => ("joined" in state && state.joined !== undefined ? [{ sectionId: state.sectionId, records: state.joined }] : []));
+  const skipped = [...states.values()].flatMap((state) => (state.state === "built" && state.skipped !== undefined ? [{ sectionId: state.sectionId, parts: state.skipped }] : []));
   const draft = plan === null ? null : draftOf(plan, lines, input);
   const again = draft === null ? [] : againRecords(draft);
   const form = input.spec === undefined ? undefined : plainForm(input.sections);
@@ -566,6 +578,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
     },
     sections: { count: items.length, byState, items },
     ...(joined.length === 0 ? {} : { joined }),
+    ...(skipped.length === 0 ? {} : { skipped }),
     ...(again.length === 0 ? {} : { again }),
     failedSections: calls.flatMap((call) => {
       const section = states.get(call.sectionId);

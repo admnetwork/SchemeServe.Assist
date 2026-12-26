@@ -157,12 +157,15 @@ const isTableItem = ({ type }: ChecklistItem) => type !== null && answerType(typ
 // than half of the columns that the section built match. Else the table can be about something else, such as the date of
 // birth of a second driver. When the section also asks for a table that the build does not have by name, this table can be
 // that one, so then all its columns must match. The other pairs are doubts. A table that the section asks for is not open
-// for the table that has it as a column, such as "Claims details" of each property.
+// for the table that has it as a column, such as "Claims details" of each property. The build makes such a column a TextArea, and it can have
+// other words, such as "Claims details: any claims at this property". So a TextArea that shares a word with the table is enough.
 // A question that code moved has its place from the ruling of Nic, so it matches there, and it does not count for the others.
 function pairSection(items: readonly ChecklistItem[], built: readonly BuiltField[]): Paired & { doubts: Match[] } {
   const outside = pairUp(items, built.filter(({ table }) => table === null));
   const all = pairUp(outside.items, built.filter(({ table }) => table !== null));
-  const hasOpenTable = (table: Question | null) => outside.items.some((asked) => isTableItem(asked) && !all.matches.some(({ item, built: one }) => item === asked && one.table === table));
+  const isInRow = (asked: ChecklistItem, table: Question | null) =>
+    all.matches.some(({ item, built: one }) => item === asked && one.table === table) || all.built.some((one) => one.table === table && parseControlType(one.field.controlType) === "TextArea" && rewordingOf(asked, one.text) !== null);
+  const hasOpenTable = (table: Question | null) => outside.items.some((asked) => isTableItem(asked) && !isInRow(asked, table));
   const isPlace = ({ table, isMoved }: BuiltField) => {
     if (isMoved) return true;
     const own = (list: readonly BuiltField[]) => list.filter((one) => one.table === table && !one.isMoved).length;
@@ -601,6 +604,10 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     const of = { itemId: match.item.id, name: match.built.name };
     return [compareText(of, match), compareType(of, match.item, match.built), compareRequired(of, match, context.records), compareCondition(of, match, pairs, context)];
   });
+  // A pair with the same text in a table that code is not certain of is a doubt. But a condition that is missing there must not be silent.
+  judged.push(
+    ...paired.doubts.map((match) => ({ faults: compareCondition({ itemId: match.item.id, name: match.built.name }, match, pairs, context).faults.filter((fault) => fault.kind === "condition" && fault.why === "none"), notChecked: [] })),
+  );
   judged.push(...pairs.several.map(compareBoxes));
   const lists = compareLists(pairs, context);
   // The words of the specification are in this fault, so the options have no other fault and no doubt.
@@ -632,6 +639,37 @@ export function boxFieldsOf(checklist: Checklist, build: SpecBuild): Match[] {
 // The questions that code moved to a table that can be empty, also those with no certain match. SchemeServe always checks the
 // first row of such a table, so they must be optional (table-can-be-empty in KeptReason).
 export const movedToEmptyTable = (checklist: Checklist, build: SpecBuild) => contextOf(checklist, build).movedToEmpty;
+
+// A question that the specification can hide, and that the build always shows. words has the words of the specification.
+export type LeftOutCondition = { sectionId: string; itemId: string; text: string; words: string };
+
+// "Only available where the owner has staff" can hide a question too. It is no proof for a condition, so ChecklistItem.doubt does not say it.
+const IS_OFFERED = /\b(?:available|offered)\b.*\b(?:if|when|where)\b/i;
+
+// Each condition of the specification that the build does not have, also for a question with no certain match. The note of the model can say it in
+// a long text or not at all, so the view gives each one its own line. A condition that a reply gave and that Assist cannot build has its own
+// record (conditionRecords), so it is not here.
+export function leftOutConditions(checklist: Checklist, build: SpecBuild): LeftOutCondition[] {
+  const context = contextOf(checklist, build);
+  const byName = new Map(context.sections.flatMap(({ built }) => built).map((one) => [one.name, one]));
+  // True when a condition of the question, or of its table, names it.
+  const hasRecord = ({ name, table }: BuiltField) => context.records.some(({ target }) => target === name || (table !== null && target === table.formName));
+  return context.sections.flatMap((pairs) => {
+    const { sectionId } = pairs.section;
+    const { matches, unsure } = compareSection(pairs, context);
+    return pairs.section.items.flatMap((item): LeftOutCondition[] => {
+      const words = item.condition ?? (item.doubt !== undefined && (item.doubt.canHide || IS_OFFERED.test(item.doubt.text)) ? item.doubt.text : item.required === "conditional" ? (item.notes ?? "") : null);
+      const names = [...matches.filter(({ itemId }) => itemId === item.id).map(({ name }) => name), ...unsure.filter((one) => one.item?.id === item.id).flatMap(({ built }) => built.map(({ name }) => name))];
+      const candidates = names.flatMap((name) => byName.get(name) ?? []);
+      // More than one question can be the item, such as two tables of claims. The ones that share the most words with it decide.
+      const own = contentWords(item.text);
+      const shared = ({ text }: BuiltField) => [...contentWords(text)].filter((word) => own.has(word)).length;
+      const most = Math.max(0, ...candidates.map(shared));
+      const built = candidates.filter((one) => shared(one) === most);
+      return words === null || built.length === 0 || built.some(hasRecord) ? [] : [{ sectionId, itemId: item.id, text: item.text, words }];
+    });
+  });
+}
 
 // The certain matches of all sections, in the order of the specification.
 export function matchesOf(checklist: Checklist, build: SpecBuild): Match[] {

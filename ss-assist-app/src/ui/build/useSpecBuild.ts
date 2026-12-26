@@ -4,7 +4,7 @@ import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { canCall, draftBuild, endedWell, pendingAgain, sectionsToRun, startDraft, startRun, withOutcome, withStart, type AgainCall, type SpecDraft } from "../../domain/build/spec-assemble";
 import { startBuild, type SectionFailure, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
-import { compareBuild } from "../../domain/build/spec-compare";
+import { compareBuild, leftOutConditions, type LeftOutCondition } from "../../domain/build/spec-compare";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
 import { listInput, sectionsToRead, withTextReads, type TextReads } from "../../domain/build/spec-checklist-text";
 import type { NotKept } from "../../domain/build/spec-correct";
@@ -102,6 +102,10 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rea
   buildsAgain: AgainCall[];
   // The sections that the plan leaves out, but that ask for something. It is empty for a specification with headings.
   leftOutAsks: readonly LeftOutAsks[];
+  // The questions of the specification so far: those that code read in a table, and those that a model read in a text.
+  asked: Checklist | undefined;
+  // The conditions of the specification that the build does not have. It is empty until the correction starts, because a later call can give one.
+  leftOutConditions: readonly LeftOutCondition[];
   // The count of the calls that read a text and that start after the Confirm.
   readsLeft: number;
   result: SpecResult | undefined;
@@ -133,6 +137,7 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rea
 
 const NO_SECTIONS: readonly SpecSection[] = [];
 const NO_ASKS: readonly LeftOutAsks[] = [];
+const NO_LEFT: readonly LeftOutCondition[] = [];
 
 // onCall tells if the last call failed, for the usage job of the build.
 type Options = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; source: SpecSource | undefined; reference: LoadedReference | undefined };
@@ -503,6 +508,15 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const { plan, build, leftOut, suggest: suggested, corrections, work, division } = shown;
   const asks = useMemo(() => (division === undefined || plan === undefined || checklist === undefined ? NO_ASKS : leftOutAsks(checklist, sections, plan, reads ?? {})), [division, plan, checklist, sections, reads]);
   const readsLeft = useMemo(() => (checklist === undefined ? 0 : unread(textsToRead(checklist, plan, leftOut), reads ?? {}).length), [checklist, plan, leftOut, reads]);
+  const asked = useMemo(() => (checklist === undefined ? undefined : withReads(checklist, sections, Object.keys(reads ?? {}), reads ?? {})), [checklist, sections, reads]);
+  const conditionsLeft = useMemo(() => {
+    try {
+      return corrections === undefined ? NO_LEFT : leftOutConditions(corrections.checklist, corrections.build);
+    } catch {
+      // A fault of this list must not lose the view of the build.
+      return NO_LEFT;
+    }
+  }, [corrections]);
   const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
@@ -510,7 +524,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   const canReadAgain = useMemo(() => corrections !== undefined && corrections.next === null && checklist !== undefined && unread(textsToRead(checklist, plan, leftOut), reads ?? {}).length > 0, [corrections, checklist, plan, leftOut, reads]);
-  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
+  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, asked, leftOutConditions: conditionsLeft, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, stop, leaveOut };
 }
 
 // The sections whose text a model must read, without the ones that the person left out.

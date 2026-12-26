@@ -114,7 +114,7 @@ function changeText(change: CorrectionChange): string {
 
 const requiredText = ({ text, required, note }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.${note === undefined ? "" : ` ${note}`}`;
 
-const placeText = ({ text, tableText, because, isClear }: PlaceMove) => `"${text}" is now asked for each item of "${tableText}", because ${because === null ? "the specification asks it for each item" : `"${because}" is there`}.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
+const placeText = ({ text, tableText, because, isClear, withCover }: PlaceMove) => withCover !== undefined ? `"${text}" is now asked for each item of "${tableText}", because it depends on "${withCover}", which moved there.` : `"${text}" is now asked for each item of "${tableText}", because ${because === null ? "the specification asks it for each item" : `"${because}" is there`}.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
 
 const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "name-in-use": "another question there has the same system name",
@@ -130,8 +130,9 @@ const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "less-certain": "Assist then cannot match each question with the specification for certain",
   checks: "the question set then has more faults",
 };
-function notMovedText({ text, tableText, because, why }: PlaceDoubt): string {
+function notMovedText({ text, tableText, because, why, isGeneral, dependents = [] }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
+  if (isGeneral === true) return `"${text}" is asked one time for the policy${dependents.length === 0 ? "" : `, with ${quoted(dependents)}`}. But the specification says in general that cover is for ${tableText === null ? "each item" : items}. Assist did not move ${dependents.length === 0 ? "it" : "them"}, because ${why === "not-clear" ? "no sum insured or value shows that this cover is for each item" : NOT_MOVED_WORDS[why]}.`;
   const sign = because !== null ? `it shows "${because}" for ${items}` : why === "not-clear" ? `its row in the specification has words about ${items}` : `the specification asks it for ${items}`;
   return `"${text}" is asked one time for the policy, but ${sign}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
 }

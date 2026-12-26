@@ -56,7 +56,7 @@ A question counts as built only when it has the text of the specification, or a 
 | P20 | Buildings sum insured | Money |  | Yes, when it shows | Shows when C1 is Yes | Each property |
 | P21 | Contents sum insured | Money |  | Yes, when it shows | Shows when C2 is Yes | Each property |
 | P22 | Loss of rent sum insured | Money |  | Yes, when it shows | Shows when C5 is Yes | Each property |
-| P23 | Declared rebuild value based on professional valuation within last 5 years? | Yes or No |  | Yes | Always shows | Each property |
+| P23 | Declared rebuild value based on professional valuation within last 5 years? | Yes or No |  | Yes | Always shows, or shows when C1 is Yes | Each property |
 | P24 | Is there a burglar alarm? | Yes or No |  | Yes | Always shows | Each property |
 | P25 | Alarm type | Dropdown, or Radio | Bells only, Monitored, Police response, Not applicable | Yes, when it shows | Shows when P24 is Yes | Each property |
 | P26 | Are minimum security protections in place? | Yes or No |  | Yes | Always shows | Each property |
@@ -126,6 +126,7 @@ The key follows each ruling. A question keeps its number.
 | 19 | P30, CL2 | Can one claims table serve both the property and the policy? | Yes. The table must have the columns of CL2 and a column that names the property. It then counts for both. Two separate forms are also right. | Nic, 2026-12-24 |
 | 20 | Q10 | Must the start date have the type Inception Date? | Yes. SchemeServe takes the start of the policy from that type. A plain date is the wrong type. | Nic, 2026-12-24 |
 | 21 | P15 | The specification marks the contract value as conditional, but it does not say when it shows. Is "P13 is Yes" right? | Yes. This is our inference from the note of P13, "Yes triggers follow-up questions". | Nic, 2026-12-24 |
+| 23 | P23 | Can the question about the professional valuation show only when buildings cover is Yes? | Yes. It can always show, or it can show only when C1 is Yes. The answer is only used in checks on the buildings sum insured. Any other condition is a fault. | Nic, 2026-12-26 |
 
 ## Not asked
 

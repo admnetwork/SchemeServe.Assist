@@ -13,6 +13,9 @@ import type { KeyItem } from "./answer-key";
 import { PLAIN_ACCEPTED, PLAIN_QUOTES, PLAIN_WORDS } from "./plain-trace";
 import { hasWords, RULE_WORD, wordsOf, type KeyForm, type SectionReason } from "./score-key";
 
+// True when the words have the main words of the requirement.
+const isAbout = (item: KeyItem, words: readonly string[]) => [item, ...(PLAIN_WORDS[item.ref] ?? [])].some((one) => hasWords(words, one));
+
 // The sentences of the build that have the main words of the requirement, and no word about a rule that uses the answer.
 function sentencesOn(item: KeyItem, sections: readonly SectionReason[]): string[] {
   const own = wordsOf(item.text);
@@ -22,14 +25,16 @@ function sentencesOn(item: KeyItem, sections: readonly SectionReason[]): string[
     .map((sentence) => sentence.trim())
     .filter((sentence) => {
       const words = wordsOf(sentence);
-      return [item, ...(PLAIN_WORDS[item.ref] ?? [])].some((one) => hasWords(words, one)) && !words.some((word) => RULE_WORD.test(word) && !own.includes(word));
+      return isAbout(item, words) && !words.some((word) => RULE_WORD.test(word) && !own.includes(word));
     });
 }
 
 const ASKS = /\?|\b(conditions?|when|if|only|unless|unclear|clear|confirm)\b/i;
 
-// The sentence with which the build asks when the question of the requirement shows, or null.
-export const conditionAsked = (item: KeyItem, sections: readonly SectionReason[]): string | null => sentencesOn(item, sections).find((sentence) => ASKS.test(sentence)) ?? null;
+// The line of the view for the condition that the build left out, or else the sentence with which the build asks when the question of the
+// requirement shows, or null.
+export const conditionAsked = (item: KeyItem, sections: readonly SectionReason[]): string | null =>
+  sections.flatMap(({ leftOut = [] }) => leftOut).find((line) => isAbout(item, wordsOf(line.split(" always shows. ")[0]!))) ?? sentencesOn(item, sections).find((sentence) => ASKS.test(sentence)) ?? null;
 
 export function plainForm(sections: readonly SpecSection[]): KeyForm {
   // The sections hold each character of the text one time, in order.
@@ -43,7 +48,8 @@ export function plainForm(sections: readonly SpecSection[]): KeyForm {
   return {
     moreWords: PLAIN_WORDS,
     accepted: PLAIN_ACCEPTED,
-    // A failed call is not a reason that helps the person, so its questions are lost with no message.
+    // A failed call is not a reason that helps the person, so its questions are lost with no message. But the view names the questions of a
+    // failed section that a call read in its text. The person then knows which question is lost and why.
     statementOn(item, reasons) {
       // The reason of another section can have the same words about something else. So it counts only when no section holds the words, or when
       // that section gives no reason. A person then checks it.
@@ -52,6 +58,8 @@ export function plainForm(sections: readonly SpecSection[]): KeyForm {
       if (holding.length === 0) return sentencesOn(item, reasons)[0] ?? null;
       const [named] = sentencesOn(item, holding.filter(({ state }) => state !== "not-used"));
       if (named !== undefined) return named;
+      const lost = holding.filter(({ state }) => state === "failed").flatMap(({ title, reason, asked = [] }) => asked.filter((text) => isAbout(item, wordsOf(text))).map((text) => `The section "${title}" failed (${reason ?? "failed"}), and the view names its question "${text}".`));
+      if (lost[0] !== undefined) return lost[0];
       const own = holding.find(({ state, reason }) => state !== "failed" && hasText(reason));
       if (own === undefined) {
         // A failed call lost its questions, and no other section can say why.

@@ -20,7 +20,8 @@ export type KeyFailure = { ref: string; question: string; built: string; why: st
 export type KeyMeasure = { of: number; passed: number; failed: KeyFailure[]; notJudged: { ref: string; why: string }[] };
 
 // What the build says about a section: the records of the E4 report (E4SectionRecord).
-export type SectionReason = { sectionId?: string; title: string; state: string; reason?: string };
+// asked has the questions of a failed section that the view names. leftOut has the line of the view for each condition that is not built.
+export type SectionReason = { sectionId?: string; title: string; state: string; reason?: string; asked?: readonly string[]; leftOut?: readonly string[] };
 
 // How the scorer reads a build of one form of the specification. The answer key is the same for each form.
 export type KeyForm = {
@@ -105,11 +106,13 @@ function textMatch(entry: Entry, item: KeyItem, { moreWords, accepted }: KeyForm
 
 const PROPERTY_WORDS = ["property", "premises", "address", "postcode"];
 // The other words of a column that names the property. "Property damage amount" does not name it.
-const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "relate", "relates", "related", "about", "concern", "concerns", "involved", "it"];
+const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "relate", "relates", "related", "occur", "occurs", "occurred", "happen", "happens", "happened", "arise", "arises", "arose", "apply", "applies", "belong", "belongs", "about", "concern", "concerns", "involved", "it", "or", "and"];
+// "Which property was damaged?" names it with any words after the verb. "What property type is it?" does not.
+const ASKS_PROPERTY = /^(?:(?:at|to|for|in|on) )?(?:which|what) (?:property|premises|address) (?:did|does|do|was|is|has|had)\b/i;
 
 function namesProperty({ own }: Entry): boolean {
   const words = wordsOf(own.text);
-  return !["YesNo", "YesNoDropDown"].includes(own.controlType ?? "") && words.some((word) => PROPERTY_WORDS.includes(word)) && words.every((word) => PROPERTY_WORDS.includes(word) || NAMING_WORDS.includes(word));
+  return !["YesNo", "YesNoDropDown"].includes(own.controlType ?? "") && (ASKS_PROPERTY.test((own.text ?? "").trim()) || (words.some((word) => PROPERTY_WORDS.includes(word)) && words.every((word) => PROPERTY_WORDS.includes(word) || NAMING_WORDS.includes(word))));
 }
 // Less than this many property questions in one table do not make it the property table.
 const MIN_PROPERTY_MATCHES = 3;
@@ -155,6 +158,8 @@ function matchItems(all: readonly Entry[], placeOf: PlaceOf, form: KeyForm): Map
     entries.map((entry) => {
       const kind = textMatch(entry, item, form);
       if (kind === null || isIn(item.places, placeOf(entry))) return kind;
+      // The column of a claims table that names the property is not the address or the postcode of the property.
+      if (item.places.includes("property") && placeOf(entry) === "other-table" && namesProperty(entry)) return null;
       return item.placeDecides === "always" || (kind === "words" && item.placeDecides === "reworded") ? null : kind;
     }),
   );
