@@ -3,7 +3,7 @@ import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from 
 import { BUILD_CHECKLIST_OUTPUT_NAME, buildChecklistMessages } from "../../src/worker/prompts/build-checklist";
 import { buildSectionsMessages } from "../../src/worker/prompts/build-sections";
 import { specSections } from "../../src/domain/build/spec-sections";
-import { e4ChecklistPromptHash, e4InputHash, e4SectionsPromptHash } from "../prompt";
+import { e4ChecklistPromptHash, e4InputHash, e4SectionsPromptHash, PRODUCT_EFFORTS } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { E4_SECTIONS_ID, dividedInput, loadE4, type E4Summary } from "./build";
@@ -54,7 +54,7 @@ it("finds the sections with the request of the act route, and builds them", asyn
   expect(contentOf(ai, 1)).toContain('{"id":"section-1","title":"Owner","questions":[]}\n{"id":"section-2","title":"Dogs","questions":[]}');
   expect(lines().slice(0, 4).map(({ caseId }) => caseId)).toEqual([E4_SECTIONS_ID, "list~section-1", "list~section-2", "plan"]);
   expect(summary()).toMatchObject({ division: { by: "model", notPlaced: 0 }, plan: { state: "ok", sections: 2 } });
-  expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4())]));
+  expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4(), PRODUCT_EFFORTS)]));
   expect(await scoreSavedRun(files.get("/out/e4.jsonl")!)).toMatchObject({ sameInputs: true });
   expect(dividedInput(loadE4(), lines()).sections.map(({ text }) => text).join("")).toBe(TEXT);
 });

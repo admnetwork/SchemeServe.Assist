@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BUILD_READING_EFFORT } from "../../src/worker/routes/act";
 import { FakeAi, choicesReply, platformError, withUsage } from "../../test/fake-ai";
 import { partsToDivide } from "../../src/domain/build/spec-divide";
-import { e4InputHash } from "../prompt";
+import { e4InputHash, PRODUCT_EFFORTS } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { dividedInput, loadE4, planOf, type E4Summary, type TimedLine } from "./build";
@@ -74,7 +74,7 @@ describe("the calls of a long text", () => {
     expect(bodies[1]).toMatchObject({ part: { n: 2, of: 2 } });
     expect(dividedInput(loadE4("plain"), lines()).sections.map(({ title }) => title)).toEqual(Array.from({ length: 16 }, (_, index) => `Title ${index}`));
     expect(summary()).toMatchObject({ complete: true, division: { by: "model", failedParts: 0 }, general: [RULE] });
-    expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4("plain"))]));
+    expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4("plain"), PRODUCT_EFFORTS)]));
   });
 
   it("list the questions before the plan call, only for a section that asks, and never two times", async () => {
@@ -202,7 +202,7 @@ describe("the efforts of a run", () => {
   });
 
   it("can be set for the plan, the sections, and the corrections, each kind apart", async () => {
-    const { run, efforts, text } = harness();
+    const { run, efforts, text } = harness({ list: ({ section }) => ({ questions: (section as { title: string }).title === "Title 3" ? [listed("Subject 3 asks for fact 3", "Fact 3")] : [] }) });
     await run("--plan-effort", "high", "--page-effort", "low", "--correct-effort", "max");
     const own = (id: string) => (id === "plan" ? "high" : id.startsWith("page-") ? "low" : id.startsWith("fix-") ? "max" : "high");
     for (const [id, effort] of efforts) expect([id, effort]).toEqual([id, own(id)]);
@@ -214,17 +214,17 @@ describe("the efforts of a run", () => {
     expect((await scoreSavedRun(without, undefined, "plain")).sameInputs).toBe(true);
   });
 
-  it("changes the hash of a specification with tables only for a call that it makes", async () => {
+  // A section with no table of questions has a list call also in such a specification.
+  it("changes the hash of a specification with tables, but not for the calls that it never makes in the build", async () => {
     const tables = loadE4();
     const plain = await e4InputHash(tables);
-    expect(await e4InputHash(tables, { sections: "high", list: "high", suggest: "high" })).toBe(plain);
-    expect(new Set([plain, ...(await Promise.all((["plan", "page", "correct"] as const).map((kind) => e4InputHash(tables, { [kind]: "high" }))))]).size).toBe(4);
+    expect(await e4InputHash(tables, { sections: "high", suggest: "high" })).toBe(plain);
+    expect(new Set([plain, ...(await Promise.all((["list", "plan", "page", "correct"] as const).map((kind) => e4InputHash(tables, { [kind]: "high" }))))]).size).toBe(5);
   });
 
   it("needs E4, a known effort, and a specification that has the calls", () => {
     const parse = (...argv: string[]) => () => parseRunArgs(["--set", ...argv]);
-    expect(parse("e4", "--sections-effort", "high")).toThrow(/need --spec plain/);
-    expect(parse("e4", "--spec", "tables", "--list-effort", "high")).toThrow(/need --spec plain/);
+    expect(parse("e4", "--sections-effort", "high")).toThrow(/needs --spec plain/);
     expect(parse("e4", "--suggest-effort", "more")).toThrow(/--suggest-effort takes/);
     expect(parse("e3", "--suggest-effort", "high")).toThrow(/need --set e4/);
     expect(parse("e4", "--suggest-effort", "high")().efforts).toEqual({ suggest: "high" });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { divideText } from "../../src/domain/build/spec-divide";
 import { planSchema, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { FakeAi, choicesReply, withUsage } from "../../test/fake-ai";
-import { e4InputHash } from "../prompt";
+import { e4InputHash, PRODUCT_EFFORTS } from "../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../runner";
 import worker from "../worker";
 import { loadE4 } from "./build";
@@ -56,7 +56,7 @@ describe("eval:e4 --spec", () => {
     expect([...files.keys()].filter((file) => !file.startsWith("/out/e4-plain-pdf"))).toEqual([]);
     expect(JSON.stringify(bodies)).toContain("We need the proposer's name");
     const lines = readLines(files.get("/out/e4-plain-pdf.jsonl")!);
-    const hashes = await Promise.all((["tables", "plain", "plain-pdf"] as const).map((spec) => e4InputHash(loadE4(spec))));
+    const hashes = await Promise.all((["tables", "plain", "plain-pdf"] as const).map((spec) => e4InputHash(loadE4(spec), PRODUCT_EFFORTS)));
     expect(new Set(hashes).size).toBe(3);
     expect(new Set(lines.map(({ promptHash }) => promptHash))).toEqual(new Set([hashes[2]]));
     expect(JSON.parse(files.get("/out/e4-plain-pdf-summary.json")!)).toMatchObject({ spec: "plain-pdf", complete: true, keyScore: { built: { of: 63, passed: 1 } } });

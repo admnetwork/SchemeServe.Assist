@@ -1,11 +1,13 @@
 // The basic questions of the E4 specification (slice 11 Task 35). A question is basic when a case can be set up, priced, or accepted
 // wrongly without it: who, what, and when, each question that the rating uses, and each question that a referral or a decline uses.
 //
-// This list is a PROPOSAL of an agent. Nic asked on 2026-12-26 that "nothing basic is missed", and he did not approve the list yet.
+// The approval is PROVISIONAL. Nic agreed to the 51 questions on 2026-12-26. He asked for more detail, and to be asked again, at the first
+// scored results. The report has for each failure the question, the words of the specification, what the build has, and the effect.
 // basic-questions.md is the sheet for Nic and Ben. basic.test.ts makes it from this file. After a change here, run the test with -u.
 
-// Who approved the list, and the date. Null until Nic or Ben approves it.
-export const BASIC_APPROVAL: { by: string; date: string } | null = null;
+// Who approved the list, and the date. provisional: Nic decides again when he sees the first scored results.
+export const BASIC_APPROVAL: { by: string; date: string; provisional: boolean } = { by: "Nic", date: "2026-12-26", provisional: true };
+export const BASIC_APPROVAL_TEXT = `approved by ${BASIC_APPROVAL.by} on ${BASIC_APPROVAL.date}.${BASIC_APPROVAL.provisional ? " The approval is provisional. Ask Nic again, with detail, at the first scored results." : ""}`;
 
 // The words of specification.txt that need the answer, and the number of their section.
 export type BasicSource = { section: string; quote: string };
@@ -22,7 +24,8 @@ const DECLARATION = yes("The answer No refers the case.", [refer("| R22 | Any de
 
 export const BASIC_QUESTIONS: Readonly<Record<string, BasicChoice>> = {
   Q1: yes("It says who the insured is.", [at("5.1", "Legal name of the insured")]),
-  Q2: no("No rule and no rate uses it. It only decides if the company number is necessary.", "It is a part of who the insured is."),
+  // Nic, 2026-12-26: this question is basic too.
+  Q2: yes("It is a part of who the insured is. It also decides if the company number is necessary.", [at("5.1", "Required where proposer type is limited company")]),
   Q3: no("No rule and no rate uses it."),
   Q4: no("It is a contact detail."),
   Q5: no("It is a contact detail."),
@@ -85,6 +88,37 @@ export const BASIC_QUESTIONS: Readonly<Record<string, BasicChoice>> = {
   D5: DECLARATION,
   D6: DECLARATION,
 };
+
+// The answers that a rule or a rate names, for each basic question with a list. Without one of them, the case gets no such rule or a wrong
+// rate, so the question counts as missing (Nic, 2026-12-26). The names are those of the options in the key.
+export type NeededAnswer = { answer: string; from: BasicSource };
+const need = (answer: string, from: BasicSource): NeededAnswer => ({ answer, from });
+export const NEEDED_ANSWERS: Readonly<Record<string, readonly NeededAnswer[]>> = {
+  P3: [
+    need("House", at("6.2", "| House | GBP 0.85 |")),
+    need("Flat", at("6.2", "| Flat | GBP 0.75 |")),
+    need("Block of flats", at("6.2", "| Block of flats | GBP 0.95 |")),
+    need("Mixed use", at("6.2", "| Mixed use | GBP 1.25 |")),
+    need("Shop with flat", at("6.2", "| Shop with flat | GBP 1.40 |")),
+    need("Office", at("6.2", "| Office | GBP 1.10 |")),
+    need("Warehouse", at("6.2", "| Warehouse | GBP 1.75 |")),
+    need("Other", at("6.2", "| Other | Refer | Refer |")),
+  ],
+  P4: [
+    need("Let residential", at("6.3", "| Residential let | GBP 2.00 |")),
+    need("Let commercial", at("6.3", "| Commercial let | GBP 2.50 |")),
+    need("Mixed occupancy", at("6.3", "| Mixed occupancy | GBP 3.00 |")),
+    need("HMO", refer("| R11 | HMO occupancy |")),
+    need("Unoccupied", at("6.3", "| Unoccupied | Refer |")),
+    need("Other", at("6.3", "| Other | Refer |")),
+  ],
+  P7: [need("Non-standard", refer("| R7 | Non-standard construction |"))],
+  P9: [need("Grade II", refer("| R9 | Listed Grade II building |")), need("Grade II*", refer("| R10 | Listed Grade II* or Grade I building |")), need("Grade I", refer("| R10 | Listed Grade II* or Grade I building |"))],
+  P25: [need("Monitored", at("6.7", "| Monitored alarm | 5% discount on theft-exposed covers |")), need("Police response", at("6.7", "| Police response alarm | 7.5% discount on theft-exposed covers |"))],
+};
+
+// The words of a source, with commas in place of the lines of a table.
+export const sourceText = ({ section, quote }: BasicSource) => `${section}: "${quote.split("|").map((cell) => cell.trim()).filter(Boolean).join(", ")}"`;
 
 export const isBasic = (ref: string): boolean => BASIC_QUESTIONS[ref]?.basic ?? false;
 

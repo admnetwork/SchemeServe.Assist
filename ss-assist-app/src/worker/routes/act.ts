@@ -700,8 +700,14 @@ function readSubmission(value: unknown): string | ActResult {
 
 // The reasoning effort of the extract-facts and map-submission tasks, Nic, 2026-12-26. In E3, high
 // gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
-// (docs/model-results.md). max has one run. Every other act task sends no effort. A body cannot set the effort.
+// (docs/model-results.md). max has one run. A body cannot set the effort.
 const MAPPING_EFFORT: ReasoningEffort = "high";
+
+// The reasoning effort of the build-sections, build-checklist, and build-suggest tasks, Nic, 2026-12-26. In E4 with the plain
+// specification, one run at the default took 130 s to find the sections, 1146 s in all list calls, and 130 s for the suggestions. One run
+// at high took 20 s, 33 s, and 63 s. Its quality was not lower. There is one run for each setting (docs/model-results.md).
+// Every other act task sends no effort. The runner of E4 uses this constant too.
+export const BUILD_READING_EFFORT: ReasoningEffort = "high";
 
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
 async function extractFacts(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
@@ -909,12 +915,12 @@ async function buildCorrectTask(body: Record<string, unknown>, model: Model): Pr
   return { status: 200, body: result };
 }
 
-// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The route sends no effort and
+// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The effort is BUILD_READING_EFFORT, with
 // no token cap. It keeps no copy and logs no field.
 async function buildSuggestTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildSuggestInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
-  const request = buildSuggestRequest(input);
+  const request = { ...buildSuggestRequest(input), effort: BUILD_READING_EFFORT };
   if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The specification and the question set are too large for one model call.");
   }
@@ -926,12 +932,12 @@ async function buildSuggestTask(body: Record<string, unknown>, model: Model): Pr
   return { status: 200, body: result };
 }
 
-// The build-sections task. The body holds task, text, and part for a part of a long text only, so a file name gives 400. The route sends no effort and no token
-// cap. It keeps no copy and logs no field.
+// The build-sections task. The body holds task, text, and part for a part of a long text only, so a file name gives 400. The effort is BUILD_READING_EFFORT, with no
+// token cap. It keeps no copy and logs no field.
 async function buildSectionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildSectionsInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
-  const request = buildSectionsRequest(input);
+  const request = { ...buildSectionsRequest(input), effort: BUILD_READING_EFFORT };
   if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The specification is too large for one model call.");
   }
@@ -943,12 +949,12 @@ async function buildSectionsTask(body: Record<string, unknown>, model: Model): P
   return { status: 200, body: result };
 }
 
-// The build-checklist task. The body holds exactly task, section, and known, so a build or a file name gives 400. The route sends no
-// effort and no token cap. It keeps no copy and logs no field.
+// The build-checklist task. The body holds exactly task, section, and known, so a build or a file name gives 400. The effort is
+// BUILD_READING_EFFORT, with no token cap. It keeps no copy and logs no field.
 async function buildChecklistTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
   const input = readBuildChecklistInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
-  const request = buildChecklistRequest(input);
+  const request = { ...buildChecklistRequest(input), effort: BUILD_READING_EFFORT };
   if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The section is too large for one model call.");
   }

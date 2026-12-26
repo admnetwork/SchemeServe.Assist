@@ -12,6 +12,7 @@ import { isMultiRow, parseControlType } from "../../src/domain/question-set/cont
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { ANSWER_KEY, KEY_APPROVAL, NOTES, SUPPORTED_QUESTIONS, type KeyItem, type KeyOption, type Place, type ShowWhen, type Words } from "./answer-key";
 import { bestAssignment } from "./assignment";
+import { NEEDED_ANSWERS, sourceText } from "./basic";
 import { choicesOf, entriesOf, NEVER_SHOWN, fullName, playOf, type Choice, type Control, type Entry, type Play, type ShownProblem } from "./shown";
 
 export type KeyFailure = { ref: string; question: string; built: string; why: string };
@@ -213,9 +214,9 @@ function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
 const NUMBER_TYPES: KeyItem["types"] = ["Number", "Money", "Percentage"];
 const TEXT_TYPES: KeyItem["types"] = ["Text", "TextArea", "TextCapitalized"];
 
-// Why a built question cannot do its job, or null. No person can then give the answer that the price or a rule needs. A fault that
-// still permits the answer, such as one missing option, is not such a problem.
-function jobProblem(entry: Entry, { types, options }: KeyItem): string | null {
+// Why a built question cannot do its job, or null. No person can then give the answer that the price or a rule needs. An option that no
+// rule and no rate names (NEEDED_ANSWERS) can be absent.
+function jobProblem(entry: Entry, { ref, types, options }: KeyItem): string | null {
   const choices = choicesOf(entry);
   if (types.includes("InceptionDate")) return typeIs(entry, types) ? null : "SchemeServe does not take the start of the policy from this type.";
   if (types.some((type) => NUMBER_TYPES.includes(type))) return choices !== null || typeIs(entry, TEXT_TYPES) ? `The price and the rules need a number, and the type is ${entry.own.controlType}.` : null;
@@ -226,7 +227,9 @@ function jobProblem(entry: Entry, { types, options }: KeyItem): string | null {
   if (choices.length === 0) return "The list has no options.";
   const has = (accepted: KeyOption) => choices.some((choice) => isOption(choice, accepted));
   if (isYesNo) return YES_NO_OPTIONS.every(has) ? null : "The person cannot give each of the answers Yes and No.";
-  return options!.some(has) ? null : "The list has none of the answers of the specification.";
+  if (!options!.some(has)) return "The list has none of the answers of the specification.";
+  const absent = (NEEDED_ANSWERS[ref] ?? []).filter(({ answer }) => !has(options!.find(([name]) => name === answer) ?? [answer]));
+  return absent.length === 0 ? null : absent.map(({ answer, from }) => `The list has no ${answer}. Section ${sourceText(from)} needs it.`).join(" ");
 }
 
 function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
@@ -366,9 +369,11 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], f
     const why = play.problemOf(entry, [{ entry, shows: () => false, optional: true }])?.why;
     return why !== undefined && NEVER_SHOWN.includes(why) ? why : null;
   };
+  // One answer for the policy cannot be the answer of each property.
+  const placeProblem = (entry: Entry, { places }: KeyItem) => (!places.includes("page") && placeOf(entry) === "page" ? "It is asked one time for the policy, and it is a question of each property." : null);
   const unusable = form === NUMBERED_FORM ? [] : ANSWER_KEY.flatMap((item) => {
     const entry = matches.get(item.ref)?.entry;
-    const why = entry === undefined ? null : (neverShown(entry) ?? jobProblem(entry, item));
+    const why = entry === undefined ? null : (neverShown(entry) ?? jobProblem(entry, item) ?? placeProblem(entry, item));
     return why === null ? [] : [{ ref: item.ref, built: fullName(entry!), why }];
   });
 

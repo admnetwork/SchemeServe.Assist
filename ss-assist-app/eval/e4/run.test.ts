@@ -14,7 +14,7 @@ import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
-import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
+import { e4InputHash, e4PromptHash, e4SuggestPromptHash, PRODUCT_EFFORTS } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, correctionsOf, loadE4, nextCorrection, type E4Summary } from "./build";
@@ -199,7 +199,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
 
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!);
     expect(ai.calls).toHaveLength(4);
-    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
+    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, efforts: { list: "high" }, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
     expect(saved.passMarks.map(({ id }) => id)).toEqual(PASS_MARKS.map(({ id }) => id));
     expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0. Q2, Q3, Q4,");
     expect(savedScoreText(saved)).toContain("Built: 3 of 63 (first replies: 3)\nTo check: 0\nMissing, and the build says why: 48\n");
@@ -440,8 +440,8 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
   it("stops when the file holds lines of other inputs", async () => {
     const first = harness(ALL());
     await first.run();
-    expect(new Set(first.lines().map((line) => line.promptHash))).toEqual(new Set([await e4InputHash(input)]));
-    const changed = (first.files.get("/out/e4.jsonl") ?? "").replaceAll(await e4InputHash(input), "other");
+    expect(new Set(first.lines().map((line) => line.promptHash))).toEqual(new Set([await e4InputHash(input, PRODUCT_EFFORTS)]));
+    const changed = (first.files.get("/out/e4.jsonl") ?? "").replaceAll(await e4InputHash(input, PRODUCT_EFFORTS), "other");
     await expect(harness([], new Map([["/out/e4.jsonl", changed]])).run()).rejects.toThrow("another prompt hash");
   });
 

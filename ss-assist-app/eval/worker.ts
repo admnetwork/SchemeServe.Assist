@@ -19,12 +19,12 @@
 // choose-option act task. The value is { option, score }.
 // A GLM body of /e3 can also hold effort: max, high, or low. The Worker passes it to the adapter as the reasoning effort
 // (T9c, Nic, 2026-11-27). With no effort, the adapter sends none and the model default max applies. A Clef body
-// takes no effort. Each /e3 result records the effort, or null when the call sent none. No other route takes an effort.
+// takes no effort. Each /e3 result records the effort, or null when the call sent none. A body of /e4 can also hold effort.
 // POST /e4 takes { caseId: "plan", method, strict, sections, pageTitles } for the plan call of a specification build, and
 // { caseId: "page-<n>~section-<m>", method, strict, pageTitle, pageId, section, index, others } for the call of one section
 // (slice 11 Tasks 18 and 28). The Worker reads the body with the checks of the build-plan and build-page act tasks, and
-// sends the same request. The method is response_format with strict true, as in the act route. It takes no effort, so the
-// model default applies. For a specification with no heading, { caseId: "sections", method, strict, text } gives its sections
+// sends the same request. The method is response_format with strict true, as in the act route. With no effort,
+// the model default applies. For a specification with no heading, { caseId: "sections", method, strict, text } gives its sections
 // (slice 11 Task 35).
 // POST /read-page takes { caseId, image, options } for one PDF page that the layout could not read, with caseId
 // "<name>~page-<n>" (slice 5 Task 18c, review R2 of 2026-11-28). The Worker reads the body with the checks of the
@@ -475,9 +475,8 @@ async function callReadPage(env: EvalEnv, body: unknown, observer: ModelObserver
   }
 }
 
-const E4_KEYS = ["caseId", "method", "strict"];
-// The calls that can have an effort of the run (E4Efforts). The product sends none.
-const E4_EFFORT_KEYS = [...E4_KEYS, "effort"];
+// effort is the one of the run for the kind of call (E4Efforts).
+const E4_KEYS = ["caseId", "method", "strict", "effort"];
 const withEffort = (request: ModelRequest, effort: unknown): ModelRequest | string => {
   if (effort === undefined) return request;
   return isReasoningEffort(effort) ? { ...request, effort } : `effort must be ${REASONING_EFFORTS.join(", ")}.`;
@@ -489,27 +488,27 @@ const E4_FIX = /^fix-[1-9]\d*~round-[1-9]\d*~section-[1-9]\d*$/;
 function readE4Request(body: Record<string, unknown>): ModelRequest | string {
   if (body.caseId === "plan") {
     const input = readBuildPlanInput(body, E4_KEYS);
-    return typeof input === "string" ? input : buildPlanRequest(input);
+    return typeof input === "string" ? input : withEffort(buildPlanRequest(input), body.effort);
   }
   if (isSectionsId(body.caseId)) {
-    const input = readBuildSectionsInput(body, E4_EFFORT_KEYS);
+    const input = readBuildSectionsInput(body, E4_KEYS);
     return typeof input === "string" ? input : withEffort(buildSectionsRequest(input), body.effort);
   }
   if (listedSection(body.caseId) !== null) {
-    const input = readBuildChecklistInput(body, E4_EFFORT_KEYS);
+    const input = readBuildChecklistInput(body, E4_KEYS);
     return typeof input === "string" ? input : withEffort(buildChecklistRequest(input), body.effort);
   }
   if (isSuggestId(body.caseId)) {
-    const input = readBuildSuggestInput(body, E4_EFFORT_KEYS);
+    const input = readBuildSuggestInput(body, E4_KEYS);
     return typeof input === "string" ? input : withEffort(buildSuggestRequest(input), body.effort);
   }
   if (typeof body.caseId === "string" && E4_FIX.test(body.caseId)) {
     const input = readBuildCorrectInput(body, E4_KEYS);
-    return typeof input === "string" ? input : buildCorrectRequest(input);
+    return typeof input === "string" ? input : withEffort(buildCorrectRequest(input), body.effort);
   }
   if (typeof body.caseId !== "string" || !E4_SECTION.test(body.caseId)) return 'caseId must be "sections", "sections~<n>", "plan", "list~section-<m>", "suggest~<section>~<section>", "page-<n>~section-<m>", or "fix-<n>~round-<r>~section-<m>".';
   const input = readBuildPageInput(body, E4_KEYS);
-  return typeof input === "string" ? input : buildPageRequest(input);
+  return typeof input === "string" ? input : withEffort(buildPageRequest(input), body.effort);
 }
 
 // The plan call, a section call, the call that lists the questions in a text, a correction call, or the suggestion call of E4, with the request of the act route.

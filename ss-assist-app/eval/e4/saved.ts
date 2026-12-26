@@ -1,10 +1,11 @@
 // Score a saved run of E4 again, with no model call. eval/score-e4.mjs gives it the text of e4.jsonl.
 
 import { e4InputHash, type E4Efforts } from "../prompt";
-import { isDone, readLines, readSpec } from "../runner";
-import { E4_SPECS, dividedInput, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
+import { REASONING_EFFORTS } from "../../src/worker/model";
+import { isDone, readLines, readSpec, type E1Line } from "../runner";
+import { E4_PLAN_ID, E4_SPECS, dividedInput, isFixLine, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
-import { BASIC_APPROVAL } from "./basic";
+import { BASIC_APPROVAL_TEXT } from "./basic";
 import { judgePlainMarks, plainReport, type PlainMarkResult, type PlainReport } from "./plain-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 import { listedSection } from "./list-id";
@@ -14,7 +15,7 @@ import { effortOf, savedSuggestions, suggestFileOf, suggestionsProblem, suggesti
 export type SavedScore = {
   // Absent for the default specification.
   spec?: E4SpecName;
-  // The efforts that the run set. Absent for the efforts of the product.
+  // The effort of each kind of call, from the lines. A kind is absent when its calls sent no effort, or when it has no call.
   efforts?: E4Efforts;
   // False when the prompts, the specification, or the base set changed after the run. The replies apply to the set of today.
   sameInputs: boolean;
@@ -48,6 +49,22 @@ export function specFile(has: (name: string) => boolean, wanted?: string): { spe
   return { spec, file: fileOf(spec), suggestFile: suggestFileOf(fileOf(spec)) };
 }
 
+const BUILD_KINDS = ["sections", "list", "plan", "page", "correct"] as const satisfies readonly (keyof E4Efforts)[];
+type BuildKind = (typeof BUILD_KINDS)[number];
+const kindOf = (id: E1Line["caseId"]): BuildKind => (isSectionsId(id) ? "sections" : listedSection(id) !== null ? "list" : id === E4_PLAN_ID ? "plan" : isFixLine({ caseId: id }) ? "correct" : "page");
+
+// Each line has the hash of the prompts, the inputs, and the efforts of the run. A kind with no line, such as the correction of a build with no
+// fault, does not say its effort. So the check tries each effort for it. A
+// specification with no heading always has a line for its sections.
+async function isSameInputs(loaded: ReturnType<typeof loadE4>, lines: readonly E1Line[], efforts: E4Efforts, unknown: readonly BuildKind[]): Promise<boolean> {
+  const wanted = lines[0]!.promptHash;
+  if (lines.some(({ promptHash }) => promptHash !== wanted)) return false;
+  let tries: E4Efforts[] = [efforts];
+  for (const kind of unknown) tries = tries.flatMap((one) => [one, ...REASONING_EFFORTS.map((effort) => ({ ...one, [kind]: effort }))]);
+  for (const one of tries) if ((await e4InputHash(loaded, one)) === wanted) return true;
+  return false;
+}
+
 // suggestText is the text of e4-suggest.jsonl. The person waits for the suggestions too, so durationMs has the
 // time from the first start to the last end of these calls. They run at the same time, so it is not their sum.
 export async function scoreSavedRun(text: string, suggestText?: string, spec?: E4SpecName): Promise<SavedScore> {
@@ -56,13 +73,11 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   if (lines.length === 0) throw new Error("The file has no line of a run.");
   const input = dividedInput(loaded, lines);
   // Each line has the effort that the run set for its call.
-  const efforts: E4Efforts = {
-    sections: effortOf(lines.filter(({ caseId }) => isSectionsId(caseId))),
-    list: effortOf(lines.filter(({ caseId }) => listedSection(caseId) !== null)),
-    suggest: suggestText === undefined ? undefined : effortOf(readLines(suggestText)),
-  };
-  const hasEffort = Object.values(efforts).some((effort) => effort !== undefined);
-  const hash = await e4InputHash(loaded, efforts);
+  const linesOf = Object.fromEntries(BUILD_KINDS.map((kind) => [kind, lines.filter(({ caseId }) => kindOf(caseId) === kind)])) as Record<BuildKind, E1Line[]>;
+  const suggestEffort = suggestText === undefined ? undefined : effortOf(readLines(suggestText));
+  const efforts: E4Efforts = Object.fromEntries([...BUILD_KINDS.map((kind) => [kind, effortOf(linesOf[kind])]), ["suggest", suggestEffort]].filter(([, effort]) => effort !== undefined));
+  const hasEffort = Object.keys(efforts).length > 0;
+  const sameInputs = await isSameInputs(loaded, lines, efforts, BUILD_KINDS.filter((kind) => kind !== "sections" && linesOf[kind].length === 0));
   const { complete, failedSections, keyScore, firstKeyScore, correction, again, sections } = summarizeE4(lines, input, isDone, null);
   const titleOf = (sectionId: string) => input.sections.find(({ id }) => id === sectionId)?.title ?? sectionId;
   const againTexts = (again ?? []).map(({ sectionId, needs, result }) => `${titleOf(sectionId)}: it needs ${needs.map(titleOf).join(" and ")}. ${AGAIN_TEXT[result]}`);
@@ -73,7 +88,7 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
   const facts = { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) };
   const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items);
-  return { ...(input.spec === undefined ? {} : { spec: input.spec }), ...(hasEffort ? { efforts } : {}), sameInputs: lines.every(({ promptHash }) => promptHash === hash), ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
+  return { ...(input.spec === undefined ? {} : { spec: input.spec }), ...(hasEffort ? { efforts } : {}), sameInputs, ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
@@ -112,13 +127,16 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 
 const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
-// Each missing question beside the reason of the build, so that a person can judge the reason fast.
-function plainText({ built, faults, misses }: PlainReport): string[] {
+// Each missing question beside the reason of the build, so that a person can judge the reason fast. The basic ones have a table of their own.
+function plainText({ built, basicFailures, faults, misses }: PlainReport): string[] {
+  const others = misses.filter(({ basic }) => !basic);
   return [
-    BASIC_APPROVAL === null ? "Nobody approved the list of the basic questions yet. It is a proposal (basic-questions.md)." : `Basic questions: approved by ${BASIC_APPROVAL.by} on ${BASIC_APPROVAL.date}`,
+    `Basic questions: ${BASIC_APPROVAL_TEXT}`,
     `Built: ${built.passed} of ${built.of}, for information. ${built.withNoFault} of them have no fault.`,
-    `Missing questions: ${misses.length}${misses.length === 0 ? "" : ". Does each reason help the underwriter?"}`,
-    ...(misses.length === 0 ? [] : ["| Question | Basic | The specification says | The build says |", "|---|---|---|---|", ...misses.map(({ ref, question, basic, asked, says }) => `| ${ref} ${cell(question)} | ${basic ? "Yes" : "No"} | ${cell(asked)} | ${says === null ? "Nothing" : cell(says)} |`)]),
+    `Basic questions that are missing or cannot do their job: ${basicFailures.length}${basicFailures.length === 0 ? "" : ". Is each one right to stop the build?"}`,
+    ...(basicFailures.length === 0 ? [] : ["| Question | The specification says | The build | The effect on a case |", "|---|---|---|---|", ...basicFailures.map(({ ref, question, asked, build, effect }) => `| ${ref} ${cell(question)} | ${cell(asked)} | ${cell(build)} | ${cell(effect)} |`)]),
+    `Other missing questions: ${others.length}${others.length === 0 ? "" : ". Does each reason help the underwriter?"}`,
+    ...(others.length === 0 ? [] : ["| Question | The specification says | The build says |", "|---|---|---|", ...others.map(({ ref, question, asked, says }) => `| ${ref} ${cell(question)} | ${cell(asked)} | ${says === null ? "Nothing" : cell(says)} |`)]),
     `Faults of the built questions, to read. They fail no mark: ${faults.length}`,
     ...faults.map(({ ref, question, basic, what, text }) => `  - ${ref} ${question}${basic ? " (basic)" : ""}, ${what}: ${text}`),
   ];

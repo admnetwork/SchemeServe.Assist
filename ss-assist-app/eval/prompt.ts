@@ -21,6 +21,7 @@ import { modelRequest, readSystemIdList } from "../src/domain/change/system-id-l
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ChatMessage, ReasoningEffort } from "../src/worker/model";
+import { BUILD_READING_EFFORT } from "../src/worker/routes/act";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "../src/worker/prompts/one-change";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
@@ -271,9 +272,12 @@ export async function e4DividedPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify([plan, buildPageRequest(page), fix]));
 }
 
-// The efforts that a run of E4 sets for the calls that find the sections, that list the questions in a text, and that suggest questions.
-// An absent one sends no effort, as the product.
-export type E4Efforts = { sections?: ReasoningEffort; list?: ReasoningEffort; suggest?: ReasoningEffort };
+// The effort of each kind of call in a run of E4: the calls that find the sections, that list the questions in a text, that suggest
+// questions, that plan the pages, that build a section, and that correct one. An absent one sends no effort.
+export type E4Efforts = { sections?: ReasoningEffort; list?: ReasoningEffort; suggest?: ReasoningEffort; plan?: ReasoningEffort; page?: ReasoningEffort; correct?: ReasoningEffort };
+
+// The efforts of the product (BUILD_READING_EFFORT). A run of E4 has them when no option sets another one.
+export const PRODUCT_EFFORTS: E4Efforts = { sections: BUILD_READING_EFFORT, list: BUILD_READING_EFFORT, suggest: BUILD_READING_EFFORT };
 
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
 // for that build. The case id of a line names its part.
@@ -285,10 +289,12 @@ export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | 
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
 // The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections, and the version of the cut.
 // One with no table of questions adds the prompt that reads the questions in its text.
-// The efforts of the suggestions are not in it, because those lines have a hash of their own.
-export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }, { sections, list }: E4Efforts = {}): Promise<string> {
-  const efforts = `${sections === undefined ? "" : `\neffort sections ${sections}`}${list === undefined ? "" : `\neffort list ${list}`}`;
+// The effort of the suggestions is not in it, because those lines have a hash of their own. The effort of the sections
+// call is only in the hash of a specification with no heading, because no other one has the call.
+export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }, { sections, list, plan, page, correct }: E4Efforts = {}): Promise<string> {
   const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
   const hasNoTable = specChecklist(input.sections).sections.every(({ items }) => items.length === 0);
+  const own = { sections: isDivided ? sections : undefined, list, plan, page, correct };
+  const efforts = Object.entries(own).map(([kind, effort]) => (effort === undefined ? "" : `\neffort ${kind} ${effort}`)).join("");
   return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${await e4DividedPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${efforts}`);
 }

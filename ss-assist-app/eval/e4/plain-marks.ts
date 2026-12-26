@@ -4,11 +4,11 @@
 //
 // On the same day Nic changed mark 1: "as long as the misses on a build are explained well then the number built is essentially
 // irrelevant as long as nothing basic is missed". So the count of the built questions is information only. basic.ts says which
-// questions are basic. That list is a proposal, and Nic did not approve it yet.
+// questions are basic. His approval of that list is provisional: he decides again at the first scored results.
 //
 // - A missing basic question fails mark 1, also when the build gives a reason.
-// - A basic question that cannot do its job counts as missing, such as a list with no options (jobProblem in score-key.ts). This rule
-//   is also a proposal.
+// - A basic question that cannot do its job counts as missing, such as a list with no HMO, or a question of each property
+//   that is asked one time for the policy (Nic, 2026-12-26, score-key.ts).
 // - Each other fault of a built question fails no mark. plainReport lists it for a person to read. But a condition has mark 4.
 //
 // Where the words of a mark have two meanings, the judge uses the stricter one. README.md lists each choice for Nic.
@@ -48,7 +48,10 @@ const itemOf = new Map(ANSWER_KEY.map((item) => [item.ref, item]));
 export type PlainFault = { ref: string; question: string; basic: boolean; what: (typeof FAULT_MEASURES)[number] | "wording" | "label"; text: string };
 // asked is the words of the plain specification. says is what the build says, or null.
 export type PlainMiss = { ref: string; question: string; basic: boolean; asked: string; says: string | null };
+// A basic question that is missing or cannot do its job. build is what the build has or says, and effect is the effect on a case.
+export type BasicFailure = { ref: string; question: string; asked: string; build: string; effect: string };
 export type PlainReport = {
+  basicFailures: BasicFailure[];
   // For information. withNoFault is the number of built questions with no fault in the list and with a right condition.
   built: { of: number; passed: number; withNoFault: number };
   // For a person to read. No mark uses them. The basic questions come first.
@@ -68,10 +71,18 @@ export function plainReport(score: E4KeyScore): PlainReport {
   const withFault = new Set([...faults, ...score.condition.failed, ...score.alwaysShown.failed].map(({ ref }) => ref));
   const says = new Map(score.missingWithReason.map(({ ref, statement }) => [ref, statement]));
   const missing = [...score.missingWithReason, ...score.missingWithoutReason].map(({ ref }) => ref);
+  const askedOf = (ref: string) => [PLAIN_QUOTES[ref] ?? ""].flat().join(" ");
+  const problems = new Map((score.unusable ?? []).map(({ ref, built, why }) => [ref, `It has ${built}, but it cannot do its job. ${why}`]));
+  const basicFailures = ANSWER_KEY.filter(({ ref }) => isBasic(ref) && (missing.includes(ref) || problems.has(ref))).map(({ ref, text }): BasicFailure => {
+    const reason = says.get(ref);
+    const build = problems.get(ref) ?? (reason === undefined ? "The build does not have it, and it gives no message." : `The build does not have it. It says: "${reason}"`);
+    return { ref, question: text, asked: askedOf(ref), build, effect: BASIC_QUESTIONS[ref]!.why };
+  });
   return {
+    basicFailures,
     built: { of: ANSWER_KEY.length, passed: score.matches.length, withNoFault: score.matches.filter(({ ref }) => !withFault.has(ref)).length },
     faults: basicFirst(faults),
-    misses: basicFirst(ANSWER_KEY.filter(({ ref }) => missing.includes(ref)).map(({ ref }) => ({ ...about(ref), asked: [PLAIN_QUOTES[ref] ?? ""].flat().join(" "), says: says.get(ref) ?? null }))),
+    misses: basicFirst(ANSWER_KEY.filter(({ ref }) => missing.includes(ref)).map(({ ref }) => ({ ...about(ref), asked: askedOf(ref), says: says.get(ref) ?? null }))),
   };
 }
 

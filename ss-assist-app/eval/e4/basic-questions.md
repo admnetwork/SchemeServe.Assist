@@ -2,18 +2,20 @@
 
 This page is for Nic and Ben. It says which questions of `specification.txt` a build must never miss.
 
-**Nobody approved this list yet. It is a proposal.**
+Nic approved this list on 2026-12-26. The approval is provisional. Ask Nic again, with detail, at the first scored results.
 
 A question is basic when a case can be set up, priced, or accepted wrongly without it. This includes who, what, and when. It also includes each question that a rate, a referral, or a decline uses.
 
-50 of the 63 questions are basic. 10 choices are not certain, and the column "Please decide" says why.
+51 of the 63 questions are basic. 9 choices are not certain, and the column "Please decide" says why.
+
+A basic question also counts as missing in two other cases. Its list does not have each answer that a rule or a rate names. Or the build asks it one time for the policy, and it is a question of each property.
 
 Read each row, and tell the agent which choices are wrong. A test makes this page from `basic.ts`.
 
 | Ref | Question | Basic | Why | Please decide |
 |---|---|---|---|---|
 | Q1 | Proposer name | Yes | It says who the insured is. <br>Section 5.1: "Legal name of the insured". |  |
-| Q2 | Proposer type | No | No rule and no rate uses it. It only decides if the company number is necessary. | It is a part of who the insured is. |
+| Q2 | Proposer type | Yes | It is a part of who the insured is. It also decides if the company number is necessary. <br>Section 5.1: "Required where proposer type is limited company". |  |
 | Q3 | Company registration number | No | No rule and no rate uses it. |  |
 | Q4 | Correspondence address | No | It is a contact detail. |  |
 | Q5 | Contact name | No | It is a contact detail. |  |
@@ -75,3 +77,28 @@ Read each row, and tell the agent which choices are wrong. A test makes this pag
 | D4 | No property is used for excluded or hazardous activities unless disclosed. | Yes | The answer No refers the case. <br>Section 7.1: "R22, Any declaration answered No, unless decline applies". |  |
 | D5 | The sums insured are adequate and represent the proposer’s responsibility. | Yes | The answer No refers the case. <br>Section 7.1: "R22, Any declaration answered No, unless decline applies". |  |
 | D6 | The proposer accepts that cover may be subject to endorsements, exclusions, excesses, and referral terms. | Yes | The answer No refers the case. <br>Section 7.1: "R22, Any declaration answered No, unless decline applies". |  |
+
+## The answers that a list must have
+
+| Ref | Answer | The rule or the rate |
+|---|---|---|
+| P3 | House | Section 6.2: "House, GBP 0.85". |
+| P3 | Flat | Section 6.2: "Flat, GBP 0.75". |
+| P3 | Block of flats | Section 6.2: "Block of flats, GBP 0.95". |
+| P3 | Mixed use | Section 6.2: "Mixed use, GBP 1.25". |
+| P3 | Shop with flat | Section 6.2: "Shop with flat, GBP 1.40". |
+| P3 | Office | Section 6.2: "Office, GBP 1.10". |
+| P3 | Warehouse | Section 6.2: "Warehouse, GBP 1.75". |
+| P3 | Other | Section 6.2: "Other, Refer, Refer". |
+| P4 | Let residential | Section 6.3: "Residential let, GBP 2.00". |
+| P4 | Let commercial | Section 6.3: "Commercial let, GBP 2.50". |
+| P4 | Mixed occupancy | Section 6.3: "Mixed occupancy, GBP 3.00". |
+| P4 | HMO | Section 7.1: "R11, HMO occupancy". |
+| P4 | Unoccupied | Section 6.3: "Unoccupied, Refer". |
+| P4 | Other | Section 6.3: "Other, Refer". |
+| P7 | Non-standard | Section 7.1: "R7, Non-standard construction". |
+| P9 | Grade II | Section 7.1: "R9, Listed Grade II building". |
+| P9 | Grade II* | Section 7.1: "R10, Listed Grade II* or Grade I building". |
+| P9 | Grade I | Section 7.1: "R10, Listed Grade II* or Grade I building". |
+| P25 | Monitored | Section 6.7: "Monitored alarm, 5% discount on theft-exposed covers". |
+| P25 | Police response | Section 6.7: "Police response alarm, 7.5% discount on theft-exposed covers". |

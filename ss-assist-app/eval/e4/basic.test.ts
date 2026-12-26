@@ -61,7 +61,7 @@ describe("basic-questions.md", () => {
 
   it("has one table with one row for each question in the words of the specification, and says that the approval is provisional", () => {
     const sheet = basicSheet();
-    const rows = sheet.split("\n").filter((line) => line.startsWith("| ")).slice(1);
+    const rows = sheet.split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("| ")).slice(1);
     expect(rows).toHaveLength(63);
     expect(rows.filter((row, index) => !row.startsWith(`| ${REFS[index]} | ${ANSWER_KEY[index]!.text} |`))).toEqual([]);
     expect(rows.map((row) => row.replace(/\\\|/g, "").split("|").length).filter((count) => count !== 7)).toEqual([]);

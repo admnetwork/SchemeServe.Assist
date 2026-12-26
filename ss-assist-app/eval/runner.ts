@@ -47,7 +47,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e3InputHash, e3PromptHash, e4ChecklistPromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, type E4Efforts } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4ChecklistPromptHash, e4InputHash, e4PromptHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, PRODUCT_EFFORTS, type E4Efforts } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
@@ -699,7 +699,7 @@ function readConfigurations(value: string): Configuration[] {
 }
 
 // Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>, for E3 --question-set, --lookups, and --effort, and for E4 --spec, --sections-effort, --list-effort, and --suggest-effort. With no --methods, the configurations are the defaults of the set.
+// --max-setup-errors <n>, --out <folder>, for E3 --question-set, --lookups, and --effort, and for E4 --spec and an option for the effort of each kind of call, such as --plan-effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;
@@ -758,6 +758,9 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--sections-effort":
       case "--list-effort":
       case "--suggest-effort":
+      case "--plan-effort":
+      case "--page-effort":
+      case "--correct-effort":
         if (!isReasoningEffort(value)) throw new Error(`${flag} takes ${REASONING_EFFORTS.join(", ")}.`);
         args.efforts = { ...args.efforts, [flag.slice(2, -"-effort".length)]: value };
         break;
@@ -783,7 +786,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, --spec, --sections-effort, --list-effort, --suggest-effort, or --score.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, --spec, --sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, --correct-effort, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
@@ -798,9 +801,9 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   }
   if (args.score !== undefined && args.set !== "e3") throw new Error("--score needs --set e3.");
   if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
-  if (args.efforts !== undefined && args.set !== "e4") throw new Error("--sections-effort, --list-effort, and --suggest-effort need --set e4.");
-  // A specification with tables makes no call that finds sections or lists questions.
-  if ((args.efforts?.sections ?? args.efforts?.list) !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort and --list-effort need --spec plain or --spec plain-pdf.");
+  if (args.efforts !== undefined && args.set !== "e4") throw new Error("--sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, and --correct-effort need --set e4.");
+  // A specification with headings makes no call that finds sections.
+  if (args.efforts?.sections !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort needs --spec plain or --spec plain-pdf.");
   if (args.spec !== undefined && args.set !== "e4") throw new Error("--spec needs --set e4.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
@@ -972,8 +975,9 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
   } else if (args.set === "e4") {
     const loaded = loadE4(args.spec);
     let input = dividedInput(loaded, existing);
-    const { sections: sectionsEffort, list: listEffort, suggest: suggestEffort } = args.efforts ?? {};
-    const hash = await e4InputHash(loaded, args.efforts);
+    const efforts: E4Efforts = { ...PRODUCT_EFFORTS, ...args.efforts };
+    const withEffort = (kind: keyof E4Efforts, body: Record<string, unknown>) => (efforts[kind] === undefined ? body : { ...body, effort: efforts[kind] });
+    const hash = await e4InputHash(loaded, efforts);
     const workerHash = await e4PromptHash();
     const checklistHash = await e4ChecklistPromptHash();
     let lines = existing;
@@ -997,7 +1001,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       if (calls.length > 0 && !lines.some(({ caseId }) => caseId === E4_PLAN_ID || listedSection(caseId) !== null)) {
         const [sectionsHash, sectionsAt, ended] = [await e4SectionsPromptHash(), io.now(), endedIds()];
         await runPool(calls.filter(({ id }) => !ended.has(id)), async ({ id, body }) => {
-          const line = await timed(files.resultsFile, id, { ...body, ...(sectionsEffort === undefined ? {} : { effort: sectionsEffort }) }, hash, sectionsHash, sectionsAt);
+          const line = await timed(files.resultsFile, id, withEffort("sections", body), hash, sectionsHash, sectionsAt);
           lines = [...lines, line];
           return "next";
         });
@@ -1005,7 +1009,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       }
       const makeCall = (id: string, body: Record<string, unknown>, runAt: number) => {
         const isList = listedSection(id) !== null;
-        return timed(files.resultsFile, id, isList && listEffort !== undefined ? { ...body, effort: listEffort } : body, hash, isList ? checklistHash : workerHash, runAt);
+        return timed(files.resultsFile, id, withEffort(isList ? "list" : id === E4_PLAN_ID ? "plan" : "page", body), hash, isList ? checklistHash : workerHash, runAt);
       };
       // The calls that list the questions run before the plan call, which gets them, as in the product.
       if (calls.length > 0 && !endedIds().has(E4_PLAN_ID)) {
@@ -1024,7 +1028,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
         if (left.length > 0) throw new Error(`The run stops, because ${left.length} of the calls that list questions failed. Check the eval Worker, then run again to resume.`);
         lines = [...lines, await makeCall(E4_PLAN_ID, planBody(input, lines), io.now())];
       } else {
-        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => planBody(input, lines), workerHash);
+        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => withEffort("plan", planBody(input, lines)), workerHash);
       }
       const read = planOf(lines, input);
       if (read.ok) {
@@ -1034,7 +1038,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
           if (failed >= MAX_FAILED_CALLS) throw new Error(`The run stops after ${failed} failed correction calls in a row. Check the eval Worker, then run again to resume.`);
           const { id, body } = fix;
-          lines = await run([{ id }], hash, args.configurations, lines, () => body, workerHash, 1, true);
+          lines = await run([{ id }], hash, args.configurations, lines, () => withEffort("correct", body), workerHash, 1, true);
           failed = isFailedFix(lines.at(-1)!) ? failed + 1 : 0;
         }
       } else {
@@ -1055,7 +1059,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     // One failed call does not stop the others.
     const suggestFile = suggestFileOf(files.resultsFile);
     const suggest: SuggestRun = (id, body, suggestHash, promptHash, runAt) => timed(suggestFile, id, body, suggestHash, promptHash, runAt);
-    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest, suggestEffort);
+    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest, efforts.suggest);
     io.progress(`e4: the state of the suggestions is ${suggestions.state}`);
     summary = { ...built, suggestions };
   } else if (args.set === "e6" && args.path === "chat") {
