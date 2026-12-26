@@ -24,7 +24,7 @@ const PLAN = step({ pages: [{ title: "Client Details", sections: [{ id: "section
 const NO_LIST = step({ questions: [] });
 const NOTHING = step({ operations: [], notBuilt: "It holds no question.", conditions: [], needs: [] });
 
-// lists are the steps of the calls that list the questions in a text. They run beside the sections, so they are apart.
+// lists are the steps of the calls that list the questions in a text. They run at the same time, so they are apart.
 function harness(steps: FakeAiStep[], files = new Map<string, string>(), lists: FakeAiStep[] = [NO_LIST, NO_LIST]) {
   const [ai, texts] = [new FakeAi(steps), new FakeAi(lists)];
   const nameOf = (inputs: Record<string, unknown>) => (inputs.response_format as { json_schema: { name: string } }).json_schema.name;
@@ -51,8 +51,8 @@ it("finds the sections with the request of the act route, and builds them", asyn
   const { ai, run, lines, summary, files } = harness([STARTS, PLAN, NOTHING, NOTHING, step({ suggestions: [], notes: [] })]);
   await run();
   expect(ai.calls[0]!.inputs.messages).toEqual(buildSectionsMessages({ text: TEXT }));
-  expect(contentOf(ai, 1)).toContain('{"id":"section-1","title":"Owner"}\n{"id":"section-2","title":"Dogs"}');
-  expect(lines().slice(0, 2).map(({ caseId }) => caseId)).toEqual([E4_SECTIONS_ID, "plan"]);
+  expect(contentOf(ai, 1)).toContain('{"id":"section-1","title":"Owner","questions":[]}\n{"id":"section-2","title":"Dogs","questions":[]}');
+  expect(lines().slice(0, 4).map(({ caseId }) => caseId)).toEqual([E4_SECTIONS_ID, "list~section-1", "list~section-2", "plan"]);
   expect(summary()).toMatchObject({ division: { by: "model", notPlaced: 0 }, plan: { state: "ok", sections: 2 } });
   expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4())]));
   expect(await scoreSavedRun(files.get("/out/e4.jsonl")!)).toMatchObject({ sameInputs: true });
@@ -88,10 +88,10 @@ it("reads the questions in the text with the request of the act route, and corre
 });
 
 it("makes a failed call again on a resume, and a good one only one time", async () => {
-  const first = harness([STARTS, PLAN, NOTHING, NOTHING], new Map(), [NO_LIST, { error: platformError(504) }]);
-  await first.run().catch(() => undefined);
-  expect(first.summary()).toMatchObject({ textReads: { calls: 2, failed: [expect.stringMatching(/^section-2: /)] } });
-  const second = harness([FIXED, step({ suggestions: [], notes: [] }), step({ suggestions: [], notes: [] })], first.files, [BREED]);
+  const first = harness([STARTS], new Map(), [NO_LIST, { error: platformError(504) }]);
+  await expect(first.run()).rejects.toThrow(/1 of the calls that list questions/);
+  expect(first.summary()).toMatchObject({ complete: false, plan: { state: "failed", error: "no-call" } });
+  const second = harness([PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] }), step({ suggestions: [], notes: [] })], first.files, [BREED]);
   await second.run();
   expect(second.lines().filter(({ caseId }) => caseId === "list~section-2")).toHaveLength(2);
   expect(second.summary()).toMatchObject({ textReads: { questions: 1, failed: [] } });

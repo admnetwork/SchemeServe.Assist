@@ -13,7 +13,7 @@ import { correctionInputOf, openFaults, recordCorrection, startCorrections, type
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
 import { divideParts, partsToDivide, parseSubjects, type Division, type SubjectsReply } from "../../src/domain/build/spec-divide";
-import { leftOutAsks } from "../../src/domain/build/spec-early-reads";
+import { leftOutAsks, placeAsked, planQuestions, type PlacedSection } from "../../src/domain/build/spec-early-reads";
 import { generalOf, type GeneralSentence } from "../../src/domain/build/spec-general";
 import { specSections, startOnly, type SpecSection } from "../../src/domain/build/spec-sections";
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
@@ -105,22 +105,34 @@ function planSections(input: E4Input) {
   return input.sections.map(({ id, title }) => ({ id, title }));
 }
 
-export function planBody(input: E4Input): BuildPlanInput {
-  return { sections: planSections(input), pageTitles: planPageTitles(input.base), ...generalOf(input.general ?? []) };
+// lines has the calls that listed the questions before the plan call. A specification with headings has no such call, so its body has the titles only.
+export function planBody(input: ReturnType<typeof dividedInput>, lines: readonly E1Line[]): BuildPlanInput {
+  return { sections: input.division === undefined ? planSections(input) : planQuestions(specChecklist(input.sections), input.sections, readsOf(lines)), pageTitles: planPageTitles(input.base), ...generalOf(input.general ?? []) };
 }
 
 // The plan of the last plan line, or why there is no plan that a section call can use: the error kind of the call,
 // "unreadable" for a reply that does not parse, or "coverage" with the problems.
-export type E4Plan = { ok: true; plan: SpecPlan } | { ok: false; error: ModelErrorKind | "unreadable" | "coverage" | "no-call"; problems: PlanProblem[] };
+// placed has the sections with questions that the plan left out, and that code put on a page.
+export type E4Plan = { ok: true; plan: SpecPlan; placed: PlacedSection[] } | { ok: false; error: ModelErrorKind | "unreadable" | "coverage" | "no-call"; problems: PlanProblem[] };
 
-export function planOf(lines: readonly E1Line[], input: E4Input): E4Plan {
+// The lines of the calls that ended before the start of the plan call, so that the plan call had their questions. In a run from before that
+// order, the plan call ran beside them and saw the titles only. Its plan then stays as the model gave it.
+function readBefore(plan: TimedLine, lines: readonly TimedLine[]): TimedLine[] {
+  const { runAt, startMs } = plan;
+  if (runAt === undefined || startMs === undefined) return [];
+  return lines.filter((line) => listedSection(line.caseId) !== null && line.runAt !== undefined && line.endMs !== undefined && line.runAt + line.endMs <= runAt + startMs);
+}
+
+export function planOf(lines: readonly E1Line[], input: ReturnType<typeof dividedInput>): E4Plan {
   const line = lines.filter((item) => item.caseId === E4_PLAN_ID).at(-1);
   if (line === undefined) return { ok: false, error: "no-call", problems: [] };
   if (line.error !== undefined) return { ok: false, error: line.error, problems: [] };
   const parsed = parsePlan(line.value);
   if (!parsed.ok) return { ok: false, error: "unreadable", problems: [] };
   const problems = checkPlanCoverage(parsed.plan, input.sections.map(({ id }) => id));
-  return problems.length > 0 ? { ok: false, error: "coverage", problems } : { ok: true, plan: parsed.plan };
+  if (problems.length > 0) return { ok: false, error: "coverage", problems };
+  if (input.division === undefined) return { ok: true, plan: parsed.plan, placed: [] };
+  return { ok: true, ...placeAsked(parsed.plan, specChecklist(input.sections), input.sections, readsOf(readBefore(line, lines))) };
 }
 
 // What the call of a section gave. The act route refuses a reply that does not parse or that is empty, and recordSection
@@ -201,18 +213,15 @@ function withoutFailedAgain(plan: SpecPlan, lines: readonly E1Line[], input: E4I
   }, [...lines]);
 }
 
-// The list calls that started beside the plan call and did not end yet, by the id of the section, and the start of their run.
-export type EarlyLines = { calls: ReadonlyMap<string, Promise<TimedLine>>; runAt: number };
-
 // Makes the section calls that have no result, with the scheduler of the product. A section that failed with a platform error runs
 // again, and then the ones that waited for it. After maxFailed platform errors in a row, no other call starts, and the
 // function throws. The lines are in the file, so another run resumes.
-export async function runSections(plan: SpecPlan, saved: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, now: () => number, maxFailed: number, call: SectionRun, early?: EarlyLines): Promise<E1Line[]> {
+export async function runSections(plan: SpecPlan, saved: readonly E1Line[], input: E4Input, hasResult: (line: E1Line) => boolean, now: () => number, maxFailed: number, call: SectionRun): Promise<E1Line[]> {
   const lines: E1Line[] = withoutFailedAgain(plan, saved, input, hasResult);
   const made: E1Line[] = [];
   const needs = planNeeds(plan);
   const done = new Set(saved.filter(hasResult).map(({ caseId }) => caseId));
-  const runAt = early?.runAt ?? now();
+  const runAt = now();
   let last: string | undefined;
   // The first calls that this run did not make yet. A line of the last run can hold a failure for one of them.
   const toMake = new Map(e4Calls(plan).filter(({ id }) => !done.has(id)).map(({ id, sectionId }) => [id, sectionId]));
@@ -222,18 +231,15 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
   // that call used the checklist.
   const code = specChecklist(input.sections);
   const textOf = (sectionId: string) => ({ id: listId(sectionId), sectionId, page: "" });
-  // The calls in progress hold their places, also for a section that the plan leaves out.
-  const started = [...(early?.calls.keys() ?? [])].map(textOf);
-  const isStarted = ({ sectionId }: { sectionId: string }) => early?.calls.has(sectionId) === true;
-  const texts = saved.some(isFixLine) ? [] : sectionsToRead(code, plan).map(textOf).filter((one) => !isStarted(one));
+  const texts = saved.some(isFixLine) ? [] : sectionsToRead(code, plan).map(textOf);
   const isText = ({ id }: { id: string }) => listedSection(id) !== null;
   let failedTexts = 0;
   let building = 0;
   const { stopped } = await runPool(
-    [...started, ...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` })), ...texts].filter(({ id }) => !done.has(id)),
+    [...e4Calls(plan), ...e4Calls(plan).map((one) => ({ ...one, id: `${one.id}${AGAIN}` })), ...texts].filter(({ id }) => !done.has(id)),
     async ({ id, sectionId }): Promise<CallEnd> => {
       if (isText({ id })) {
-        const line = await (early?.calls.get(sectionId) ?? call(id, listBody(code, input, sectionId), runAt));
+        const line = await call(id, listBody(code, input, sectionId), runAt);
         lines.push(line);
         made.push(line);
         failedTexts = hasResult(line) ? 0 : failedTexts + 1;
@@ -250,11 +256,11 @@ export async function runSections(plan: SpecPlan, saved: readonly E1Line[], inpu
       return "failed";
     },
     {
-      limit: needs === null && texts.length + started.length === 0 ? 1 : CALLS_IN_FLIGHT,
+      limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT,
       maxFailed,
-      isAside: (item) => isText(item) && !isStarted(item),
+      isAside: isText,
       waits: ({ id, sectionId }) => !id.endsWith(AGAIN) || pendingAgain(draft, NO_REASONS).some((one) => one.sectionId === sectionId),
-      isReady: ({ id, sectionId }) => (isText({ id }) ? isStarted({ sectionId }) || failedTexts < maxFailed : (needs !== null || building === 0) && canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN))),
+      isReady: ({ id, sectionId }) => (isText({ id }) ? failedTexts < maxFailed : (needs !== null || building === 0) && canCall(draft, NO_REASONS, sectionId, id.endsWith(AGAIN))),
     },
   );
   if (stopped === "failures") throw new Error(`The run stops after ${maxFailed === 1 ? "1 error" : `${maxFailed} errors`} in a row of kind ${last ?? "failed"}. Check the eval Worker and the Cloudflare login, then run again to resume.`);
@@ -403,6 +409,8 @@ export type E4Summary = {
   general?: string[];
   // The sections that the plan leaves out, but that ask for something. questions is null when no call gave them. Absent when there is none.
   leftOutAsks?: { sectionId: string; title: string; questions: string[] | null }[];
+  // The sections with questions that the plan left out, and that code put on a page. reason is the one of the plan. Absent when there is none.
+  placed?: (PlacedSection & { title: string })[];
   // The calls that list the questions in a text. Absent when there is none. refused and dropped count what code did not take.
   textReads?: { calls: number; questions: number; refused: number; dropped: number; failed: string[] };
   // The last build against the answer key of the specification. It decides the quality.
@@ -493,6 +501,10 @@ function leftOutOf(plan: SpecPlan | null, lines: readonly E1Line[], input: Retur
   return found.length === 0 ? {} : { leftOutAsks: found.map(({ sectionId, questions }) => ({ sectionId, title: titleOf(sectionId), questions })) };
 }
 
+function placedOf(placed: readonly PlacedSection[], input: E4Input): Pick<E4Summary, "placed"> {
+  return placed.length === 0 ? {} : { placed: placed.map((one) => ({ ...one, title: input.sections.find(({ id }) => id === one.sectionId)?.title ?? one.sectionId })) };
+}
+
 function textReadsOf(plan: SpecPlan | null, lines: readonly E1Line[], input: E4Input): Pick<E4Summary, "textReads"> {
   const calls = lines.filter(({ caseId }) => listedSection(caseId) !== null).length;
   if (calls === 0) return {};
@@ -536,6 +548,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
     promptHashes: distinct(lines.map(({ promptHash }) => promptHash)),
     ...(input.division === undefined ? {} : { division: input.division }),
     ...(input.general === undefined ? {} : { general: input.general.map(({ text }) => text) }),
+    ...placedOf(read.ok ? read.placed : [], input),
     ...leftOutOf(plan, lines, input),
     ...textReadsOf(plan, lines, input),
     keyScore: scoreKey(build?.set ?? input.base, items, form),

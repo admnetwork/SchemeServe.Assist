@@ -7,7 +7,7 @@ import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { parseSubjects, type SubjectsReply } from "../../domain/build/spec-divide";
-import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
+import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type PlanSection, type SpecPlan } from "../../domain/build/spec-plan";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../../domain/build/spec-suggest";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -73,7 +73,7 @@ function issueIds(body: Record<string, unknown>): string[] {
 // texts holds each reason that the plan is not usable.
 export type PlanOutcome = { ok: true; plan: SpecPlan } | { ok: false; ended: boolean; texts: string[] };
 
-function problemTexts(problems: readonly PlanProblem[], sections: readonly SpecSection[]): string[] {
+function problemTexts(problems: readonly PlanProblem[], sections: readonly PlanSection[]): string[] {
   const titleOf = (id: string) => sections.find((section) => section.id === id)?.title;
   const texts = problems.map((problem) => {
     const title = "sectionId" in problem ? titleOf(problem.sectionId) : undefined;
@@ -88,7 +88,7 @@ function isPlanProblem(value: unknown): value is PlanProblem {
 
 // What the person can do about a 400. It names a title only when that title is over a limit of the route
 // (readBuildPlanInput in src/worker/prompts/build-plan.ts). For another cause, the text of the route is all that Assist knows.
-function advice(sections: readonly SpecSection[], pageTitles: readonly string[]): string[] {
+function advice(sections: readonly PlanSection[], pageTitles: readonly string[]): string[] {
   return [
     ...(sections.some(({ title }) => title.length > MAX_SECTION_TITLE_CHARS) ? [CALL_TEXT.shortenHeadings] : []),
     ...(pageTitles.some((title) => title.length > MAX_PAGE_TITLE_CHARS) ? [CALL_TEXT.shortenPages] : []),
@@ -111,9 +111,10 @@ export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: s
 // specification with headings.
 type General = { general?: string[] };
 
-export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly SpecSection[], base: QuestionSet, general: General = {}): Promise<PlanOutcome> {
+// sections has the ids and the titles, and for a specification with no heading also the questions (planQuestions in spec-early-reads.ts).
+export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly PlanSection[], base: QuestionSet, general: General = {}): Promise<PlanOutcome> {
   const pageTitles = planPageTitles(base);
-  const reply = await sendAct(send, { task: "build-plan", sections: sections.map(({ id, title }) => ({ id, title })), pageTitles, ...general }, signal);
+  const reply = await sendAct(send, { task: "build-plan", sections, pageTitles, ...general }, signal);
   const refused = (...texts: string[]): PlanOutcome => ({ ok: false, ended: false, texts });
   if (reply === null || reply.status !== 200) {
     const failure = callFailure(reply);

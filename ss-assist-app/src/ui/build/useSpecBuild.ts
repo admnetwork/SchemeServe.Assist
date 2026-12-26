@@ -10,9 +10,9 @@ import { listInput, sectionsToRead, withTextReads, type TextReads } from "../../
 import type { NotKept } from "../../domain/build/spec-correct";
 import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { divideParts, partsToDivide, type Division, type SubjectsReply } from "../../domain/build/spec-divide";
-import { earlySections, leftOutAsks, startEarly, type EarlyCalls, type LeftOutAsks } from "../../domain/build/spec-early-reads";
+import { earlySections, leftOutAsks, placeAsked, planQuestions, type LeftOutAsks, type PlacedSection } from "../../domain/build/spec-early-reads";
 import { generalOf } from "../../domain/build/spec-general";
-import type { SpecPlan } from "../../domain/build/spec-plan";
+import type { PlanSection, SpecPlan } from "../../domain/build/spec-plan";
 import { isOpenSection, specResult, type LeftOut, type SpecResult } from "../../domain/build/spec-result";
 import { acceptSuggestion, acceptedOf, beginSuggestions, needsSuggestions, openParts, recordPart, stopSuggestions, suggestInput, undoSuggestion, withAccepted, type SuggestOutcome, type SuggestState } from "../../domain/build/spec-suggest";
 import { CALLS_IN_FLIGHT, planNeeds, runPool } from "../../domain/build/spec-schedule";
@@ -26,8 +26,8 @@ import { SPEC_READ_TEXT, type SpecReadResult } from "./spec-read";
 // The state of a specification build (slice 11 Task 22): the call that finds the sections when the text has no heading (Task 35,
 // spec-divide.ts), the plan call, the Confirm of the plan, and one call for each
 // section. The sections run at the same time, and each one waits for the sections that it needs (Task 39, spec-assemble.ts). The calls that
-// read the questions in a text run beside them (Task 35, spec-checklist-text.ts). For a text with no heading, they start beside the plan
-// call (spec-early-reads.ts), and the build takes over the ones in progress. They change nothing in the build. Then come the calls that correct the faults (Task 33, spec-correct-loop.ts), and the calls
+// read the questions in a text run beside them (Task 35, spec-checklist-text.ts). For a text with no heading, they run before the plan
+// call, which gets their questions (spec-early-reads.ts). They change nothing in the build. Then come the calls that correct the faults (Task 33, spec-correct-loop.ts), and the calls
 // that suggest questions (Task 34, spec-suggest.ts), when no section is open. These last calls change nothing in the build, so
 // a failure or a stop of them does not either. All of it stays in React state. Nothing is stored, and nothing here calls SchemeServe.
 //
@@ -41,6 +41,8 @@ export type SpecSource = { file: string; read: Extract<SpecReadResult, { ok: tru
 // "section" is for sections one after the other. n and of count the sections of this run, or the sections of the round of the correction.
 export type SpecWork =
   | { step: "divide"; startedAt: number }
+  // The calls that list the questions of the sections, before the plan call.
+  | { step: "list"; startedAt: number; reading: Reading }
   | { step: "plan"; startedAt: number }
   | { step: "section"; sectionId: string; n: number; of: number; startedAt: number; reading?: Reading }
   | { step: "sections"; running: readonly string[]; waiting: readonly string[]; startedAt: number; reading?: Reading }
@@ -59,17 +61,14 @@ export const isBuilding = (work: SpecWork | undefined): boolean => work !== unde
 // replies has the reply for each part of the text, so a new plan asks again only for a part that failed.
 export type SpecDivision = Division & { why?: string; replies: readonly (SubjectsReply | null)[] };
 
-// The calls that list questions and that started beside the plan call. ids has their sections, and done counts the ones that ended.
-export type EarlyReading = { ids: readonly string[]; done: number; isEnded: boolean };
-// The same calls outside of React. reads has their results, also before React shows them.
-type Reader = { controller: AbortController; calls: EarlyCalls<ListResult>; reads: TextReads; hasEnded: boolean; isActive: boolean };
-
 type State = {
   source: SpecSource | undefined;
   reference: LoadedReference | undefined;
   // Absent for a specification with headings, and before the first plan.
   division?: SpecDivision;
   plan?: SpecPlan;
+  // The sections with questions that the plan left out, and that code put on a page. Absent when there is none.
+  placed?: readonly PlacedSection[];
   // Why the last plan call gave no usable plan.
   planProblems: string[];
   // Set by the Confirm of the plan.
@@ -79,7 +78,6 @@ type State = {
   draft?: SpecDraft;
   // The questions that the model read in the text of the sections, or why it gave none.
   reads?: TextReads;
-  early?: EarlyReading;
   // The correction of the build, from the end of the first run of the sections. Its build is then the same as build.
   corrections?: CorrectionState;
   // The suggested questions, from the start of the first run of calls that suggest them. build never has them, also after an Accept.
@@ -153,13 +151,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   callers.current = { send, onCall, onSessionEnded };
   const run = useRef<AbortController | null>(null);
 
-  const reader = useRef<Reader | null>(null);
-
   const abort = useCallback(() => {
     run.current?.abort();
     run.current = null;
-    reader.current?.controller.abort();
-    reader.current = null;
   }, []);
   useEffect(() => abort, [source, reference, abort]);
 
@@ -187,43 +181,6 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   // The divided sections stay the same object until the next division, as the ones of the source.
   const sections = state.division?.sections ?? source?.read.sections ?? NO_SECTIONS;
 
-  // Makes the calls that list the questions in the text of the sections, beside the plan call. They go on after it. The build takes
-  // over the ones that are in progress at the Confirm.
-  const startReading = useCallback(
-    (own: readonly SpecSection[], { general }: Division, reads: TextReads) => {
-      if (reader.current?.isActive === true) return;
-      const checklist = specChecklist(own);
-      const ids = unread(earlySections(checklist, own), reads);
-      if (ids.length === 0) return;
-      const controller = new AbortController();
-      const change = (edit: (old: State) => State) => {
-        if (!controller.signal.aborted) setState((old) => (old.source === source && old.reference === reference ? edit(old) : old));
-      };
-      const send = againIfSilent(callers.current.send, () => undefined);
-      const calls = startEarly(ids, (id) => listCall(send, controller.signal, { ...listInput(checklist, own, id), ...generalOf(general, own.find((section) => section.id === id)) }), {
-        // One place stays for the plan call.
-        limit: CALLS_IN_FLIGHT - 1,
-        onEnd: (id, { read, hasFailed, ended }) => {
-          if (controller.signal.aborted) return "stop";
-          mine.reads = { ...mine.reads, [id]: read };
-          change((old) => ({ ...old, reads: { ...old.reads, [id]: read }, ...(old.early === undefined ? {} : { early: { ...old.early, done: old.early.done + 1 } }) }));
-          if (ended && !mine.hasEnded) callers.current.onSessionEnded();
-          mine.hasEnded ||= ended;
-          return ended ? "stop" : hasFailed ? "failed" : "next";
-        },
-      });
-      const mine: Reader = { controller, calls, reads: {}, hasEnded: false, isActive: true };
-      reader.current = mine;
-      change((old) => ({ ...old, early: { ids, done: 0, isEnded: false } }));
-      const end = () => {
-        mine.isActive = false;
-        change((old) => (old.early === undefined ? old : { ...old, early: { ...old.early, isEnded: true } }));
-      };
-      calls.ended.then(end, end);
-    },
-    [source, reference],
-  );
-
   const makePlan = useCallback(() => {
     if (source === undefined || latest.current.build !== undefined) return;
     start(async (signal, change, send) => {
@@ -234,11 +191,8 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       let division: Division | undefined = known;
       let own = known?.sections ?? read.sections;
       let reads = latest.current.reads ?? {};
-      change((old) => ({ ...old, plan: undefined, planProblems: [], stopped: undefined, work: { step: isDivided ? "plan" : "divide", startedAt: Date.now() } }));
+      change((old) => ({ ...old, plan: undefined, placed: undefined, planProblems: [], stopped: undefined, work: { step: isDivided ? "plan" : "divide", startedAt: Date.now() } }));
       if (!isDivided) {
-        // The next sections can have other ids.
-        reader.current?.controller.abort();
-        reader.current = null;
         const parts = partsToDivide(read.text);
         const replies = parts.map((_, index) => (known?.by === "model" ? (known.replies[index] ?? null) : null));
         const whys: string[] = [];
@@ -268,18 +222,47 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
           return same === undefined || had === undefined ? [] : [[same.id, had] as const];
         }));
         const kept = reads;
-        change((old) => ({ ...old, division: next, reads: kept, early: undefined, work: { step: "plan", startedAt: Date.now() } }));
+        change((old) => ({ ...old, division: next, reads: kept, work: { step: "plan", startedAt: Date.now() } }));
       }
-      const plan = planCall(send, signal, own, base, generalOf(division?.general));
-      if (division !== undefined) startReading(own, division, reads);
-      const outcome = await plan;
+      const checklist = specChecklist(own);
+      if (division !== undefined) {
+        // The plan call waits for these calls, because it gets their questions. A failed one does not stop the plan.
+        const ids = unread(earlySections(checklist, own), reads);
+        const reading: Reading = { done: 0, of: ids.length, atWork: 0 };
+        const startedAt = Date.now();
+        const show = () => change((old) => ({ ...old, work: { step: "list", startedAt, reading: { ...reading } } }));
+        const { general } = division;
+        let hasEnded = false;
+        await runPool(ids, async (id) => {
+          reading.atWork += 1;
+          show();
+          const { read: found, hasFailed, ended } = await listCall(send, signal, { ...listInput(checklist, own, id), ...generalOf(general, own.find((section) => section.id === id)) });
+          if (signal.aborted) return "stop";
+          reading.atWork -= 1;
+          reading.done += 1;
+          reads = { ...reads, [id]: found };
+          change((old) => ({ ...old, reads: { ...old.reads, [id]: found } }));
+          show();
+          hasEnded ||= ended;
+          return ended ? "stop" : hasFailed ? "failed" : "next";
+        });
+        if (signal.aborted) return;
+        if (hasEnded) return callers.current.onSessionEnded();
+        change((old) => ({ ...old, work: { step: "plan", startedAt: Date.now() } }));
+      }
+      const asked: PlanSection[] = division === undefined ? own.map(({ id, title }) => ({ id, title })) : withUsable(reads, (usable) => planQuestions(checklist, own, usable));
+      const outcome = await planCall(send, signal, asked, base, generalOf(division?.general));
       if (signal.aborted) return;
       callers.current.onCall?.(!outcome.ok);
-      change((old) => (outcome.ok ? { ...old, plan: outcome.plan } : { ...old, planProblems: outcome.texts }));
-      if (!outcome.ok && outcome.ended && reader.current?.hasEnded !== true) callers.current.onSessionEnded();
-      if (!outcome.ok && outcome.ended && reader.current !== null) reader.current.hasEnded = true;
+      if (!outcome.ok) {
+        change((old) => ({ ...old, planProblems: outcome.texts }));
+        if (outcome.ended) callers.current.onSessionEnded();
+        return;
+      }
+      const { plan, placed } = division === undefined ? { plan: outcome.plan, placed: [] } : withUsable(reads, (usable) => placeAsked(outcome.plan, checklist, own, usable));
+      change((old) => ({ ...old, plan, ...(placed.length === 0 ? {} : { placed }) }));
     });
-  }, [start, startReading, source, base]);
+  }, [start, source, base]);
 
   // Makes the calls that suggest questions for the finished build, one for each part with no reply. A failure goes in the
   // state of the suggestions only. onCall does not get it, because the usage job would then say that the build failed.
@@ -317,9 +300,6 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       start(async (signal, change, send) => {
         const { plan, corrections: before, leftOut, division } = latest.current;
         const general = division?.general;
-        // The calls that started beside the plan call and that did not end yet. No other one of them starts.
-        const early = reader.current?.calls.close() ?? new Map<string, Promise<ListResult>>();
-        const known = { ...latest.current.reads, ...reader.current?.reads };
         const needs = plan === undefined ? null : planNeeds(plan);
         let draft = startRun(latest.current.draft ?? startDraft(from, needs, { fault: APPLY_FAULT, given: new Set(before?.given.map(({ name }) => name)) }), sectionIds);
         let isNew = again;
@@ -330,16 +310,13 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         const builds = [...sectionIds.map((sectionId) => ({ sectionId, again: false })), ...(needs === null ? [] : [...needs.keys()].map((sectionId) => ({ sectionId, again: true })))];
         // The calls that read a text come last, so they take only the places that no section needs at that time.
         const toRead = textsToRead(checklist, plan, leftOut);
-        let reads = known;
-        const texts = unread(toRead, reads).filter((id) => !early.has(id));
-        // A call in progress holds its place from the start.
-        const items: { sectionId: string; again: boolean; isText?: true }[] = [...early.keys()].map((sectionId) => ({ sectionId, again: false, isText: true as const }));
-        items.push(...builds, ...texts.map((sectionId) => ({ sectionId, again: false, isText: true as const })));
-        const readCount = early.size + texts.length;
+        let reads: TextReads = latest.current.reads ?? {};
+        const texts = unread(toRead, reads);
+        const items: { sectionId: string; again: boolean; isText?: true }[] = [...builds, ...texts.map((sectionId) => ({ sectionId, again: false, isText: true as const }))];
         const startedAt = Date.now();
-        const reading: Reading = { done: 0, of: readCount, atWork: 0 };
+        const reading: Reading = { done: 0, of: texts.length, atWork: 0 };
         let failedReads = 0;
-        const withReading = () => (readCount === 0 ? {} : { reading: { ...reading } });
+        const withReading = () => (texts.length === 0 ? {} : { reading: { ...reading } });
         let n = 0;
         let sectionAt = startedAt;
         const workOf = (sectionId: string): SpecWork =>
@@ -367,12 +344,12 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
               reading.atWork += 1;
               show(workLeft());
               // The call does not change the build, so the usage job does not get its failure.
-              const { read, hasFailed, ended } = await (early.get(sectionId) ?? listCall(send, signal, { ...listInput(checklist, sections, sectionId), ...generalOf(general, section) }));
+              const { read, hasFailed, ended } = await listCall(send, signal, { ...listInput(checklist, sections, sectionId), ...generalOf(general, section) });
               if (signal.aborted) return "stop";
               reading.atWork -= 1;
               reading.done += 1;
               reads = { ...reads, [sectionId]: read };
-              isNew ||= "questions" in read && toRead.includes(sectionId);
+              isNew ||= "questions" in read;
               const now = reads;
               change((old) => ({ ...old, reads: { ...old.reads, ...now } }));
               show(workLeft());
@@ -401,9 +378,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
             return ended ? "stop" : "failure" in outcome && outcome.failure.kind === "call-failed" ? "failed" : "next";
           },
           {
-            limit: needs === null && readCount === 0 ? 1 : CALLS_IN_FLIGHT,
-            isReady: (item) => (item.isText === true ? early.has(item.sectionId) || failedReads < MAX_FAILED_CALLS : isReady(item)),
-            isAside: (item) => item.isText === true && !early.has(item.sectionId),
+            limit: needs === null && texts.length === 0 ? 1 : CALLS_IN_FLIGHT,
+            isReady: (item) => (item.isText === true ? failedReads < MAX_FAILED_CALLS : isReady(item)),
+            isAside: (item) => item.isText === true,
             waits: (item) => !item.again || pendingAgain(draft, leftOut).some(({ sectionId }) => sectionId === item.sectionId),
           },
         );
@@ -506,7 +483,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     setState((old) =>
       old.work?.step === "suggest" && old.suggest !== undefined
         ? { ...old, work: undefined, suggest: stopSuggestions(old.suggest) }
-        : { ...old, work: undefined, early: undefined, stopped: "person" },
+        : { ...old, work: undefined, stopped: "person" },
     );
   }, [abort]);
 
@@ -518,9 +495,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   }, []);
 
   const { draft, reads, ...shown } = state;
-  const { plan, build, leftOut, suggest: suggested, corrections, work, division, early } = shown;
+  const { plan, build, leftOut, suggest: suggested, corrections, work, division } = shown;
   const asks = useMemo(() => (division === undefined || plan === undefined || checklist === undefined ? NO_ASKS : leftOutAsks(checklist, sections, plan, reads ?? {})), [division, plan, checklist, sections, reads]);
-  const readsLeft = useMemo(() => (checklist === undefined ? 0 : unread(textsToRead(checklist, plan, leftOut), reads ?? {}).filter((id) => early === undefined || early.isEnded || !early.ids.includes(id)).length), [checklist, plan, leftOut, reads, early]);
+  const readsLeft = useMemo(() => (checklist === undefined ? 0 : unread(textsToRead(checklist, plan, leftOut), reads ?? {}).length), [checklist, plan, leftOut, reads]);
   const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
@@ -536,11 +513,12 @@ const textsToRead = (checklist: Checklist, plan: SpecPlan | undefined, leftOut: 
 const unread = (sectionIds: readonly string[], reads: TextReads) => sectionIds.filter((id) => !("questions" in (reads[id] ?? {})));
 
 // A fault of the code that checks the questions must not lose the build. The checklist then has the questions of the tables only.
-function withReads(checklist: Checklist, sections: readonly SpecSection[], sectionIds: readonly string[], reads: TextReads): Checklist {
+const withReads = (checklist: Checklist, sections: readonly SpecSection[], sectionIds: readonly string[], reads: TextReads): Checklist => withUsable(reads, (usable) => withTextReads(checklist, sections, sectionIds, usable));
+function withUsable<T>(reads: TextReads, use: (reads: TextReads) => T): T {
   try {
-    return withTextReads(checklist, sections, sectionIds, reads);
+    return use(reads);
   } catch {
-    return withTextReads(checklist, sections, sectionIds, {});
+    return use({});
   }
 }
 

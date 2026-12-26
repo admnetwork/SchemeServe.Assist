@@ -90,7 +90,7 @@ import {
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
 import { specChecklist } from "../src/domain/build/spec-checklist";
-import { earlySections, startEarly, type EarlyCalls } from "../src/domain/build/spec-early-reads";
+import { earlySections } from "../src/domain/build/spec-early-reads";
 import { CALLS_IN_FLIGHT, runPool } from "../src/domain/build/spec-schedule";
 import { E4_PLAN_ID, E4_SPECS, dividedInput, isFailedFix, listBody, loadE4, nextCorrection, planBody, planOf, runSections, sectionsCalls, summarizeE4, type E4SpecName, type E4Summary, type TimedLine } from "./e4/build";
 import { listId, listedSection } from "./e4/list-id";
@@ -1007,39 +1007,28 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
         const isList = listedSection(id) !== null;
         return timed(files.resultsFile, id, isList && listEffort !== undefined ? { ...body, effort: listEffort } : body, hash, isList ? checklistHash : workerHash, runAt);
       };
-      const runAt = io.now();
-      let early: EarlyCalls<TimedLine> | undefined;
-      if (calls.length === 0 || endedIds().has(E4_PLAN_ID)) {
-        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => planBody(input), workerHash);
-      } else {
-        // The first list calls run beside the plan call, as in the product.
-        const [checklist, ended] = [specChecklist(input.sections), endedIds()];
-        const plan = makeCall(E4_PLAN_ID, planBody(input), runAt);
-        early = startEarly(
+      // The calls that list the questions run before the plan call, which gets them, as in the product.
+      if (calls.length > 0 && !endedIds().has(E4_PLAN_ID)) {
+        const [checklist, ended, listsAt] = [specChecklist(input.sections), endedIds(), io.now()];
+        await runPool(
           earlySections(checklist, input.sections).filter((id) => !ended.has(listId(id))),
-          (id) => makeCall(listId(id), listBody(checklist, input, id), runAt),
-          {
-            limit: CALLS_IN_FLIGHT - 1,
-            maxFailed: args.maxSetupErrors,
-            onEnd: (_, line) => {
-              lines = [...lines, line];
-              return isDone(line) ? "next" : "failed";
-            },
+          async (id) => {
+            const line = await makeCall(listId(id), listBody(checklist, input, id), listsAt);
+            lines = [...lines, line];
+            return isDone(line) ? "next" : "failed";
           },
+          { maxFailed: args.maxSetupErrors },
         );
-        const line = await plan.catch(async (error: unknown) => {
-          // No call goes on after the end of the run.
-          await Promise.allSettled(early!.close().values());
-          throw error;
-        });
-        lines = [...lines, line];
+        // The product goes on with no list. A run of the test stops, so that a resume can make the calls.
+        const left = earlySections(checklist, input.sections).filter((id) => !endedIds().has(listId(id)));
+        if (left.length > 0) throw new Error(`The run stops, because ${left.length} of the calls that list questions failed. Check the eval Worker, then run again to resume.`);
+        lines = [...lines, await makeCall(E4_PLAN_ID, planBody(input, lines), io.now())];
+      } else {
+        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => planBody(input, lines), workerHash);
       }
-      const inProgress = early?.close();
       const read = planOf(lines, input);
-      if (!read.ok && inProgress !== undefined) lines = [...lines, ...(await Promise.all(inProgress.values()))];
       if (read.ok) {
-        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, makeCall, inProgress === undefined ? undefined : { calls: inProgress, runAt });
-        await early?.ended;
+        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, makeCall);
         // The correction of the faults. Each call has its own id, and its line moves the correction on.
         let failed = 0;
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {

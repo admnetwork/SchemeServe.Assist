@@ -11,8 +11,9 @@ import { isBlank } from "../question-set/blank";
 import type { QuestionSet } from "../question-set/types";
 import { isIndexTitle } from "./spec-index";
 
-// A section as the plan call sees it: its id and its title, never its text.
-export type PlanSection = { id: string; title: string };
+// A section as the plan call sees it: its id and its title, never its text. A specification with no heading also has the questions that other
+// calls read in the text (planQuestions in spec-early-reads.ts). asks says if the section asks for something, when no call gave them.
+export type PlanSection = { id: string; title: string; questions?: { text: string; onlyWhen?: string }[]; asks?: boolean };
 
 // A page of the plan. sectionIds holds the sections that the page reads, in the order of the reply.
 export type PlanPage = { title: string; sectionIds: string[] };

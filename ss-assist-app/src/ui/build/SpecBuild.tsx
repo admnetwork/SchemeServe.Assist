@@ -36,6 +36,8 @@ export const SPEC_BUILD_TEXT = {
   statusLabel: "State of the build",
   noPlan: "No plan yet. Load a reference scheme first if you want one, then make the page plan.",
   dividing: "The model finds the sections of the specification.",
+  // Before the plan, for a specification with no heading.
+  listing: (done: number, of: number, atWork = "") => `Assist lists the questions in the text of each section, for the page plan: ${plural(done, "section", "sections")} of ${of} complete${atWork}.`,
   planning: "Assist makes the page plan.",
   noUsablePlan: "There is no usable plan.",
   planReady: "The plan is ready. Check it, then confirm it.",
@@ -130,7 +132,7 @@ export function specStages(spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
   const counts = countsOf(spec);
   const isDone = build !== undefined && !isBuilding(work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
-  const act = work?.step === "divide" ? "finding the sections" : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : work?.step === "read" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+  const act = work?.step === "divide" ? "finding the sections" : work?.step === "list" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : work?.step === "plan" ? "planning" : work?.step === "correct" ? `correcting, round ${work.round} of at most ${MAX_ROUNDS}` : work?.step === "section" ? `building ${work.n} of ${work.of}` : work?.step === "sections" ? `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete` : work?.step === "read" ? `reading the text, ${work.reading.done} of ${work.reading.of} complete` : isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
   return [
     { name: "Load", status: `${plural(spec.sections.length, "section", "sections")} read`, done: true, current: false },
     { name: "Act", status: act, done: isDone, current: true },
@@ -247,7 +249,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
           </div>
         </section>
       )}
-      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} readsLeft={spec.readsLeft} early={spec.early} off={off} onConfirm={then(spec.confirm)} />}
+      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} readsLeft={spec.readsLeft} placed={spec.placed} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
@@ -299,7 +301,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
               startedAt={work.startedAt}
               progress={progress}
               phaseBelow
-              stop={work.step === "plan" || work.step === "divide" ? "only" : "keeps"}
+              stop={work.step === "plan" || work.step === "divide" || work.step === "list" ? "only" : "keeps"}
               text={(atWork) => `${workText(spec, work, sections, atWork, reasons)}${spec.tryingAgain ? ` ${SPEC_BUILD_TEXT.tryingAgain(spec.tryingAgain)}` : ""}`}
             />
           ) : (
@@ -337,7 +339,8 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
 function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecSection[], atWork: string, reasons = 0): string {
   const { suggest } = spec;
   if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
-  if (work.step === "plan") return SPEC_BUILD_TEXT.planning + (spec.early === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(spec.early.done, spec.early.ids.length)}`);
+  if (work.step === "list") return SPEC_BUILD_TEXT.listing(work.reading.done, work.reading.of, atWork);
+  if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
     return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
@@ -432,7 +435,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} placed={spec.placed} closed />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );

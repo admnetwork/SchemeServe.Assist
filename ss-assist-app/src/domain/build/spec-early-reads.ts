@@ -1,10 +1,13 @@
-import type { Checklist } from "./spec-checklist";
+import type { Checklist, ChecklistItem, ChecklistSection } from "./spec-checklist";
 import { needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
-import { runPool, type CallEnd } from "./spec-schedule";
+import type { PlanSection, SpecPlan } from "./spec-plan";
 import type { SpecSection } from "./spec-sections";
 
-// The calls that list the questions in a text, before the plan is known (slice 11 Task 35). They need the sections only, so they start beside
-// the plan call. After the plan, the build makes the calls that are left. The browser and E4 use the same functions.
+// The calls that list the questions in a text with no heading, before the plan call (slice 11 Task 35). A title does not say what a section
+// asks, so a plan from the titles alone can lose questions. The plan call gets the questions, and code then checks that each section with
+// questions is on a page. After the plan, the build makes the calls that are left. The browser and E4 use the same functions.
+
+const CONTROLS = /[\u0000-\u001f\u007f]/g;
 
 // The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
 export function earlySections(checklist: Checklist, sections: readonly SpecSection[]): string[] {
@@ -12,36 +15,72 @@ export function earlySections(checklist: Checklist, sections: readonly SpecSecti
   return checklist.sections.filter((one) => asked.has(one.sectionId) && needsRead(one)).map(({ sectionId }) => sectionId);
 }
 
-export type EarlyCalls<R> = {
-  // Starts no other call, and gives the calls in progress to the build, by the id of the section. onEnd does not hear of their end.
-  close: () => ReadonlyMap<string, Promise<R>>;
-  // Ends when no call is in progress. It has the fault of a call.
-  ended: Promise<void>;
+// The limit of a text in the plan call. The text of a question comes from a model, so it can be long.
+export const MAX_ASKED_CHARS = 300;
+const inLimit = (text: string) => {
+  const line = text.replace(CONTROLS, " ").replace(/\s+/g, " ").trim();
+  return line.length > MAX_ASKED_CHARS ? `${line.slice(0, MAX_ASKED_CHARS - 1)}\u2026` : line;
 };
 
-// Makes the calls in order. onEnd gets each result, and says if the next one can start.
-export function startEarly<R>(sectionIds: readonly string[], call: (sectionId: string) => Promise<R>, { limit, maxFailed, onEnd }: { limit: number; maxFailed?: number; onEnd: (sectionId: string, result: R) => CallEnd }): EarlyCalls<R> {
-  const inFlight = new Map<string, Promise<R>>();
-  let isClosed = false;
-  const pool = runPool(
-    sectionIds,
-    async (sectionId) => {
-      const own = call(sectionId);
-      inFlight.set(sectionId, own);
-      try {
-        const result = await own;
-        // onEnd gets the result in the same step as the end of the call, so close never misses it.
-        return isClosed ? "stop" : onEnd(sectionId, result);
-      } finally {
-        inFlight.delete(sectionId);
-      }
-    },
-    { limit, isReady: () => !isClosed, ...(maxFailed === undefined ? {} : { maxFailed }) },
-  );
-  const ended = pool.then(() => undefined);
-  // The one who waits for a call gets its fault. No fault is without a reader.
-  ended.catch(() => undefined);
-  return { close: () => ((isClosed = true), new Map(inFlight)), ended };
+const readOf = (checklist: Checklist, sections: readonly SpecSection[], reads: TextReads) => new Map(withTextReads(checklist, sections, sections.map(({ id }) => id), reads).sections.map((one) => [one.sectionId, one]));
+// The questions of a section are known when a call read them, or when code read them in a table. They are not known when code refused each
+// question of the call, because the section then asks for something.
+const isKnown = ({ items, model }: ChecklistSection) => items.length > 0 || (model?.state === "read" && model.refused.every(({ why }) => why === "not-asked"));
+const conditionOf = ({ condition, doubt }: ChecklistItem) => condition ?? (doubt?.canHide === true ? doubt.text : null);
+
+// The sections for the plan call of a specification with no heading: each with the questions that the calls found, or with asks when no
+// call gave them. onlyWhen has the words that say when a question applies, so that the plan can give the needs.
+export function planQuestions(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): PlanSection[] {
+  const read = readOf(checklist, sections, reads);
+  return sections.map(({ id, title, asks }): PlanSection => {
+    const own = read.get(id);
+    if (own === undefined || !isKnown(own)) return { id, title, ...(asks === undefined ? {} : { asks }) };
+    return {
+      id,
+      title,
+      questions: own.items.map((item) => {
+        const words = conditionOf(item);
+        return { text: inLimit(item.text), ...(words === null ? {} : { onlyWhen: inLimit(words) }) };
+      }),
+    };
+  });
+}
+
+// A section that the plan leaves out, but that code put on a page because it has questions. reason is the reason of the plan.
+export type PlacedSection = { sectionId: string; page: string; reason: string };
+
+// Puts each section with questions on a page: the one of the nearest section before it that the plan put on a page, or else of the nearest
+// one after it. A wrong plan would otherwise lose the questions.
+// The section gets the needs of the one before it, and that one too, because its questions are often about the same items. It gets none
+// when a section of the plan needs it, because two sections must not need each other.
+export function placeAsked(plan: SpecPlan, checklist: Checklist, sections: readonly SpecSection[], reads: TextReads): { plan: SpecPlan; placed: PlacedSection[] } {
+  const read = readOf(checklist, sections, reads);
+  const left = new Map(plan.notUsed.filter(({ sectionId }) => (read.get(sectionId)?.items.length ?? 0) > 0).map(({ sectionId, reason }) => [sectionId, reason]));
+  if (left.size === 0) return { plan, placed: [] };
+  const pages = plan.pages.map((page) => ({ ...page, sectionIds: [...page.sectionIds] }));
+  const pageOf = (id: string) => pages.find(({ sectionIds }) => sectionIds.includes(id));
+  const needs: Record<string, string[]> = { ...plan.needs };
+  const named = new Set(Object.values(needs).flat());
+  const placed: PlacedSection[] = [];
+  // planned is the last section that the plan put on a page. last can also be one that code put after it.
+  let planned: string | undefined;
+  let last: string | undefined;
+  sections.forEach(({ id }, index) => {
+    const reason = left.get(id);
+    if (reason === undefined) {
+      if (pageOf(id) !== undefined) planned = last = id;
+      return;
+    }
+    const beside = last ?? sections.slice(index).find((one) => pageOf(one.id) !== undefined)?.id;
+    const page = beside === undefined ? undefined : pageOf(beside);
+    if (beside === undefined || page === undefined) return;
+    page.sectionIds.splice(page.sectionIds.indexOf(beside) + (last === undefined ? 0 : 1), 0, id);
+    needs[id] = planned === undefined || named.has(id) ? [] : [planned, ...(needs[planned] ?? []).filter((need) => need !== planned && need !== id)];
+    if (last !== undefined) last = id;
+    placed.push({ sectionId: id, page: page.title, reason });
+  });
+  const isPlaced = new Set(placed.map(({ sectionId }) => sectionId));
+  return { plan: { pages, notUsed: plan.notUsed.filter(({ sectionId }) => !isPlaced.has(sectionId)), ...(plan.needs === undefined ? {} : { needs }) }, placed };
 }
 
 // A section on no page that asks the client for something. questions is null when no call gave its questions, or when code refused them.

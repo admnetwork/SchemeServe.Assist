@@ -67,7 +67,7 @@ describe("a specification with no heading", () => {
     const api = specAct({ divide: () => startsReply(STARTS), plan: planOfAll });
     await toPlan(api);
     expect(api.bodies("build-sections")).toEqual([{ task: "build-sections", text: TEXT }]);
-    expect(api.bodies("build-plan")[0]!.sections).toEqual([{ id: "section-1", title: "Owner" }, { id: "section-2", title: "Dogs" }]);
+    expect(api.bodies("build-plan")[0]!.sections).toEqual([{ id: "section-1", title: "Owner", questions: [] }, { id: "section-2", title: "Dogs", questions: [] }]);
     expect(screen.getByText(SPEC_READ_TEXT.byModel(0))).toBeTruthy();
     expect(screen.queryByText(SPEC_READ_TEXT.startOnly)).toBeNull();
     expect(screen.getByText(SPEC_PLAN_TEXT.sections(2, TEXT.length))).toBeTruthy();
