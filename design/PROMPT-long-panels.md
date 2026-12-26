@@ -1,0 +1,122 @@
+# Prompt for Claude Design: long panels that a person can navigate
+
+DRAFT for Nic, 2026-12-25. The build notes come from one recording. The import notes come from the code of the panel and from Nic. Nic plans recordings of an import and an export. Add their findings before you use this prompt.
+
+Paste everything below the line into the Claude Design project of `PROMPT-loop-workspace.md`, so that the frame and components carry over.
+Attach the screenshots that Nic picks from the recordings. Use synthetic data only.
+
+---
+
+Add artboards to the SchemeServe Assist project. Use my design system `SchemeServe`, and the frame, panels, and components of the accepted artboards. Do not change the frame.
+
+## The problem
+
+The proposal column is the third pane. It holds the big jobs: a build from a specification, an import, and an export. Each job is now one long page. The person must scroll to find the current step, the open decisions, and the main button.
+
+SchemeServe staff use this column. They know insurance schemes well. They are not developers.
+
+**The main goal: the person always sees three things with no scrolling.** They are the current step, the open decisions, and the next button. They can go back to an earlier step and return to the same place.
+
+## What we saw in the recording of a build
+
+The specification has 41 sections. The window was 1920 by 1080. The browser tools were open, so the column was short.
+
+1. **The button is at the bottom.** "Confirm the plan and build" is below 35 sections that Assist does not build. The person needed about 40 seconds to scroll to it, and did not press it.
+2. **35 notes say almost the same.** Each one is a card with the label "Assist says". One example is "It lists validation warnings and asks no question of the person." The 6 sections that matter have less space than these 35.
+3. **The important message is lost.** The 35 sections include the referral rules, the decline rules, and the endorsements. Assist cannot build those yet. The page does not say so.
+4. **Finished steps stay open.** "Reference scheme" is above the plan, and "Drop a workbook or a specification" is below it. Both keep their full size after the person passes them.
+5. **The wait says little.** The plan took almost 3 minutes. The page showed "The model is thinking" and a timer.
+6. **The space is not used.** Conversation and Context were almost empty, and took half of the width.
+
+## What happens in an import
+
+An import moves a scheme from one environment to another, for example from `LABS` to `DEV`. The ids are different on each environment. So the person must decide what each insurer, lookup, and template becomes on the target. **These decisions are the main work.**
+
+1. **The decisions are in many sections of one page.** The sections with decisions are the target scheme, the mappings, the rule match, the question names, the new pages, and the proposal.
+2. **Open decisions are mixed with finished ones.** The mappings are in groups by kind, such as insurers and lookups. A row that needs a choice sits between rows that match. A row that matches still shows its picker and buttons.
+3. **The count goes nowhere.** The text says "2 mappings not resolved, and 3 choices open". It does not go to them.
+4. **The section links have no state.** Links at the top go to each section. They do not say which section has open decisions, and they scroll out of view.
+5. **The cause and the effect are apart.** The proposal says which units an open mapping blocks. The person fixes the mapping in another section above it, then must find the way back.
+6. **One choice can change later sections.** The proposal builds again after each choice. The person does not see what changed.
+
+These are the decisions of an import:
+
+| Decision | Choices |
+|---|---|
+| Where it goes | A new scheme, or an existing scheme that the person finds |
+| Insurer | Use one of the target, or create it from the source |
+| Lookup | Use one of the target, create it from the bundle, or create it empty |
+| Template that the bundle does not hold | Pick another one, or leave out the units that need it |
+| Condition or action type | Confirm the same id |
+| Category | Keep the id, or give another one |
+| Rule, for an existing scheme | Add or skip, and its priority |
+| Question name that the target does not have | Pick a question of the target, or leave out the rules that test it |
+| Question of a new page whose name the target has | Give a new name, or leave out the page |
+| Units that an open mapping blocks | Go to the mapping, or leave them out |
+| Scheme name and insurers of a new scheme | Edit, add, or remove |
+| Each step of the run | Include or leave out |
+
+## What works today, and must stay
+
+- **The facts review of a submission.** This page was hard to use, and it is now much better. Decisions come first. The rest is in groups that open and close. A count goes to its group. Up and Down move between decisions, and Enter accepts one. Start from this pattern.
+- **The end of a build.** A status stays at the top, with buttons that go to the problem and to the suggestions.
+- **The loop strip.** Load, Act, Apply, each with a short state.
+
+## The jobs to cover
+
+| Job | Steps | Long lists |
+|---|---|---|
+| Build from a specification | Reference, read, plan, build, suggestions, faults, hand over to the import | 41 sections, 63 questions, about 12 suggestions |
+| Import | Load the bundle, choose the target, decide, review, Confirm, progress, result | More than 1,000 rules, and hundreds of endorsements, lookups, and templates |
+| Export | Read, choose what goes, plan of the files, download | 1,555 rules on one scheme, of which 869 are old |
+
+## What to design
+
+1. **A step list for the job.** It shows each step with its state. The person can go to each step that has content. It is always in view. Say if it replaces the loop strip or extends it.
+2. **One bar for the next action.** It stays in view at the bottom of the column. It holds the main button, and what blocks it, such as "2 decisions left". Each part of that text goes to its place.
+3. **Finished steps fold to one line.** For example "Reference scheme: none" with "Change". A change that loses work says so first.
+4. **Long lists start as counts.** Group the items by what they mean for the person, not by the order in the file. Search and filter come with more than 20 items.
+5. **"Not built" is a clear state.** For example: "Not built yet: 22 referral rules, 12 decline rules, 6 warnings, 10 endorsements". Sections that need no build, such as "Purpose", are apart from these.
+6. **Back and forth.** The person opens an item, reads its source text, and returns to the same row. Show how the source text can use the Context panel.
+7. **One place for all the decisions.** Use it in the import first, and in the build where it fits. Put the open decisions of all kinds in one list, with the ones that block the most units first. The person decides one and moves to the next one. The finished ones fold to a count, and the person can open and change them.
+8. **Each decision shows enough to decide.** Show the source item, the suggested target item, the reason for the suggestion, and what uses it. For example: "Used by 214 rules". A choice with a risk says so beside the choice, such as an empty lookup that changes the result of a rule.
+9. **The effect of a choice.** Show what a choice opened, closed, or left out. Offer Undo.
+10. **The same choice for many items.** For example, skip all rules that are equal to a rule of the target. Show the count before the person applies it.
+11. **The wait.** Show what is complete, what runs now, and what comes next. Show how long this step usually takes. Do not invent a percentage.
+
+## Rules that do not change
+
+- Only the Confirm button writes. A typed "yes" never confirms.
+- The build Confirm starts model calls and writes nothing. The import Confirm writes to SchemeServe. The two must look different.
+- The person must be able to see the exact change before a Confirm that writes. A closed list has a count and can open.
+- A bar that stays in view never covers a field, a focus ring, or an error.
+- Nothing hides a problem. A folded group with a problem shows the count of its problems.
+- Colour is never the only signal for a state.
+
+## Artboards
+
+1. **Build, plan ready.** 6 sections to build, 35 not built, the button in view. Column height 680.
+2. **Build, running.** 3 of 6 sections done, one running.
+3. **Build, ended.** 1 problem that blocks the import, 12 suggestions.
+4. **Import, decisions.** 46 decisions, 5 open: 1 insurer, 2 lookups, 1 template, 1 question name. Show one decision open, and the state after the last one.
+5. **Import, ready to confirm.** 1,240 rules, 210 endorsements, 18 lookups, on `DEV`.
+6. **Import, running, then stopped by a failure.** 640 of 1,240 rules written. The person can continue.
+7. **Export, choose what goes.** 1,555 rules, of which 869 belong to insurers that are not on the scheme.
+8. **Go to a source and return.** Two frames for a build. Two more for an import: from blocked units to their mapping, and back.
+9. **The step list and the action bar.** Every state, close up.
+10. **Narrow width.** Artboards 1 and 5 at 900 pixels wide.
+11. **Dark theme.** Artboards 1 and 5.
+
+## Rules for the artboards
+
+- Use synthetic data only. Invent each scheme, insurer, and person.
+- Ids, form names, and platform messages are in mono or the platform style.
+- A count always says what it counts.
+- Each control has a visible focus state. The person can use the step list and the lists with the keyboard.
+
+## What I need back
+
+- The artboards above, in the same project.
+- New components with their states: step list, action bar, folded step, grouped list with counts, decision list, decision card, "not built" group. Add them to the components artboard.
+- One pattern for all three jobs. Say where a job needs an exception, and why.
+- What happens to Conversation and Context when they are empty during a long job.
