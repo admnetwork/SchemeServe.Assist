@@ -38,7 +38,7 @@ describe("canWrite", () => {
 // cannot write.
 describe("canSend in each mode on each environment", () => {
   const LOCK_ID = "QUJD";
-  const WRITES: readonly (readonly ["POST" | "PATCH", string])[] = [
+  const WRITES: readonly (readonly ["POST" | "PUT" | "PATCH", string])[] = [
     ["POST", "/questionsets/scheme/12/"],
     ["POST", "/questionsets/scheme/12:publish"],
     ["POST", "/interfaceaccess/access"],
@@ -55,6 +55,7 @@ describe("canSend in each mode on each environment", () => {
     ["POST", "/insurers/"],
     ["POST", "/datalookups/"],
     ["POST", "/datalookups/fromfile"],
+    ["PUT", "/datalookups/12"],
     ["POST", "/endorsements/"],
     ["POST", "/rules/"],
     ["POST", "/documenttemplates/"],
@@ -725,6 +726,49 @@ describe("canSend with the lookup file route", () => {
       expect(canSend(dev, "POST", path)).toBe(false);
     },
   );
+});
+
+// Slice 13 Task 27: PUT /datalookups/{id} replaces each row and column of a lookup
+// (DataLookupsApi/Controllers/DataLookupsController.cs:283-315). Only the notes use it.
+describe("canSend with the lookup replace route", () => {
+  it.each(["/datalookups/1", "/datalookups/71", "/datalookups/2147483647"])("allows PUT %s on a session that can write", (path) => {
+    expect(canSend(dev, "PUT", path)).toBe(true);
+    expect(canSend({ ...live, readOnly: false }, "PUT", path)).toBe(true);
+  });
+
+  it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PUT", "/datalookups/71")).toBe(false);
+  });
+
+  it.each(["POST", "PATCH", "DELETE", "put"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, "/datalookups/71")).toBe(false);
+  });
+
+  it.each([
+    "/datalookups",
+    "/datalookups/",
+    "/datalookups/0",
+    "/datalookups/071",
+    "/datalookups/-1",
+    "/datalookups/1.5",
+    "/datalookups/1e3",
+    "/datalookups/2147483648",
+    "/datalookups/99999999999",
+    "/datalookups/71/",
+    "/datalookups/71?x=1",
+    "/datalookups/71/file",
+    "/datalookups/71:undelete",
+    "/datalookups/fromfile",
+    "/DataLookups/71",
+    "/api/datalookups/71",
+    "datalookups/71",
+    "/datalookups/71\n",
+  ])("refuses PUT %j on dev", (path) => {
+    expect(canSend(dev, "PUT", path)).toBe(false);
+  });
 });
 
 // Slice 7 Task 14: the template routes of an import. The create is DocumentTemplateController.Post on the root route
