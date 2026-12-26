@@ -968,7 +968,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
         - A specification with headings has no such call, so it has no later changes yet.
-    - Two sections can build the same question. The view then shows a doubt that names both, and Assist removes none of them.
+    - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
     - The adapter has a place for a check of repetition (`RepeatWatch` in `src/worker/model.ts`).
         - It has no rule yet, so it stops no call.
         - When a rule stops a call, the page makes that call one more time.
