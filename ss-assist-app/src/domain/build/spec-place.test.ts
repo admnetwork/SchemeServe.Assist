@@ -460,6 +460,12 @@ describe("a cover that a model read in the text", () => {
     }
   });
 
+  it("does not take a sentence of another section that names the cover and the items for the place of the cover", () => {
+    const sections = sectionsOf(BOATS, `${ASKED}\n`, "The schedule has one row for each boat with the hull cover.\n");
+    const { moves, doubts } = moveCovers(marina(), withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [HULL_ITEM] } }));
+    expect([moves, doubts.map(({ why }) => why)]).toEqual([[], ["not-clear"]]);
+  });
+
   it("stays with a doubt when the list has a missing question that depends on it", () => {
     const more = rows("B1 | Boat name | Text | Yes | ", "B2 | Hull sum insured | Money | Conditional | Required if hull cover required is yes", "B4 | Name of the surveyor | Text | Conditional | Required if hull cover required is yes");
     for (const text of [ASKED, `${EACH} ${ASKED}`]) {

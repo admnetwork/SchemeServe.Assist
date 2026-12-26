@@ -110,14 +110,14 @@ function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWo
 }
 
 // What the specification clearly says about the place of the cover. policy tells if its row or its section says it, or only
-// another section.
-export type PlaceWords = { each: boolean; policy: "here" | "elsewhere" | null };
+// another section. eachHere is true when its row or its section says "each".
+export type PlaceWords = { each: boolean; eachHere: boolean; policy: "here" | "elsewhere" | null };
 
 export function placeWords(checklist: Checklist, cover: CoverWords, tableText: string): PlaceWords {
   const { here, elsewhere, titles } = sentencesAbout(checklist, cover);
   const read = (sentences: readonly Sentence[]) => sentences.map((sentence) => readSentence(sentence, itemNouns(tableText), subjectOf(cover.text)));
   const [own, other] = [read([...here, ...[cover.text, ...cover.rows.map((row) => row.text)].flatMap(sentencesOf)]), read(elsewhere)];
-  return { each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : other.includes("policy") ? "elsewhere" : null };
+  return { eachHere: own.includes("each"), each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : other.includes("policy") ? "elsewhere" : null };
 }
 
 // True when the row of the question names the items of the table with a word such as "each". The word "all" counts only in
@@ -146,3 +146,24 @@ export function askedItems(checklist: Checklist, cover: CoverWords): string[] {
 }
 
 export const isItemOf = (noun: string, tableText: string) => itemNouns(tableText).has(noun);
+
+// Words that a sentence about the covers in general can have. Another word can name one cover, or another subject.
+const ABOUT_COVERS = contentWords("cover covers insurance arranged chosen selected asked taken given set separately individually each every per for by");
+
+// True when a sentence of the specification says that the covers in general are for each item: "Cover is arranged boat by boat". It is no
+// proof for the place of one cover, so it only permits a move that has another reason, such as an amount for each item.
+export function coversAreForItems(checklist: Checklist, tableText: string): boolean {
+  const nouns = new Set([...itemNouns(tableText)].filter((noun) => !NO_ITEM.has(noun)));
+  const isForItems = (clause: string) => {
+    const each = [...clause.matchAll(EACH), ...clause.matchAll(/\b(\w+) by \1\b/g)].filter(([, noun]) => nouns.has(stem(noun!)));
+    if (each.length === 0 || !/\b(?:covers?|insurance)\b/.test(clause) || OTHER_SUBJECT.test(clause) || each.some(({ index }) => NEGATED.test(clause.slice(0, index)))) return false;
+    return !/\bsame\b/.test(clause) && [...contentWords(clause)].every((word) => ABOUT_COVERS.has(word) || nouns.has(stem(word)));
+  };
+  return checklist.sections.some(({ notRead }) => notRead.some(({ text }) => sentencesOf(text).some((clauses) => !EXCEPTION.test(clauses.join(" ")) && clauses.some(isForItems))));
+}
+
+// True when the words name the cover, such as "where hull cover is selected".
+export function namesCover(words: string, cover: string): boolean {
+  const [subject, own] = [subjectOf(cover), contentWords(words)];
+  return subject.size > 0 && [...subject].every((word) => own.has(word));
+}
