@@ -139,7 +139,7 @@ describe("the place of a cover", () => {
   it("gives a doubt for a question that can be no cover, when an item amount depends on it", () => {
     const text = "Has the client agreed that hull cover was declined before?";
     const { moves, doubts } = doubtsOf([onCovers("PastYN", text), sum], [listed("Has the client agreed that hull cover was declined before", text, { type: "yes/no" }), SUM], [when("PastYN", ["Yes"], "HullSI")]);
-    expect([moves, doubts]).toMatchObject([[], [{ name: "PastYN", dependents: ["Hull sum insured"], why: "not-clear" }]]);
+    expect([moves, doubts]).toMatchObject([[], [{ name: "PastYN", dependents: ["Hull sum insured"], hasAmount: true, why: "not-clear" }]]);
   });
 
   it("gives a doubt for a cover of a table of the specification, when only a general sentence is about it", () => {
