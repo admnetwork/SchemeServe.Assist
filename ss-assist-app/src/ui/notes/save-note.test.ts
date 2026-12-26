@@ -376,6 +376,15 @@ describe("a refused save", () => {
     expect(result.message).toContain('Row "question:RoofAge", column "Note"');
   });
 
+  it("gives the refusal and its reason first when the read-back fails", async () => {
+    const refusal = json(400, { title: "The duplicate key value is (rule:1234).", status: 400 });
+    // The two reads before the write pass. Each read after it fails.
+    const core = fakeLookups([lookupOf([old, ...others])], { onWrite: () => refusal, onRead: (_path, count) => (count > 2 ? json(500, {}) : undefined) });
+    const result = await saveNote({ api: page(core).api, items, opened: old, note: next });
+    expect(result.state).toBe("unknown");
+    expect(result.message.split("\n").slice(0, 2)).toEqual(["SchemeServe refused the save. The duplicate key value is (rule:1234).", SAVE_NOTE_TEXT.readBackFailed]);
+  });
+
   it("does not take a 408 as a refusal", async () => {
     const core = fakeLookups([lookupOf([old])], { onWrite: () => json(408, {}) });
     expect(await saveNote({ api: page(core).api, items, opened: old, note: next })).toMatchObject({ state: "unknown", message: SAVE_NOTE_TEXT.unknown });
@@ -387,6 +396,27 @@ describe("the texts for the person", () => {
     const text = SAVE_NOTE_TEXT.noTable(NAME, 71);
     expect(text).toContain("Load the notes again first.");
     expect(text.indexOf("Load the notes again first.")).toBeLessThan(text.indexOf("correct the lookup in SchemeServe"));
+  });
+
+  it("say what to do first when the lookup has no rows, for the same reason", () => {
+    const text = SAVE_NOTE_TEXT.noRows(NAME, 71);
+    expect(text).toContain("Load the notes again first.");
+    expect(text.indexOf("Load the notes again first.")).toBeLessThan(text.indexOf("corrects or deletes this lookup in SchemeServe"));
+  });
+
+  it("name the differences of the saved row first", async () => {
+    const many = Array.from({ length: 12 }, (_, index) => makeNote({ item: { kind: "rule", id: String(index + 1) } }));
+    const onWrite = (apply: () => Response, [lookup]: FakeLookup[]) => {
+      const reply = apply();
+      lookup.rows = lookup.rows.map((row) => row.map((cell, at) => (at === 3 ? "Changed." : cell)));
+      return reply;
+    };
+    // The saved row is the last row of the table.
+    const result = await saveNote({ api: page(fakeLookups([lookupOf([...many, old])], { onWrite })).api, items, opened: old, note: next });
+    if (result.state !== "differs") throw new Error(result.state);
+    expect(result.message.split("\n")[1]).toContain('Row "rule:1234", column "Note"');
+    expect(result.differences).toHaveLength(13);
+    expect(result.differences[0]).toMatchObject({ row: "rule:1234" });
   });
 
   it("say what the file holds, and what an import of it removes", () => {
