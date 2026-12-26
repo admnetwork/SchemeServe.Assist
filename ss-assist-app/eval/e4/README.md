@@ -253,7 +253,7 @@ The pass marks do not decide these points. The judge uses the stricter reading, 
 
 1. A basic question with a fault that still permits the answer fails no mark. An example is a missing option that no rule and no rate names, such as "Not listed" or "Owner occupied".
 2. A question that only a rule needs, such as demolition, is "to check" in mark 3. In the first specification, such a question is not a fault.
-3. A condition that is absent counts as a fault of mark 4. It is "to check" only when the build asks about it.
+3. A condition that is absent fails mark 4, also when the build says that it left out the condition. The report gives the words of the build.
 4. A failed call is not a reason. Its questions are lost with no message.
 
 These points are not clear in the first specification, and the plain text keeps them open. The key has an answer for each one.
