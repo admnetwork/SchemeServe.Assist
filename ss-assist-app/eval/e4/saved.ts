@@ -5,10 +5,11 @@ import { REASONING_EFFORTS } from "../../src/worker/model";
 import { isDone, readLines, readSpec, type E1Line } from "../runner";
 import { E4_PLAN_ID, E4_SPECS, dividedInput, isFixLine, loadE4, summarizeE4, waitOf, type E4Correction, type E4SpecName } from "./build";
 import { judgePassMarks, type PassMarkResult } from "./pass-marks";
-import { BASIC_APPROVAL_TEXT } from "./basic";
-import { judgePlainMarks, plainReport, type PlainMarkResult, type PlainReport } from "./plain-marks";
+import { judgePlainMarks, PLAIN_SUBJECT, plainReport, type PlainMarkResult, type PlainReport } from "./plain-marks";
 import type { E4KeyScore, KeyMeasure } from "./score-key";
 import { listedSection } from "./list-id";
+import { isSecond } from "./second/name";
+import { SECOND_SUBJECT } from "./second/subject";
 import { isSectionsId } from "./sections-id";
 import { effortOf, savedSuggestions, suggestFileOf, suggestionsProblem, suggestionsText, type E4Suggestions } from "./suggest";
 
@@ -36,6 +37,7 @@ export type SavedScore = {
   suggestions?: E4Suggestions;
 };
 
+const subjectOf = (spec: E4SpecName | undefined) => (isSecond(spec) ? SECOND_SUBJECT : PLAIN_SUBJECT);
 const fileOf = (spec: E4SpecName) => (spec === "tables" ? "e4.jsonl" : `e4-${spec}.jsonl`);
 
 // The files of the saved run in a folder. The name of the file says which specification the run had. So a run keeps its
@@ -87,8 +89,9 @@ export async function scoreSavedRun(text: string, suggestText?: string, spec?: E
   const durationMs = buildMs === null ? null : buildMs + (suggestions?.durationMs ?? 0);
   const run = { complete, failedSections: failedSections.map(({ id }) => id), durationMs };
   const facts = { ...run, suggestionsProblem: suggestions === undefined ? null : suggestionsProblem(suggestions) };
-  const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items);
-  return { ...(input.spec === undefined ? {} : { spec: input.spec }), ...(hasEffort ? { efforts } : {}), sameInputs, ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore) }), ...(suggestions === undefined ? {} : { suggestions }) };
+  const subject = subjectOf(input.spec);
+  const passMarks = input.spec === undefined ? judgePassMarks(keyScore, facts) : judgePlainMarks(keyScore, facts, sections.items, subject);
+  return { ...(input.spec === undefined ? {} : { spec: input.spec }), ...(hasEffort ? { efforts } : {}), sameInputs, ...run, keyScore, firstKeyScore, correction, ...(againTexts.length === 0 ? {} : { again: againTexts }), passMarks, ...(input.spec === undefined ? {} : { plain: plainReport(keyScore, subject) }), ...(suggestions === undefined ? {} : { suggestions }) };
 }
 
 const AGAIN_TEXT = { used: "The build has the second reply.", failed: "The second call gave no usable reply, so the build has the first one.", "not-started": "The second call did not start, so the build has the first reply." } as const;
@@ -128,10 +131,10 @@ function correctionText({ state, rounds, calls, replayed, durationMs, promptToke
 const cell = (text: string) => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
 // Each missing question beside the reason of the build, so that a person can judge the reason fast. The basic ones have a table of their own.
-function plainText({ built, basicFailures, faults, misses }: PlainReport): string[] {
+function plainText({ built, basicFailures, faults, misses }: PlainReport, approval: string): string[] {
   const others = misses.filter(({ basic }) => !basic);
   return [
-    `Basic questions: ${BASIC_APPROVAL_TEXT}`,
+    `Basic questions: ${approval}`,
     `Built: ${built.passed} of ${built.of}, for information. ${built.withNoFault} of them have no fault.`,
     `Basic questions that are missing or cannot do their job: ${basicFailures.length}${basicFailures.length === 0 ? "" : ". Is each one right to stop the build?"}`,
     ...(basicFailures.length === 0 ? [] : ["| Question | The specification says | The build | The effect on a case |", "|---|---|---|---|", ...basicFailures.map(({ ref, question, asked, build, effect }) => `| ${ref} ${cell(question)} | ${cell(asked)} | ${cell(build)} | ${cell(effect)} |`)]),
@@ -158,7 +161,7 @@ export function savedScoreText({ spec, efforts, sameInputs, complete, failedSect
     ...(failedSections.length > 0 ? [`Failed sections: ${failedSections.join(", ")}`] : []),
     ...(again === undefined ? [] : section(`Sections that named a need that the plan missed: ${again.length}`, again)),
     ...section("Pass marks", passMarks.map(markText)),
-    ...(plain === undefined ? [] : plainText(plain)),
+    ...(plain === undefined ? [] : plainText(plain, subjectOf(spec).approval)),
     ...correctionText(correction),
     `Built: ${score.built.passed} of ${score.built.of} (first replies: ${first.built.passed})`,
     ...section(`To check: ${score.toCheck.length}`, score.toCheck.map(({ ref, expected, built, text, why }) => `${ref} (${built}): ${why} Expected "${expected}". Built "${text}".`)),

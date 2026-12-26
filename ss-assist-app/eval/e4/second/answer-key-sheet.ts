@@ -1,6 +1,6 @@
 // The review sheet of the second answer key: answer-key.md for the expert, in plain words.
 
-import { ANSWER_KEY, GROUPS, HIDDEN_NEEDS, KEY_APPROVAL, NO_QUESTIONS, OPEN_POINTS, TWO_RIGHT, type KeyItem, type Place, type ShowWhen } from "./answer-key";
+import { ANSWER_KEY, DECIDED_BY_LEAD, GROUPS, HIDDEN_NEEDS, KEY_APPROVAL, NO_QUESTIONS, OPEN_POINTS, TWO_RIGHT, type KeyItem, type Place, type ShowWhen } from "./answer-key";
 
 const PLACES: Readonly<Record<Place, string>> = { page: "Policy", driver: "Each driver", vehicle: "Each vehicle" };
 
@@ -58,6 +58,8 @@ export function answerKeySheet(): string {
     "Do not use the letter to improve Assist. It shows if Assist works on a text that nobody tuned it for.",
     "",
     "## Open points for you",
+    "",
+    `The lead decided points ${DECIDED_BY_LEAD[0]} to ${DECIDED_BY_LEAD.at(-1)} as recommended on 2026-12-26, so that a run can start. You can change each one.`,
     "",
     ...OPEN_POINTS.map(({ no, refs, point, recommendation }) => `${no}. **${refs}.** ${point}\n   Recommendation: ${recommendation}`),
     "",

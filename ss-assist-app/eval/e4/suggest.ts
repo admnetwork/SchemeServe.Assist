@@ -12,14 +12,17 @@ import type { QuestionSet } from "../../src/domain/question-set/types";
 import type { ReasoningEffort } from "../../src/worker/model";
 import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
-import { MISSING_QUESTIONS } from "./answer-key";
+import { MISSING_QUESTIONS, type Words } from "./answer-key";
 import { correctionsOf, planOf, timeOf, waitOf, type E4Input, type TimedLine } from "./build";
 import { hasWords, wordsOf } from "./score-key";
+import { HIDDEN_NEEDS } from "./second/answer-key";
+import { isSecond } from "./second/name";
 import { suggestIdOf } from "./suggest-id";
 
 export const suggestFileOf = (resultsFile: string): string => resultsFile.replace(/\.jsonl$/, "-suggest.jsonl");
 
-// - found: each case of MISSING_QUESTIONS that a suggestion asks for, with the first such suggestion.
+// The cases are MISSING_QUESTIONS, or the hidden needs of the second specification.
+// - found: each case that a suggestion asks for, with the first such suggestion.
 // - inBuild: the cases that no suggestion has, because the build asks them already.
 // - others: the suggestions for no case. A person judges them.
 // A match needs only the words of the case, so a person must read each found question too.
@@ -55,13 +58,16 @@ export type E4Suggestions = {
   score?: SuggestScore;
 };
 
-export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggestions, set: QuestionSet): SuggestScore {
+type SuggestCase = Words & { about: string };
+const casesOf = ({ spec }: E4Input): readonly SuggestCase[] => (isSecond(spec) ? HIDDEN_NEEDS : MISSING_QUESTIONS);
+
+export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggestions, set: QuestionSet, wanted: readonly SuggestCase[] = MISSING_QUESTIONS): SuggestScore {
   const questions = set.questionPages.flatMap((page) => page.questions);
   const textOf = (table: string | null) => questions.find(({ formName }) => table !== null && formName === table)?.text ?? "";
   // The table says what the question is about, such as "Properties". The words of the rule do not count.
   const asks = suggestions.map((suggestion) => ({ suggestion, words: wordsOf(`${suggestion.text} ${textOf(suggestion.table)}`) }));
   const built = questions.flatMap((question) => [wordsOf(question.text), ...question.columns.map((column) => wordsOf(`${column.text ?? ""} ${question.text ?? ""}`))]);
-  const cases = MISSING_QUESTIONS.map((one) => ({ about: one.about, hits: asks.filter(({ words }) => hasWords(words, one)).map(({ suggestion }) => suggestion), isBuilt: built.some((words) => hasWords(words, one)) }));
+  const cases = wanted.map((one) => ({ about: one.about, hits: asks.filter(({ words }) => hasWords(words, one)).map(({ suggestion }) => suggestion), isBuilt: built.some((words) => hasWords(words, one)) }));
   const used = new Set(cases.flatMap(({ hits }) => hits));
   return {
     found: cases.flatMap(({ about, hits: [first] }) => (first === undefined ? [] : [{ about, question: first.text, quote: first.quote }])),
@@ -106,7 +112,7 @@ function report(lines: readonly SuggestLine[], hash: string, set: QuestionSet, i
   });
   const state = replies.length === parts.length ? "ok" : replies.length === 0 ? "failed" : "incomplete";
   const error = stop ?? reports.find((part) => part.error !== undefined)?.error;
-  return { state, ...(state === "ok" || error === undefined ? {} : { error }), ...cost, parts: reports, ...(replies.length === 0 ? {} : { score: scoreSuggestions(checkReplies(replies, set, input.sections), set) }) };
+  return { state, ...(state === "ok" || error === undefined ? {} : { error }), ...cost, parts: reports, ...(replies.length === 0 ? {} : { score: scoreSuggestions(checkReplies(replies, set, input.sections), set, casesOf(input)) }) };
 }
 
 // The effort that a run set for these calls, or undefined.
@@ -177,7 +183,7 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
   if (state === "not-run") return ["Suggestions: no call."];
   return [
     ...(problem === null ? [] : [problem]),
-    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${MISSING_QUESTIONS.length} cases. The build asks ${score.inBuild.length} of the other cases already.`]),
+    ...(score === undefined ? [] : [`Suggestions: found ${score.found.length} of ${score.found.length + score.missed.length + score.inBuild.length} cases. The build asks ${score.inBuild.length} of the other cases already.`]),
     `Time that the person waits, with ${CALLS_IN_FLIGHT} calls at one time: ${minutesOf(durationMs)} minutes. Sum of the calls: ${minutesOf(callsMs)} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...list("Calls", calls.map((call) => `${call.id}: ${minutesOf(call.durationMs)} minutes, ${call.completionTokens ?? "no"} completion tokens${call.error === undefined ? "" : `, failed (${call.error})`}`)),
     ...list("Parts with no reply", parts.filter((part) => part.state !== "ok").map((part) => part.sections.join(", "))),

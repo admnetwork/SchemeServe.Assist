@@ -2,8 +2,8 @@
 // pnpm eval:e4:score <folder> [--json] [--spec <name>]
 //
 // The folder holds the e4.jsonl of a run, and e4-suggest.jsonl when the run suggested questions. The script writes no file.
-// --json gives the whole score as JSON. The name of the file gives the specification of the run: e4.jsonl, e4-plain.jsonl, or
-// e4-plain-pdf.jsonl. --spec is necessary only when the folder has more than one of them.
+// --json gives the whole score as JSON. The name of the file gives the specification of the run: e4.jsonl, e4-plain.jsonl,
+// e4-plain-pdf.jsonl, or e4-motor-trade-pdf.jsonl. --spec is necessary only when the folder has more than one of them.
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

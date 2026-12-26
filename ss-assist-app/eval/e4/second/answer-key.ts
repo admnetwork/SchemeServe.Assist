@@ -119,7 +119,7 @@ export const ANSWER_KEY: readonly KeyItem[] = [
   policy("C3", "Voluntary excess", CHOICE, "The broker also picks a voluntary excess of nil, £250, £500 or £1,000", "A discount needs it.", [["voluntary"], ["excess"]], {
     options: [["Nil", "£0", "0", "None"], ["£250", "250"], ["£500", "500"], ["£1,000", "1000", "1,000"]],
   }),
-  policy("C4", "Is demonstration cover required?", YES_NO, "Ask whether they want demonstration cover", "A rate and an endorsement need it.", [["demonstration"]]),
+  policy("C4", "Is demonstration cover required?", YES_NO, "whether they want demonstration cover", "A rate and an endorsement need it.", [["demonstration"]]),
   policy("C5", "Are vehicles ever driven outside the United Kingdom?", YES_NO, "ask whether they ever drive vehicles outside the United Kingdom", "A referral and an endorsement need it.", [["outside", "abroad", "overseas", "foreign"]]),
   policy("C6", "Is public and products liability required?", YES_NO, "Public and products liability is an extra, so ask whether they want it.", "It says what is insured.", [["public"], ["liability"]], { not: ["limit"] }),
   policy("C7", "Public and products liability limit", CHOICE, "If they do, they choose a limit of £1 million, £2 million or £5 million.", "A rate needs it.", [["liability", "indemnity"], ["limit"]], {
@@ -247,6 +247,8 @@ export const TWO_RIGHT: readonly TwoRight[] = [
 ];
 
 // The points that only an expert can decide. The key uses the recommendation until then.
+// The lead decided points 2 to 8 as recommended on 2026-12-26, so that a run can start. That is not the approval of an expert.
+export const DECIDED_BY_LEAD: readonly number[] = [2, 3, 4, 5, 6, 7, 8];
 export type OpenPoint = { no: number; refs: string; point: string; recommendation: string };
 export const OPEN_POINTS: readonly OpenPoint[] = [
   { no: 1, refs: "Text", point: "Is the scheme believable to a UK underwriter? Look at the limits, the ages, the rates, and the covers.", recommendation: "Ben or James reads the text one time. Change only what a real manager would not write." },

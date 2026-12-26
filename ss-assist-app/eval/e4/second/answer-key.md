@@ -13,6 +13,8 @@ Do not use the letter to improve Assist. It shows if Assist works on a text that
 
 ## Open points for you
 
+The lead decided points 2 to 8 as recommended on 2026-12-26, so that a run can start. You can change each one.
+
 1. **Text.** Is the scheme believable to a UK underwriter? Look at the limits, the ages, the rates, and the covers.
    Recommendation: Ben or James reads the text one time. Change only what a real manager would not write.
 2. **All.** Is the Basic column right? A question is basic when a rate, a referral, a decline, or who and what is insured needs it. The key also counts a warning, an endorsement, or a limit on the certificate.

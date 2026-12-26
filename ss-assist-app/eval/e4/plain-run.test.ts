@@ -83,7 +83,7 @@ describe("eval:e4 --spec", () => {
   it("takes the option for E4 only, and only a known name", () => {
     expect(parseRunArgs(["--set", "e4"])).not.toHaveProperty("spec");
     expect(parseRunArgs(["--set", "e4", "--spec", "plain"]).spec).toBe("plain");
-    expect(() => parseRunArgs(["--set", "e4", "--spec", "prose"])).toThrow("--spec takes tables, plain, or plain-pdf.");
+    expect(() => parseRunArgs(["--set", "e4", "--spec", "prose"])).toThrow("--spec takes tables, plain, plain-pdf, or motor-trade-pdf.");
     expect(() => parseRunArgs(["--set", "e1", "--spec", "plain"])).toThrow("--spec needs --set e4.");
   });
 });
@@ -99,7 +99,7 @@ describe("the file of a saved run", () => {
     expect(() => specFile(two)).toThrow("The folder has more than one run: tables, plain. Give --spec.");
     expect(specFile(two, "plain").file).toBe("e4-plain.jsonl");
     expect(() => specFile(two, "plain-pdf")).toThrow("The folder has no e4-plain-pdf.jsonl.");
-    expect(() => specFile(two, "prose")).toThrow("--spec takes tables, plain, or plain-pdf.");
+    expect(() => specFile(two, "prose")).toThrow("--spec takes tables, plain, plain-pdf, or motor-trade-pdf.");
     expect(() => specFile(inFolder())).toThrow("The folder has no saved run of E4.");
   });
 });

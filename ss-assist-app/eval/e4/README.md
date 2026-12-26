@@ -200,7 +200,7 @@ pnpm eval:e4 --spec plain-pdf
 pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-plain-pdf
 ```
 
-- `--spec` takes `tables` (the default), `plain`, or `plain-pdf`. Use `plain-pdf` for the three builds that decide the pass marks.
+- `--spec` takes `tables` (the default), `plain`, `plain-pdf`, or `motor-trade-pdf`. Use `plain-pdf` for the three builds that decide the pass marks.
 - A plain run has its own default folder and its own files, such as `e4-plain-pdf.jsonl`. Its hash is also different.
 - `--sections-effort`, `--list-effort`, `--suggest-effort`, `--plan-effort`, `--page-effort`, and `--correct-effort` take `max`, `high`, or `low`. Each one sets the reasoning effort of its kind of call only. With none, the run has the efforts of the product. The effort is in the hash of the run and in each line of these calls.
 - `--page-effort` is for the calls that build one section. `--sections-effort` is for the calls that find the sections, and it needs a plain specification.
@@ -264,6 +264,49 @@ These points are not clear in the first specification, and the plain text keeps 
 - Occupancy (P4) and the question about an unoccupied property (P16) can both say that a property is unoccupied.
 - The text gives no columns for the claims at a property (P30).
 - The year built is for an age referral, but no rule gives the age. The referrals for storeys, inspections, and services have no authority level.
+
+## The second specification
+
+`second/` holds a specification of another made-up scheme, with an answer key and a scorer of its own. It shows if Assist works on a text that nobody tuned it for. So do not use the text, the key, or a result of it to correct a prompt.
+
+**The key is a draft.** Ben, James, or Nic must approve it. Until then, a score is not proof of quality.
+
+- `specification.txt` is the text. `specification.pdf` and `specification-pdf.txt` are its PDF and the transcript.
+- `answer-key.ts` is the key, and `answer-key.md` is its sheet for the expert.
+- `words.ts` has the words that find a question. It also has the numbers that a question must have, and the wordings that an expert accepts.
+- `score.ts` is the scorer. `subject.ts` connects the key to the judge of the five marks. `perfect-build.ts` is a right build for the tests.
+
+After a change of the text, write the PDF and its transcript again: `node eval/e4/make-plain-pdf.mjs eval/e4/second/specification.txt`.
+
+```bash
+pnpm eval:e4 --spec motor-trade-pdf
+pnpm eval:e4:score ../inputs/eval-runs/<YYYY-MM-DD>-e4-motor-trade-pdf
+```
+
+The five pass marks are those of the plain form, with no change. The lead set them on 2026-12-26, before the first run. Do not lower them after a run.
+
+### The rules of its scorer
+
+1. A question counts as built only when its wording is that of the key, or a wording in `ACCEPTED`. Each other match is "to check". The letter gives no wordings, so a real build has many of them.
+2. A certain fault of a basic question fails mark 1. These are the faults of [the five pass marks](#the-five-pass-marks) and these ones:
+   - The build asks a question of the policy for each driver or vehicle.
+   - A necessary question has no required flag.
+   - The losses table has no column for a fact that the text names.
+   - The question has another number than the text, such as five years of losses. The text corrects them to three years.
+3. An option or a column that the scorer does not know is "to check". It can be an absent one in other words. With more absent ones than unknown ones, mark 1 fails.
+4. A condition on a list with an unknown answer is "to check", because the scorer cannot try that answer.
+5. A condition on two answers must need the two. A condition on an amount must change at that amount.
+6. `VL` is the condition of the vehicle list itself. When it is wrong, the questions of the list are "to check" and not wrong.
+7. The points of `TWO_RIGHT` in the key pass in each form.
+8. The hidden needs have a score of their own, in the part about the suggestions. One in the build is "to check" in mark 3, because the words do not prove the meaning.
+
+### The limits of its scorer
+
+- A certain fault of a question that is not basic fails no mark, but the report lists it. A wrong control type that still takes the answer also fails no mark. This is the rule of the plain form.
+- An optional question with a required flag is also only in the list of the faults.
+- The scorer finds a list only when at least 3 of its columns match. If it does not, the questions of the list are "to check" or missing.
+- It does not check the order of the pages, or the required flags of the columns in a table. It checks only some types of the columns of the losses.
+- The compare with the expected set is about the first specification. Ignore `score` in the summary of this run.
 
 ## The compare with the expected set
 

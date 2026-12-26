@@ -31,7 +31,7 @@ export type KeyForm = {
   // More wordings that the expert accepts for this form, by ref.
   accepted: Readonly<Record<string, readonly string[]>>;
   // What the build says about a missing requirement, or null.
-  statementOn: (item: KeyItem, sections: readonly SectionReason[]) => string | null;
+  statementOn: (item: Words & { ref: string; text: string }, sections: readonly SectionReason[]) => string | null;
 };
 
 type Missing = { ref: string; question: string };
@@ -68,9 +68,11 @@ export type E4KeyScore = {
   matches: { ref: string; built: string; text: string; by: "text" | "accepted" | "to-check" }[];
   // The built questions that cannot do their job (jobProblem). Absent for the first specification.
   unusable?: { ref: string; built: string; why: string }[];
+  // What the scorer of the second specification (second/score.ts) cannot decide. mark is the pass mark that a person judges with it.
+  doubts?: { ref: string; built: string; why: string; mark: "basic" | "invented" }[];
 };
 
-const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
+export const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
 
 export function wordsOf(text: string | null | undefined): string[] {
   return (text ?? "").replace(/['’]/g, "").replace(/%/g, " percent ").toLowerCase().match(/[a-z0-9]+/g) ?? [];
@@ -196,18 +198,18 @@ function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: 
 }
 
 // The same option with no case, no extra spaces, and no space beside a slash or a hyphen.
-const optionKey = (option: string) => folded(option).replace(/\s*([/-])\s*/g, "$1");
-const isSpelling = (text: string, accepted: KeyOption) => accepted.some((spelling) => optionKey(spelling) === optionKey(text));
+export const optionKey = (option: string) => folded(option).replace(/\s*([/-])\s*/g, "$1");
+export const isSpelling = (text: string, accepted: KeyOption) => accepted.some((spelling) => optionKey(spelling) === optionKey(text));
 // SchemeServe gets value as the answer, so value must be the option.
-const isOption = ({ value }: Choice, accepted: KeyOption) => isSpelling(value, accepted);
+export const isOption = ({ value }: Choice, accepted: KeyOption) => isSpelling(value, accepted);
 // The person then chooses one option, and SchemeServe gets another one.
-const namesOther = ({ label, value }: Choice, options: readonly KeyOption[]) => options.some((accepted) => isSpelling(label, accepted) && !isSpelling(value, accepted));
-const hasOtherLabel = ({ label, value }: Choice) => hasText(label) && optionKey(label) !== optionKey(value);
-const nameOf = (choice: Choice) => (hasOtherLabel(choice) ? `${choice.label} (answer ${choice.value})` : choice.value);
+export const namesOther = ({ label, value }: Choice, options: readonly KeyOption[]) => options.some((accepted) => isSpelling(label, accepted) && !isSpelling(value, accepted));
+export const hasOtherLabel = ({ label, value }: Choice) => hasText(label) && optionKey(label) !== optionKey(value);
+export const nameOf = (choice: Choice) => (hasOtherLabel(choice) ? `${choice.label} (answer ${choice.value})` : choice.value);
 
 const YES_NO_OPTIONS: KeyOption[] = [["Yes"], ["No"]];
 
-function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
+export function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
   if (!typeIs(entry, types)) return `The type is ${entry.own.controlType}.`;
   if (!types.includes("YesNo")) return null;
   // A list is a yes or no question only when its options are Yes and No.
@@ -240,7 +242,7 @@ function jobProblem(entry: Entry, { ref, types, options }: KeyItem): string | nu
   return absent.length === 0 ? null : absent.map(({ answer, from }) => `The list has no ${answer} that gives this answer. Section ${sourceText(from)} needs it.`).join(" ");
 }
 
-function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
+export function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
   const isTerm = parseControlType(entry.own.controlType) === "TermChoice" && "terms" in entry.own;
   const choices = isTerm && "terms" in entry.own ? entry.own.terms.map((value) => ({ label: value, value })) : (choicesOf(entry) ?? []);
   const missing = options.filter((accepted) => !choices.some((choice) => isOption(choice, accepted))).map(([name]) => name);
@@ -276,7 +278,7 @@ export const RULE_WORD = /^(refer(s|red|rals?)?|declin(e|es|ed)|limits?|rules?|t
 // What the build says about a missing requirement, or null. It is for a person to read, and it excuses nothing.
 // - A section that is not used, not built, or failed gives its reason for each of its requirements.
 // - For another section, one sentence must have the ref or the whole text of the requirement, and no word about a rule.
-function statementOn(item: KeyItem, sections: readonly SectionReason[]): string | null {
+function statementOn(item: Words & { ref: string; text: string }, sections: readonly SectionReason[]): string | null {
   const own = sections.find(({ title }) => title.startsWith(`${sectionNumberOf(item.ref)} `));
   if (own !== undefined && hasText(own.reason) && ["not-used", "not-built", "failed"].includes(own.state)) return own.reason;
   const itemWords = wordsOf(item.text);
@@ -290,7 +292,7 @@ function statementOn(item: KeyItem, sections: readonly SectionReason[]): string 
 const NUMBERED_FORM: KeyForm = { moreWords: {}, accepted: {}, statementOn };
 
 // The columns of a table: the names of the key that no column gives, and the columns that give one.
-function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["columns"]>): { missing: string[]; used: Entry[] } {
+export function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["columns"]>): { missing: string[]; used: Entry[] } {
   const used = new Set<Entry>();
   const missing: string[] = [];
   for (const column of wanted) {
@@ -302,10 +304,16 @@ function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["colum
   return { missing, used: [...used] };
 }
 
-export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], form: KeyForm = NUMBERED_FORM): E4KeyScore {
+// The questions and columns of the build that take an answer, with no question of the set that the build starts from. They are
+// the same objects as in all, because playOf compares them.
+export function builtEntries(all: readonly Entry[]): Entry[] {
   const base = new Set(entriesOf(newSchemeSet()).map((entry) => `${entry.page.questionPageId}/${fullName(entry)}`));
+  return all.filter((entry) => !base.has(`${entry.page.questionPageId}/${fullName(entry)}`) && takesAnswer(entry.own.controlType ?? ""));
+}
+
+export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], form: KeyForm = NUMBERED_FORM): E4KeyScore {
   const all = entriesOf(set);
-  const entries = all.filter((entry) => !base.has(`${entry.page.questionPageId}/${fullName(entry)}`) && takesAnswer(entry.own.controlType ?? ""));
+  const entries = builtEntries(all);
   const propertyTable = propertyTableOf(entries, form);
   const placeOf = placesOf(entries, propertyTable);
   const matches = matchItems(entries, placeOf, form);

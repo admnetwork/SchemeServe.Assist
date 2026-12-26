@@ -818,7 +818,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if (args.effort !== undefined && (args.set === "e4" || args.path !== undefined)) throw new Error("--effort needs --set e1, e3, e5, or e6, with no --path.");
   if (args.efforts !== undefined && args.set !== "e4") throw new Error("--sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, and --correct-effort need --set e4.");
   // A specification with headings makes no call that finds sections.
-  if (args.efforts?.sections !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort needs --spec plain or --spec plain-pdf.");
+  if (args.efforts?.sections !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort needs --spec plain, --spec plain-pdf, or --spec motor-trade-pdf.");
   if (args.spec !== undefined && args.set !== "e4") throw new Error("--spec needs --set e4.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
@@ -832,7 +832,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
 }
 
 export function readSpec(value: string): E4SpecName {
-  if (!Object.hasOwn(E4_SPECS, value)) throw new Error("--spec takes tables, plain, or plain-pdf.");
+  if (!Object.hasOwn(E4_SPECS, value)) throw new Error("--spec takes tables, plain, plain-pdf, or motor-trade-pdf.");
   return value as E4SpecName;
 }
 

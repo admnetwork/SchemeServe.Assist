@@ -29,17 +29,22 @@ import { listId, listedSection } from "./list-id";
 import { E4_SECTIONS_ID, isSectionsId, sectionsId } from "./sections-id";
 import { scoreSet, type E4Score } from "./score";
 import { plainForm } from "./plain-form";
-import { scoreKey, type E4KeyScore } from "./score-key";
+import { scoreKey, type E4KeyScore, type SectionReason } from "./score-key";
+import { isSecond } from "./second/name";
+import { scoreSecond } from "./second/score";
+import { SECOND_TRACE } from "./second/subject";
+import motorTradePdf from "./second/specification-pdf.txt?raw";
 import type { E4Suggestions } from "./suggest";
 import plainPdf from "./specification-plain-pdf.txt?raw";
 import plain from "./specification-plain.txt?raw";
 import specification from "./specification.txt?raw";
 
-// The forms of the specification. All have the same requirements, so one answer key scores them.
+// The specifications. The first three are forms of one specification with the same requirements, so one answer key scores them.
 // - tables: numbered sections and tables. It is the default.
 // - plain: running text with no table and no heading (slice 11 Task 35).
 // - plain-pdf: the transcript of the PDF of plain, as the PDF reader of the product gives it.
-export const E4_SPECS = { tables: specification, plain, "plain-pdf": plainPdf } as const;
+// - motor-trade-pdf: the transcript of the PDF of the second specification. It has an answer key and a scorer of its own (README.md, "The second specification").
+export const E4_SPECS = { tables: specification, plain, "plain-pdf": plainPdf, "motor-trade-pdf": motorTradePdf } as const;
 export type E4SpecName = keyof typeof E4_SPECS;
 
 // spec is absent for the default specification. general has the sentences about more than one subject, which the calls for the sections find.
@@ -529,6 +534,13 @@ function textReadsOf(plan: SpecPlan | null, lines: readonly E1Line[], input: E4I
   };
 }
 
+// The scorer of the specification of the run.
+function scorerOf({ spec, sections }: E4Input): (set: QuestionSet, reasons: readonly SectionReason[]) => E4KeyScore {
+  if (isSecond(spec)) return (set, reasons) => scoreSecond(set, reasons, plainForm(sections, SECOND_TRACE));
+  const form = spec === undefined ? undefined : plainForm(sections);
+  return (set, reasons) => scoreKey(set, reasons, form);
+}
+
 export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof dividedInput>, hasResult: (line: E1Line) => boolean, stopped: string | null): E4Summary {
   const read = planOf(lines, input);
   const plan = read.ok ? read.plan : null;
@@ -551,7 +563,7 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
   const skipped = [...states.values()].flatMap((state) => (state.state === "built" && state.skipped !== undefined ? [{ sectionId: state.sectionId, parts: state.skipped }] : []));
   const draft = plan === null ? null : draftOf(plan, lines, input);
   const again = draft === null ? [] : againRecords(draft);
-  const form = input.spec === undefined ? undefined : plainForm(input.sections);
+  const scoreOf = scorerOf(input);
   return {
     ...(input.spec === undefined ? {} : { spec: input.spec }),
     complete: stopped === null && plan !== null && draft !== null && calls.every(({ id }) => done.has(id)) && pendingAgain(draft, NO_REASONS).length === 0 && correction.state !== "stopped",
@@ -563,8 +575,8 @@ export function summarizeE4(lines: readonly E1Line[], input: ReturnType<typeof d
     ...placedOf(read.ok ? read.placed : [], input),
     ...leftOutOf(plan, lines, input),
     ...textReadsOf(plan, lines, input),
-    keyScore: scoreKey(build?.set ?? input.base, items, form),
-    firstKeyScore: scoreKey(first?.set ?? input.base, firstItems, form),
+    keyScore: scoreOf(build?.set ?? input.base, items),
+    firstKeyScore: scoreOf(first?.set ?? input.base, firstItems),
     correction,
     score: scoreSet(input.expected, build?.set ?? input.base),
     plan: {
