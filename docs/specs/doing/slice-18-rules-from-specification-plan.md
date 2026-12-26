@@ -141,7 +141,7 @@ Measure effort `high` against `max` for the match call, with the quality and the
 
 ### Checkpoint 2: Nic tests
 
-Look at R4 (a count) and R5 (a total) first, because no existing rule has the same shape.
+Look at R4 (a count), R5 (a total), and a "less than" rule on a property question first. No existing rule has the same shape.
 
 - [ ] Nic builds the test specification and imports it on dev.
 - [ ] Nic makes a quote for T5, T6, T7, and T9. Each one refers or declines with the correct reason.
@@ -179,6 +179,8 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 ## Phase 4: Warnings
 
 ### Task 12: Triggers with "less than" and two conditions
+
+A trigger with two conditions needs both. So the check of a hidden tick box in `result.ts` must then ask for both controlling questions, not one of them. A trigger cannot test a row of another table, so code refuses such a warning.
 
 - [ ] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
 - [ ] An empty year of build does not show the warning.

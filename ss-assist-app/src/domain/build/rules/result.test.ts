@@ -136,7 +136,8 @@ describe("the rules of a result", () => {
   it("gives one rule for the same number or the same entry", () => {
     expect(rulesOf(ruleResult([[test("Dogs", "is", "5", "5.0", "05")]]))).toEqual([["Dogs Equal_To 5"]]);
     const [north, truth] = [test("Region", "is", "North"), test("TruthYN", "is", "No")];
-    expect(rulesOf(ruleResult([[north, truth], [truth, north]]))).toEqual([["Region Equal_To North", "TruthYN Equal_To No"]]);
+    const south = [test("Region", "is", "South")];
+    expect(rulesOf(ruleResult([[north, truth], south, [truth, north]]))).toEqual([["Region Equal_To North", "TruthYN Equal_To No"], ["Region Equal_To South"]]);
   });
 
   it("reads GBP as pounds, and refuses the unit of another type", () => {

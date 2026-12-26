@@ -94,7 +94,7 @@ export function readRuleResult(value: unknown, path: string): { ok: true; result
 
 // The limit of the reason without the reference that record.ts adds, so that nothing cuts off the reference. The number is our choice,
 // because no source gives the width of the column. The longest reason that we saw has 218 characters.
-export const MAX_REASON_CHARS = 250;
+export const MAX_REASON_CHARS = 200;
 
 // The words of each fault. The model gets them for its one correction, and a person reads them in the review.
 export const RULE_FAULT = {
@@ -110,7 +110,7 @@ export const RULE_FAULT = {
   total: (name: string) => `${name} is not a column of a table that holds a number, so it has no total.`,
   noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty.`,
   twoTables: "The conditions read the rows of two tables, or the rows and a total. SchemeServe can then match the wrong row.",
-  hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(" or ")} to the same entry, so that the rule applies only when the box shows.`,
+  hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(" or ")} to the same entry, with the answer that shows the box, so that the rule applies only then.`,
   always: (name: string) => `Two entries test ${name} with "is-not" and with different answers, so one of them is true for each answer. Write one condition with "is-not" and all the answers.`,
   never: (name: string) => `The conditions on ${name} in one entry cannot all be true. Use one entry for each answer, or one condition with all the answers.`,
   noCondition: "The rule has no condition, so it would apply to each case.",
@@ -229,7 +229,10 @@ function tickFaults(controls: readonly Control[], set: QuestionSet, entry: reado
 const subjectOf = ({ measure, question, column }: RuleTest) => JSON.stringify([measure, question, column]);
 const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
 const keyOf = (tests: readonly RuleTest[]) => JSON.stringify(tests.map((test) => JSON.stringify(test)).sort());
-const onceBy = <T>(items: readonly T[], key: (item: T) => string): T[] => [...new Map([...items].reverse().map((item) => [key(item), item])).values()].reverse();
+const onceBy = <T>(items: readonly T[], key: (item: T) => string): T[] => {
+  const keys = items.map(key);
+  return items.filter((_, index) => keys.indexOf(keys[index]!) === index);
+};
 
 // The test that makes a rule impossible: another answer of the same question, or an "is-not" with the same answer. Number ranges are
 // not checked.
