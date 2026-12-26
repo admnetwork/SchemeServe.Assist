@@ -174,7 +174,7 @@ function uncheckedText(title: string, state: SectionComparison["state"] | "missi
   }
 }
 
-const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed" } as const;
+const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed", "two-times": "the model gave it two times, with different parts" } as const;
 const DROPPED_WORDS = { options: "answers", required: "required setting", general: "sentence", condition: "condition", place: "place" } as const;
 
 // What code did not take from the questions of the model: the questions, and the parts of a question that stays.
