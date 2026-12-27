@@ -1112,6 +1112,10 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - A section can add answers or columns only to a list or a table that it saw. Code leaves out the others, and the row of the section names them.
 - The section call does not add a question of its own for an answer that it cannot see. It names that answer in `notBuilt`.
 - The plan call sees only the titles of the sections, so it can miss a need. A real run must show that the plan names the need of the covers.
+- Code adds a need for each condition that names a question of another section for certain (`spec-condition-needs.ts`).
+  - It also reads a sentence beside a table, such as "Show the table only if K1 is Yes" (`spec-table-condition.ts`).
+  - It never takes a need away, and it adds none that makes a circle. A condition that is not certain adds nothing.
+  - A section with more needs waits longer. When a section fails, the sections that need it do not run.
 - The section call also gets the ids and titles of the sections that it does not see. Its reply can name the ones that it needs.
 - Its call then runs one more time, after these sections, and Assist uses the second reply. The first reply stays when the second call cannot start or fails.
 - When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
@@ -1157,6 +1161,10 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - It is a fault of the wording. The correction call gets the two texts, and it can change only the text.
   - When the correction does not change it, the line is in the parts to decide, with the reason of the model.
   - Words with "you" or "your" in the specification give no fault. "We have" and "we are" give none, because they can be about the client.
+- Code finds a table that lost the condition in the sentence beside it (`lostTableConditions` in `spec-compare.ts`).
+  - It is a fault when code can read the question and its answers. The build must also have a certain match for the question and the table.
+  - The correction call then gets the sentence and that question, also from another section.
+  - In each other case it is a line for the person. A table that has a condition gets no line for words that code cannot read.
 - From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
   - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
   - It is also on each built item of a section.
