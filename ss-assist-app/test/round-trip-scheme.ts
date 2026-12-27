@@ -6,7 +6,7 @@ import type { SchemeFacts } from "../src/domain/scheme-doc/types";
 import { ok, readsWith } from "./scheme-facts";
 import { validSet } from "./question-set-builder";
 
-// The made-up scheme of the round trip (slice 13 Task 35): a boat yard with 40 questions and columns, and 2 tables. It goes through the
+// The made-up scheme of the round trip (slice 13 Task 35): a boat yard with 43 questions and columns, and 2 tables. It goes through the
 // facts of the product, so the document has the form of a real read. Each name and each answer is made up.
 // It has parts that the build cannot take: a trigger with two conditions, a trigger that hides, two risk groups, help texts, a validator,
 // and a default value.
@@ -39,6 +39,9 @@ export function roundTripSet(): QuestionSet {
       question("Pontoon", "Does the yard own a pontoon?", "Radio", true, ["Yes", "No", "Shared"]),
       question("PontoonLength", "Length of the pontoon in metres", "Number"),
       question("SlipwayShare", "Percentage of work on the slipway", "Percentage", false),
+      // Two forms that the build read wrongly before 2026-12-27: a list with one option, and a question whose own text starts with "If".
+      question("ContractForm", "Form of contract with the boat owners", "DropDown", true, ["Standard"]),
+      question("CraneLoad", "If the yard has a crane, what is its largest load in tonnes?", "Number"),
     ],
     [
       trigger("Show", "BuildHours", rule("YardUse", "Boat building")),
@@ -79,6 +82,7 @@ export function roundTripSet(): QuestionSet {
       question("StartDate", "Start date of the cover", "InceptionDate"),
       question("PublicLimit", "Limit for public liability", "DropDown", true, ["£1,000,000", "£2,000,000", "£5,000,000"]),
       question("EmployersCover", "Is employers' liability needed?", "YesNo"),
+      question("RepairWarranty", "Is there a warranty on repair work?", "YesNo"),
       question("WageRoll", "Wages in the last financial year", "Money"),
       question("StockCover", "Is cover needed for stock?", "YesNo"),
       question("StockValue", "Value of the stock", "Money"),
@@ -97,6 +101,8 @@ export function roundTripSet(): QuestionSet {
       }),
     ],
     [
+      // A condition on a question of another section.
+      trigger("Show", "RepairWarranty", rule("YardUse", "Repair")),
       // The build has no condition with "and".
       trigger("Show", "WageRoll", rule("EmployersCover", "Yes"), rule("HotWork", "Yes")),
       // Assist writes an answer with a digit in this form (textTest in spec-conditions.ts).

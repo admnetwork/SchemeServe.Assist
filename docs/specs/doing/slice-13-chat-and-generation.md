@@ -747,14 +747,17 @@ The person makes this document to build a new scheme with the same questions (Ta
 
 - The files have the questions only. A list of the other parts in the file would give the build more text to read. So only the page has that list.
 - Each page of the scheme is a section with a number and one table of questions. Each table question has a section of its own, with the words "repeated for each item".
-- The table has the headings Ref, Question, Answer type, Required, Condition, System ID, and SchemeServe type. The options stand in the cell of the answer type. The heading "Quote types" is there only when a question of the section has a limit.
+- The table has the headings Ref, Question, Answer type, Required, Condition, System ID, and SchemeServe type. The options stand in the cell of the answer type. Two more headings are there only when a question of the section needs them. "Quote types" is for a limit, and "System ID that the condition tests" is for a condition on a question of another section.
 - The question text stays word for word. The title of a page changes when slice 11 cannot read it as a heading. A sentence then gives the real title.
 - The file has a condition when each Show trigger of the question tests one answer of one other question. The other triggers are in the list of the page.
 - Code reads each condition back with the reader of slice 11. When the question or the answers are different, the file does not have the condition, and the page lists the trigger.
 - The reader gives no result for three forms: a tick box, a number, and two questions with "or". The same applies to a question in another section that has the text of a third question. The condition then gives the system ID. The model of the build reads these conditions, so code cannot prove them.
+- The call of a section can miss the question of another section that a condition tests. So the file gives the system ID of that question, and the joined name for a column of a table.
+  - For a question, the system ID has a column of its own. With the ID in the condition, slice 11 could not read the condition, and it would not find a wrong one in the build.
+  - For a table, the ID stands in the sentence of the condition, after the text of the question: “(system ID HadLosses)”. Slice 11 does not compare that sentence with the build, so the ID takes no check away.
 - SchemeServe gives a question only the triggers of its own page (`TemplateParser.cs:114`, `:485-509`, and `:559-583` of QuestionSetsApi at `8274e3ec7`). So a trigger with a target on another page gives no condition, and the page lists it.
 - For a question on more than one page, SchemeServe joins the Show triggers of these pages with "or" (`ValidationData.cs:203-226` and `InternalValidationServiceDataProcessor.cs:215-226` of QuoteApi). The file has a condition with all of them, or none. When the places have different quote types, it has none.
-- A sentence below each table says if the table is required or optional.
+- Above the rows of a table question, one sentence has its type, its system ID, its link text, and its row limit. Below the rows, sentences give its quote types, its condition, and if it is required or optional. When one of the two texts has more than 200 characters, slice 11 makes one more model call.
 - A question that loses a trigger is optional in the file, and the page lists it. A required question would stop the quote in the cases where the scheme hides it.
 - A question that is hidden at all times is not in the file, and the page lists it.
 - The page lists each question whose options the reader does not give back as they are.
@@ -772,7 +775,7 @@ The person makes this document to build a new scheme with the same questions (Ta
 
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
 Slice 11 builds simple Show triggers only, and no risk groups. So the measure reports the triggers and the risk groups separately, and does not count them as a fault of the document.
-The report compares the answers of each trigger, and it counts repeated triggers. It divides the missing triggers into two lists. The build lost the triggers of the first list. The file does not have the triggers of the second list. It also gives the changed page titles, the questions on another page, and the changes of the order.
+The report compares the answers of each trigger, and it counts repeated triggers. It divides the missing triggers into two lists. The build lost the triggers of the first list. The file does not have the triggers of the second list. It also gives the changed page titles, the questions on another page, and the changes of the order. One part has the words of the build about what it did not build, for each section.
 
 ## Synthetic submissions
 

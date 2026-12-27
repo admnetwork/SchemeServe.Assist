@@ -162,6 +162,8 @@ describe("the reader of slice 11 on the build version", () => {
       ["Which controls are there for hot work?", "Is hot work done at the yard?", ["Yes"]],
       ["Length of the pontoon in metres", "Does the yard own a pontoon?", ["Yes", "Shared"]],
       ["Days of hire in a year", "Is the boat for hire?", ["Yes"]],
+      // The question that it tests is in another section.
+      ["Is there a warranty on repair work?", "Main use of the yard", ["Repair"]],
       ["Is cover needed for stock?", "Limit for public liability", ["£5,000,000"]],
       ["Value of the stock", "Is cover needed for stock?", ["Yes"]],
       ["Why did the insurer decline it?", "Did an insurer decline the business before?", ["Yes"]],
@@ -179,6 +181,33 @@ describe("the build version", () => {
     const items = itemsOf(version);
     expect(items[1]!.condition).toBe("“What is the trade?” is Cafe");
     expect(resolveCondition(items[1]!.condition!, items[1]!, items)).toEqual({ itemId: items[0]!.id, answers: ["Cafe"] });
+    // The call of the section can miss that question. The system ID has a column of its own, so code still reads the cell of the condition.
+    const [trade, rooms] = buildMarkdown(version).split("## 2.");
+    expect(trade).not.toContain(BUILD_TEXT.testedId);
+    expect(rooms).toContain(`| Condition | ${BUILD_TEXT.testedId} |`);
+    expect(rooms).toContain("| “What is the trade?” is Cafe | Trade |");
+  });
+
+  it("gives the system ID of each tested question of another section, and the joined name of a column", () => {
+    const yesNo = (name: string, text: string) => q(name, "YesNo", { text });
+    const version = versionOf(factsOf(setOf([
+      page("P1", [yesNo("A", "Is it open?"), q("T", "MultiPage", { text: "Rooms", columns: [col("Lock", "YesNo", { text: "Is it locked?" })] })]),
+      page("P2", [yesNo("Own", "Is it yours?"), q("X", "Text", { text: "Name" }), q("Y", "Text", { text: "Town" }), q("Z", "Text", { text: "Street" })], [
+        show("X", rule("A", "EQUAL", "String", "Yes")),
+        show("X", rule("T_Lock", "EQUAL", "String", "Yes")),
+        show("Y", rule("Own", "EQUAL", "String", "Yes")),
+        show("Z", rule("Own", "EQUAL", "String", "Yes")),
+        show("Z", rule("A", "EQUAL", "String", "No")),
+      ]),
+    ])));
+    const rows = version.sections.at(-1)!.rows;
+    expect(rows.map(({ testedId }) => testedId)).toEqual(["", "A, T_Lock", "", "A"]);
+    expect(rows[1]!.condition).toBe("“Is it open?” is Yes or “Is it locked?” is Yes");
+  });
+
+  it("gives the system ID in the condition of a table", () => {
+    const losses = versionOf(roundTripFacts()).sections.find(({ table }) => table === "Losses")!;
+    expect(losses.after.at(-1)).toBe("Show the table only if “Were there losses in the last five years” (system ID HadLosses) is Yes.");
   });
 
   it("writes a condition for one answer, and names each other trigger", () => {
@@ -187,7 +216,7 @@ describe("the build version", () => {
     expect(conditions).toEqual({ Shown: "Q9 is Two", Many: "Q11 is more than 1" });
     const table = version.sections.find((section) => section.table === "Shops")!;
     // The call of a section does not see the references of another section.
-    expect(table.after.at(-1)).toBe("Show the table only if “Choice with keys” is Two.");
+    expect(table.after.at(-1)).toBe("Show the table only if “Choice with keys” (system ID Keys) is Two.");
     expect(limitOf(version, "Triggers")).toHaveLength(4);
     const words = limitOf(version, "Triggers").join("\n");
     expect(words).toContain("Show “Hidden by a pattern” when “Choice with keys” starts with “T”");
@@ -200,8 +229,8 @@ describe("the build version", () => {
   it("says that the columns of a table repeat, with its settings", () => {
     const boats = versionOf(roundTripFacts()).sections.find(({ table }) => table === "Boats")!;
     expect(boats.title).toBe("Boats: Boats");
-    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”."]);
-    expect(boats.after).toEqual(["SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30.", "The table is optional."]);
+    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”.", "SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30."]);
+    expect(boats.after).toEqual(["The table is optional."]);
   });
 
   it("gives a page another title when the reader would misread its words, and says the real one", () => {

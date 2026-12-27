@@ -1,5 +1,7 @@
 import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
-import { specSections } from "../../src/domain/build/spec-sections";
+import type { SpecBuild } from "../../src/domain/build/spec-build";
+import type { SpecPlan } from "../../src/domain/build/spec-plan";
+import { specSections, type SpecSection } from "../../src/domain/build/spec-sections";
 import { MAX_FAILED_CALLS } from "../../src/domain/build/spec-schedule";
 import { compareBundles, type CompareItem } from "../../src/domain/bundle/compare";
 import { questionSetRecords } from "../../src/domain/bundle/question-set";
@@ -40,6 +42,9 @@ export type RoundTripReport = {
   // counts as often as it is there.
   triggers: { of: number; built: number; lostByBuild: string[]; notInFile: string[]; added: string[] };
   riskGroups: { of: string[]; built: string[] };
+  // What the build says that it did not build, in the words of the model, for each section of the file with such words. A section whose call
+  // failed is here too, and one that the plan left out.
+  notBuilt: { section: string; text: string }[];
   note: string;
 };
 
@@ -134,7 +139,17 @@ function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name:
 
 const optionsOf = (value: unknown) => (Array.isArray(value) ? value.map((one) => (one as { value?: unknown }).value) : value);
 
-export function reportOf(reference: QuestionSet, built: QuestionSet, version: BuildVersion): RoundTripReport {
+export function notBuiltOf(sections: readonly SpecSection[], { notUsed }: SpecPlan, { pages }: SpecBuild): RoundTripReport["notBuilt"] {
+  const texts = new Map<string, string>(notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
+  for (const section of pages.flatMap((page) => page.sections)) {
+    if (section.state === "built" && section.notBuilt !== null) texts.set(section.sectionId, section.notBuilt);
+    if (section.state === "not-built") texts.set(section.sectionId, section.reason);
+    if (section.state === "failed") texts.set(section.sectionId, `The call of the section failed (${section.failure.kind}).`);
+  }
+  return sections.flatMap(({ id, title }) => (texts.has(id) ? [{ section: title, text: texts.get(id)! }] : []));
+}
+
+export function reportOf(reference: QuestionSet, built: QuestionSet, version: BuildVersion, notBuilt: RoundTripReport["notBuilt"] = []): RoundTripReport {
   const compared = compareBundles({ records: questionSetRecords(reference).records }, { records: questionSetRecords(built).records });
   if (!compared.ok) throw new Error(`The compare did not read a side: ${compared.problems.map(({ side, reason }) => `${side}, ${reason}`).join("; ")}`);
   const isOwn = ({ pageId }: CompareItem) => pageId !== CALCULATION_PAGE_ID;
@@ -183,11 +198,12 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
       added: without(ownTriggers, ofTriggers).map(({ words }) => words),
     },
     riskGroups: { of: reference.riskGroups.map(({ name }) => name ?? ""), built: built.riskGroups.map(({ name }) => name ?? "") },
+    notBuilt,
     note: NOT_IN_FACTS,
   };
 }
 
-export function readable({ questions, lost, changed, otherFields, extra, places, triggers, riskGroups, note }: RoundTripReport): string {
+export function readable({ questions, lost, changed, otherFields, extra, places, triggers, riskGroups, notBuilt, note }: RoundTripReport): string {
   const list = (items: readonly string[]) => (items.length === 0 ? ["- None"] : items.map((item) => `- ${item}`));
   const main = (["type", "options", "required", "text"] as const).map((field) => `${field} ${changed.filter((one) => one[field] !== undefined).length}`).join(", ");
   return [
@@ -215,6 +231,10 @@ export function readable({ questions, lost, changed, otherFields, extra, places,
     "## Triggers that the build lost or changed",
     `${triggers.built} built, ${triggers.of} in the scheme.`,
     ...list([...triggers.lostByBuild.map((one) => `Lost: ${one}`), ...triggers.added.map((one) => `Added: ${one}`)]),
+    "",
+    "## What the build says that it did not build",
+    "These are the words of the model for each section.",
+    ...list(notBuilt.map(({ section, text }) => `${section}: ${text.replace(/\s+/g, " ").trim()}`)),
     "",
     "## Triggers that are not in the file",
     "The specification names them on its page, so the build cannot have them.",
@@ -281,7 +301,8 @@ export async function runRoundTrip(baseUrl: string, outDir: string, io: RoundTri
     lines = [...lines, line];
     failed = isFailedFix(line) ? failed + 1 : 0;
   }
-  const report = reportOf(reference, correctionsOf(read.plan, lines, input).build.set, version);
+  const { build } = correctionsOf(read.plan, lines, input);
+  const report = reportOf(reference, build.set, version, notBuiltOf(input.sections, read.plan, build));
   io.write(`${outDir}/round-trip-summary.json`, `${JSON.stringify({ calls: lines.length, models: [...new Set(lines.flatMap(({ model }) => model ?? []))], ...report }, null, 2)}\n`);
   io.write(`${outDir}/round-trip.md`, readable(report));
   return report;

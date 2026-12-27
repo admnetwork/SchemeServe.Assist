@@ -237,13 +237,13 @@ The default run writes each summary one time. Options: `--runs 3`, `--only norma
 
 ## Run the round trip of the build version
 
-This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `test/round-trip-scheme.ts` has the scheme: 40 questions and columns, and 2 tables.
+This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `test/round-trip-scheme.ts` has the scheme: 43 questions and columns, and 2 tables.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
 3. Start the run in a second terminal: `pnpm eval:round-trip --out ../inputs/eval-runs/<name>`.
 
-A run has 6 to 21 model calls. The plan has 1 and the sections have 5. There are at most 5 second calls and at most 10 corrections. A second try after a failure adds a call. The same folder resumes a run. The folder gets `specification.md`, `round-trip.jsonl` with one line for each call, `round-trip-summary.json`, and `round-trip.md` for a person. The report gives the questions found, lost, and changed. It also gives the changed page titles, the questions on another page, and the changes of the order. A missing trigger is in one of two lists. "Triggers that the build lost or changed" has the faults of the build. "Triggers that are not in the file" and the risk groups are not a fault of the build. The default values always show as differences, because the file does not have them. The report does not compare the validators.
+A run has 6 to 21 model calls. The plan has 1 and the sections have 5. There are at most 5 second calls and at most 10 corrections. A second try after a failure adds a call. The same folder resumes a run. The folder gets `specification.md`, `round-trip.jsonl` with one line for each call, `round-trip-summary.json`, and `round-trip.md` for a person. The report gives the questions found, lost, and changed. It also gives the changed page titles, the questions on another page, and the changes of the order. "What the build says that it did not build" has the words of the model for each section, so compare it with the lost triggers. A missing trigger is in one of two lists. "Triggers that the build lost or changed" has the faults of the build. "Triggers that are not in the file" and the risk groups are not a fault of the build. The default values always show as differences, because the file does not have them. The report does not compare the validators.
 
 ## Deploy by copy
 
