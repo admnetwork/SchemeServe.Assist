@@ -2216,7 +2216,7 @@ The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-3`.
 
 ### The fourth and the fifth round trip on the real model
 
-The file now gives the system ID of a question of another section that a condition tests. The scheme has one more question, "Is there a warranty on repair work?". Its condition tests the main use of the yard, which is in another section. The code is commit `b0937ca4`.
+The file now gives the system ID of a question of another section that a condition tests. The scheme has one more question, `RepairWarranty`. Its condition tests the main use of the yard, which is in another section. The code is commit `b0937ca4`.
 
 | Measure | Run 4 | Run 5 |
 |---|---|---|
