@@ -1023,7 +1023,9 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Built (2026-12-27):** the filter of the facts, the document for one insurer, the check, and the choices in the panel. The rules are in the spec, "The version for one insurer". A test with fixed hashes proves that the internal files did not change. A review on the same day found holes in the search, and the search now runs on the facts and not on the finished text. Known limits, by which data of another insurer can still go out:
 - The check does not find initials, a nickname, or a wrong spelling. It does not find a hint with no name, such as "the other market". The page says this.
 - The check asks for no decision on a normal word of a name alone, such as "Royal". The page lists its places, and the person can give the tick and not read them. The lists of the normal words and of the words that say nothing, such as "Insurance", are in `other-insurer-check.ts`.
-- The last look at the file is weaker after the person keeps a very short text, such as "Quillon" alone. It then accepts that word in other places of the file.
+- The last look at the file accepts a kept text of one word where it stands alone or beside a label. It does not know from which item the text comes.
+- When a trigger stays out, its question or page shows with no word on the condition. The page names the trigger, and the document does not.
+- A rating with a lookup, or with a field of the case in a formula, has no values in the document. So the document of such a scheme can have few rates.
 - An insurer from the past, which no item names, is not searched. The page says this.
 - A question, a page, a help text, or an option has no insurer in SchemeServe. When it is for one insurer only and does not name it, it goes in.
 - An item that a person marked "Any insurer" in SchemeServe by mistake goes in. The same applies to a figure for all insurers that comes from the terms of one insurer.
