@@ -16,6 +16,7 @@ import { findPersonalRequest } from "./find-personal";
 import { mapSubmissionFixedPart } from "./map-submission";
 import { oneChangeFixedPart } from "./one-change";
 import { rulesRequestFixedPart } from "./rules-request";
+import { schemeSummaryRequest } from "./scheme-summary";
 import { writeSubmissionRequest } from "./write-submission";
 
 // The schema that a prompt shows, and the strict schema of the same call. The model writes the fields that the prompt shows. When the strict schema
@@ -81,6 +82,7 @@ describe("the schema in the prompt and the strict schema of the call", () => {
     ["build-checklist with later sentences", buildChecklistRequest({ section, known: [], changes: ["The engine is optional."] })],
     ["build-suggest", buildSuggestRequest({ section, set: [] } as unknown as Parameters<typeof buildSuggestRequest>[0])],
     ["find-personal", findPersonalRequest("The boat is blue.")],
+    ["scheme-summary", schemeSummaryRequest({ items: [{ id: "F1", kind: "scheme", text: "Scheme: Boats" }] })],
     ["write-submission", writeSubmissionRequest({ style: "tidy", section: "Boats", items: [], again: null })],
     ["build-correct", buildCorrectRequest({ ...correct, pageId: null } as unknown as Parameters<typeof buildCorrectRequest>[0])],
     ["build-correct on a page that exists", buildCorrectRequest({ ...correct, pageId: "PageBoats" } as unknown as Parameters<typeof buildCorrectRequest>[0])],
