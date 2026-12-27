@@ -112,6 +112,7 @@ export function useSpecPages(onSessionEnded: () => void) {
     const result = await readUnreadPages({
       send: own.send,
       submission: submissionOf(before),
+      document: "specification",
       open: (file) => openPageImages(file),
       signal: stopped.signal,
       skip: skipped.signal,

@@ -21,7 +21,7 @@ export const SPEC_PAGES_TEXT = {
   noText: "Assist has no text of this file, so it cannot make a build. Read the pages again, or load the specification as a .docx or .txt file.",
   again: (count: number) => `Read ${pagesOf(count)} again`,
   goOn: (count: number) => `Go on without ${pagesOf(count)}`,
-  skip: (count: number) => `Go on without the open ${count === 1 ? "page" : "pages"}`,
+  skip: (open: number, failed: number) => `Go on without ${open === 1 ? "the open page" : `the ${open} open pages`}${failed === 0 ? "" : ` and ${failed === 1 ? "the page" : `the ${failed} pages`} that Assist could not read`}`,
   cancel: "Do not use this file",
 } as const;
 
@@ -35,6 +35,7 @@ export function SpecPages({ state: { pages, reads, busy }, progress, onRead, onS
   const { file, unread } = pages;
   const count = unread.length;
   const open = reads?.filter(({ status }) => status === "waiting" || status === "reading").length ?? count;
+  const failed = reads?.filter(({ status }) => status === "not-read").length ?? 0;
   const shown = busy ? reads : reads?.filter(({ status }) => status === "not-read");
   const canGoOn = hasOtherText(pages);
   return (
@@ -68,7 +69,7 @@ export function SpecPages({ state: { pages, reads, busy }, progress, onRead, onS
         )}
         {busy && open > 0 && (
           <button type="button" className="small-button" onClick={onSkip}>
-            {SPEC_PAGES_TEXT.skip(open)}
+            {SPEC_PAGES_TEXT.skip(open, failed)}
           </button>
         )}
         <button type="button" className="small-button" onClick={onCancel}>

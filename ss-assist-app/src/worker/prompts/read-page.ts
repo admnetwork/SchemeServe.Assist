@@ -48,6 +48,22 @@ const RULES = [
 
 const SYSTEM = `${TASK}\n\n${RULES}`;
 
+// The use of the pages. A page of a specification has a prompt of its own, because the build reads its tables by code (spec-checklist.ts), and
+// a table then needs its cells (slice 11 Task 35). The prompt of a submission has measured results, so it stays as it is.
+export type PageDocument = "submission" | "specification";
+
+function replaced(text: string, old: string, next: string): string {
+  if (!text.includes(old)) throw new Error("The prompt of read-page does not have the words that a specification changes.");
+  return text.replace(old, () => next);
+}
+
+const SPECIFICATION_SYSTEM = replaced(
+  replaced(SYSTEM, "one page of a broker submission for an insurance quote in SchemeServe Assist", "one page of the specification of an insurance question set in SchemeServe Assist"),
+  "5. Write the cells of a table row on one line, in column order, with the box of each cell under its column header.",
+  '5. Write each row of a table as one line, in column order, with "|" before, between, and after its cells: "| Berth | Text | Yes |". Leave an empty cell empty. Write a cell of more than one line on the one line. After the header row, add one line with "---" for each column: "| --- | --- | --- |". Do not write a list or a paragraph as a table.',
+);
+const SYSTEMS: Readonly<Record<PageDocument, string>> = { submission: SYSTEM, specification: SPECIFICATION_SYSTEM };
+
 // The text of the user message. The option words are words from the text layer that stand next to a tick box. They
 // go in the prompt only when the page has them.
 function userText(options: readonly string[]): string {
@@ -59,9 +75,9 @@ function userText(options: readonly string[]): string {
   ].join("\n");
 }
 
-export function readPageMessages(image: string, options: readonly string[]): [ChatMessage, ImageMessage] {
+export function readPageMessages(image: string, options: readonly string[], document: PageDocument = "submission"): [ChatMessage, ImageMessage] {
   return [
-    { role: "system", content: SYSTEM },
+    { role: "system", content: SYSTEMS[document] },
     {
       role: "user",
       content: [
@@ -80,8 +96,8 @@ const BYTES_PER_TOKEN = 3;
 // in the window. The default max_tokens of the model is 256 tokens, so the request sets it: the window less the image
 // reserve and a high estimate of the text tokens. The act route and the eval Worker send this request, so that a live
 // run of the eval Worker measures what the act route sends.
-export function readPageRequest(image: string, options: readonly string[]): ModelRequest & { maxTokens: number } {
-  const messages = readPageMessages(image, options);
+export function readPageRequest(image: string, options: readonly string[], document: PageDocument = "submission"): ModelRequest & { maxTokens: number } {
+  const messages = readPageMessages(image, options, document);
   const [system, user] = messages;
   const text = [system.content, ...user.content.flatMap((part) => (part.type === "text" ? [part.text] : []))].join("\n");
   const tokens = Math.ceil(new TextEncoder().encode(text).length / BYTES_PER_TOKEN);

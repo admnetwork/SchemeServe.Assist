@@ -4,7 +4,7 @@
 // The collector holds ids, counts, and names from closed lists only. A route imports this file, and never the sink.
 
 import type { EnvironmentName } from "../../domain/environments";
-import { MODEL_TASKS, type ConversionEvent, type ConversionOutcome, type FileKind, type ModelCallEvent, type ModelTask } from "../../domain/usage/event";
+import { MODEL_TASKS, type ConversionEvent, type ConversionOutcome, type FileKind, type ModelCallEvent, type ModelTask, type Workflow } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import { neuronsOf, RATES, type RatedModel } from "../../domain/usage/rates";
 import { workflowOfTask } from "../../domain/usage/workflow";
@@ -14,6 +14,8 @@ import { writeFailure } from "./sink";
 // The figures that a route measures. task names the task of a Clef call, because a Clef report has none.
 export type RouteMeasures = {
   task?: ModelTask;
+  // The workflow of a task that more than one workflow uses.
+  workflow?: Workflow;
   requestBytes?: number;
   submissionChars?: number;
   fileBytes?: number;
@@ -60,7 +62,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
 
     finish(status, responseBytes, lastEventId) {
       const wallMs = Math.max(0, Math.round(clock() - started));
-      const { task: routeTask, requestBytes = 0, ...sizes } = measures;
+      const { task: routeTask, workflow, requestBytes = 0, ...sizes } = measures;
       const common = (endedAt: number, durationMs: number) => ({
         v: 1 as const,
         eventId: crypto.randomUUID(),
@@ -106,7 +108,7 @@ export function usageCollector(source: UsageOwner & Partial<JobContext>, clock: 
           kind: "model-call",
           route: task === "chat" || task === "transcribe" ? task : "act",
           task,
-          workflow: workflowOfTask(task),
+          workflow: workflow ?? workflowOfTask(task),
           // The sink checks the model against the rate table.
           model: model as RatedModel,
           ...(neurons === undefined ? {} : { neurons }),

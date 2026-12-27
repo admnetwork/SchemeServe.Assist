@@ -73,6 +73,8 @@ export type VisionInput = {
   // A PDF submission with its original file and its pages not read.
   submission: Submission;
   open: OpenPageImages;
+  // Present for the pages of a specification. They have a prompt and a workflow of their own (src/worker/prompts/read-page.ts).
+  document?: "specification";
   signal: AbortSignal;
   // Aborted when the person goes on without the pages that have no result yet.
   skip?: AbortSignal;
@@ -274,7 +276,7 @@ async function readPdfPages(input: VisionInput, maxCharacters: number): Promise<
         if (rendered === null) return set(index, { status: "not-read", failure: "render" });
         if (rendered.image.length > PAGE_IMAGE_MAX_CHARS) return set(index, { status: "not-read", failure: "image-too-large" });
         // The body holds the words only. The states stay in the browser, so that the model cannot copy them.
-        const reply = await orSkip(sendAct(send, { task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word) }, calls.signal));
+        const reply = await orSkip(sendAct(send, { task: "read-page", image: rendered.image, options: rendered.options.map((option) => option.word), ...(input.document === undefined ? {} : { document: input.document }) }, calls.signal));
         if (!live()) return;
         if (reply === SKIPPED) return leaveOut();
         if (reply === null) return set(index, { status: "not-read", failure: "failed" });

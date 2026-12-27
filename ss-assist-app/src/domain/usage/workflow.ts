@@ -4,7 +4,8 @@ import type { ModelTask, Workflow } from "./event";
 // task, and convert
 // (docs/specs/doing/slice-14-usage-cost-logging.md, The usage event). The convert route reads the DOCX of a submission.
 // The callers of each task: choose-option, match-options, and read-page run inside an ingestion
-// (src/ui/ingest/mapping-run.ts, src/ui/ingest/list-run.ts, src/ui/ingest/page-vision-run.ts).
+// (src/ui/ingest/mapping-run.ts, src/ui/ingest/list-run.ts, src/ui/ingest/page-vision-run.ts). A build also uses read-page for the pages of a
+// specification. The act route then gives the workflow "build" (readPage in src/worker/routes/act.ts).
 const WORKFLOW_OF_TASK: Readonly<Record<ModelTask | "convert", Workflow>> = {
   "scheme-edit": "scheme-edit",
   "rules-request": "rules",

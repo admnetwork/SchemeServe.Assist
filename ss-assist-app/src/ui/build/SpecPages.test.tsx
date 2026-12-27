@@ -134,9 +134,29 @@ it("goes on without the open pages", async () => {
   open([WORDS, []]);
   await step();
   press(SPEC_PAGES_TEXT.read(1));
-  await waitFor(() => expect(screen.getByRole("button", { name: SPEC_PAGES_TEXT.skip(1) })).toBeTruthy());
-  press(SPEC_PAGES_TEXT.skip(1));
+  await waitFor(() => expect(screen.getByRole("button", { name: SPEC_PAGES_TEXT.skip(1, 0) })).toBeTruthy());
+  press(SPEC_PAGES_TEXT.skip(1, 0));
   expect(within(await holds()).getByRole("alert").textContent).toContain("Page 2:");
+});
+
+it("counts the pages that failed in the button that goes on without the open pages", async () => {
+  answer = (page) => (page === 2 ? failed() : new Promise<Response>(() => {}));
+  open([WORDS, [], [], []]);
+  await step();
+  press(SPEC_PAGES_TEXT.read(3));
+  const button = await screen.findByRole("button", { name: "Go on without the 2 open pages and the page that Assist could not read" });
+  fireEvent.click(button);
+  const alert = within(await holds()).getByRole("alert").textContent;
+  for (const page of [2, 3, 4]) expect(alert).toContain(`Page ${page}:`);
+});
+
+it("says to the model route that the page is of a specification", async () => {
+  const { api } = open([WORDS, []]);
+  await step();
+  press(SPEC_PAGES_TEXT.read(1));
+  await holds();
+  const bodies = api.calls.map(({ init }) => JSON.parse(String(init.body)) as Record<string, unknown>).filter(({ task }) => task === "read-page");
+  expect(bodies).toEqual([expect.objectContaining({ document: "specification" })]);
 });
 
 it("keeps the build in the panel when the person does not use the file", async () => {
