@@ -592,7 +592,7 @@ One document has three layers. The reader always sees which layer a statement co
 | Reasons | The author | The notes, beside the item that they explain |
 | Summary | GLM 5.3 | What the product covers, who it is for, and what it refers or declines. Each sentence names the items that it rests on. |
 
-- Code checks that each named item exists. It drops a sentence with no valid item and shows the count.
+- Code checks that each named item exists. It drops a sentence with no valid item and shows the count. "The summary" below has the other checks.
 - The person can edit the summary before the download.
 - The formats are Markdown and DOCX. To print, or to make a PDF, the person downloads the DOCX. The page shows only a part of the document, and the panel says so.
 - The document gives the scheme, the environment, the version, and the start and the end of the read, for an audit.
@@ -614,6 +614,27 @@ The panel of the internal reader (Task 32):
 - When Assist cannot read the notes, the gaps say so. SchemeServe lists only the lookups of the account of the person. So an empty list does not prove that the scheme has no notes, and the document says that too.
 - Assist keeps no copy of the document. It goes when the person leaves the panel. The chat does not change the view before the first download.
 - The tool `open_specification` opens the panel. It gives the model no text of the document.
+
+The summary (Task 33):
+
+- The person starts the call with "Send the facts and write the summary". Nothing goes to the model before that. The panel says what goes, and it gives the number of the items and the units.
+- The model gets the texts of the scheme, insurers, pages, questions, risk groups, rules, endorsements, and notes. It gets no case data, no id of SchemeServe, and no name of the author of a note.
+- The triggers, charges, document templates, lookups, and ratings do not go. A rule that does not run does not go. The panel counts these rules, and the notes whose item did not go.
+- What the chat holds back also stays out of this request. The panel counts the items that lost a part.
+- Code puts the items in units of about 60,000 characters, and each unit is one call. A note stays with its item. Code never cuts an item, and it proves that each item is in exactly one unit.
+- No last call joins the units. Code puts the sentences of all units under four parts: covers, audience, refers, and declines. So no text of the model goes round the check.
+- Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
+  1. It names no item.
+  2. It names an item that is not in its unit.
+  3. It has a number, an amount, a percentage, or a date that its items do not have.
+  4. It names a note and does not say that an author wrote it, or it says so and names no note.
+  5. It says that the product refers or declines, and its items do not say so.
+- The checks do not prove that a sentence is true. Each sentence shows with its items, and each item is a link to its place on the page.
+- The panel names each unit with no answer, and each unit where no sentence shows. It also lists each rule that refers or declines and that no sentence names.
+- A stop keeps the answers that came. The person can send the units with no answer again.
+- The person can edit or remove each sentence. An edited sentence loses the mark of the model. The document says that nothing checked its text.
+- The summary stands directly after "The scheme" in the Markdown and in the DOCX. Without a summary, the document does not change.
+- A new read of the scheme drops the summary. With edits, the panel asks the person first.
 
 The person picks a reader:
 

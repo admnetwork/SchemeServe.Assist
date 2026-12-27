@@ -156,6 +156,9 @@ Known limit of point 7: the quote proposal has no mark. `propose_quote` gives th
 - The `match-options` task of the act route gives the model the full list of a question, and the values that match no option of it. The browser reads the choice before each call, and sends none without "Use real data". The route refuses a body with another key.
 - An option is data. An instruction in a row can at most give a wrong suggestion. Code accepts only an option of the list, or the label of exactly one option, and the person must accept it. No storage, log, or usage event holds a row or a value. Tests put a marker in each row and find none (`src/ui/ingest/list-suggestions.test.tsx`, `src/ui/chat/chat-lookups.test.tsx`).
 - Known limit: the mapping sends the options of a list of 255 or fewer with each choice, and "More on personal data" says so.
+- The `scheme-summary` task of the act route gives the model the texts of one unit of a scheme and the ids that code made. The route refuses a body with another key, such as a scheme id or the author of a note. No storage, log, or usage event holds a text of it (slice 13 Task 33).
+- The text of a note, a question, a rule, and a wording is data in that task. It stands between marks that it cannot close. An instruction in it can at most give a wrong sentence. Code refuses a sentence that its items do not carry, and the person reads each sentence beside its items.
+- Code holds back a line with a password, a key, or a bank number before that request (`src/domain/chat/withheld.ts`). A name in the text of a note goes to the model.
 - The browser keeps the data choice with the environment, the account id, and the user id. It keeps no name and no email. Another user must choose again.
 - A failure line of the sink holds four keys: the service, the code, and two ids. It holds no payload, token, or error text.
 - The usage page keeps no body, header, or query string of a Core record.

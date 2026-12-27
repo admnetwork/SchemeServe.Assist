@@ -975,6 +975,14 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
 - [ ] A large scheme goes in units, and each unit has a coverage check.
 
+**Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". Three checks are more than the criteria ask. They are the check of the figures, the check of the words of an author, and the check of a referral or a decline. Known limits:
+- No run on the real model exists yet. The size of a unit is a first choice, and the evaluation must measure it.
+- The checks do not read the meaning of a sentence. "At least 30" in place of "more than 30" passes, and so does a wrong subject with the right figure.
+- Code does not check the word "one" as a number.
+- A name in the text of a note goes to the model. Only the name of its author stays out.
+- The summary of a very large scheme can be long, because no call joins the units.
+- While the calls run again, the sentences do not show. A file that the person downloads then has no summary.
+
 **Verification:**
 - [ ] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
