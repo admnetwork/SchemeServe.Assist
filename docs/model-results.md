@@ -2002,4 +2002,6 @@ The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-c
 - In the large run, each of the 12 calls gave an answer at the first try, with 235,136 tokens out in all. Each of the 2,000 rules was in exactly one group, and 46 (2.3%) were in "Other rules". So the size of a unit stays.
 - Sentences of different units of the large scheme repeat a subject. The value of the stock came 3 times.
 
-The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, and `2026-12-27-summary-3-large`.
+One more run of the usual scheme used the final prompt. It gave 8 sentences, with none refused and no warning, in 120 s for 0.077 USD.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, `2026-12-27-summary-3-large`, and `2026-12-27-summary-4`.
