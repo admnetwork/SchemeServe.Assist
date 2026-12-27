@@ -21,9 +21,22 @@ export const SPEC_PAGES_TEXT = {
   noText: "Assist has no text of this file, so it cannot make a build. Read the pages again, or load the specification as a .docx or .txt file.",
   again: (count: number) => `Read ${pagesOf(count)} again`,
   goOn: (count: number) => `Go on without ${pagesOf(count)}`,
-  skip: (open: number, failed: number) => `Go on without ${open === 1 ? "the open page" : `the ${open} open pages`}${failed === 0 ? "" : ` and ${failed === 1 ? "the page" : `the ${failed} pages`} that Assist could not read`}`,
+  skip: (open: number, failed: number) => `Go on without the ${open + failed === 1 ? "page that is" : `${open + failed} pages that are`} not read`,
   cancel: "Do not use this file",
 } as const;
+
+// The words of the submission view, without the names of its parts that a person does not know here.
+const PLAIN: readonly [string, string][] = [
+  ["The page has no text layer.", "This page is a picture, so it has no text to read."],
+  ["because the page has no text layer", "because the page is a picture"],
+  ["The page waits for the vision model.", "Assist did not start to read it."],
+  ["The vision model reads an image of the page.", "Assist reads it."],
+  ["The vision model did not read it:", "Assist could not read it:"],
+  ["read by the vision model from an image", "read from a picture"],
+  ["vision model", "model"],
+  ["text layer", "text of the file"],
+];
+const plain = (line: string) => PLAIN.reduce((text, [from, to]) => text.replaceAll(from, to), line);
 
 type Props = { state: SpecPagesState; progress?: ModelProgress; onRead: () => void; onSkip: () => void; onGoOn: () => void; onCancel: () => void };
 
@@ -54,7 +67,7 @@ export function SpecPages({ state: { pages, reads, busy }, progress, onRead, onS
       )}
       {!busy && <p className="compare__note">{canGoOn || reads === undefined ? SPEC_PAGES_TEXT.note : SPEC_PAGES_TEXT.noText}</p>}
       <ul className="build-limits" aria-label={SPEC_PAGES_TEXT.list}>
-        {shown === undefined ? unread.map(({ page, detail }) => <li key={page}>{`Page ${page}: ${detail}`}</li>) : shown.map((read) => <li key={read.page}>{pageReadLine(read)}</li>)}
+        {shown === undefined ? unread.map(({ page, detail }) => <li key={page}>{plain(`Page ${page}: ${detail}`)}</li>) : shown.map((read) => <li key={read.page}>{plain(pageReadLine(read))}</li>)}
       </ul>
       <div className="submission-drop__buttons">
         {!busy && (

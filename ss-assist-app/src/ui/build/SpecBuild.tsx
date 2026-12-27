@@ -250,7 +250,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
-      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
       <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -326,17 +326,18 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onSuggestions: () => void; onCallAgain: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void };
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onSuggestions, onCallAgain }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
   const canGoTo = build !== undefined && !off;
+  const hasToDecide = build !== undefined && spec.notCheckedCounts.decide > 0;
   const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
   return (
     <div ref={focus} tabIndex={-1} className="build-status">
-      <div className={`banner spec-status ${work !== undefined || (plan === undefined && planProblems.length === 0) ? "spec-status--working" : isStop ? "banner--stop" : "banner--all-done"}`}>
+      <div className={`banner spec-status ${work !== undefined || (plan === undefined && planProblems.length === 0) ? "spec-status--working" : isStop ? "banner--stop" : hasToDecide ? "banner--unknown-outcome" : "banner--all-done"}`}>
         <div role="status" aria-label={SPEC_BUILD_TEXT.statusLabel}>
           {work !== undefined ? (
             <WorkingLine
@@ -368,6 +369,11 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
           {canGoTo && reasons !== undefined && reasons > 0 && (
             <button type="button" className="small-button" onClick={onProblem}>
               {SPEC_BUILD_TEXT.toProblem(reasons)}
+            </button>
+          )}
+          {canGoTo && hasToDecide && (
+            <button type="button" className="small-button" onClick={onDecide}>
+              {CORRECTION_TEXT.toDecide(spec.notCheckedCounts.decide)}
             </button>
           )}
           {canGoTo && openSuggestions(spec) > 0 && (
@@ -440,7 +446,10 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const parts = spec.notCheckedCounts;
   const toCheck = parts.decide + parts.compare === 0 ? "" : ` ${CORRECTION_TEXT.notCheckedStatus(parts.decide, parts.compare)}`;
   const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
-  return `${added}${leadText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
+  const importWords = ` ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  // What the person must decide comes before the fact that nothing blocks the import.
+  const isFirst = reasons === 0 && parts.decide > 0;
+  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
 // How far the build is, for the compare view (Task 17).

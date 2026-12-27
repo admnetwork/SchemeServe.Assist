@@ -96,3 +96,17 @@ it("goes to the sentence of a question that Assist left out", () => {
   fireEvent.click(within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getByRole("button"));
   expect(marked()).toEqual(["A dog that bites is declined"]);
 });
+
+it("scrolls the first mark to the centre when the words open", () => {
+  const calls: [string, unknown][] = [];
+  Element.prototype.scrollIntoView = function (options) {
+    calls.push([this.tagName, options]);
+  };
+  try {
+    inWords(<SpecWords target={{ sectionId: "section-1", about: ["Licence"] }} of="Licence number" />);
+    fireEvent.click(button("Licence number"));
+    expect(calls).toEqual([["MARK", { block: "center" }]]);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});

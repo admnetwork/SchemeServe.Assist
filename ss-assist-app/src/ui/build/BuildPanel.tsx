@@ -215,7 +215,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   const stages: Stage[] = specSource !== undefined ? specStages(spec) : [
     {
       name: "Load",
-      status: reading ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
+      status: reading ? "reading" : pages.state?.busy ? "in progress, reading pages" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
       done: source !== undefined,
       current: source === undefined,
     },

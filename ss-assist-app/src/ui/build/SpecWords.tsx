@@ -44,15 +44,15 @@ function Words({ find, target }: { find: Find; target: WordsTarget }) {
   // The caller makes a new target object at each render, so the key has its values.
   const found = useMemo(() => find(JSON.parse(key) as WordsTarget), [find, key]);
   if (found.length === 0) return <p className="compare__note">{SPEC_WORDS_TEXT.nowhere}</p>;
-  return found.map((one) => <MarkedSection key={one.section.id} found={one} />);
+  return found.map((one, index) => <MarkedSection key={one.section.id} found={one} isFirst={index === 0} />);
 }
 
-function MarkedSection({ found: { section, marks, isCertain } }: { found: FoundWords }) {
+function MarkedSection({ found: { section, marks, isCertain }, isFirst }: { found: FoundWords; isFirst: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // jsdom has no scrollIntoView.
-    box.current?.querySelector("mark")?.scrollIntoView?.({ block: "nearest" });
-  }, []);
+    // With more than one section, the first one is in view. jsdom has no scrollIntoView.
+    if (isFirst) (box.current?.querySelector("mark") ?? box.current)?.scrollIntoView?.({ block: "center" });
+  }, [isFirst]);
   const { title, text } = section;
   return (
     <>

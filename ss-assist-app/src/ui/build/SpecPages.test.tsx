@@ -65,7 +65,7 @@ const holds = () => screen.findByRole("region", { name: SPEC_PLAN_TEXT.readTitle
 it("names each page with no text, and sends nothing before the person starts the read", async () => {
   const { api } = open([WORDS, [], []]);
   await step();
-  expect(pageLines()).toEqual(["Page 2: The page has no text layer.", "Page 3: The page has no text layer."]);
+  expect(pageLines()).toEqual(["Page 2: This page is a picture, so it has no text to read.", "Page 3: This page is a picture, so it has no text to read."]);
   expect(api.calls).toEqual([]);
   expect(screen.queryByRole("button", { name: SPEC_PLAN_TEXT.make })).toBeNull();
 });
@@ -103,8 +103,8 @@ it("shows the progress of each page, and holds the panel open while the model re
   const { activity } = open([WORDS, [], []]);
   await step();
   press(SPEC_PAGES_TEXT.read(2));
-  await waitFor(() => expect(pageLines()[1]).toMatch(/^Page 3: read by the vision model/));
-  expect(pageLines()[0]).toContain("The vision model reads an image of the page.");
+  await waitFor(() => expect(pageLines()[1]).toMatch(/^Page 3: read from a picture/));
+  expect(pageLines()[0]).toBe("Page 2: This page is a picture, so it has no text to read. Assist reads it.");
   expect(activity.at(-1)?.running).toBe(true);
   held.resolve(await good(2));
   await holds();
@@ -144,7 +144,9 @@ it("counts the pages that failed in the button that goes on without the open pag
   open([WORDS, [], [], []]);
   await step();
   press(SPEC_PAGES_TEXT.read(3));
-  const button = await screen.findByRole("button", { name: "Go on without the 2 open pages and the page that Assist could not read" });
+  const button = await screen.findByRole("button", { name: "Go on without the 3 pages that are not read" });
+  expect(document.body.textContent).not.toMatch(/vision model|text layer/i);
+  expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[0]!.textContent).toContain("in progress");
   fireEvent.click(button);
   const alert = within(await holds()).getByRole("alert").textContent;
   for (const page of [2, 3, 4]) expect(alert).toContain(`Page ${page}:`);
