@@ -156,6 +156,9 @@ Notes from Task 6:
 
 Notes from Task 6:
 
+- Start the match call after the corrections of the build. A correction can move a question to a table, and its form name then changes.
+- `SpecWords.tsx` of slice 11 shows the words of the specification for a line. Use it for a rule too.
+- A section from a scanned page says that its text comes from a picture. Show that sign beside a rule of that section.
 - `useRuleMatch` gives each unit with its state: `done`, `not-built`, `failed`, or `waiting`. `matchCounts` adds up to the number of units. These are counts of units, and an item of the review is one result.
 - A unit can be `not-built` and also have good results. Show both.
 - The person must be able to accept a unit that is `not-built` with an empty `wrong` list. Code could not read a result there, and no new result took its place.
