@@ -328,7 +328,10 @@ describe("the required setting", () => {
     expect(faults).toEqual([]);
     expect(notChecked).toEqual([{ itemId: "Helpers", name: "Helpers", what: "required", text: expect.stringContaining(`"${words}"`) }]);
     expect(notChecked[0]!.text).toContain("always checks its first row");
-    expect(one(body, { operations: [helpers(false)] }).notChecked).toEqual([]);
+    // The rows say that the columns are required, and the build has them as optional.
+    const optional = one(body, { operations: [helpers(false)] });
+    expect(optional.faults).toEqual([]);
+    expect(optional.notChecked).toEqual([{ itemId: "Helpers", name: "Helpers", what: "required", text: expect.stringMatching(/"Helper name", "Helper age"/) }]);
   });
 
   it("follows the specification when the table always has an item", () => {

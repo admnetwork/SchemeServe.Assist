@@ -85,20 +85,34 @@ describe("the calls that list questions before the plan", () => {
     expect(screen.queryByRole("button", { name: /words ask for nothing/ })).toBeNull();
   });
 
-  it("leave out a question whose own sentence asks for nothing, and show it in a closed list", async () => {
-    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("The team knows this", "What the team knows this year")] : []) });
-    await make(api);
+  it("leave out a question whose own sentence asks for nothing, and show it", async () => {
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("what the team knows this year", "What the team knows this year")] : []) });
+    await make(api, TEXT.replace(RULE, "The certificate states what the team knows this year."));
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
     expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [] });
     expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).toBeNull();
-    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` }));
+    // Nothing of the part is built, so the list is open.
     const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent);
-    expect(items()).toEqual(['"Team": "What the team knows this year", from "The team knows this."']);
+    expect(items()).toEqual(['"Team": "What the team knows this year", from "The certificate states what the team knows this year."']);
     await confirm();
     await finished();
-    fireEvent.click(screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` }));
     expect(items()).toHaveLength(1);
+  });
+
+  it("show a question that code left out in a closed list, when the part builds something", async () => {
+    const rule = "We decline a dog that bites.";
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Dogs" ? [listed("Each dog needs a breed", "Breed of each dog"), listed("a dog that bites", "Is there a dog that bites?")] : []) });
+    await make(api, TEXT.replace("Each dog needs a breed.", `Each dog needs a breed. ${rule}`));
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    const isClosed = () => {
+      expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).toBeNull();
+      return screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` });
+    };
+    isClosed();
+    await confirm();
+    await finished();
+    fireEvent.click(isClosed());
+    expect(within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent)).toEqual([`"Dogs": "Is there a dog that bites?", from "${rule}"`]);
   });
 
   it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {

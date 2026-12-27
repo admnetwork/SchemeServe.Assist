@@ -26,6 +26,9 @@ describe("emptyWords", () => {
     "If the dog has a chip, give its number.",
     "If one of the dogs is ill, tell us.",
     "The vet of the dog is optional.",
+    "Give the vet of the dog, if known.",
+    "List each dog if it has bitten.",
+    "We refer the dogs if the owner has them all.",
     "We need each dog, with its name and its date of birth.",
     "Refer the case when the owner keeps dogs.",
     "If the owner has a van, we need its age.",
@@ -33,7 +36,7 @@ describe("emptyWords", () => {
     expect(read(text)).toBeNull();
   });
 
-  it.each(["If the owner keeps dogs, we need these facts of each one.", "Details of the dogs are kept in a book, and the page can be empty.", "The list may be left empty."])("is not certain for other words that can be about an empty list: %s", (text) => {
+  it.each(["If the owner keeps dogs, we need these facts of each one.", "Details of the dogs are kept in a book, and the page can be empty.", "The list may be left empty.", "Dogs, where applicable.", "List the dogs if the owner has them.", "Give the details of the dogs, when relevant."])("is not certain for other words that can be about an empty list: %s", (text) => {
     expect(read(text)).toBe(false);
   });
 

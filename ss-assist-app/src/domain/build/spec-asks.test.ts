@@ -1,71 +1,104 @@
 import { describe, expect, it } from "vitest";
-import { asksAt, isOnlyRule } from "./spec-asks";
+import { isOnlyRule, tellsOnly } from "./spec-asks";
 
-// The words that ask a person for a fact (slice 11 Task 35). Synthetic values only.
+// The sentences that ask a person for nothing (slice 11 Task 35). Code leaves out a question only with a positive sign: a document that is
+// described, a message in quotation marks, or a rule. Synthetic values only.
 
 const whole = (text: string) => [{ start: 0, end: text.length }];
-const asks = (text: string) => asksAt(text, whole(text));
-const partOf = (text: string, words: string) => [{ start: text.indexOf(words), end: text.indexOf(words) + words.length }];
+const placeOf = (text: string, words: string) => ({ start: text.indexOf(words), end: text.indexOf(words) + words.length });
+// sentence has the sentence of the question, and quote has the words of the question in it.
+const tells = (text: string, quote = text, sentence = text) => tellsOnly(text, placeOf(text, quote), [placeOf(text, sentence)]);
 
-describe("asksAt", () => {
+describe("tellsOnly", () => {
   it.each([
     "Is there a dog?",
     "Ask whether the gate is in good order, and refer it when it is not.",
-    "Ask the owner to state the policy number.",
-    "Whether the dog has a chip matters to us.",
-    "We also need the name of the vet.",
-    "We need to know how the dog sleeps, because a kennel with no heating is declined.",
-    "We need the policy number of the owner.",
-    "Tell us about the fence.",
-    "The owner must state the number of runs.",
-    "For each policy the owner must state the number of runs.",
+    "Any walks go in a table.",
+    "How old the dog is matters to us.",
+    "Breed, size, and colour please.",
+    "Also the postcode.",
+    "We would like the date of the last visit.",
+    "The last visit date is required.",
+    "Owner to provide the number of dogs.",
+    "Give the year of birth.",
+    "We need the policy start date.",
+    "The report date must be entered.",
+    "The statement number must be given.",
+    "We need a schedule of the dogs.",
+    "The schedule must list each dog with its age.",
+    "We need one certificate for each dog.",
+    "The certificate must state the name, and we need the age of each dog.",
+    "For each certificate the owner must state the number of runs.",
     "The policy holder must state the number of runs.",
-    "The form should ask whether the dog barks.",
-    "Please give the date of the last visit.",
-    "The owner selects the kind of floor.",
-    "Ask \"Does the dog bark?\"",
-    "Ask for the \u201cusual value\u201d of the dog.",
-  ])("is true for words that ask: %s", (text) => {
-    expect(asks(text)).toBe(true);
+    "The rate is 2% for a big dog.",
+    "Refer it when the owner selects a wooden floor.",
+    'Ask "Does the dog bark?"',
+    'The question should say "How old is the dog?"',
+    "Give the \u201cusual value\u201d of the dog.",
+  ])("is false with no positive sign: %s", (text) => {
+    expect(tells(text)).toBe(false);
   });
 
   it.each([
-    "For a kennel with no fence, say \"Please confirm that the dogs are safe.\"",
-    "For a kennel with no fence, show \u201cPlease confirm that the dogs are safe.\u201d",
-    "For a kennel with no fence, show 'Please confirm the owner's fence.'",
-    "The kennel card should take the reader through the owner, the dogs, and the date.",
-    "It should show one row for each dog, with its breed, its age, and whether it barks.",
     "The certificate must state the name of the owner.",
-    "The schedule for the owner must state each dog.",
-    "The warning should ask the owner to look at the fence.",
-    "We need one certificate for each dog.",
-    "We need to refer a kennel over 20 dogs.",
-    "Refer it when the owner selects a wooden floor.",
-    "The rate is 2% for a big dog.",
-  ])("is false for a document, a message, or a rule: %s", (text) => {
-    expect(asks(text)).toBe(false);
+    "The Letter of Welcome should take the reader through the owner, the dogs, and the date.",
+    "The certificate shows whether the dog barks.",
+    "We refer a kennel over 20 dogs.",
+  ])("is true for a document that is described, or a rule: %s", (text) => {
+    expect(tells(text)).toBe(true);
   });
 
-  it("knows a sentence in the middle of a message", () => {
-    const text = "When there is no fence, say \"The dogs can leave. Please confirm the fence. Then go on.\" The rate stays.";
-    expect(asksAt(text, partOf(text, "Please confirm the fence."))).toBe(false);
-    // A mark with no partner in its paragraph has no effect.
-    const open = "The gate is 40\" high.\n\nPlease confirm the fence.\n\nThe door is 80\" high.";
-    expect(asksAt(open, partOf(open, "Please confirm the fence."))).toBe(true);
+  it.each(['say "Please confirm that the dogs are safe."', "show \u201cPlease confirm that the dogs are safe.\u201d", "say 'Please confirm that the owner's dogs are safe.'"])("is true for the words of a message: %s", (message) => {
+    const text = `For a kennel with no fence, ${message}`;
+    expect(tells(text, "Please confirm that the")).toBe(true);
+    expect(tells(text)).toBe(true);
+    // The words before the message are a fact of their own.
+    expect(tells(text, "a kennel with no fence")).toBe(false);
   });
 
-  it("reads the line that introduces a list or a table", () => {
-    const text = "The kennel is new. We need these facts:\n\n- the breed\n- the age\n\nThe card shows:\n\n- the name\n";
-    expect(asksAt(text, partOf(text, "- the age"))).toBe(true);
-    expect(asksAt(text, partOf(text, "- the name"))).toBe(false);
+  it("knows that a pronoun is the document of the sentence before it", () => {
+    const text = "The certificate should take the reader through the dogs. It should show one row for each dog, with its breed. It lists the vet.";
+    expect(tells(text, "its breed", "It should show one row for each dog, with its breed.")).toBe(true);
+    expect(tells(text, "the vet", "It lists the vet.")).toBe(true);
+    const other = "The owner has a book. It should show one row for each dog.";
+    expect(tells(other, "each dog", "It should show one row for each dog.")).toBe(false);
+  });
+
+  it("reads the line that introduces a list", () => {
+    const text = "We need these facts:\n\n- the breed\n- the age\n\nThe certificate shows:\n\n- the name\n";
+    expect(tells(text, "the age", "- the age")).toBe(false);
+    expect(tells(text, "the name", "- the name")).toBe(true);
+  });
+
+  it("knows a sentence in the middle of a message, and no message in marks with no partner", () => {
+    const text = 'When there is no fence, say "The dogs can leave. Please confirm the fence. Then go on." The rate stays.';
+    expect(tells(text, "Please confirm the fence", "Please confirm the fence.")).toBe(true);
+    const open = 'We say the gate is 40" high.\n\nPlease confirm the fence.\n\nThe door is 80" high.';
+    expect(tells(open, "Please confirm the fence", "Please confirm the fence.")).toBe(false);
   });
 });
 
 describe("isOnlyRule", () => {
-  it.each(["We also decline any dog used for fights, races, or guard work.", "If the dog bites, we refer the case.", "Refer a kennel over 20 dogs.", "A dog that bites is declined."])("is true for what an underwriter does: %s", (text) => {
-    expect(isOnlyRule(text, whole(text))).toBe(true);
+  const rule = (text: string) => isOnlyRule(text, whole(text));
+  it.each([
+    "We also decline any dog used for fights, races, or guard work, as a banned use.",
+    "If the dog bites, we refer the case.",
+    "Refer a kennel over 20 dogs.",
+    "A dog that bites is declined.",
+    "We refer a big dog, and decline it if it bites.",
+  ])("is true when each clause is a rule or a condition: %s", (text) => {
+    expect(rule(text)).toBe(true);
   });
-  it.each(["Ask whether the dog bites, and refer it if so.", "The owner gives the number of dogs, and we refer more than 20.", "Each dog needs a breed.", "We do not refer a small kennel, so what is its size?"])("is false for a sentence that has a fact: %s", (text) => {
-    expect(isOnlyRule(text, whole(text))).toBe(false);
+  it.each([
+    "Ask whether the dog bites, and refer it if so.",
+    "The owner gives the number of dogs, and we refer more than 20.",
+    "Each dog needs a breed.",
+    "We decline any dog with bites; type and date of each.",
+    "We decline any with more than half of the fence down, percentage of the fence required.",
+    "Old kennels are referred with their grade noted.",
+    "We refer a wet kennel, state of the roof and walls.",
+    "We decline big dogs: breed, weight.",
+  ])("is false when a fact can follow: %s", (text) => {
+    expect(rule(text)).toBe(false);
   });
 });
