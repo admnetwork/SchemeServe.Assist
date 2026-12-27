@@ -489,7 +489,7 @@ function correctionReport(state: CorrectionState | null, lines: readonly E1Line[
     promptTokens: sum(({ promptTokens }) => promptTokens),
     completionTokens: sum(({ completionTokens }) => completionTokens),
     moves: (state?.moves ?? []).map(({ from, name, isClear, withCover }) => `${from} is now ${name}${withCover !== undefined ? `, with "${withCover}"` : isClear ? "" : ", and the specification does not say its place clearly"}`),
-    notMoved: (state?.notMoved ?? []).map(({ name, why, dependents = [] }) => `${name}: ${why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`),
+    notMoved: [...(state?.stayed ?? []).map(({ name, tableText }) => `${name}: stays, and others of its section moved to "${tableText}"`), ...(state?.notMoved ?? []).map(({ name, why, dependents = [] }) => `${name}: ${why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`)],
     requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
     corrected: (state?.corrected ?? []).map(({ text }) => text),
     open: state === null ? [] : openFaults(state),

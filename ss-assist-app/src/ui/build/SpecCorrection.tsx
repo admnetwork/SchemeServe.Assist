@@ -5,7 +5,7 @@ import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "..
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
 import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed } from "../../domain/build/spec-not-checked";
-import type { PlaceDoubt, PlaceMove } from "../../domain/build/spec-place";
+import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { Checklist, ChecklistSection } from "../../domain/build/spec-checklist";
 import { textNotChecked } from "../../domain/build/spec-checklist-text";
@@ -163,6 +163,13 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
   const names = others.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
   return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
 }
+// One line for each table.
+function stayedTexts(stayed: readonly PlaceStay[]): string[] {
+  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => {
+    const own = stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text);
+    return `Assist moved other questions of the same section to each item of "${table}". ${own.length === 1 ? "This question stays, and Assist asks it" : "These questions stay, and Assist asks each"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
+  });
+}
 function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [] }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
   if (isGeneral === true) return `"${text}" is asked one time for the policy${dependents.length === 0 ? "" : `, with ${quoted(dependents)}`}. But the specification says in general that cover is for ${tableText === null ? "each item" : items}. Assist did not move ${dependents.length === 0 ? "it" : "them"}, because ${why === "not-clear" && hasAmount !== true && isAmount !== true ? "no sum insured or value shows that this cover is for each item" : NOT_MOVED_WORDS[why]}.`;
@@ -290,7 +297,7 @@ type AddOptions = (name: string, question: string, options: string[]) => NotKept
 
 export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
-  const { required, moves, notMoved, given, changes, problems, build, checklist } = corrections;
+  const { required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
   const open = useMemo(() => openFaults(corrections), [corrections]);
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
   const texts = useMemo(
@@ -362,7 +369,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       <TextList title={CORRECTION_TEXT.refusedList} texts={refusedQuestions} />
       <TextList title={CORRECTION_TEXT.textLeft} lead={CORRECTION_TEXT.textLeftLead} texts={textLeft} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
-      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={notMovedTexts(notMoved, from)} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved, from), ...stayedTexts(stayed)]} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
       {decide.length + parts.compare.length > 0 && <h3 className="export-card__label">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
       {decide.length > 0 && (

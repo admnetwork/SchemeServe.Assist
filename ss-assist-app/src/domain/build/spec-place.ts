@@ -5,7 +5,7 @@ import { OPTION_TYPES, isMultiRow, parseControlType } from "../question-set/cont
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { checksOf, conditionRecords, conditionsOf, newFailures, withoutEmptyPages, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
-import { boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
+import { NO_QUESTION, boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import { withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
 import { askedItems, coverIsForItems, coversAreForItems, generalItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, type CoverWords } from "./spec-place-words";
@@ -51,6 +51,10 @@ export type PlaceMove = Cover & { tableText: string; from: string; name: string;
 // isGeneral is true when the only sign is a sentence about the covers in general. dependents then has the texts of the questions outside a
 // table that depend on the cover. isAmount is true for a sum insured or a value of an item that no cover takes with it, and hasAmount when such an amount depends on the cover.
 export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; hasAmount?: true; dependents?: string[]; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
+
+// A question that stays on its page when code moved another question of its section to the table. The person must see it, because the specification
+// can ask it for each item too.
+export type PlaceStay = { sectionId: string; name: string; text: string; tableText: string };
 
 const allQuestions = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
 const columnName = (table: Question, column: TableColumn) => `${table.formName ?? ""}_${column.formName ?? ""}`;
@@ -210,6 +214,8 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   const isOnlyListed = !hasRow && listed.has(name);
   // The compare gives such a question to the person already.
   if (isOnlyListed && !checklist.sections.some(({ items }) => items.some(({ id, from }) => from !== undefined && facts.doubtful.get(id)?.includes(name) === true))) return null;
+  // The table to which code moved other questions of the section.
+  const joined = movedTables(build).get(sectionId);
   const item = rowOf(name, facts);
   // Also true when it can be more than one question that a model read. Code then cannot check any of them.
   const isFromText = item?.from !== undefined || (item === undefined && checklist.sections.some(({ items }) => items.some(({ id, from }) => from !== undefined && asking.get(id)?.includes(name) === true)));
@@ -251,6 +257,9 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
     const nouns = askedItems(checklist, words);
     const mentioned = tables.filter((table) => mentionsItems(words, table.text ?? "") || nouns.some((noun) => isItemOf(noun, table.text ?? "")));
     const onlyMentioned = mentioned.length === 1 ? mentioned[0]! : null;
+    // The other questions of the section are there already, so a question that is no cover follows them when the specification asks it for each item.
+    const own = multiPages.filter((table) => table.formName === joined && nouns.some((noun) => isItemOf(noun, table.text ?? "")));
+    if (own.length === 1 && !isCoverOf(null) && placeWords(checklist, words, own[0]!.text ?? "").policy === null) return placeIn(own[0]!, null, true);
     if (nouns.length === 0 || !isCoverOf(null)) return mentioned.length > 0 ? doubt(onlyMentioned, null, "not-clear") : nouns.length > 0 ? doubt(null, null, "which-table") : null;
     const asked = multiPages.filter((table) => nouns.some((noun) => isItemOf(noun, table.text ?? "")));
     const [single] = multiPages;
@@ -279,6 +288,12 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   if (isFromText || found === null || !("place" in found)) return found;
   const { place } = found;
   return { doubt: { ...place.cover, tableText: place.table.text ?? "", name, isGeneral: true, dependents: (place.followers ?? []).map((one) => one.text), hasAmount: true, why: "not-clear" }, names: (place.followers ?? []).map((one) => one.name) };
+}
+
+// The table of the questions that code moved, by section. A section with more than one has the first.
+function movedTables({ pages }: SpecBuild): Map<string, string> {
+  const items = pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : []));
+  return new Map(items.flatMap((item) => (item.kind === "column" && item.isMoved === true ? [[item.sectionId, item.formName] as const] : [])).reverse());
 }
 
 type Group = { sectionId: string; text: string; name: string; question: Question; pageId: string; item: ChecklistItem | undefined; words: CoverWords; dependents: readonly Dependent[]; tables: readonly Question[] };
@@ -424,25 +439,45 @@ function whyRefused(problems: readonly ApplyProblem[]): PlaceDoubt["why"] {
 // nothing moves. The required setting stays, so the caller runs setRequired after it. With no checklist code cannot know the
 // words of the specification, so nothing moves. A move can show where another cover of its section goes, so the last pass is
 // the first one that moves nothing, and the doubts are from it.
-export function moveCovers(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[] } {
+export function moveCovers(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[]; stayed: PlaceStay[] } {
   const moves: PlaceMove[] = [];
   let pass = movePass(from, checklist);
   while (pass.moves.length > 0) {
     moves.push(...pass.moves);
     pass = movePass(pass.build, checklist);
   }
-  return { build: pass.build, moves, doubts: pass.doubts };
+  return { build: pass.build, moves, doubts: pass.doubts, stayed: stayedIn(pass.build, checklist, pass.named) };
 }
 
-function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[] } {
+// Each question that stays when others of its section moved. named has the ones with a doubt, and the ones that a cover of the policy keeps. A
+// question that the specification clearly gives to the policy is right on its page.
+function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<string>): PlaceStay[] {
+  const moved = movedTables(build);
+  if (moved.size === 0) return [];
+  const facts = factsOf(build, checklist);
+  const byName = new Map(allQuestions(build.set).map((question) => [question.formName ?? "", question]));
+  const isTableOfMoves = new Set(moved.values());
+  return build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : [])).flatMap((item): PlaceStay[] => {
+    if (item.kind !== "question" && item.kind !== "table") return [];
+    const table = byName.get(moved.get(item.sectionId) ?? "");
+    const question = isTableOfMoves.has(item.formName) || named.has(item.formName) ? undefined : byName.get(item.formName);
+    if (table === undefined || question === undefined || NO_QUESTION.includes(parseControlType(question.controlType))) return [];
+    const [text, tableText] = [question.text ?? "", table.text ?? ""];
+    const row = rowOf(item.formName, facts);
+    if (placeWords(checklist, { text, sectionId: item.sectionId, rows: row === undefined ? [] : [row] }, tableText).policy === "here") return [];
+    return [{ sectionId: item.sectionId, name: item.formName, text, tableText }];
+  });
+}
+
+function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[]; named: ReadonlySet<string> } {
   let build = from;
   const moves: PlaceMove[] = [];
   const doubts: PlaceDoubt[] = [];
-  if (checklist.sections.length === 0) return { build, moves, doubts };
-  const questions = from.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : [])).flatMap((item) => (item.kind === "question" ? [item] : []));
-  let facts = factsOf(build, checklist);
   // The questions that moved, or that a doubt names.
   const named = new Set<string>();
+  if (checklist.sections.length === 0) return { build, moves, doubts, named };
+  const questions = from.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : [])).flatMap((item) => (item.kind === "question" ? [item] : []));
+  let facts = factsOf(build, checklist);
   for (const { sectionId, formName } of questions) {
     const found = placeOf(formName, sectionId, facts);
     if (found === null) continue;
@@ -484,5 +519,6 @@ function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; mo
     moves.push(...followers.map((one): PlaceMove => ({ sectionId: cover.sectionId, text: one.text, because: null, tableText, from: one.name, name: `${table.formName}_${one.name}`, isClear, withCover: cover.text })));
   }
   doubts.push(...questions.flatMap(({ sectionId, formName }) => (named.has(formName) ? [] : (amountDoubt(formName, sectionId, facts) ?? []))));
-  return { build, moves, doubts };
+  doubts.forEach(({ name }) => named.add(name));
+  return { build, moves, doubts, named };
 }

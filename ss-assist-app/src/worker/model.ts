@@ -54,6 +54,7 @@ import type { ToolDefinition } from "../domain/chat/registry";
 import type { ToolCall } from "../domain/chat/tool";
 import { wordsInOverlap } from "../domain/voice/spoken-text";
 import { ChatStreamReader, type ChatStreamEnd } from "./chat-stream";
+import { repeatWatch } from "./repeat-watch";
 import { decisionInputs, readDecisionReply, type DecisionReply, type DecisionRequest } from "./decision";
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -593,8 +594,6 @@ export type ModelPiece = { kind: "thinking" | "writing"; text: string };
 // the kind "repeated". The rule must look at repetition only. It must not limit the length, the time, or the reasoning (Nic).
 // The watch keeps the text in memory for the time of the call only, and it must log nothing.
 export type RepeatWatch = (piece: ModelPiece) => boolean;
-// No rule yet: a real call that writes without end was seen on 2026-12-26, and its text decides the rule.
-const noRepeatWatch = (): RepeatWatch => () => false;
 
 const SILENT = Symbol("silent");
 
@@ -687,8 +686,8 @@ async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: 
 }
 
 // observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
-// the inputs of env.AI.run. makeRepeatWatch gives the watch of each run call. A chat has none, because the person can stop it.
-export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver, makeRepeatWatch: () => RepeatWatch = noRepeatWatch): Model {
+// the inputs of env.AI.run. makeRepeatWatch gives the watch of each run call (repeat-watch.ts). A chat has none, because the person can stop it.
+export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver, makeRepeatWatch: () => RepeatWatch = repeatWatch): Model {
   return {
     async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply> {
       const ai = env.AI;

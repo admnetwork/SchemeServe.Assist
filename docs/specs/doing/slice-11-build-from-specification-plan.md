@@ -967,11 +967,15 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
         - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
-        - A specification with headings has no such call, so it has no later changes yet.
+        - Follow-up, not built: later changes in a specification with headings. It has no such call, and Task 35 adds none for it.
     - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
-    - The adapter has a place for a check of repetition (`RepeatWatch` in `src/worker/model.ts`).
-        - It has no rule yet, so it stops no call.
-        - When a rule stops a call, the page makes that call one more time.
+    - When code moves questions of a section to each item, one line names the other questions of that section (`spec-place.ts`).
+        - Such a question moves too when the specification asks it for each item. It has no line when the specification gives it to the policy.
+    - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
+        - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
+    - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
+        - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
+        - Nobody has the text of a real case yet, so the rule can miss one.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 

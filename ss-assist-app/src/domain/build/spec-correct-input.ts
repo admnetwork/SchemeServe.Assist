@@ -76,6 +76,10 @@ const NO_ANSWERS = " Use only answers that the section gives. An answer in a not
 
 const FROM_MODEL = " A model read this question in the text of the section, so the fault can be wrong. When the text does not ask for the change, give a reason.";
 
+// The model gave this as the reason to build nothing. The two forms are those of rule 10 in build-page.ts.
+const TWO_FORMS =
+  " It is true that a table cannot hold a table, but it is no reason to leave the question out. Build one of two forms: one TextArea column in the row, whose text names each part that the specification asks for, or one table of the policy, with a column that names the item and a column for each part. When the section names no parts, use the TextArea column.";
+
 const NO_TERMS = " Give the type DropDown with these answers, because Assist cannot set the terms of a TermChoice.";
 
 export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
@@ -121,7 +125,7 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
     ...(isFromModel ? { asked: askedOf(build, section.id, fields) } : {}),
     ...sectionPlace(build, section.id),
     section: { title: section.title, text: section.text },
-    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS + (isTermChoice(builtOf(fault.name).type) ? NO_TERMS : "") : "") + (itemOf(fault)?.from === undefined ? "" : FROM_MODEL) })),
+    faults: faults.map((fault) => ({ id: faultId(fault), question: nameOf(fault), text: faultWords(fault, itemOf(fault), builtOf(nameOf(fault))) + (fault.kind === "type" ? ` Types that fit: ${fault.accepted.join(", ")}.` : fault.kind === "no-options" ? NO_ANSWERS + (isTermChoice(builtOf(fault.name).type) ? NO_TERMS : "") : fault.kind === "missing" && fault.isTableInRow === true ? TWO_FORMS : "") + (itemOf(fault)?.from === undefined ? "" : FROM_MODEL) })),
     questions: names.flatMap((name) => {
       const found = byName.get(name);
       if (found === undefined) return [];

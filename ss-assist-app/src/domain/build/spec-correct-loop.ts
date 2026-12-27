@@ -6,7 +6,7 @@ import { applyCorrection, closeSame, faultId, sendableFaults, type CorrectionCha
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
 import type { GivenOptions } from "./spec-given-options";
-import { moveCovers, type PlaceDoubt, type PlaceMove } from "./spec-place";
+import { moveCovers, type PlaceDoubt, type PlaceMove, type PlaceStay } from "./spec-place";
 import { FREED_TEXT, setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
 
@@ -58,6 +58,8 @@ export type CorrectionState = {
   // The covers that code moved to a MultiPage, and the questions that can belong in a table but that it did not move.
   moves: PlaceMove[];
   notMoved: PlaceDoubt[];
+  // The other questions of a section with a move. They stay on their page.
+  stayed: PlaceStay[];
   // The options that the person gave to a list with no options. No correction changes such a question (isProtected).
   given: GivenOptions[];
   changes: (CorrectionChange & { sectionId: string; round: number })[];
@@ -178,8 +180,8 @@ function mergeRequired(old: readonly RequiredChange[], next: readonly RequiredCh
 
 // The changes that code makes with no model call. The place comes first, because the required setting depends on it.
 function followSpecification(from: SpecBuild, checklist: Checklist) {
-  const { build: placed, moves, doubts } = moveCovers(from, checklist);
-  return { ...setRequired(placed, checklist), moves, notMoved: doubts };
+  const { build: placed, moves, doubts, stayed } = moveCovers(from, checklist);
+  return { ...setRequired(placed, checklist), moves, notMoved: doubts, stayed };
 }
 
 // The records of the correction with the new name of each question that moved.
@@ -196,11 +198,11 @@ function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "
 // for another try. Its reasons, changes, calls, and the options of the person stay.
 export function startCorrections(from: SpecBuild, read: Checklist, old?: CorrectionState): CorrectionState {
   const known = withOldSame(read, old?.checklist);
-  const { build, changes, kept, moves, notMoved } = followSpecification(from, known);
+  const { build, changes, kept, moves, notMoved, stayed } = followSpecification(from, known);
   const checklist = withMovedNames(known, moves);
   const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], renamed: [], problems: [], calls: [] };
   const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, renamed, problems, calls } = withNewNames(old ?? none, moves);
-  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, given, changes: oldChanges, corrected, renamed, problems, calls }, 1);
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, stayed, given, changes: oldChanges, corrected, renamed, problems, calls }, 1);
 }
 
 // The place of the next call in its round, for the progress text.
@@ -254,6 +256,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
       kept: placed.kept,
       moves: [...state.moves, ...placed.moves],
       notMoved: placed.notMoved,
+      stayed: placed.stayed,
       corrected: [...state.corrected, ...result.corrected.map((fault) => ({ sectionId, id: faultId(fault), text: words.get(faultId(fault)) ?? "" }))],
       renamed: [...state.renamed, ...result.renamed.map((one) => ({ ...one, sectionId }))],
       problems: result.notKept === null && allRefused.length === 0 ? state.problems : [...state.problems, { call: state.calls.length, sectionId, round, notKept: result.notKept, refused: allRefused }],
@@ -287,7 +290,7 @@ export function addOptions(state: CorrectionState, name: string, options: readon
     },
     placed.moves,
   );
-  const next = { ...state, ...records, build: placed.build, required: mergeRequired(records.required, placed.changes), kept: placed.kept, moves: [...state.moves, ...placed.moves], notMoved: placed.notMoved };
+  const next = { ...state, ...records, build: placed.build, required: mergeRequired(records.required, placed.changes), kept: placed.kept, moves: [...state.moves, ...placed.moves], notMoved: placed.notMoved, stayed: placed.stayed };
   // An ended correction does not start again. The person starts it.
   return { state: state.next === null ? next : withNext(next, round) };
 }

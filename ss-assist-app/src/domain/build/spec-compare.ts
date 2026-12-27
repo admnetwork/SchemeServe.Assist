@@ -9,7 +9,7 @@ import type { ConditionRecord } from "./spec-conditions";
 import { faultWords, optionsCell } from "./spec-fault-words";
 import { namesCover } from "./spec-place-words";
 import { isPromptOption } from "./spec-rule-notes";
-import { canBeSame, canComeFrom, contentWords, optionKey, plainWords, statementFor, withoutNote } from "./spec-texts";
+import { canBeSame, canComeFrom, contentWords, isTableInRow, optionKey, plainWords, statementFor, withoutNote } from "./spec-texts";
 
 // The compare of a build with the checklist of its specification (slice 11 Task 33). It finds the faults that a second call
 // must correct, and it never guesses:
@@ -25,7 +25,7 @@ type Of = { itemId: string; name: string };
 
 export type Fault =
   // statement is the sentence of the reply that names the question but does not say that it is not built.
-  | { kind: "missing"; itemId: string; text: string; statement?: string }
+  | { kind: "missing"; itemId: string; text: string; statement?: string; isTableInRow?: true }
   // A table that the specification does not ask for gives one fault, with no fault for its columns.
   | { kind: "invented"; name: string; text: string }
   | (Of & { kind: "type"; asked: string; accepted: readonly ControlType[]; built: string })
@@ -279,7 +279,7 @@ function contextOf(checklist: Checklist, build: SpecBuild): Context {
 }
 
 // Controls that show a text and take no answer.
-const NO_QUESTION: readonly (ControlType | null)[] = ["Title", "SmallTitle", "Spacer", "DownloadDocument"];
+export const NO_QUESTION: readonly (ControlType | null)[] = ["Title", "SmallTitle", "Spacer", "DownloadDocument"];
 const isTextOnly = ({ field }: BuiltField) => NO_QUESTION.includes(parseControlType(field.controlType));
 
 // Most words of the two texts are the same. One common word, such as "Name", is not enough.
@@ -343,7 +343,8 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
     else if (similar.length > 0) {
       used.push(...similar);
       doubt("reworded", item, similar);
-    } else if (given?.isLeftOut) result.leftOut.push({ itemId: item.id, text: item.text, reason: given.text });
+    } else if (given?.isLeftOut && isTableInRow(given.text)) result.faults.push({ kind: "missing", itemId: item.id, text: item.text, statement: given.text, isTableInRow: true });
+    else if (given?.isLeftOut) result.leftOut.push({ itemId: item.id, text: item.text, reason: given.text });
     else result.faults.push({ kind: "missing", itemId: item.id, text: item.text, ...(given === null ? {} : { statement: given.text }) });
   }
 
