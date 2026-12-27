@@ -16,6 +16,9 @@ export const DECISION_TEXT: Readonly<Record<Decision, { title: string; verb: str
   // Most schemes have no such rule, so the title then does not show.
   both: { title: "What it refers and also declines", verb: "Refers and declines" },
 };
+// The version for one insurer does not have all the rules and endorsements that Assist read. So its lines are about the document only.
+export const noGroupText = (decision: Decision, isForInsurer: boolean): string | undefined =>
+  isForInsurer && DECISION_TEXT[decision].none !== undefined ? `No rule in this document only ${DECISION_TEXT[decision].verb.toLowerCase()}.` : DECISION_TEXT[decision].none;
 export const GROUPS_LEAD = "The model chose the subject of each rule. Assist did not check that the subject fits. Code wrote the decision, the number, and the rules from the facts.";
 const OTHER_RULES = "Other rules";
 
@@ -27,6 +30,10 @@ export const ruleDetails = ({ rule }: SummaryItem): string => `: ${rule!.words}.
 // The endorsements that code found by the word only. The lines always show, so no reader takes the sentences for the whole cover.
 export const EXCLUSIONS_LEAD = "The model does not write about exclusions. Assist found these endorsements by the word only. Read all the endorsements.";
 export const NO_EXCLUSIONS = "The model does not write about exclusions. Assist found no endorsement with the word in those that it read. Read all the endorsements.";
+export function exclusionsText({ exclusions }: Pick<SchemeSummary, "exclusions">, isForInsurer: boolean): string {
+  if (!isForInsurer) return exclusions.length === 0 ? NO_EXCLUSIONS : EXCLUSIONS_LEAD;
+  return `The model does not write about exclusions. ${exclusions.length === 0 ? "Assist found no endorsement with the word in this document." : "Assist found these endorsements in this document by the word only."} Read all the endorsements.`;
+}
 // The endorsements that no sentence names, with none of the list above. The list shows after the run.
 export const UNNAMED_LEAD = "No sentence names these endorsements. An endorsement can limit the cover. Read them.";
 export const unnamedEndorsements = ({ unnamed }: SchemeSummary): readonly SummaryItem[] => unnamed.find(({ kind }) => kind === "endorsement")?.items.filter(({ endorsement }) => !endorsement?.hasExclusion) ?? [];
@@ -106,8 +113,8 @@ export function coverageTexts({ sentences, units, refused, other, unnamed, notCo
     ...(removed === 0 ? [] : [`A person removed ${counted(removed, "sentence")}.`]),
     ...(allRules ? [] : ["Assist did not read all the rules. So the rules that refer or decline can be more than those here."]),
     deciding === 0
-      ? "No rule that Assist read, and that runs, refers or declines."
-      : `${counted(deciding, "rule")} that Assist read, and that ${deciding === 1 ? "runs, refers or declines" : "run, refer or decline"}. Each one is in exactly one group.`,
+      ? `No rule ${isForInsurer ? "in this document" : "that Assist read, and that runs,"} refers or declines.`
+      : `${counted(deciding, "rule")} ${isForInsurer ? `in this document ${deciding === 1 ? "refers or declines" : "refer or decline"}` : `that Assist read, and that ${deciding === 1 ? "runs, refers or declines" : "run, refer or decline"}`}. Each one is in exactly one group.`,
     ...(others === 0 ? [] : [`“${OTHER_RULES}” has ${counted(others, "rule")}: ${reasonsText(OTHER_REASONS, other, OTHER_TEXT)}.`]),
     ...inputTexts(counts, isForInsurer),
   ];
@@ -153,7 +160,7 @@ function summarySection(summary: SchemeSummary, allRules: boolean, isForInsurer:
   const endorsements = (lead: string, items: readonly SummaryItem[]) => [paragraph(lead), bullets(items.map((item) => `${upperFirst(summaryItemWords(item))}${endorsementDetails(item)}`))];
   const unnamed = unnamedEndorsements(summary);
   const exclusions = [
-    ...(summary.exclusions.length === 0 ? [paragraph(NO_EXCLUSIONS)] : endorsements(EXCLUSIONS_LEAD, summary.exclusions)),
+    ...(summary.exclusions.length === 0 ? [paragraph(exclusionsText(summary, isForInsurer))] : endorsements(exclusionsText(summary, isForInsurer), summary.exclusions)),
     ...(unnamed.length === 0 ? [] : endorsements(UNNAMED_LEAD, unnamed)),
   ];
   const parts = SUMMARY_PARTS.map((part): MarkdownBlock[] => {
@@ -166,7 +173,8 @@ function summarySection(summary: SchemeSummary, allRules: boolean, isForInsurer:
   });
   const decisions = DECISIONS.map((decision): MarkdownBlock[] => {
     const own = groups.filter((group) => group.decision === decision);
-    const { title, none } = DECISION_TEXT[decision];
+    const { title } = DECISION_TEXT[decision];
+    const none = noGroupText(decision, isForInsurer);
     if (own.length === 0) return none === undefined ? [] : [heading(3, title), paragraph(none)];
     return [heading(3, title), paragraph(GROUPS_LEAD), ...(isLong(summary) ? [paragraph(RULES_PLACE), bullets(own.map(groupTitle))] : own.flatMap(groupBlocks))];
   });

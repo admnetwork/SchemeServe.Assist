@@ -466,7 +466,7 @@ export function docxTexts(bytes: Uint8Array): string[] {
 }
 
 // The signs and labels of the document that stand before and after a text.
-const isAlone = (before: string, after: string): boolean => /(?:^|[:;“(]|risk group)\s*$/.test(before) && /^\s*(?:$|[:;”()]|\. Insurer:)/.test(after);
+const isAlone = (before: string, after: string): boolean => /(?:^|[:;“(=|]|risk group|(?:Add|Set) excess)\s*$/.test(before) && /^\s*(?:$|[:;”()=|]|\. Insurer:)/.test(after);
 // A kept text of one word, such as "Quillon", counts only where it stands alone or beside its label. In other places it can be another text.
 function withoutKept(text: string, part: string): string {
   const pieces = text.split(part);

@@ -27,12 +27,14 @@ export type InsurerChoice = Readonly<{ insurerId: number; notes: ReadonlySet<str
 // - price: it has a figure of the price, and the person did not ask for the rating values.
 // - names: it names an item that is not in the document, such as an endorsement of another insurer.
 // - names-unknown: it names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.
+// - case-field: a formula of a rating reads a field of the case record.
+// - no-words: a rating uses something that has no words in this document, such as a tag or an account.
 // - names-insurer: it tests the insurer of a risk group, or the name of another insurer. So it is for one insurer.
 // - no-text: its words need a system id of SchemeServe, because a question has no text.
 // - default: a default insurer says that the scheme can have more than one insurer.
 // - off: the rule is off in SchemeServe.
 // - person: the person left it out.
-export const LEFT_REASONS = ["other", "unknown", "withheld", "price", "names", "names-unknown", "names-insurer", "no-text", "default", "off", "person"] as const;
+export const LEFT_REASONS = ["other", "unknown", "withheld", "price", "names", "names-unknown", "case-field", "no-words", "names-insurer", "no-text", "default", "off", "person"] as const;
 export type LeftReason = (typeof LEFT_REASONS)[number];
 // source is that of SchemeServe. text and insurer are for the person only.
 export type LeftItem = Readonly<{ kind: Fact["kind"]; source: FactSource; text: string; why: LeftReason; insurer?: number }>;
@@ -131,8 +133,7 @@ const quotedName = (name: string | null | undefined): string => (name ? `“${na
 
 const FILE_OPERATORS: ReadonlySet<string> = new Set(["In_File", "Not_In_File"]);
 
-// hidden has the names of the questions, the columns, and the risk groups that are not in the document.
-type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; riskGroups: ReadonlySet<string>; hidden: ReadonlySet<string>; aboutInsurer: ReadonlyMap<string, string>; namesInsurer: (text: string) => boolean }>;
+type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; riskGroups: ReadonlySet<string>; aboutInsurer: ReadonlyMap<string, string>; namesInsurer: (text: string) => boolean }>;
 // The texts of the questions about an insurer in a list of names. A name can also be that of a column.
 const insurerQuestions = (names: readonly string[], { aboutInsurer }: Inside): string[] => [
   ...new Set(
@@ -185,7 +186,7 @@ function publicCondition(condition: TriggerCondition, names: PublicNames, inside
 // The ratings
 
 // The kinds of items of a rating whose parameter and value name questions, values, and endorsements only. Each other kind can name a lookup
-// or a system, so it shows with its name only.
+// or a system, so it is hidden, and its factor has the type only.
 const PLAIN_ITEMS: ReadonlySet<string> = new Set([
   ...["Answer", "Cover", "Modifier", "Rate", "Result", "Formula", "RecordType", "MonthDiff", "DayDiff", "YearDiff", "BrokerPostcodeArea", "ClientPostcodeArea", "ClientPostcodeFull", "AnswerPostcodeArea", "TableRowCount"],
   ...["Invalid", "SetFee", "SetResult", "SetRate", "SetCover", "SetValue", "IncludeEndorsement", "IncludeEndorsements", "RemoveEndorsement", "RemoveAllEndorsements", "AddExcess", "SetExcess", "SetMinNet", "SetRiskGroupMinNet", "SetInceptionDate", "SetExpiryDate", "SetFreeTrialMonths", "SetPolicyTermMonths"],
@@ -212,12 +213,23 @@ function publicFactor(factor: RatingFactor, names: PublicNames): RatingFactor | 
   return questions.includes(undefined) ? undefined : { ...factor, name: typeWords(itemNameHead(factor.name)), questions: questions as string[] };
 }
 
+// Why a name that is not in the document is hidden.
+const nameReason = (name: string): LeftReason => (/^Record\./.test(name) ? "case-field" : /^RiskGroup_\d+\.Insurer/i.test(name) ? "names-insurer" : /^Agent\./.test(name) ? "no-words" : "names");
+const namesIn = (item: RatingItem, kind: RatingFactor["kind"]): string[] => questionNamesOf({ ...item, columnIndex: 0, parameter: item.parameter ?? null, value: item.value ?? null }, kind === "condition");
+// The reason for a list of names. A missing item of the scheme goes before the other reasons.
+function namesLeft(given: readonly string[], names: PublicNames): LeftReason | undefined {
+  const reasons = given.filter((name) => shownQuestion(name, names) === undefined).map(nameReason);
+  return reasons.includes("names") ? "names" : reasons[0];
+}
+
 // The item in public words, or why it is hidden. A row with a hidden item gives a false rate, so the document then has no row of that rating.
 // Each name that code cannot place hides the item.
 function publicItem(item: RatingItem, kind: RatingFactor["kind"], names: PublicNames, inside: Inside): RatingItem | LeftReason {
   const head = itemNameHead(item.name);
-  if (!PLAIN_ITEMS.has(head)) return "names-unknown";
-  if (questionNamesOf({ ...item, columnIndex: 0, parameter: item.parameter ?? null, value: item.value ?? null }, kind === "condition").some((name) => shownQuestion(name, names) === undefined)) return "names";
+  if (!PLAIN_ITEMS.has(head)) return /Lookup/.test(head) ? "names-unknown" : "no-words";
+  const questions = namesIn(item, kind);
+  const reason = namesLeft(questions, names);
+  if (reason !== undefined) return reason;
   let isHidden = false;
   const known = (text: string | undefined): string => {
     if (text === undefined) isHidden = true;
@@ -225,10 +237,11 @@ function publicItem(item: RatingItem, kind: RatingFactor["kind"], names: PublicN
   };
   const eachPart = (given: string, change: (part: string) => string): string => given.split("|").map((part) => (part.trim() === "" ? part : change(part))).join("|");
   const references = (given: string): string => given.replace(REFERENCES, (_all, name: string) => known(shownQuestion(name, names)));
-  // A name: a question, a number, or a risk group of the document.
-  const name = (given: string): string => eachPart(given, (part) => shownQuestion(part, names) ?? known(/^[\s\d.,-]+$/.test(part) || inside.riskGroups.has(part.trim()) ? part : undefined));
-  // A value that the row compares or sets.
-  const value = (given: string): string => eachPart(references(given), (part) => names.of(part.trim())?.shown ?? known(inside.hidden.has(fold(part)) ? undefined : part));
+  // A name: a question, a number, or a risk group of the document. Only a place that rating-names.ts reads as a question has one.
+  const name = (given: string): string => eachPart(given, (part) => (questions.includes(part.replace(/\[.*$/, "").trim()) ? known(shownQuestion(part, names)) : known(/^[\s\d.,-]+$/.test(part) || inside.riskGroups.has(part.trim()) ? part : undefined)));
+  // A value that the row compares or sets. For these kinds it names a question in square brackets only (valuePlaces of rating-names.ts). A plain
+  // word is an option, also when a question has the same system id.
+  const value = (given: string): string => references(head === "RecordType" ? eachPart(given, typeWords) : given);
   const code = (given: string): string => {
     if (given.split(/[,/|]/).some((part) => part.trim() !== "" && !inside.endorsements.has(fold(part)))) isHidden = true;
     return given;
@@ -251,7 +264,7 @@ function publicRows(rows: FactOf<"rating-values">["data"]["rows"], names: Public
     const items = (kind: RatingFactor["kind"], list: readonly RatingItem[]) =>
       list.flatMap((item): RatingItem[] => {
         const own = publicItem(item, kind, names, inside);
-        if (typeof own !== "string" || own === "names-unknown") factors.add(itemKey(kind, item.name, questionNamesOf({ ...item, columnIndex: 0, parameter: item.parameter ?? null, value: item.value ?? null }, kind === "condition")));
+        if (typeof own !== "string" || own === "names-unknown" || own === "no-words") factors.add(itemKey(kind, item.name, namesIn(item, kind)));
         if (typeof own !== "string") return [own];
         hidden.push({ text: `table ${row.table}, row ${row.row}: ${[item.name, item.parameter, item.value].filter(Boolean).join(" ")}`, why: own });
         return [];
@@ -357,10 +370,6 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
     endorsements: new Set(goesIn("endorsement").flatMap(({ data }) => (data.code?.trim() ? [fold(data.code)] : []))),
     documents: new Set(goesIn("document").flatMap(({ data }) => (data.name?.trim() ? [fold(data.name)] : []))),
     riskGroups,
-    hidden: new Set([
-      ...ofKind(all.facts, "question").flatMap(({ source, data }) => (numbers.has(source.id) || !data.name ? [] : [data.name, ...(data.columns ?? []).map((column) => `${data.name}_${column.name}`)])),
-      ...ofKind(all.facts, "risk-group").flatMap(({ data }) => (data.name && !riskGroups.has(data.name) ? [data.name] : [])),
-    ].map(fold)),
     aboutInsurer: new Map(ofKind(all.facts, "question").flatMap(({ data }) => (data.name && [data.name, data.text, ...(data.columns ?? []).map((column) => column.text)].some((text) => isAboutInsurer(text ?? "")) ? [[fold(data.name), data.text?.trim() || data.name] as const] : []))),
     namesInsurer: insurerNameSearch(all, insurer),
   };
@@ -491,7 +500,7 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
         const { data } = fact;
         if (fact.mark.insurer === "any") ask(fact, insurerQuestions(testedQuestions(partsOf(data)), inside), [data.words, ...valuesOf(data.actions, (name) => name === "Reason")]);
         const ruleId = next("rule");
-        add(fact, String(ruleId), { ...data, ruleId, insurer: insurer.name, conditions: data.conditions.map(publicPart), actions: data.actions.map(publicPart) });
+        add(fact, String(ruleId), { ...data, ruleId, recordType: data.recordType && typeWords(data.recordType), insurer: insurer.name, conditions: data.conditions.map(publicPart), actions: data.actions.map(publicPart) });
         break;
       }
       case "endorsement": {
@@ -518,7 +527,7 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
           factors: data.factors?.flatMap((factor) => {
             const made = shown === undefined || shown.has(itemKey(factor.kind, factor.name, factor.questions)) ? publicFactor(factor, names) : undefined;
             // The rows have the same item, and the list has it one time.
-            if (made === undefined && !ratingValues) parts.push({ kind: "rating", source: fact.source, text: [factor.name, ...factor.questions].join(" "), why: "names" });
+            if (made === undefined && !ratingValues) parts.push({ kind: "rating", source: fact.source, text: [factor.name, ...factor.questions].join(" "), why: namesLeft(factor.questions, names) ?? "names" });
             return made ?? [];
           }) ?? null,
         });

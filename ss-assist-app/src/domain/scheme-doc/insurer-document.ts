@@ -25,7 +25,13 @@ const LAYERS: typeof LAYER_TEXT = {
 
 const dayWords = (iso: string): string => dateWords(iso.slice(0, 10));
 const noteHead = ({ source, data }: FactOf<"note">): string => `Note of the author on ${itemWords(source)}, ${dayWords(data.savedAt)}`;
-const valuesText = (hasValues: boolean): string => (hasValues ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : "This document holds no rating values. It gives the name of each rating factor, and no figure.");
+// The line on the factors is in each version without all the values, so it does not tell if a factor stays out.
+const FACTORS = "A rating can have a factor that this document does not show.";
+// hasRows is false when no rating of the document has its values.
+function valuesText(hasValues: boolean, hasRows: boolean): string {
+  if (!hasValues) return `This document holds no rating values. It gives names of rating factors, and no figure. ${FACTORS}`;
+  return hasRows ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : `This document holds no values of a rating. A charge or a rule can have a figure. ${FACTORS}`;
+}
 // This line is in each version, so it does not tell if a trigger stays out.
 const CONDITIONS = "A question or a page can have a condition that this document does not show.";
 const NO_VALUES = "This document does not have the values of this rating.";
@@ -122,7 +128,7 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
     ["Version of the question set", VERSION_TEXT[scheme.version]],
     ["Read started", timeWords(readAt)],
     ["Read ended", timeWords(made.toISOString())],
-    ["Rating values", valuesText(hasValues)],
+    ["Rating values", valuesText(hasValues, ofKind(facts.facts, "rating-values").length > 0)],
   ];
 
   const withValues = new Set(ofKind(facts.facts, "rating-values").map(({ source }) => sourceKey(source)));

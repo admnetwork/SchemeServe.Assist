@@ -64,6 +64,8 @@ const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
   price: "It has a figure of the price, and you did not include the rating values.",
   names: "It names an item that the document does not have.",
   "names-unknown": "It names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.",
+  "case-field": "It uses a field of the case record.",
+  "no-words": "It uses something that this document cannot explain.",
   "names-insurer": "It tests the insurer of a risk group, or the name of another insurer.",
   "no-text": "It names a question with no text, so its words show a system id.",
   default: "A default insurer shows that the scheme can have more than one insurer.",

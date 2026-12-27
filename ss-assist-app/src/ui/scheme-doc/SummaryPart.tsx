@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { LAYER_TEXT } from "../../domain/scheme-doc/document";
 import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
-import { coverageTexts, DECISION_TEXT, endorsementDetails, EXCLUSIONS_LEAD, GROUPS_LEAD, groupTitle, inputTexts, markText, NO_EXCLUSIONS, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
+import { coverageTexts, DECISION_TEXT, endorsementDetails, exclusionsText, GROUPS_LEAD, groupTitle, inputTexts, markText, noGroupText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -282,7 +282,7 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }
                 )}
                 {part === "covers" && (
                   <>
-                    <p>{summary.exclusions.length === 0 ? NO_EXCLUSIONS : EXCLUSIONS_LEAD}</p>
+                    <p>{exclusionsText(summary, insurer !== undefined)}</p>
                     {summary.exclusions.length > 0 && <ItemLines items={summary.exclusions} details={endorsementDetails} onGo={onGo} />}
                     {!isWorking && unnamed.length > 0 && (
                       <>
@@ -297,7 +297,8 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }
           })}
           {DECISIONS.map((decision) => {
             const own = groups.filter((group) => group.decision === decision);
-            const { title, none } = DECISION_TEXT[decision];
+            const { title } = DECISION_TEXT[decision];
+            const none = noGroupText(decision, insurer !== undefined);
             if (own.length === 0 && (isWorking || none === undefined)) return null;
             return (
               <div key={decision}>
