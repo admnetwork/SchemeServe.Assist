@@ -11,6 +11,7 @@ import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage }
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
+import { withoutRepeat } from "../../domain/chat/without-repeat";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
 import { proposeStatus } from "../../domain/chat/tools/propose-case";
@@ -385,9 +386,10 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     }
   }, []);
 
-  // Keep the text of the reply that did not end. An empty text goes nowhere, because the Worker refuses it.
-  const keepText = useCallback((turn: Turn): boolean => {
-    const { text } = turn;
+  // Keep the text of the last model reply. An empty text goes nowhere, because the Worker refuses it. A repetition at the end of a
+  // reply that stopped early goes in one time only, so that the model does not go on with it.
+  const keepText = useCallback((turn: Turn, isComplete = false): boolean => {
+    const text = isComplete ? turn.text : withoutRepeat(turn.text);
     turn.text = "";
     if (text.trim() === "") return false;
     history.current.push({ role: "assistant", content: text });
@@ -645,7 +647,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
               next = undefined;
               continue;
             }
-            keepText(turn);
+            keepText(turn, true);
             rest(turn, claims ? CHAT_TEXT.noProposal : opened ? CHAT_TEXT.nothingOpened : undefined, CHAT_TEXT.status.complete);
             jobs.end(turn.job, "not-confirmed");
             return;

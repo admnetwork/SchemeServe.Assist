@@ -58,6 +58,8 @@ export class ChatStreamReader {
   thinking = false;
   // The reasoning of the last chunk only, for the watch of model.ts. It is private, so that no log of the reader can have it.
   #thought = "";
+  // The names and the arguments of tool calls in the last chunk only, for the same watch. It is private for the same reason.
+  #asked = "";
   // True when the last chunk had text of the model stream. An empty line or a comment (a line that starts with ":") is not a sign of the
   // model, because a server or a proxy can send it to keep the connection open.
   fromModel = false;
@@ -76,12 +78,17 @@ export class ChatStreamReader {
     return this.#thought;
   }
 
+  get asked(): string {
+    return this.#asked;
+  }
+
   // Read one chunk. text is the reply text that the chunk completed. After a refusal, the caller must stop.
   push(chunk: unknown): ChatStreamStep {
     if (!(chunk instanceof Uint8Array)) return { ok: false };
     const before = this.text.length;
     this.thinking = false;
     this.#thought = "";
+    this.#asked = "";
     const lines = (this.rest + this.decoder.decode(chunk, { stream: true })).split("\n");
     this.rest = lines.pop() ?? "";
     this.fromModel = [...lines, this.rest].some((line) => line.trim() !== "" && !line.startsWith(":"));
@@ -166,6 +173,7 @@ export class ChatStreamReader {
     if (!isBlank(args) && typeof args !== "string") return false;
     const text = typeof args === "string" ? args : "";
     if (typeof index !== "number") return false;
+    this.#asked += `${typeof name === "string" ? name : ""}${text}`;
     const open = this.calls[index];
     if (open !== undefined) {
       if ((!isBlank(id) && id !== this.modelIds[index]) || (!isBlank(name) && name !== open.name)) return false;

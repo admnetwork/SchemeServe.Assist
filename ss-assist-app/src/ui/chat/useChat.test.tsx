@@ -695,7 +695,7 @@ describe("a reply that repeats itself", () => {
   });
 
   it("goes back to the model with the repeated words one time", async () => {
-    const api = server([[say("The roof is flat. "), say(LOOP.repeat(180)), REPEATED]]);
+    const api = server([[say("The roof is flat.\n"), say(LOOP.repeat(180)), REPEATED]]);
     await start(api);
     send("Go");
     await log().findByText(NOTE);
@@ -704,7 +704,7 @@ describe("a reply that repeats itself", () => {
     await log().findByText("Made-up last reply.");
     expect(messagesOf(chatCalls(api)[1])).toEqual([
       { role: "user", content: "Go" },
-      { role: "assistant", content: `The roof is flat. ${LOOP.trim()}` },
+      { role: "assistant", content: `The roof is flat.\n${LOOP.trim()}` },
       { role: "user", content: "And the walls?" },
     ]);
     expectGoodRequests(api);
