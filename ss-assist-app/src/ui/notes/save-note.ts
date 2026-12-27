@@ -1,6 +1,8 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { coreMessage } from "../../client/core-message";
 import { createDataLookup, findDataLookups, readDataLookup, replaceNotesLookup, type DataLookupRecord } from "../../client/data-lookups";
+import { ReadStoppedError } from "../../client/retry";
+import { StaleSessionError } from "../../client/session";
 import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
@@ -103,8 +105,9 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
     // Another person can change the name between the two reads. Then the id no longer names the notes of this scheme.
     if (read.data.displayName !== name) return { ok: false, message: SAVE_NOTE_TEXT.renamed };
     return { ok: true, record: read.data, warning: others.length === 0 ? null : SAVE_NOTE_TEXT.twoLookups(name, id, others) };
-  } catch {
-    // The session ended or changed during the read.
+  } catch (error) {
+    // Only these two say that the session ended or changed during the read. Another error is a fault, and the caller must see it.
+    if (!(error instanceof StaleSessionError || error instanceof ReadStoppedError)) throw error;
     return readFailure({ kind: "session-ended" });
   }
 }

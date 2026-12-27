@@ -290,9 +290,9 @@ describe("Why this change?", () => {
       await waitFor(() => expect(seen).toHaveLength(1));
       expect(document.activeElement).toBe(composer());
       // The person looks at another proposal and comes back.
-      fireEvent.click(screen.getByRole("button", { name: "Proposal 1" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Proposal 1/ }));
       expect(screen.queryByRole("button", WHY)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Proposal 2" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Proposal 2/ }));
       expect(await screen.findByRole("button", WHY)).toBeTruthy();
       expect(seen).toHaveLength(1);
     } finally {

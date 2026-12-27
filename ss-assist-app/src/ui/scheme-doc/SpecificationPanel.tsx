@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
-import type { DocxText } from "../../domain/office/docx";
+import type { DocxRun, DocxText } from "../../domain/office/docx";
 import { plainOf, type MarkdownBlock } from "../../domain/office/markdown";
-import { INTERNAL_TEXT, LAYER_TEXT, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
+import { countText, INTERNAL_TEXT, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -36,9 +36,10 @@ export const SPEC_TEXT = {
   markdown: "Download Markdown",
   docx: "Download DOCX",
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
-  count: (count: number, unit?: string) => (unit === undefined ? String(count) : `${count} ${unit}`),
+  toGaps: "See the gaps",
+  noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `, by ${author}, ${date}, in “${section}”`,
   // left is the number of the items of the section that do not show. The rows of the last item can also be left.
-  more: (left: number, total: number, unit?: string) => (left === 0 ? "Show more rows" : `Show more: ${left} of ${SPEC_TEXT.count(total, unit)} left`),
+  more: (left: number, total: number, unit?: string) => (left === 0 ? "Show more rows" : `Show more: ${left} of ${countText(total, unit)} left`),
 } as const;
 
 // What a section shows at first, and with each press of its button: at most this number of entries, and about this number of lines.
@@ -59,6 +60,9 @@ export function nextPart(entries: readonly SpecEntry[], from: number): number {
   return to;
 }
 
+// Where the person wants to go: a section, or the note in one entry of it. Each press makes a new one.
+type Goal = { section: SpecSection["id"]; entry?: number };
+
 export type SpecificationPanelProps = {
   session: Session;
   fetch: FetchLike;
@@ -73,6 +77,12 @@ export type SpecificationPanelProps = {
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
   const { state, file, read, cancel, save, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const heading = useRef<HTMLHeadingElement>(null);
+  const [goal, setGoal] = useState<Goal>();
+  const readScheme = () => {
+    // The next document does not have the places of this one.
+    setGoal(undefined);
+    void read();
+  };
   const isReading = state.status === "reading";
   useUnsent(isUnsent, onUnsent);
   useEffect(() => heading.current?.focus(), []);
@@ -84,20 +94,20 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   }, [isReading]);
   const readOff = off !== undefined || isReading;
   return (
-    <article className="proposal export-panel" data-clarity-mask="true">
+    <article className="proposal export-panel spec" data-clarity-mask="true">
       <header className="proposal__header">
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {SPEC_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
         </h1>
         <EnvTag environment={session.identity.environment} />
       </header>
-      <p className="compare__lead">{SPEC_TEXT.lead}</p>
+      {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">
         Version: {VERSION_TEXT[scheme.version]}. Reader: {INTERNAL_TEXT}
       </p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => void read()}>
+        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={readScheme}>
           {state.status === "ready" ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -121,8 +131,14 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       )}
       {state.status === "ready" && (
         <>
-          <p className="compare__note">{SPEC_TEXT.againNote}</p>
-          <p className="compare__note">{SPEC_TEXT.print}</p>
+          {state.document.gapLine !== undefined && (
+            <div className="spec__gap-line">
+              <strong>{state.document.gapLine}</strong>
+              <button type="button" className="spec__link" onClick={() => setGoal({ section: "gaps" })}>
+                {SPEC_TEXT.toGaps}
+              </button>
+            </div>
+          )}
           <div className="export-row">
             {(["md", "docx"] as const).map((extension) => (
               <button key={extension} type="button" className="small-button" disabled={file.kind === "making"} onClick={() => void save(extension)}>
@@ -139,49 +155,90 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
               {file.kind === "making" ? SPEC_TEXT.making : file.kind === "done" ? SPEC_TEXT.done(file.name) : ""}
             </p>
           )}
-          <Document document={state.document} />
+          <p className="compare__note">{SPEC_TEXT.againNote}</p>
+          <p className="compare__note">{SPEC_TEXT.print}</p>
+          <Document document={state.document} goal={goal} onGo={setGoal} />
         </>
       )}
     </article>
   );
 }
 
-const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "gaps"]);
+const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps"]);
 
-function Document({ document: { sections } }: { document: Specification }) {
+function Document({ document: { sections, notes }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
   return (
     <>
       {sections.map((section) => (
-        <Section key={section.id} section={section} />
+        <Section key={section.id} section={section} goal={goal?.section === section.id ? goal : undefined}>
+          {section.id === "note-list" && notes.length > 0 ? <NoteList notes={notes} onGo={onGo} /> : undefined}
+        </Section>
       ))}
     </>
   );
 }
 
-function Section({ section: { id, title, layer, count, unit, lead, entries } }: { section: SpecSection }) {
+// The list of the files is a table. On the page, each line goes to its note.
+const NoteList = ({ notes, onGo }: { notes: readonly NotePlace[]; onGo: (goal: Goal) => void }) => (
+  <ul>
+    {notes.map((note, index) => (
+      <li key={index}>
+        <button type="button" className="spec__link" onClick={() => onGo({ section: note.section, entry: note.entry })}>
+          {note.item}
+        </button>
+        {SPEC_TEXT.noteLine(note)}
+      </li>
+    ))}
+  </ul>
+);
+
+// children take the place of the entries.
+function Section({ section, goal, children }: { section: SpecSection; goal?: Goal; children?: ReactNode }) {
+  const { id, title, layer, unit, lead, entries } = section;
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(OPEN_AT_START.has(id));
   // A section about the document always shows in full, so no gap is out of sight.
   const [shown, setShown] = useState(() => (layer === "about" ? entries.length : nextPart(entries, 0)));
+  const [reached, setReached] = useState<Goal>();
+  const box = useRef<HTMLElement>(null);
+  // The section opens in the same render, so the effect below finds the note.
+  if (goal !== undefined && goal !== reached) {
+    setReached(goal);
+    setIsOpen(true);
+    let to = shown;
+    while (goal.entry !== undefined && to <= goal.entry && to < entries.length) to = nextPart(entries, to);
+    setShown(to);
+  }
+  useEffect(() => {
+    if (goal === undefined) return;
+    const place = box.current?.querySelector<HTMLElement>(goal.entry === undefined ? ".spec__toggle" : `[data-entry="${goal.entry}"]`);
+    // jsdom has no scrollIntoView.
+    place?.scrollIntoView?.({ block: goal.entry === undefined ? "start" : "center" });
+    place?.focus({ preventScroll: true });
+  }, [goal]);
   const itemsIn = (part: readonly SpecEntry[]) => part.reduce((sum, { items }) => sum + items, 0);
   return (
-    <section className="export-card" aria-label={title}>
+    <section ref={box} className="export-card" aria-label={title}>
       <h2 className="export-card__title">
         <button type="button" className="spec__toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => setIsOpen(!isOpen)}>
-          {title}
-          {count !== undefined && ` (${count === null ? "not read in full" : SPEC_TEXT.count(count, unit)})`}
+          {sectionTitle(section)}
         </button>
       </h2>
       <p className="spec__layer">
         <span className={`spec__mark spec__mark--${layer}`}>{LAYER_TEXT[layer].name}</span> {LAYER_TEXT[layer].what}
       </p>
       {lead !== undefined && <p>{lead}</p>}
-      {isOpen && (
+      {isOpen && children && (
+        <div id={bodyId} className="spec__body">
+          {children}
+        </div>
+      )}
+      {isOpen && !children && (
         <div id={bodyId} className="spec__body">
           {entries.slice(0, shown).map(({ blocks }, index) => (
             <Fragment key={index}>
               {blocks.map((block, at) => (
-                <Block key={at} block={block} />
+                <Block key={at} block={block} entry={index} />
               ))}
             </Fragment>
           ))}
@@ -196,11 +253,16 @@ function Section({ section: { id, title, layer, count, unit, lead, entries } }: 
   );
 }
 
-const Runs = ({ text }: { text: DocxText }) => (
-  <>{typeof text === "string" ? text : text.map((run, index) => (typeof run !== "string" && run.bold ? <strong key={index}>{run.text}</strong> : <Fragment key={index}>{plainOf([run])}</Fragment>))}</>
-);
+function Run({ run }: { run: DocxRun }) {
+  if (typeof run === "string") return <>{run}</>;
+  if (run.isRaw) return <small className="spec__raw">{run.text}</small>;
+  return run.bold ? <strong>{run.text}</strong> : <>{run.text}</>;
+}
 
-function Block({ block }: { block: MarkdownBlock }) {
+const Runs = ({ text }: { text: DocxText }) => <>{typeof text === "string" ? text : text.map((run, index) => <Run key={index} run={run} />)}</>;
+
+// entry is the place of the block in its section, so that the list of the notes finds the frame.
+function Block({ block, entry }: { block: MarkdownBlock; entry: number }) {
   switch (block.kind) {
     case "heading":
       return block.level < 4 ? <h3>{plainOf(block.text)}</h3> : <h4>{plainOf(block.text)}</h4>;
@@ -247,8 +309,8 @@ function Block({ block }: { block: MarkdownBlock }) {
       );
     case "quote":
       return (
-        <figure className="spec__note" aria-label={block.head}>
-          <figcaption className="spec__mark spec__mark--note">{block.head}</figcaption>
+        <figure className="spec__note" aria-label={block.head} data-entry={entry} tabIndex={-1}>
+          <figcaption>{block.head}</figcaption>
           <blockquote>{block.text}</blockquote>
         </figure>
       );

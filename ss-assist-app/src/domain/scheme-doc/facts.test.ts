@@ -115,7 +115,7 @@ describe("a part that was not read", () => {
       expect(result.counts[part]).toBeNull();
       expect(gapsOf(result, part)).not.toEqual([]);
     }
-    expect(gapsOf(result, parts[0])[0].text).toContain("status");
+    expect(gapsOf(result, parts[0])[0].text).toMatch(/^Assist could not read .*\. SchemeServe (gave the error \d+|did not permit the read)\./);
   });
 
   it.each([

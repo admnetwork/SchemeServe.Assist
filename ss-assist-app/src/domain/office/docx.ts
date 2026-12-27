@@ -16,7 +16,8 @@ import { xmlText } from "./xml";
 //   https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.righttolefttext
 // - The core properties: ECMA-376 Part 2, Core Properties.
 
-export type DocxRun = string | { text: string; bold?: boolean };
+// isRaw marks a value in the form of SchemeServe, beside its words. A page can show it smaller. The Word file does not use it.
+export type DocxRun = string | { text: string; bold?: boolean; isRaw?: boolean };
 
 // One text, or the runs of one text. A line end in a text is a line break, and a tab is a tab.
 export type DocxText = string | readonly DocxRun[];
@@ -33,12 +34,15 @@ export type DocxTable = {
   widths?: readonly number[];
 };
 
+// With keepNext, the end of the block stays on the page of the next block. A heading always does.
+type KeepNext = { keepNext?: boolean };
+
 export type DocxBlock =
   | { kind: "heading"; level: DocxHeadingLevel; text: DocxText }
-  | { kind: "paragraph"; text: DocxText }
+  | ({ kind: "paragraph"; text: DocxText } & KeepNext)
   // Each ordered list starts at 1.
-  | { kind: "list"; ordered: boolean; items: readonly DocxText[] }
-  | DocxTable
+  | ({ kind: "list"; ordered: boolean; items: readonly DocxText[] } & KeepNext)
+  | (DocxTable & KeepNext)
   | { kind: "pageBreak" };
 
 export type DocxDocument = {
@@ -48,6 +52,10 @@ export type DocxDocument = {
   date?: Date;
   // The text at the top of each page.
   header?: DocxText;
+  // "Page 1" at the end of each page.
+  pageNumbers?: boolean;
+  // Keeps each row of a table on one page, when it is short enough.
+  keepRows?: boolean;
   blocks: readonly DocxBlock[];
 };
 
@@ -55,8 +63,10 @@ export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordproc
 
 // The author property. It never names a person or a computer.
 const AUTHOR = "SchemeServe Assist";
-// The id of the header part. officePackage gives the ids in the order of the parts of the document, and the header is last.
+// The id of the header part. officePackage gives the ids in the order of the parts of the document.
+// The footer comes after it, or takes its id.
 const HEADER_ID = "rId4";
+const footerId = (hasHeader: boolean) => (hasHeader ? "rId5" : HEADER_ID);
 const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const FIXED_DATE = new Date(Date.UTC(2000, 0, 1));
 
@@ -73,6 +83,11 @@ const CELL_MARGIN = 108;
 // character, such as an emoji, has a place on the line. A page then holds at most 20 columns, so a table never reaches the
 // 63 columns that Word permits.
 const MIN_COLUMN_WIDTH = 2 * CELL_MARGIN + 11 * 20;
+
+// A row that stays on one page must fit on it. The text height of a page holds about 50 lines of 11 points. A line of a cell holds
+// more characters than this, because CHARACTER_WIDTH is that of a wide letter. A row at the limit fills about half a page.
+const MAX_KEPT_LINES = 25;
+const CHARACTER_WIDTH = 130;
 
 // The list id of all bullet lists. Each ordered list has its own id after it.
 const BULLET_LIST = 1;
@@ -106,7 +121,7 @@ function run(text: string, bold: boolean, rtl: boolean): string {
 const runsOf = (text: DocxText) => (typeof text === "string" ? [text] : text).map((part) => (typeof part === "string" ? { text: part } : part));
 const plainText = (text: DocxText) => runsOf(text).map((part) => part.text).join("");
 
-// properties are the first elements of w:pPr: w:pStyle, w:keepNext, and w:numPr.
+// properties are the first elements of w:pPr: w:pStyle, w:keepNext, and w:numPr, in this order.
 function paragraph(text: DocxText, properties = "", allBold = false): string {
   const parts = runsOf(text);
   const runs = parts.map((part) => {
@@ -132,7 +147,12 @@ function columnWidths(shares: readonly number[]): number[] {
   });
 }
 
-function table({ head, rows, widths }: DocxTable): string {
+const KEEP_NEXT = "<w:keepNext/>";
+
+const linesOf = (text: string, width: number): number =>
+  text.split(new RegExp(LINE_END)).reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length * CHARACTER_WIDTH) / (width - 2 * CELL_MARGIN))), 0);
+
+function table({ head, rows, widths, keepNext = false }: DocxTable & KeepNext, keepRows: boolean): string {
   const count = head.length;
   if (count === 0) throw new Error("A table needs at least one column.");
   const shares = widths ?? head.map(() => 1);
@@ -148,52 +168,57 @@ function table({ head, rows, widths }: DocxTable): string {
         `Its width is ${columns[narrow]} of ${TEXT_WIDTH}, and it needs ${MIN_COLUMN_WIDTH}.`,
     );
   }
-  const row = (cells: readonly DocxText[], isHead: boolean) => {
+  const isShort = (cells: readonly DocxText[]) => cells.every((cell, index) => linesOf(plainText(cell), columns[index]) <= MAX_KEPT_LINES);
+  const row = (cells: readonly DocxText[], isHead: boolean, isKept = false) => {
+    const rowProperties = isHead ? "<w:cantSplit/><w:tblHeader/>" : keepRows && isShort(cells) ? "<w:cantSplit/>" : "";
     const content = columns.map((width, index) => {
       const shade = isHead ? '<w:shd w:val="clear" w:color="auto" w:fill="E7ECF3"/>' : "";
-      return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${shade}</w:tcPr>${paragraph(cells[index] ?? "", "", isHead)}</w:tc>`;
+      return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${shade}</w:tcPr>${paragraph(cells[index] ?? "", isKept ? KEEP_NEXT : "", isHead)}</w:tc>`;
     });
-    return `<w:tr>${isHead ? "<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>" : ""}${content.join("")}</w:tr>`;
+    return `<w:tr>${rowProperties === "" ? "" : `<w:trPr>${rowProperties}</w:trPr>`}${content.join("")}</w:tr>`;
   };
   const body = rows.map((cells, index) => {
     if (cells.length > count) throw new Error(`Row ${index + 1} of a table has ${cells.length} cells for ${count} columns.`);
-    return row(cells, false);
+    return row(cells, false, keepNext && index === rows.length - 1);
   });
   // The empty paragraph keeps this table apart from the next one. Word shows two tables with nothing between as one.
   return (
     `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
-    `<w:tblGrid>${columns.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>${row(head, true)}${body.join("")}</w:tbl><w:p/>`
+    `<w:tblGrid>${columns.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>${row(head, true, keepRows && rows.length > 0)}${body.join("")}</w:tbl>${keepNext ? `<w:p><w:pPr>${KEEP_NEXT}</w:pPr></w:p>` : "<w:p/>"}`
   );
 }
 
 const styled = (id: string) => `<w:pStyle w:val="${id}"/>`;
 
 // The document part, and the number of ordered lists in it. Ordered list n has the list id BULLET_LIST + n.
-function documentXml(blocks: readonly DocxBlock[], hasHeader: boolean): { xml: string; orderedLists: number } {
+function documentXml({ blocks, header, pageNumbers = false, keepRows = false }: DocxDocument): { xml: string; orderedLists: number } {
   let orderedLists = 0;
   const body = blocks.map((block) => {
     switch (block.kind) {
       case "heading":
         return paragraph(block.text, styled(`Heading${block.level}`));
       case "paragraph":
-        return paragraph(block.text);
+        return paragraph(block.text, block.keepNext ? KEEP_NEXT : "");
       case "list": {
         if (block.items.length === 0) return "";
         if (block.ordered) orderedLists += 1;
         const list = block.ordered ? BULLET_LIST + orderedLists : BULLET_LIST;
-        const properties = `${styled("ListParagraph")}<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list}"/></w:numPr>`;
-        return block.items.map((item) => paragraph(item, properties)).join("");
+        const properties = (isKept: boolean) => `${styled("ListParagraph")}${isKept ? KEEP_NEXT : ""}<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list}"/></w:numPr>`;
+        return block.items.map((item, index) => paragraph(item, properties(block.keepNext === true && index === block.items.length - 1))).join("");
       }
       case "table":
-        return table(block);
+        return table(block, keepRows);
       case "pageBreak":
         return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
     }
   });
   if (orderedLists > MAX_ORDERED_LISTS) throw new Error(`A document can have at most ${MAX_ORDERED_LISTS} ordered lists. This one has ${orderedLists}.`);
   const { width, height, margin, edge } = PAGE;
+  const hasHeader = header !== undefined;
+  const references =
+    (hasHeader ? `<w:headerReference ${R} w:type="default" r:id="${HEADER_ID}"/>` : "") + (pageNumbers ? `<w:footerReference ${R} w:type="default" r:id="${footerId(hasHeader)}"/>` : "");
   const section =
-    `<w:sectPr>${hasHeader ? `<w:headerReference ${R} w:type="default" r:id="${HEADER_ID}"/>` : ""}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
+    `<w:sectPr>${references}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
     ` w:header="${edge}" w:footer="${edge}" w:gutter="0"/></w:sectPr>`;
   return { xml: `<w:document ${W}><w:body>${body.join("")}${section}</w:body></w:document>`, orderedLists };
 }
@@ -258,10 +283,14 @@ function corePropertiesXml(title: string, date: Date): string {
   );
 }
 
+// PAGE is a field that Word and LibreOffice fill in: ISO/IEC 29500-1, 17.16.5.44. No text of the caller is in it.
+const FOOTER_XML = `<w:ftr ${W}><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:t xml:space="preserve">Page </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`;
+
 // The bytes of the .docx. The same input gives the same bytes. It throws on a table that it cannot write in full, on a
 // column that is too narrow for text, and on more ordered lists than Word permits.
-export function writeDocx({ title, date = FIXED_DATE, header, blocks }: DocxDocument): Uint8Array<ArrayBuffer> {
-  const { xml, orderedLists } = documentXml(blocks, header !== undefined);
+export function writeDocx(document: DocxDocument): Uint8Array<ArrayBuffer> {
+  const { title, date = FIXED_DATE, header, pageNumbers } = document;
+  const { xml, orderedLists } = documentXml(document);
   const main = "word/document.xml";
   const type = (name: string) => `application/vnd.openxmlformats-officedocument.wordprocessingml.${name}+xml`;
   const relation = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -277,5 +306,6 @@ export function writeDocx({ title, date = FIXED_DATE, header, blocks }: DocxDocu
     { path: "word/settings.xml", contentType: type("settings"), xml: SETTINGS_XML, relationship: { from: main, type: `${relation}/settings` } },
     { path: "word/numbering.xml", contentType: type("numbering"), xml: numberingXml(orderedLists), relationship: { from: main, type: `${relation}/numbering` } },
     ...(header === undefined ? [] : [{ path: "word/header1.xml", contentType: type("header"), xml: `<w:hdr ${W}>${paragraph(header)}</w:hdr>`, relationship: { from: main, type: `${relation}/header` } }]),
+    ...(pageNumbers ? [{ path: "word/footer1.xml", contentType: type("footer"), xml: FOOTER_XML, relationship: { from: main, type: `${relation}/footer` } }] : []),
   ]);
 }

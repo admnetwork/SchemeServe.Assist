@@ -94,7 +94,7 @@ describe("the gaps", () => {
     expect(spec.gapLine).toBe(line);
     expect(spec.sections.map(sectionTitle)).toContain(title);
     expect(specificationMarkdown(spec).split("\n\n")[1]).toBe(`${line} See “Gaps”.`);
-    expect(wordsOf(wordFile(spec).document).split("\n")[1]).toBe(`${line} See “Gaps”.`);
+    expect(wordsOf(wordFile(spec).document)).toContain(`${spec.title}\n${line} See “Gaps”.\nThe scheme`);
   });
 
   it("give no line and the number 0 when Assist read each part", () => {
@@ -133,7 +133,7 @@ describe("the list of the notes", () => {
     const made = spec();
     expect(made.sections.slice(0, 3).map(({ id }) => id)).toEqual(["scheme", "note-list", "gaps"]);
     const part = partOf(specificationMarkdown(made), "Authors' notes");
-    expect(part.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| Item"))).toEqual([
+    expect(part.split("\n").filter((line) => /^\| (?!Item|---)/.test(line))).toEqual([
       "| The scheme: Synthetic shops | synthetic.author | 24 December 2026, 10:15 UTC | The scheme |",
       expect.stringMatching(/^\| Question ShopType: .+ \| synthetic\.author \| 24 December 2026, 10:15 UTC \| Pages and questions \|$/),
       "| Rule 5002 | synthetic.author | 24 December 2026, 10:15 UTC | Rules |",
@@ -446,9 +446,11 @@ const without = (value: unknown, keys: readonly string[]): unknown =>
 
 describe("each field of each fact", () => {
   // A part that code held back, or that has no words, shows no words. So each fact is there with and without these marks.
-  const variants = [["withheld", "noWords", "hidden"], ["withheld", "hidden"], []];
+  const variants = [["withheld", "noWords", "hidden"], ["withheld", "hidden"], ["hidden"], []];
   const twoItems = (kind: string, data: unknown) => (kind === "rating-values" ? { ...FULL["rating-values"], rows: FULL["rating-values"].rows.map((row) => ({ ...row, conditions: [...row.conditions, ...row.conditions] })) } : data);
-  const facts = variants.flatMap((keys) => Object.entries(FULL).map(([kind, data]) => ({ kind, source: { kind: kind === "note" ? "rule" : kind, id: "7" }, mark: { insurer: "any" }, data: without(twoItems(kind, data), keys) }) as unknown as Fact));
+  // A rule has words, or a part that code held back. So each variant has the rule twice.
+  const wordless = ["rule", { ...FULL.rule, words: null }] as const;
+  const facts = variants.flatMap((keys) => [...Object.entries(FULL), wordless].map(([kind, data]) => ({ kind, source: { kind: kind === "note" ? "rule" : kind, id: "7" }, mark: { insurer: "any" }, data: without(twoItems(kind, data), keys) }) as unknown as Fact));
   const base = schemeFacts(readsWith(), (html) => html);
   const spec = specification({ ...base, facts } satisfies SchemeFacts, MADE);
   // The text of the section of a kind of fact, in one of the two files.

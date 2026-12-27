@@ -79,12 +79,13 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { plainText } from "./plain-text";
 import { MOVE_NOTES_TEXT } from "./notes/move-notes";
-import { NoteDecision } from "./notes/NoteDecision";
+import { DecisionNeeded, NoteDecision } from "./notes/NoteDecision";
 import { NoteEditor } from "./notes/NoteEditor";
-import { NOTE_TEXT, oldNoteWarnings } from "./notes/note-text";
+import { oldNoteWarnings } from "./notes/note-text";
 import { NotesProvider, NotesScope } from "./notes/NoteMarks";
 import { NotesFilePanel, useNotesFiles } from "./notes/NotesFilePanel";
 import { useNotes, type NotesScheme } from "./notes/useNotes";
+import { WhyChange } from "./notes/WhyChange";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
 import { useRules, type RulesData } from "./rules/useRules";
@@ -161,7 +162,7 @@ const TEXT = {
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
   synthetic: "The answer sets are made up. They are not a source.",
-  specification: "The document is in the panel only. It is not a source of a proposal.",
+  specification: "Assist read nothing for a proposal. The product specification makes its own read of the scheme.",
   personal: "The document is in the panel only. It is not a source.",
   usage: "The usage page reads log records only. It reads no scheme and no case.",
 } as const;
@@ -860,6 +861,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
   const chatOpened = useRef(0);
   // The panels report the input that only they hold.
+  const whySeen = useRef(new Set<string>());
   const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false, specification: false, personal: false });
   const reportUnsent = useMemo(() => {
     const report = (name: keyof typeof unsent.current) => (has: boolean) => {
@@ -1804,14 +1806,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         fieldLabel={fieldLabel}
         resultDetail={
           notesView && changed ? (
-            <div className="note-item">
-              <button type="button" className="small-button" onClick={() => notesView.open(changed.item, plainText(changed.name))}>
-                {NOTE_TEXT.whyChange}
-              </button>
-              <p className="note-text__meta">{NOTE_TEXT.whyChangeLead}</p>
-            </div>
+            <WhyChange proposalId={proposalId} seen={whySeen.current} onOpen={() => notesView.open(changed.item, plainText(changed.name))} />
           ) : undefined
         }
+        needed={noteDecision && !noteDecision.isDecided && !ran ? <DecisionNeeded /> : undefined}
         consequences={noteDecision && <NoteDecision {...noteDecision} locked={confirmer.runs.has(proposalId)} onDecide={(leave) => edit.decideNotes(proposalId, leave)} />}
       />
     );

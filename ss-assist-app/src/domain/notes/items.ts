@@ -1,7 +1,6 @@
 import type { ChangeSystemId } from "../change/one-change";
 import type { QuestionSet } from "../question-set/types";
-import { foldKey, itemKey, keyProblem, letterText, type KeyProblem, type Note, type NoteItem } from "./note";
-import { keyText, shown } from "./table";
+import { foldKey, itemKey, keyProblem, type KeyProblem, type Note, type NoteItem } from "./note";
 
 // The match of a note to its item, and the move of a note after a change of a system id. Pure functions. No function
 // here drops a note.
@@ -202,34 +201,6 @@ export function renameNotes(notes: readonly Note[], changes: readonly ChangeSyst
       return [...list, { kind: "other-item", note: itemKey(note.item), was, now }];
     }),
   };
-}
-
-function moveReason(problem: Exclude<NoteMoveProblem, { kind: "other-item" }>): string {
-  switch (problem.kind) {
-    case "taken":
-      return `The note on ${keyText(problem.other)} stops the move. Decide which text to keep.`;
-    case "linked":
-      return "It moves together with another note that cannot move.";
-    case "bad-key":
-      return "The new key is not valid. Use a shorter system id.";
-    case "bad-letter":
-      return `${letterText(problem.letter)} Use a system id with no such character.`;
-  }
-}
-
-function otherItemText({ note, was, now }: Extract<NoteMoveProblem, { kind: "other-item" }>): string {
-  const becomes = was === null || was.before === was.after ? "" : `, which becomes ${shown(was.after)}`;
-  const old = was === null ? "a question that is gone" : `the question ${shown(was.before)}${becomes}`;
-  const start = `The note on ${keyText(note)} belonged to ${old}. After the change, it would show on`;
-  if (now === null) return `${start} no question, because two system ids differ only in case. Use another system id.`;
-  const came = now.before === now.after ? "" : `, which was ${shown(now.before)}`;
-  return `${start} the question ${shown(now.after)}${came}. Decide which text to keep before you save the change.`;
-}
-
-// One problem in words, for the person. Render it as plain text.
-export function noteMoveText(problem: NoteMoveProblem): string {
-  if (problem.kind === "other-item") return otherItemText(problem);
-  return `The note on ${keyText(problem.from)} did not move to ${keyText(problem.to)}. ${moveReason(problem)}`;
 }
 
 const NAME_LIMIT = 250;

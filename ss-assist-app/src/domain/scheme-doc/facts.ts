@@ -2,7 +2,7 @@ import type { RatingEntry } from "../bundle/rating-lookups";
 import { lookupIdsOfSet } from "../bundle/scheme";
 import { itemNameHead, questionNamesOf, type RatingRead } from "../change/rating-names";
 import { counted } from "../chat/index-text";
-import { failureText, NO_VERSION } from "../chat/tools/common";
+import { NO_VERSION } from "../chat/tools/common";
 import { ENDORSEMENT_LEFT_OUT, ENDORSEMENT_USE, endorsementItem, ratingOf, ratingRows, ratingScope } from "../chat/tools/library";
 import { LEFT_OUT, questionPages } from "../chat/tools/question-set";
 import { ruleLine, rulePartsOf, scopeOf } from "../chat/tools/rules";
@@ -46,7 +46,20 @@ const ANY: Mark = { insurer: "any" };
 const UNKNOWN: Mark = { insurer: "unknown", internal: "unknown" };
 
 const NOT_LIST = "SchemeServe sent a form that Assist does not expect.";
-const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what} (${failureText(failure)}).`;
+const FAILED: Readonly<Record<string, string>> = {
+  network: "Assist could not connect to SchemeServe.",
+  timeout: "SchemeServe did not answer in time.",
+  "bad-json": NOT_LIST,
+  incomplete: "SchemeServe sent the list in parts that do not agree.",
+  "unstable-order": "SchemeServe sent the list in parts that do not agree.",
+};
+// Words for the reader of the document. The chat gives the kind and the status to the model (failureText).
+function whyFailed({ kind, status }: ToolFailure): string {
+  if (kind === "http" && status === 403) return "SchemeServe did not permit the read.";
+  if (kind === "http" && status !== undefined) return `SchemeServe gave the error ${status}.`;
+  return FAILED[kind] ?? "The read failed.";
+}
+const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what}. ${whyFailed(failure)}`;
 // The reason of a part that is left out on purpose. The document does not show it, because it only repeats the line.
 export const IN_SPEC = "The product specification and the scheme tables do not have it.";
 
@@ -474,8 +487,10 @@ function withNotes(reads: FactReads, facts: readonly Fact[], items: SchemeItems,
     const found = noteState(note, items);
     const { kind } = note.item;
     const isPart = (kind === "rule" || kind === "endorsement") && !isWhole[kind];
-    const state = found === "gone" && isPart ? "not-checked" : found;
-    const owner = (noted.get(foldKey(itemKey(note.item))) ?? []).find(({ source }) => noteOf(notes, { kind, id: source.id }, items) === note);
+    const alike = noted.get(foldKey(itemKey(note.item))) ?? [];
+    // Two ids that differ only in case: the note belongs to neither (notes/items.ts), and Assist does not know which one it is.
+    const state = found === "gone" && (isPart || alike.length > 0) ? "not-checked" : found;
+    const owner = alike.find(({ source }) => noteOf(notes, { kind, id: source.id }, items) === note);
     const { name, text, author, savedAt } = note;
     const fact: Fact = { kind: "note", source: owner?.source ?? note.item, mark: { insurer: owner?.mark.insurer ?? "unknown", internal: "note" }, data: { state, name, text, author, savedAt } };
     if (owner && state === "found") after.set(owner, fact);
@@ -531,11 +546,13 @@ export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
     ruleIds: rules ? rules.rules.map(({ ruleId }) => ruleId) : null,
     endorsementIds: library ? library.items.map(({ endorsementLibId }) => endorsementLibId as number) : null,
   };
-  // An empty list does not prove that an item is gone (emptyList). For a scheme of another account, Core also leaves out endorsements
-  // (EndorsementsApi/DAL/EndorsementLibsDb.cs:59, :66-69). Such a scheme gives no risk groups (setFacts).
+  // An empty list does not prove that an item is gone (emptyList). For a scheme of another account, Core also leaves out records
+  // (EndorsementsApi/DAL/EndorsementLibsDb.cs:59, :66-69). Such a scheme gives no risk groups (setFacts). With no question set, Assist
+  // does not know the account.
+  const isOwnAccount = set !== null && set.riskGroups.length > 0;
   const isWhole = {
-    rule: rules !== undefined && rules.problems.length === 0 && rules.rules.length > 0,
-    endorsement: library !== null && library.items.length > 0 && library.items.length === library.reported && set?.riskGroups.length !== 0,
+    rule: rules !== undefined && rules.problems.length === 0 && rules.rules.length > 0 && isOwnAccount,
+    endorsement: library !== null && library.items.length > 0 && library.items.length === library.reported && isOwnAccount,
   };
   return { scheme, environment, readAt, facts: withNotes(reads, facts, items, isWhole, made), ...made };
 }
