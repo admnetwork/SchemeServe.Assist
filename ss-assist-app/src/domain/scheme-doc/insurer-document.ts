@@ -19,7 +19,7 @@ import { sourceKey, type Fact, type FactOf, type FactSource, type PartName } fro
 const LAYERS: typeof LAYER_TEXT = {
   about: { name: "About this document", what: "SchemeServe Assist made this document from the record of the scheme. The sender chose what it holds." },
   fact: { name: "Facts", what: "These facts come from the record of the scheme. A note of an author has a frame and a date. A note is not a fact." },
-  summary: { name: "Summary", what: "A model wrote the sentences from the items named. Code checked that each item exists and that each figure is in it. Code did not check the meaning. The items are in this document, and they decide." },
+  summary: { name: "Summary", what: "A model wrote the sentences from the items that stand after them. The sentences do not name each item of this document. Read the items, because the items decide." },
   note: { name: "Notes", what: "These are the words of an author. They are not facts from the record of the scheme." },
 };
 

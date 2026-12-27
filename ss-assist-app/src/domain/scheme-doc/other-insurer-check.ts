@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import type { InsurerName, InsurerVersion } from "./insurer";
 import type { SchemeSummary } from "./summary";
-import { PART_TITLE } from "./summary-section";
+import { PART_TITLE, warningLine } from "./summary-section";
 import { sourceKey, type Fact, type FactSource, type SchemeFacts } from "./types";
 
 // The search for data of the other insurers in a document for one insurer (slice 13 Task 34). insurer.ts filters the facts by their marks,
@@ -272,13 +272,22 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
 // The places of the normal words
 
 // places has each place of the word in the document, with the words around it. of has all that the word belongs to.
-// isName: the word has a capital letter inside a sentence, so it is more probably a name.
+// isName: the word has a capital letter inside a sentence, and it is not in a title of a question or in an option. So it is more probably a name.
+// isWhole: the person must look at each place, and not only at the names.
 export type Place = Readonly<{ text: string; isName: boolean }>;
-export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly Place[] }>;
+export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly Place[]; isWhole?: true }>;
 const NEAR = 40;
 
+// The texts of the questions, the columns, and the options. A capital letter in them says nothing.
+export const titlesOf = ({ facts: { facts } }: Pick<InsurerVersion, "facts">): string[] =>
+  [...new Set(facts.flatMap((fact) => (fact.kind === "question" ? [fact.data, ...(fact.data.columns ?? [])].flatMap(({ text, options }) => [text ?? "", ...(options ?? []).map((option) => (typeof option === "string" ? option : (option?.value ?? "")))]) : [])))].filter((text) => text !== "");
+// The start of a text up to an option that code wrote as an answer, such as "… the answer to “Trade” is Bakery, ".
+const IS_ANSWER = /”(?: \((?:question|column)[^)]*\))* (?:is|=)(?: [^.“”]*)?$/;
+
+export const placesToSee = ({ places, isWhole }: WordPlaces): readonly Place[] => (isWhole ? places : places.filter(({ isName }) => isName));
+
 // texts has the texts of the document that Assist did not write itself. The name of this insurer does not count as a place.
-export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: InsurerName, texts: readonly string[]): WordPlaces[] {
+export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: InsurerName, texts: readonly string[], titles: readonly string[] = []): WordPlaces[] {
   const needles = noNeedles();
   const byKey = new Map<string, { word: string; of: Set<string>; places: Place[] }>();
   for (const { word, of } of words) {
@@ -291,9 +300,26 @@ export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: 
   }
   for (const name of insurerNames(insurer.name).whole) if (!byKey.has(name)) needles.insurers.set(name, undefined);
   const find = finder(needles);
+  // The titles with a word, by the word as it stands in a text.
+  const clean = titles.map(cleanText);
+  const withWord = new Map<string, string[]>();
+  const titlesWith = (word: string): string[] => {
+    const known = withWord.get(word) ?? clean.filter((title) => title.includes(word));
+    withWord.set(word, known);
+    return known;
+  };
+  const isInTitle = (read: string, from: number, to: number): boolean => {
+    const word = read.slice(from, to);
+    return titlesWith(word).some((title) => {
+      // An option of one word is also the name in a free text, such as "Ask Shop first".
+      if (title.trim() === word) return IS_ANSWER.test(read.slice(0, from));
+      for (let at = read.indexOf(title, Math.max(0, to - title.length)); at !== -1 && at <= from; at = read.indexOf(title, at + 1)) if (at + title.length >= to) return true;
+      return false;
+    });
+  };
   for (const text of texts) for (const { text: read, hits } of find(text)) for (const { key, from, to } of hits) {
     const start = read.slice(0, from).trimEnd();
-    const isName = /^\p{Lu}/u.test(read.slice(from)) && start !== "" && !/[.!?:;|(“”"]$/.test(start);
+    const isName = /^\p{Lu}/u.test(read.slice(from)) && start !== "" && !/[.!?:;|(“”"]$/.test(start) && !isInTitle(read, from, to);
     byKey.get(key)!.places.push({ text: `${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`, isName });
   }
   return [...byKey.values()].map(({ word, of, places }) => ({ word, of: [...of], places }));
@@ -351,7 +377,8 @@ const isFree = ({ kind }: Fact, { field }: FactText): boolean => FREE_FIELD.test
 // The places of the words about insurers in the free texts of the document. "Panel B has no capacity for this" names no insurer, and the person
 // must see it.
 export const insurerWordPlaces = ({ facts: { facts }, insurer }: Pick<InsurerVersion, "facts" | "insurer">, more: readonly string[] = []): WordPlaces[] =>
-  placesOf({ words: ABOUT_INSURERS }, insurer, [...facts.flatMap((fact) => textsOf(fact.data).filter((text) => isFree(fact, text)).map(({ text }) => text)), ...more]);
+  // "Panel B has no capacity" has the word at the start of a sentence. So the person must look at each place.
+  placesOf({ words: ABOUT_INSURERS }, insurer, [...facts.flatMap((fact) => textsOf(fact.data).filter((text) => isFree(fact, text)).map(({ text }) => text)), ...more]).map((one) => ({ ...one, isWhole: true }));
 
 type Version = Pick<InsurerVersion, "facts" | "origins">;
 type Read = (text: string) => readonly Found[];
@@ -419,6 +446,15 @@ const findAmounts: Read = (given) => {
 };
 export const amountsIn = (version: Version, all: SchemeFacts): Match[] => matchesIn(version, all, "amount", findAmounts, isFree);
 export const amountsInSummary = (summary: SchemeSummary): Match[] => sentencesIn(summary, "amount", findAmounts);
+
+// The sentences with a word on which a rule refers or declines. The file has no warning, so the person decides on each one.
+export const WARNED = "a sentence with a warning";
+export const warningsIn = ({ sentences }: SchemeSummary): Match[] =>
+  sentences.flatMap(({ key, part, text, warnings }) => {
+    if (warnings.length === 0) return [];
+    const texts = [text, ...warnings.map(warningLine)];
+    return [{ key: `warning:sentence:${key}\n${text}`, approval: JSON.stringify([WARNED, texts]), names: [WARNED], texts, place: `Summary, ${PART_TITLE[part]}` }];
+  });
 
 // The decisions
 

@@ -66,8 +66,8 @@ describe("the files for one insurer", () => {
     expect(none).not.toContain("These endorsements have");
     const some = text({ endorsements: ok({ items: [endorsement(8101, 0, { title: "Flood exclusion" })], reported: 1 }) });
     expect(some).toContain("These endorsements have a word such as “exclusion”.");
-    expect(some).toContain("Endorsement 1: Flood exclusion.");
-    for (const one of [none, some]) expect(one).toContain("The sentences above do not speak of exclusions. Read all the endorsements, because an endorsement can limit the cover.");
+    expect(some).toContain("Endorsement 1: SYN8101: Flood exclusion.");
+    for (const one of [none, some]) expect(one).toContain("The model does not write about exclusions. Read all the endorsements, because an endorsement can limit the cover.");
     expect(`${none}${some}`).not.toMatch(/that Assist read, and that|in those that it read/);
   });
 

@@ -3,6 +3,7 @@ import type { DocxText } from "../office/docx";
 import type { MarkdownBlock } from "../office/markdown";
 import { itemWords, type Specification, type SpecSection } from "./document";
 import { DECISIONS, OTHER_REASONS, OTHER_SUBJECT, REFUSALS, SUMMARY_PARTS, type Decision, type InputCounts, type OtherReason, type Refusal, type SchemeSummary, type SummaryGroup, type SummaryItem, type SummaryPart, type SummarySentence, type SummaryUnit, type Warning } from "./summary";
+import { sourceKey, type Fact } from "./types";
 
 // The summary in the document (slice 13 Task 33): its words, for the page and for the files.
 
@@ -19,6 +20,10 @@ export const DECISION_TEXT: Readonly<Record<Decision, { title: string; verb: str
 // The version for one insurer does not have all the rules and endorsements that Assist read. So its lines are about the document only.
 export const noGroupText = (decision: Decision, isForInsurer: boolean): string | undefined =>
   isForInsurer && DECISION_TEXT[decision].none !== undefined ? `No rule in this document only ${DECISION_TEXT[decision].verb.toLowerCase()}.` : DECISION_TEXT[decision].none;
+// The files for one insurer have no word on the checks and the counts. Those are for the person who makes the document, and the page shows them.
+const READER_GROUPS_LEAD = "A model chose the subject of each rule. The words of the rule decide.";
+const READER_EXCLUSIONS = "The model does not write about exclusions. Read all the endorsements, because an endorsement can limit the cover.";
+const READER_EXCLUSIONS_LEAD = "These endorsements have a word such as “exclusion”.";
 export const GROUPS_LEAD = "The model chose the subject of each rule. Assist did not check that the subject fits. Code wrote the decision, the number, and the rules from the facts.";
 const OTHER_RULES = "Other rules";
 
@@ -72,7 +77,15 @@ export const summaryItemDetails = ({ kind, rule, endorsement }: SummaryItem): st
 // The files have no button that shows all, so they name the first items and the number of the others.
 const ITEMS_IN_FILE = 10;
 const firstOf = (texts: readonly string[]): string => `${texts.slice(0, ITEMS_IN_FILE).join(", ")}${texts.length > ITEMS_IN_FILE ? `, and ${texts.length - ITEMS_IN_FILE} more` : ""}`;
-const itemList = (items: readonly SummaryItem[]): string => firstOf(items.map((item) => `${summaryItemWords(item)}${summaryItemDetails(item)}`));
+// titles has the text of each question and page, by the key of its source. Only the files for one insurer have it.
+type Titles = ReadonlyMap<string, string>;
+const itemList = (items: readonly SummaryItem[], titles?: Titles): string =>
+  firstOf(items.map((item) => {
+    const title = item.kind === "note" ? undefined : titles?.get(sourceKey(item.source));
+    return `${summaryItemWords(item)}${title ? ` (${title})` : summaryItemDetails(item)}`;
+  }));
+export const titlesOfItems = (facts: readonly Fact[]): Titles =>
+  new Map(facts.flatMap((fact) => (fact.kind === "question" && fact.data.text ? [[sourceKey(fact.source), fact.data.text] as const] : fact.kind === "page" && fact.data.title ? [[sourceKey(fact.source), fact.data.title] as const] : [])));
 
 // The mark of a sentence, before its items.
 export const markText = ({ isEdited }: Pick<SummarySentence, "isEdited">): string =>
@@ -134,10 +147,13 @@ export function inputTexts({ rulesOff, notesLeft, hidden, held }: InputCounts, i
   ];
 }
 
+const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+// Such as "Rule 5002 declines on Jeweller. Check this sentence.".
+export const warningLine = (warning: Warning): string => `${upperFirst(firstOf(warning.rules.map(summaryItemWords)))}${warningText(warning)}`;
+
 const bullets = (items: readonly DocxText[]): MarkdownBlock => ({ kind: "list", ordered: false, items });
 const heading = (level: 3 | 4, text: string): MarkdownBlock => ({ kind: "heading", level, text });
 const paragraph = (text: string): MarkdownBlock => ({ kind: "paragraph", text });
-const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 // The files have no closed group. So each rule has one line, and "Rules" has its parts. With more rules than this, the lines have a section
 // of their own at the end, and the summary near the top has the groups only.
@@ -147,28 +163,37 @@ export const SUMMARY_RULES_TITLE = "Rules that refer or decline, by subject";
 const RULES_PLACE = `The full list is in the section “${SUMMARY_RULES_TITLE}”, at the end of this document.`;
 const groupBlocks = (group: SummaryGroup): MarkdownBlock[] => [heading(4, groupTitle(group)), bullets(group.rules.map((item) => `${upperFirst(summaryItemWords(item))}${ruleDetails(item)}`))];
 
-function rulesSection({ groups, deciding }: SchemeSummary): SpecSection {
+function rulesSection({ groups, deciding }: SchemeSummary, isForInsurer: boolean): SpecSection {
   const entries = DECISIONS.flatMap((decision) => {
     const own = groups.filter((group) => group.decision === decision);
     return own.map((group, index) => ({ items: group.rules.length, blocks: [...(index === 0 ? [heading(3, DECISION_TEXT[decision].title)] : []), ...groupBlocks(group)] }));
   });
-  return { id: "summary-rules", title: SUMMARY_RULES_TITLE, layer: "fact", count: deciding, lead: GROUPS_LEAD, entries };
+  return { id: "summary-rules", title: SUMMARY_RULES_TITLE, layer: "fact", count: deciding, lead: isForInsurer ? READER_GROUPS_LEAD : GROUPS_LEAD, entries };
 }
 
-function summarySection(summary: SchemeSummary, allRules: boolean, isForInsurer: boolean): SpecSection {
+// What stands after a sentence, and the lines on its warnings. In a file for an insurer, the person decided on each warning before the download.
+function sentenceLines(sentence: SummarySentence): DocxText[] {
+  return [
+    [sentence.text.trim(), ` (${markText(sentence)}${itemList(sentence.items)}.)`],
+    ...sentence.warnings.map((warning): DocxText => [{ text: "Warning on the sentence above: ", bold: true }, warningLine(warning)]),
+  ];
+}
+const readerLines = ({ text, items, isEdited }: SummarySentence, titles: Titles): DocxText[] => [[text.trim(), ` (${isEdited ? "A person changed this sentence. " : ""}Items: ${itemList(items, titles)}.)`]];
+
+// titles is there for the document of one insurer.
+function summarySection(summary: SchemeSummary, allRules: boolean, titles?: Titles): SpecSection {
+  const isForInsurer = titles !== undefined;
   const { sentences, groups } = summary;
   const endorsements = (lead: string, items: readonly SummaryItem[]) => [paragraph(lead), bullets(items.map((item) => `${upperFirst(summaryItemWords(item))}${endorsementDetails(item)}`))];
   const unnamed = unnamedEndorsements(summary);
-  const exclusions = [
-    ...(summary.exclusions.length === 0 ? [paragraph(exclusionsText(summary, isForInsurer))] : endorsements(exclusionsText(summary, isForInsurer), summary.exclusions)),
+  const readerExclusions = [paragraph(READER_EXCLUSIONS), ...(summary.exclusions.length === 0 ? [] : endorsements(READER_EXCLUSIONS_LEAD, summary.exclusions))];
+  const exclusions = isForInsurer ? readerExclusions : [
+    ...(summary.exclusions.length === 0 ? [paragraph(exclusionsText(summary, false))] : endorsements(exclusionsText(summary, false), summary.exclusions)),
     ...(unnamed.length === 0 ? [] : endorsements(UNNAMED_LEAD, unnamed)),
   ];
   const parts = SUMMARY_PARTS.map((part): MarkdownBlock[] => {
     const own = sentences.filter((sentence) => sentence.part === part && sentence.text.trim() !== "");
-    const lines = own.flatMap((sentence): DocxText[] => [
-      [sentence.text.trim(), ` (${markText(sentence)}${itemList(sentence.items)}.)`],
-      ...sentence.warnings.map((warning): DocxText => [{ text: "Warning on the sentence above: ", bold: true }, `${upperFirst(firstOf(warning.rules.map(summaryItemWords)))}${warningText(warning)}`]),
-    ]);
+    const lines = own.flatMap((sentence) => (titles ? readerLines(sentence, titles) : sentenceLines(sentence)));
     return [heading(3, PART_TITLE[part]), lines.length === 0 ? paragraph(NO_SENTENCE) : bullets(lines), ...(part === "covers" ? exclusions : [])];
   });
   const decisions = DECISIONS.map((decision): MarkdownBlock[] => {
@@ -176,16 +201,16 @@ function summarySection(summary: SchemeSummary, allRules: boolean, isForInsurer:
     const { title } = DECISION_TEXT[decision];
     const none = noGroupText(decision, isForInsurer);
     if (own.length === 0) return none === undefined ? [] : [heading(3, title), paragraph(none)];
-    return [heading(3, title), paragraph(GROUPS_LEAD), ...(isLong(summary) ? [paragraph(RULES_PLACE), bullets(own.map(groupTitle))] : own.flatMap(groupBlocks))];
+    return [heading(3, title), paragraph(isForInsurer ? READER_GROUPS_LEAD : GROUPS_LEAD), ...(isLong(summary) ? [paragraph(RULES_PLACE), bullets(own.map(groupTitle))] : own.flatMap(groupBlocks))];
   });
-  const missing = [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules, isForInsurer))];
-  return { id: "summary", title: "Summary", layer: "summary", entries: [...parts, ...decisions, missing].map((blocks) => ({ items: 0, blocks })) };
+  const missing = isForInsurer ? [] : [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules))];
+  return { id: "summary", title: "Summary", layer: "summary", entries: [...parts, ...decisions, ...(missing.length === 0 ? [] : [missing])].map((blocks) => ({ items: 0, blocks })) };
 }
 
 // The document with the summary directly after the scheme, and a long list of its rules at the end. Without a summary, the caller uses the document as it is.
 export function withSummary(document: Specification, summary: SchemeSummary): Specification {
   const [first, ...rest] = document.sections;
-  const section = summarySection(summary, document.facts.counts.rules !== null, document.forInsurer !== undefined);
+  const section = summarySection(summary, document.facts.counts.rules !== null, document.forInsurer && titlesOfItems(document.facts.facts));
   const own = document.gapLine === undefined ? section : { ...section, lead: `${document.gapLine} The summary can miss what stands there.` };
-  return { ...document, sections: [first!, own, ...rest, ...(isLong(summary) ? [rulesSection(summary)] : [])] };
+  return { ...document, sections: [first!, own, ...rest, ...(isLong(summary) ? [rulesSection(summary, document.forInsurer !== undefined)] : [])] };
 }

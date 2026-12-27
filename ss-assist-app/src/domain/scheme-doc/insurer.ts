@@ -327,6 +327,21 @@ function withoutField<T extends Fact>(fact: T, field: string): T {
   return { ...fact, data };
 }
 
+// The ratings that can belong to this insurer and that have no values in the document, each with the reasons. A rating of another insurer does
+// not count. No reason means that Assist did not read the rating.
+export function ratingsWithout(all: SchemeFacts, { origins, left, parts }: Pick<InsurerVersion, "origins" | "left" | "parts">): { all: number; without: { source: FactSource; items: LeftItem[] }[] } {
+  const keyOf = ({ source }: Pick<LeftItem, "source">) => sourceKey(source);
+  const others = new Set(left.filter(({ kind, why }) => kind === "rating" && why === "other").map(keyOf));
+  const own = ofKind(all.facts, "rating").filter((fact) => !others.has(keyOf(fact)));
+  const withValues = new Set(origins.flatMap((origin) => (all.facts[origin]!.kind === "rating-values" ? [keyOf(all.facts[origin]!)] : [])));
+  const reasons = (source: FactSource): LeftItem[] => {
+    const of = (items: readonly LeftItem[]) => items.filter((item) => item.kind === "rating-values" && keyOf(item) === sourceKey(source));
+    const [hidden, whole] = [of(parts), of(left)];
+    return hidden.length > 0 ? hidden : whole.length > 0 ? whole : left.filter((item) => item.kind === "rating" && keyOf(item) === sourceKey(source));
+  };
+  return { all: own.length, without: own.filter((fact) => !withValues.has(keyOf(fact))).map(({ source }) => ({ source, items: reasons(source) })) };
+}
+
 export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, ratingValues = false, leave = [] }: InsurerChoice): InsurerVersion {
   const insurer = insurersOf(given).find((one) => one.insurerId === insurerId);
   if (insurer === undefined) throw new Error("The facts have no name for this insurer.");

@@ -614,6 +614,13 @@ function documentBlocks({ title, gapLine, sections, forInsurer }: Specification)
 
 export const specificationMarkdown = (document: Specification): string => markdownLayout(documentBlocks(document));
 
+// True for a paragraph with only paragraphs between it and the heading above it.
+function isLead(blocks: readonly MarkdownBlock[], index: number): boolean {
+  let at = index;
+  while (blocks[at]?.kind === "paragraph") at -= 1;
+  return blocks[at]?.kind === "heading";
+}
+
 // It throws when the writer cannot write a block in full (domain/office/docx.ts).
 export function specificationDocx(document: Specification): Uint8Array<ArrayBuffer> {
   const { scheme, environment, readAt } = document.facts;
@@ -626,6 +633,8 @@ export function specificationDocx(document: Specification): Uint8Array<ArrayBuff
     // The end of an item stays with its note.
     blocks: documentBlocks(document).map((block, index, blocks): DocxBlock => {
       if (block.kind === "quote") return quoteTable(block);
+      // The title and the first lines of a section stay with what follows them, such as the first rating.
+      if (document.forInsurer && block.kind === "paragraph" && index + 1 < blocks.length && isLead(blocks, index)) return { ...block, keepNext: true };
       return blocks[index + 1]?.kind === "quote" && (block.kind === "list" || block.kind === "paragraph" || block.kind === "table") ? { ...block, keepNext: true } : block;
     }),
   });
