@@ -8,7 +8,9 @@ import { answerType } from "../build/spec-answer-types";
 import { needsRead } from "../build/spec-checklist-text";
 import { sectionLimit, specChecklist, type ChecklistItem } from "../build/spec-checklist";
 import { resolveCondition } from "../build/spec-condition-text";
+import { neededBySentence } from "../build/spec-needed";
 import { specSections } from "../build/spec-sections";
+import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
 import type { QuestionSet } from "../question-set/types";
 import { BUILD_TEXT, buildDocx, buildFileName, buildMarkdown, buildVersion, type BuildVersion } from "./build-layout";
 import { INTERNAL_TEXT, LAYER_TEXT, ofKind, specification } from "./document";
@@ -81,6 +83,34 @@ function countsOf(facts: SchemeFacts, version: BuildVersion) {
   return { asked, lost };
 }
 
+// The settings, the options, and the conditions that the reader gives, against the facts and not against the code of the version.
+function expectFacts(facts: SchemeFacts, version: BuildVersion, items: readonly ChecklistItem[]): void {
+  const triggers = ofKind(facts.facts, "trigger").map(({ data }) => data);
+  const known = new Map(ofKind(facts.facts, "question").flatMap(({ data }) => [[data.name, { ...data, table: "" }] as const, ...(data.columns ?? []).map((column) => [`${data.name}_${column.name}`, { ...column, page: data.page, table: data.name ?? "" }] as const)]).reverse());
+  const named = version.sections.flatMap(({ rows, table }) => rows.map(({ systemId }) => {
+    const parent = table === undefined ? undefined : [...known].find(([, one]) => one.table !== "" && one.name === systemId && [...known].some(([name, other]) => name === one.table && (other.text ?? "").trim() === table));
+    return parent?.[0] ?? systemId;
+  }));
+  const unread = limitOf(version, "Options that the build reads in another way");
+  for (const [index, item] of items.entries()) {
+    const fact = known.get(named[index]!)!;
+    const given = (fact.options ?? []).map((option) => (typeof option === "string" ? option : (option?.value ?? ""))).filter((text) => text !== "");
+    if (["DropDown", "Radio"].includes(fact.type ?? "") && given.length > 0 && !unread.includes(item.text)) expect(item.options, item.text).toEqual(given);
+    const own = triggers.filter(({ target, targetKind, page, hidden }) => !hidden && ((targetKind === "question" && page === fact.page && (target === named[index] || (fact.table !== "" && target === fact.table))) || (targetKind === "page" && target === fact.page)));
+    if (own.length === 0) {
+      expect(item.condition, item.text).toBeNull();
+      expect(item.required, item.text).toBe(fact.required ? "required" : "optional");
+    } else if (item.condition === null && own.some(({ target }) => target === named[index])) expect(item.required, item.text).toBe("optional");
+    const found = item.condition === null ? null : resolveCondition(item.condition, item, items);
+    if (found === null) continue;
+    const controller = named[items.findIndex(({ id }) => id === found.itemId)];
+    const values = own.filter(({ target }) => target === named[index]).map(({ conditions }) => [conditions[0]!.question, conditions[0]!.value!.replace(/^\^|\$$|\\(?=\W)/g, "")]);
+    expect(new Set(values.map(([question]) => question)), item.text).toEqual(new Set([controller]));
+    const keys = new Map((known.get(controller!)!.options ?? []).flatMap((option) => (option !== null && typeof option === "object" ? [[option.key, option.value] as const] : [])));
+    expect(new Set(values.map(([, value]) => keys.get(value!) ?? value)), item.text).toEqual(new Set(found.answers));
+  }
+}
+
 describe("the reader of slice 11 on the build version", () => {
   it.each(Object.entries(SCHEMES_HERE))("finds each question of %s", (name, make) => {
     const facts = make();
@@ -104,6 +134,7 @@ describe("the reader of slice 11 on the build version", () => {
     // One section for each page and each table, after the title.
     expect(checklist.sections.filter(({ items: own }) => own.length > 0)).toHaveLength(version.sections.length);
     expect(items.map(({ required }) => required)).toEqual(rows.map(({ required }) => (required ? "required" : "optional")));
+    expectFacts(facts, version, items);
     // The reader knows each type, and it accepts the type of the scheme.
     for (const [index, item] of items.entries()) {
       const { accepted, possible = [] } = answerType(item.type!, item.text);
@@ -129,6 +160,7 @@ describe("the reader of slice 11 on the build version", () => {
       ["Which controls are there for hot work?", "Is hot work done at the yard?", ["Yes"]],
       ["Length of the pontoon in metres", "Does the yard own a pontoon?", ["Yes", "Shared"]],
       ["Days of hire in a year", "Is the boat for hire?", ["Yes"]],
+      ["Is cover needed for stock?", "Limit for public liability", ["£5,000,000"]],
       ["Value of the stock", "Is cover needed for stock?", ["Yes"]],
       ["Why did the insurer decline it?", "Did an insurer decline the business before?", ["Yes"]],
       ["Details of the other cause", "Cause of the loss", ["Other"]],
@@ -155,7 +187,12 @@ describe("the build version", () => {
     // The call of a section does not see the references of another section.
     expect(table.after.at(-1)).toBe("Show the table only if “Choice with keys” is Two.");
     expect(limitOf(version, "Triggers")).toHaveLength(4);
-    expect(limitOf(version, "Triggers").join("\n")).toMatch(/Hidden by a pattern[^]*renewal question[^]*Hide[^]*Town/);
+    const words = limitOf(version, "Triggers").join("\n");
+    expect(words).toContain("Show “Hidden by a pattern” when “Choice with keys” starts with “T”");
+    expect(words).toContain("Show “Is this a renewal question?” when “Choice with keys” is “One” and “Number of shops” is more than “1”");
+    expect(words).toContain("Hide “Is it A | B?” when “Choice with keys” is “One”");
+    expect(words).toContain("Show “Shops, column Town” when “Number of shops” is more than “1”");
+    expect(words).not.toMatch(/pattern “|\(column/);
   });
 
   it("says that the columns of a table repeat, with its settings", () => {
@@ -216,5 +253,119 @@ describe("the build version", () => {
     const texts = docxTexts(buildDocx(version));
     for (const { text, answer } of version.sections.flatMap(({ rows }) => rows)) expect(texts).toEqual(expect.arrayContaining([text, answer]));
     expect(buildFileName(version, "md")).toBe("product-specification-build-dev-40035-saved-2026-12-24.md");
+  });
+});
+
+describe("the conditions of the build version", () => {
+  const choice = (name: string, text: string, ...values: string[]) => q(name, "DropDown", { text, options: options(...values) });
+  const text = (name: string, own: string, over = {}) => q(name, "Text", { text: own, required: true, ...over });
+  const eq = (name: string, value: string) => rule(name, "EQUAL", "String", value);
+  const made = (...pages: Parameters<typeof setOf>[0]) => versionOf(factsOf(setOf(pages)));
+  const rowOf = (version: BuildVersion, label: string) => version.sections.flatMap(({ rows }) => rows).find((row) => row.text === label);
+  const triggersOf = (version: BuildVersion) => limitOf(version, "Triggers");
+  const open = (version: BuildVersion) => limitOf(version, "Questions that always show after the build");
+
+  it("makes a question optional when it loses a trigger, and says so", () => {
+    const version = versionOf(roundTripFacts());
+    expect(rowOf(version, "Wages in the last financial year")).toMatchObject({ required: false, condition: "" });
+    expect(open(version)).toEqual(["Percentage of work on the slipway", "Wages in the last financial year (required in the scheme)"]);
+  });
+
+  it("does the same for the columns of a table and for the questions of a page that lose a trigger", () => {
+    const columns = [col("Town", "Text", { text: "Town", required: true })];
+    const pages = [
+      page("P1", [choice("A", "Use", "Shop", "Cafe"), q("T", "MultiPage", { text: "Rooms", required: true, columns })], [show("T", eq("A", "Shop"), eq("A", "Cafe"))]),
+      page("P2", [text("B", "Name")]),
+    ];
+    const version = versionOf(factsOf(setOf(pages, [{ action: "Show", pageName: "P2", rules: [eq("A", "Shop")] }])));
+    expect(rowOf(version, "Town")!.required).toBe(false);
+    expect(rowOf(version, "Name")!.required).toBe(false);
+    expect(version.sections.flatMap(({ after }) => after).join(" ")).not.toContain("required");
+    expect(open(version)).toEqual(["Rooms (required in the scheme)", "Rooms, column Town (required in the scheme)", "Name (required in the scheme)"]);
+  });
+
+  it("leaves out a question that is hidden at all times", () => {
+    const never = rule("A", "EQUAL", "String", HIDDEN_TRIGGER_VALUE);
+    const version = made(page("P1", [choice("A", "Use", "Shop", "Cafe"), text("B", "Never"), text("C", "Sometimes")], [show("B", never), show("C", never), show("C", eq("A", "Shop"))]));
+    expect(rowOf(version, "Never")).toBeUndefined();
+    expect(limitOf(version, "Questions that are hidden at all times")).toEqual(["Never"]);
+    expect(rowOf(version, "Sometimes")).toMatchObject({ required: true, condition: "Q1 is Shop" });
+    expect(triggersOf(version)).toEqual([]);
+  });
+
+  it("uses only the triggers on the page of the question", () => {
+    const version = made(page("P1", [choice("A", "Use", "Shop", "Cafe"), text("X", "Name")]), page("P2", [text("Y", "Town")], [show("X", eq("A", "Shop"))]));
+    expect(rowOf(version, "Name")).toMatchObject({ required: true, condition: "" });
+    expect(triggersOf(version)).toEqual(["Show “Name” when “Use” is “Shop”. SchemeServe ignores it, because the question is on another page."]);
+    expect(open(version)).toEqual([]);
+  });
+
+  it("writes a condition only when the reader gets the same question and the same answers", () => {
+    const use = choice("A", "Use", "Owner", "Tenant", "Owner or Tenant", "Shop, bar");
+    const version = made(page("P1", [use, text("B", "First"), text("C", "Second"), text("D", "Third")], [show("B", eq("A", "Owner")), show("B", eq("A", "Tenant")), show("C", eq("A", "Shop, bar")), show("C", eq("A", "Owner")), show("D", eq("A", "Owner or Tenant"))]));
+    expect([rowOf(version, "First"), rowOf(version, "Second")]).toMatchObject([{ required: false, condition: "" }, { required: false, condition: "" }]);
+    expect(rowOf(version, "Third")).toMatchObject({ required: true, condition: "Q1 is Owner or Tenant" });
+    expect(triggersOf(version)).toHaveLength(4);
+  });
+
+  it("keeps the forms that only the model of the build reads", () => {
+    const version = made(page("P1", [q("K", "CheckBox", { text: "Tick" }), q("N", "Number", { text: "Shops" }), choice("A", "Use", "Shop", "Cafe"), text("B", "First"), text("C", "Second"), text("D", "Third")], [show("B", eq("K", "checked")), show("C", rule("N", "GREATER_THAN", "Decimal", "2")), show("D", eq("K", "checked")), show("D", eq("A", "Shop"))]));
+    expect([rowOf(version, "First"), rowOf(version, "Second"), rowOf(version, "Third")].map((row) => row!.condition)).toEqual(["Q1 is ticked", "Q2 is more than 2", "Q1 is ticked or Q3 is Shop"]);
+    expect(triggersOf(version)).toEqual([]);
+  });
+
+  it("names a question with the same text as another one by its system ID", () => {
+    const version = made(page("P1", [q("Same", "YesNo", { text: "Is it open?" }), q("Same2", "YesNo", { text: "Is it open?" })]), page("P2", [text("B", "Name")], [show("B", eq("Same", "Yes"))]));
+    expect(rowOf(version, "Name")).toMatchObject({ required: true, condition: "“Is it open?” (system ID Same) is Yes" });
+  });
+
+  it("reads a pattern for one answer as that answer", () => {
+    const limit = choice("L", "Limit", "£1,000,000", "3+");
+    const version = made(page("P1", [limit, text("B", "First"), text("C", "Second"), text("D", "Third")], [show("B", rule("L", "REGEX", "String", "^£1,000,000$")), show("C", rule("L", "REGEX", "String", "^3\\+$")), show("D", rule("L", "REGEX", "String", "^3+$"))]));
+    expect(["First", "Second", "Third"].map((label) => rowOf(version, label)!.condition)).toEqual(["Q1 is £1,000,000", "Q1 is 3+", ""]);
+  });
+});
+
+describe("the other parts of the build version", () => {
+  const made = (...questions: Parameters<typeof page>[1]) => versionOf(factsOf(setOf([page("P1", questions)])));
+
+  it("says that a table is required, and lists the settings of a table", () => {
+    const version = made(q("T", "MultiPage", { text: "Rooms", required: true, maxQuestionsPerPage: 3, columns: [col("When", "DatePicker", { text: "Date", includeHour: true })] }), q("U", "MultiPage", { text: "Yards", required: false, columns: [col("Town", "Text", { text: "Town" })] }));
+    expect(version.sections.map(({ after }) => after.includes("The table is required."))).toEqual([true, false]);
+    const settings = limitOf(version, "Settings of questions and pages");
+    expect(settings.find((one) => one.startsWith("Rooms:"))).toContain("questions on a page");
+    expect(settings.find((one) => one.startsWith("Rooms, column Date:"))).toContain("hour of the date");
+    expect(neededBySentence("The table is required.")).toBeNull();
+  });
+
+  it("names each list of options that the reader does not give back", () => {
+    const lists = { One: ["Only"], Annex: ["House", "Residential annex"], Last: ["Red", "or Blue"], Open: ["Red", "Blue", "etc."], Line: ["Line one\nline two", "B"], Good: ["Red", "Blue"] };
+    const version = made(...Object.entries(lists).map(([name, values]) => q(name, "DropDown", { text: `List ${name}`, options: options(...values) })));
+    expect(limitOf(version, "Options that the build reads in another way")).toEqual(["List One", "List Annex", "List Last", "List Open", "List Line"]);
+  });
+
+  it("does not count a question with signs only", () => {
+    const version = made(q("A", "Text", { text: "---" }), q("B", "Text", { text: "Name" }));
+    expect(version.questions).toBe(1);
+    expect(limitOf(version, "Questions with no text")).toEqual(["---, on the page Page 1"]);
+  });
+
+  it("does not let the text of a table limit its questions", () => {
+    const version = made(q("T", "MultiPage", { text: "Losses (if any)", required: true, columns: [col("When", "DatePicker", { text: "Date", required: true })] }));
+    const { sections } = specChecklist(specSections(buildMarkdown(version)));
+    expect(sections.map(sectionLimit).filter((limit) => limit !== null)).toEqual([]);
+    expect(sections.flatMap(({ items }) => items)).toMatchObject([{ condition: null, required: "required" }]);
+    expect(sections.flatMap(({ items }) => items)[0]!.doubt).toBeUndefined();
+  });
+
+  it("does not let the condition of a table limit its questions", () => {
+    const version = versionOf(factsOf(setOf([page("P1", [q("A", "YesNo", { text: "Is this section needed?" }), q("T", "MultiPage", { text: "Losses", columns: [col("When", "DatePicker", { text: "Date" })] })], [show("T", rule("A", "EQUAL", "String", "Yes"))])])));
+    const { sections } = specChecklist(specSections(buildMarkdown(version)));
+    expect(sections.map(sectionLimit).filter((limit) => limit !== null)).toEqual([]);
+    expect(limitOf(version, "Triggers")).toHaveLength(1);
+  });
+
+  it("says that the tables come after the other questions of their page", () => {
+    expect(versionOf(roundTripFacts()).limits.map(({ title }) => title)).toContain("Order of the tables");
   });
 });

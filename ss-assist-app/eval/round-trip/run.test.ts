@@ -3,7 +3,7 @@ import type { SectionReply } from "../../src/domain/build/spec-build";
 import { specSections } from "../../src/domain/build/spec-sections";
 import { buildMarkdown, buildVersion } from "../../src/domain/scheme-doc/build-layout";
 import { specification } from "../../src/domain/scheme-doc/document";
-import type { Question, TableColumn } from "../../src/domain/question-set/types";
+import type { Question, QuestionSet, TableColumn } from "../../src/domain/question-set/types";
 import { FakeAi, choicesReply, withUsage } from "../../test/fake-ai";
 import { correction } from "../../test/spec-kennel";
 import worker from "../worker";
@@ -36,7 +36,7 @@ function replyFor(sectionId: string): object {
     return { op: "add-table", page: page.questionPageId, question: { ...fields, keyColumn: null, linkText: question.linkText, rowLimit: question.maxPageLimit, columns: question.columns.map(fieldsOf) } };
   });
   const names = new Set([...rows.map(({ systemId }) => (table === undefined ? systemId : `${questions[0]!.formName}_${systemId}`)), ...(table === undefined ? [] : [questions[0]!.formName!])]);
-  const conditions = page.questionTriggers.filter(({ action, rules, targetQuestion }) => action === "Show" && rules.length === 1 && names.has(targetQuestion ?? "")).map(({ targetQuestion, rules: [test] }) => ({ show: [targetQuestion], question: test!.testQuestionName, test: "is", answers: [test!.testValue] }));
+  const conditions = page.questionTriggers.filter(({ action, rules, targetQuestion }) => action === "Show" && rules.length === 1 && names.has(targetQuestion ?? "")).map(({ targetQuestion, rules: [test] }) => ({ show: [targetQuestion], question: test!.testQuestionName, test: "is", answers: [test!.testValue!.replace(/^\^|\$$/g, "")] }));
   const addPage = { op: "add-page", page: { questionPageId: page.questionPageId, pageTitle: page.pageTitle, stubTitle: page.stubTitle, ...FLAGS } };
   return { operations: isFirst ? [addPage, ...operations] : operations, conditions, notBuilt: null, needs: [] } satisfies Record<keyof Required<SectionReply>, unknown>;
 }
@@ -87,7 +87,9 @@ describe("the round trip", () => {
     expect(report.questions).toEqual({ of: 42, inFile: 42, found: 41, byName: 41 });
     expect(report.lost).toEqual([{ name: LOST, text: "Turnover in the last financial year", inFile: true }]);
     expect(report.changed.find(({ name }) => name === RETYPED)).toEqual({ name: RETYPED, type: { reference: "Number", built: "Text" } });
-    // The other changes are the columns that the build makes optional, and the questions whose trigger it has not.
+    // The file makes the question optional, because it has no condition for it.
+    expect(report.changed.find(({ name }) => name === "WageRoll")).toEqual({ name: "WageRoll", required: { reference: true, built: false } });
+    // The other changes are the columns that the build makes optional.
     expect(report.changed.filter(({ name }) => name !== RETYPED).every((one) => one.type === undefined && one.options === undefined && one.text === undefined)).toBe(true);
     expect(report.extra).toEqual([]);
     expect(report.otherFields.defaultValue).toBe(1);
@@ -97,11 +99,13 @@ describe("the round trip", () => {
 
   it("lists the triggers and the risk groups apart", async () => {
     const report = await harness().run();
-    expect(report.triggers.missing).toEqual(["Hide SlipwayShare by YardUse", "Show WageRoll by EmployersCover and HotWork"]);
+    expect(report.triggers.notInFile).toEqual(['Hide SlipwayShare when YardUse is "Sales"', 'Show WageRoll when EmployersCover is "Yes" and HotWork is "Yes"']);
+    expect(report.triggers.lostByBuild).toEqual([]);
     expect(report.triggers.added).toEqual([]);
     expect(report.riskGroups.of).toHaveLength(2);
     const text = readable(report);
-    expect(text).toContain("## Triggers, not a fault of the document");
+    expect(text).toContain("## Triggers that the build lost or changed");
+    expect(text).toContain("## Triggers that are not in the file");
     expect(text).toContain("## Risk groups, not a fault of the document");
     expect(text).toContain(NOT_IN_FACTS);
   }, 60_000);
@@ -121,7 +125,49 @@ describe("the round trip", () => {
   });
 
   it("gives no difference for the same set", () => {
-    const { lost, changed, extra, triggers } = reportOf(set, set, version);
-    expect({ lost, changed, extra, missing: triggers.missing }).toEqual({ lost: [], changed: [], extra: [], missing: [] });
+    const { lost, changed, extra, triggers, places } = reportOf(set, set, version);
+    expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 14, built: 14, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
+  });
+
+  describe("a build with one fault", () => {
+    const withFault = (edit: (pageOf: (id: string) => QuestionSet["questionPages"][number]) => void) => {
+      const built = roundTripSet();
+      edit((id) => built.questionPages.find(({ questionPageId }) => questionPageId === id)!);
+      return reportOf(set, built, version);
+    };
+
+    it("names a trigger with another answer", () => {
+      const { triggers } = withFault((pageOf) => (pageOf("PageClient").questionTriggers[0]!.rules[0]!.testValue = "Sole trader"));
+      expect(triggers.lostByBuild).toEqual(['Show CompanyNumber when LegalForm is "Limited company"']);
+      expect(triggers.added).toEqual(['Show CompanyNumber when LegalForm is "Sole trader"']);
+    });
+    it("names one lost trigger of two for a question", () => {
+      const { triggers } = withFault((pageOf) => pageOf("PageYard").questionTriggers.splice(3, 1));
+      expect(triggers.lostByBuild).toEqual(['Show PontoonLength when Pontoon is "Shared"']);
+    });
+    it("counts a repeated trigger", () => {
+      const { triggers } = withFault((pageOf) => pageOf("PageYard").questionTriggers.push(structuredClone(pageOf("PageYard").questionTriggers[0]!)));
+      expect(triggers.added).toEqual(['Show BuildHours when YardUse is "Boat building"']);
+    });
+    it("takes the two forms of a test for one answer as equal", () => {
+      const { triggers } = withFault((pageOf) => Object.assign(pageOf("PageCovers").questionTriggers.find(({ targetQuestion }) => targetQuestion === "StockCover")!.rules[0]!, { testType: "EQUAL", testValue: "£5,000,000" }));
+      expect([triggers.lostByBuild, triggers.added]).toEqual([[], []]);
+    });
+    it("names a question on another page, and another order", () => {
+      const { places } = withFault((pageOf) => {
+        pageOf("PageCovers").questions.push(pageOf("PageYard").questions.shift()!);
+        pageOf("PageClient").questions.push(pageOf("PageClient").questions.shift()!);
+      });
+      expect(places).toEqual({ titles: [], moved: ["YardAddress: from “The yard” to “Covers and history”"], order: ["TradingName"] });
+    });
+    it("names another title of a page", () => {
+      const { places } = withFault((pageOf) => (pageOf("PageYard").pageTitle = "Premises"));
+      expect(places).toEqual({ titles: ["“The yard” became “Premises”"], moved: [], order: [] });
+    });
+    it("does not name an option key as another option", () => {
+      const { changed, otherFields } = withFault((pageOf) => (pageOf("PageClient").questions[4]!.options = pageOf("PageClient").questions[4]!.options.map(({ value }, index) => ({ key: String(index), value }))));
+      expect(changed).toEqual([]);
+      expect(otherFields["option keys"]).toBe(1);
+    });
   });
 });

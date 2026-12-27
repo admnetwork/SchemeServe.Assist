@@ -99,6 +99,8 @@ export function roundTripSet(): QuestionSet {
     [
       // The build has no condition with "and".
       trigger("Show", "WageRoll", rule("EmployersCover", "Yes"), rule("HotWork", "Yes")),
+      // Assist writes an answer with a digit in this form (textTest in spec-conditions.ts).
+      trigger("Show", "StockCover", rule("PublicLimit", "^£5,000,000$", "REGEX")),
       trigger("Show", "StockValue", rule("StockCover", "Yes")),
       trigger("Show", "DeclinedWhy", rule("Declined", "Yes")),
       trigger("Show", "Losses", rule("HadLosses", "Yes")),
