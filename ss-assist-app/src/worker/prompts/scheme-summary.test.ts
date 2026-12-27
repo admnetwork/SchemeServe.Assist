@@ -41,7 +41,7 @@ describe("the scheme-summary prompt", () => {
     expect(fixed).toMatch(/a note, a question, a rule, and a wording/);
     expect(fixed).toMatch(/must have the words "An author wrote"/);
     expect(fixed).toMatch(/Never state the content of a note as a fact/);
-    expect(fixed).toMatch(/Never write a sentence about a referral or a decline/);
+    expect(fixed).toMatch(/Never write a sentence about a referral, a decline, or an exclusion/);
     expect(fixed).toMatch(/Write no sentence from a note about a decision-rule/);
     expect(fixed).toMatch(/Put each decision-rule in exactly one group/);
     // The schema has the list of the subjects.

@@ -162,10 +162,14 @@ describe("parseSummary", () => {
     expect(parseSummary({ sentences: [sentence, { ...sentence, ids: [] }], groups: [group] })).toEqual({ sentences: [{ ...sentence, text: "The product covers shops." }, { ...sentence, text: "The product covers shops.", ids: [] }], groups: [group] });
     expect(parseSummary({ sentences: [], groups: [] })).toEqual({ sentences: [], groups: [] });
   });
+  it("reads a group with no rule, so that the sentences of that reply are not lost", () => {
+    const empty = { sentences: [{ ...sentence, text: "The product covers shops." }], groups: [{ ...group, ids: [] }] };
+    expect(parseSummary(empty)).toEqual(empty);
+  });
   it.each<[unknown]>([
     [null], [{}], [{ sentences: [] }], [{ sentences: [], groups: [], more: 1 }],
     ...[{ ...sentence, part: "refers" }, { ...sentence, text: " " }, { ...sentence, ids: [1] }, { ...sentence, more: 1 }].map((item): [unknown] => [{ sentences: [item], groups: [] }]),
-    ...[{ subject: "Construction" }, { subject: "Construction", ids: [] }, { subject: 1, ids: [] }, { ...group, decision: "refers" }].map((item): [unknown] => [{ sentences: [], groups: [item] }]),
+    ...[{ subject: "Construction" }, { subject: "Roofs", ids: ["F2"] }, { subject: 1, ids: [] }, { ...group, decision: "refers" }].map((item): [unknown] => [{ sentences: [], groups: [item] }]),
   ])("gives null for another form: %j", (value) => {
     expect(parseSummary(value)).toBeNull();
   });

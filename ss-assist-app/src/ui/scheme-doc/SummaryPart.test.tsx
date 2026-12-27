@@ -28,10 +28,10 @@ const usual: Answer = (items) =>
   reply([
     { part: "covers", text: "The product covers synthetic shops.", ids: [idOf(items, "scheme")] },
     { part: "audience", text: "An author wrote a made-up reason.", ids: [idOf(items, "note")] },
-    { part: "covers", text: "Refused: it declines wholesale shops.", ids: [idOf(items, "decision-rule", "Wholesale")] },
-    { part: "covers", text: "Refused: no item.", ids: [] },
-    { part: "covers", text: "Refused: unknown item.", ids: ["F999"] },
-    { part: "covers", text: "Refused: it has 77 shops.", ids: [idOf(items, "scheme")] },
+    { part: "covers", text: "Faulty: it declines wholesale shops.", ids: [idOf(items, "decision-rule", "Wholesale")] },
+    { part: "covers", text: "Faulty: no item.", ids: [] },
+    { part: "covers", text: "Faulty: unknown item.", ids: ["F999"] },
+    { part: "covers", text: "Faulty: it has 77 shops.", ids: [idOf(items, "scheme")] },
   ], [{ subject: "Trade or occupation", ids: [idOf(items, "decision-rule", "Retail")] }]);
 
 function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule(5002, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Wholesale" }], [{ type: "Decline", values: {} }])], endorsements: unknown[] = [endorsement(1)]) {
@@ -129,7 +129,7 @@ describe("the result", () => {
   it("shows a sentence only with an item, and gives the count of the refused ones with the reasons", async () => {
     await openWritten(server());
     expect(part().getByText("The product covers synthetic shops.")).toBeTruthy();
-    expect(partText()).not.toContain("Refused:");
+    expect(partText()).not.toContain("Faulty:");
     expect(partText()).toContain("Assist refused 4 sentences of the model: 1 named no item; 1 named an item that does not exist; 1 spoke of a decision or a rule that refers or declines, which only code writes; 1 had a number, an amount, a percentage, or a date that its items do not have.");
     expect(partText()).toContain("Written by the model from the items named: the scheme");
     expect(partText()).toContain(NOT_SENT);
@@ -286,7 +286,7 @@ describe("the edits and the files", () => {
     expect(text.indexOf("## Summary")).toBeGreaterThan(text.indexOf("## The scheme"));
     expect(text.indexOf("## Summary")).toBeLessThan(text.indexOf("## Authors' notes"));
     expect(text).toContain("The product covers synthetic shops. (Written by the model from the items named: the scheme.)");
-    expect(text).not.toContain("Refused:");
+    expect(text).not.toContain("Faulty:");
   });
 
   it("takes the mark of the model off an edited sentence, and gives the sentence of the model back", async () => {

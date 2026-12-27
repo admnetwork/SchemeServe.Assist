@@ -120,7 +120,8 @@ describe("the summary in the document", () => {
 
   it("says that the summary can miss a part that Assist did not read", () => {
     const document = documentOf({ endorsements: http(500) });
-    expect(summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual))))).toContain("1 part was not read in full: Endorsements. The summary can miss what stands there.");
+    const summary = summaryOf(document, (idOf) => ({ ...usual(() => idOf("40001")), groups: [] }));
+    expect(summaryPart(specificationMarkdown(withSummary(document, summary)))).toContain("1 part was not read in full: Endorsements. The summary can miss what stands there.");
   });
 });
 
