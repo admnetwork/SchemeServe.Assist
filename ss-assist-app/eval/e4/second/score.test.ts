@@ -254,6 +254,53 @@ const OTHER_WORDS: Readonly<Record<string, string>> = {
   H1: "Any accidents, losses or claims in the past 3 years?", H2: "Claims history", H3: "Has any insurer declined, cancelled or applied special terms?", H4: "Give details of the refusal or special terms", H5: "Any bankruptcy, insolvency or CCJs?", H6: "Any unspent criminal convictions?", H7: "Additional information", H8: "I confirm all driving licences were checked",
 };
 
+describe("a question that only its options identify", () => {
+  const TYPES = ["Sole trader", "Partnership", "Limited company", "Limited liability partnership"];
+  const NAMED = "Is the business a sole trader, a partnership, a limited company or a limited liability partnership?";
+  const LANDLORD = "Is the landlord a sole trader, a partnership, a limited company or a limited liability partnership?";
+  const matchOf = (ref: string, change: Change) => scoreAfter(change).matches.find((match) => match.ref === ref);
+
+  it.each<[string, string]>([
+    ["B2", NAMED],
+    ["P2", "Are the premises a commercial unit, a railway arch, an open yard or the owner's home?"],
+    ["D4", "Is the licence full UK, full EU, provisional or other?"],
+    ["V3", "Is the vehicle a car, a van, a motorcycle or a recovery truck?"],
+  ])("matches %s, with its wording to check", (ref, text) => {
+    const change = edit(ref, { text });
+    expect(matchOf(ref, change)).toMatchObject({ text, by: "to-check" });
+    expect(statesAfter(change).basic).toBe("to-check");
+    expect(Object.values(statesAfter(change))).not.toContain("fail");
+  });
+
+  it("judges the condition that the question controls", () => {
+    expect(scoreAfter(edit("B2", { text: NAMED })).condition).toMatchObject({ passed: 19, notJudged: [] });
+    expect(scoreAfter(all(edit("B2", { text: NAMED }), drop("FB3"))).condition.failed.map(({ ref }) => ref)).toEqual(["B3"]);
+  });
+
+  it("does not match a question about something else with the same options", () => {
+    const missing = edit("B2", { text: LANDLORD });
+    expect(matchOf("B2", missing)).toBeUndefined();
+    expect(statesAfter(missing).named).toBe("fail");
+    // With the right one beside it, only the right one matches, and the other one is invented.
+    const beside = all(edit("B2", { text: NAMED }), add(LANDLORD, "DropDown", TYPES));
+    expect(matchOf("B2", beside)).toMatchObject({ text: NAMED });
+    expect(scoreAfter(beside).invented.map(({ text }) => text)).toEqual([LANDLORD]);
+    expect(statesAfter(beside).invented).toBe("fail");
+  });
+
+  it("does not choose between two questions with the same options and the same subject", () => {
+    const change = all(edit("B2", { text: NAMED }), add("Is the business of the landlord a sole trader, a partnership, a limited company or a limited liability partnership?", "DropDown", TYPES));
+    expect(matchOf("B2", change)).toBeUndefined();
+    expect(statesAfter(change).named).toBe("fail");
+  });
+
+  it("does not match a list with one more or one less option, or a missing question", () => {
+    expect(matchOf("B2", edit("B2", { text: NAMED, options: choices(...TYPES, "Charity") }))).toBeUndefined();
+    expect(matchOf("B2", edit("B2", { text: NAMED, options: choices(...TYPES.slice(1)) }))).toBeUndefined();
+    expect(statesAfter(remove("B2"))).toMatchObject({ basic: "fail", named: "fail" });
+  });
+});
+
 describe("a right build in other words", () => {
   const change: Change = (set) => {
     for (const [ref, text] of Object.entries(OTHER_WORDS)) ownOf(set, ref).text = text;
