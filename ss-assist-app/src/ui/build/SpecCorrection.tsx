@@ -4,7 +4,7 @@ import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refu
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
-import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed, type PartsNotChecked } from "../../domain/build/spec-not-checked";
+import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed, type PartsNotChecked, type Unclear } from "../../domain/build/spec-not-checked";
 import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { Checklist, ChecklistSection } from "../../domain/build/spec-checklist";
@@ -165,6 +165,10 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
   const names = coverNames(others);
   return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
 }
+function unclearText({ words, questions }: Unclear): string {
+  const named = words.map((word) => `"${word}"`).join(" and ");
+  return `${questions.length === 1 ? "This question does" : "These questions do"} not say who or what ${named} ${words.length === 1 ? "means" : "mean"}: ${quoted(questions)}.`;
+}
 function stayedText(table: string, own: readonly string[]): string {
   return `Assist asks other questions of the same section for each item of "${table}". But it asks ${own.length === 1 ? "this question" : "these questions"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
 }
@@ -298,7 +302,7 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
   return [...reasons, ...refusedTexts(refused, textOf, texts)];
 }
 
-const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], besideTable: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
+const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], besideTable: [], unclear: [], unclearGiven: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
 
 type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
 
@@ -331,7 +335,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       return NO_PARTS;
     }
   }, [checklist, build, notMoved, stayed]);
-  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
+  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf)), ...parts.unclear.map((row) => `A broker reads each question alone. ${unclearText(row)}${from(row.sectionId)}`)];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
@@ -408,6 +412,11 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
               {parts.besideTable.map(({ sectionId, tableText, questions }) => (
                 <p key={sectionId} className="compare__note">
                   {stayedText(tableText, questions) + from(sectionId)}
+                </p>
+              ))}
+              {parts.unclearGiven.map((row) => (
+                <p key={`${row.sectionId} ${row.words.join(" ")}`} className="compare__note">
+                  {`The specification gives the text, so Assist did not change it. ${unclearText(row)}${from(row.sectionId)}`}
                 </p>
               ))}
               {parts.policyCovers.length > 0 && <p className="compare__note">{CORRECTION_TEXT.policyCovers(coverNames(parts.policyCovers))}</p>}

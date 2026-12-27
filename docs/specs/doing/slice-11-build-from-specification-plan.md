@@ -1131,6 +1131,14 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - The line is open when code moved a question of the section. It is also open when the table has more questions of the section than the page.
 - In each other case the line is in the closed parts to compare. An example is a section with 1 question for each property and 5 for the proposer.
 - A cover of the policy does not count in this limit, because it has its own closed line.
+- A broker reads each question alone. The section call and the correction call have one rule for the text of a question (`QUESTION_TEXT_RULE` in `build-page.ts`).
+  - The question names who or what it is about. It keeps the tense, the period, and the meaning. "We" in the specification is the insurer.
+  - The text that the specification gives as a question stays the same (Nic). Such a text is a row of a list, a complete question, or words in quotation marks.
+  - The rule changes the prompt, so real builds must prove it. No real build used it yet.
+- Code finds a question with a word such as "you", "it", or "those" that names nothing in the same question (`spec-alone.ts`).
+  - Its line is in the parts to decide. The line is in the closed parts to compare when the specification gives the text.
+  - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
+  - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - Follow-up, not built: when that question is the only one of its section, the section fails.

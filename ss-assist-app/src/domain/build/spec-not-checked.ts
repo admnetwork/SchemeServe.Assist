@@ -1,12 +1,13 @@
 import type { Checklist } from "./spec-checklist";
 import { conditionRecords, type SpecBuild } from "./spec-build";
-import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked, type SectionComparison } from "./spec-compare";
+import { compareBuild, leftOutConditions, NO_QUESTION, type LeftOutCondition, type NotChecked, type SectionComparison } from "./spec-compare";
 import { answerType } from "./spec-answer-types";
 import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, TableColumn } from "../question-set/types";
 import type { PlaceDoubt, PlaceStay } from "./spec-place";
 import { PLACE_WORDS } from "./spec-checklist-text";
 import { plainWords } from "./spec-texts";
+import { givenTexts, unclearWords } from "./spec-alone";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
@@ -32,6 +33,8 @@ export type CompareRow = { sectionId: string; name: string; text: string; asked:
 type Dropped = Extract<NonNullable<Checklist["sections"][number]["model"]>, { state: "read" }>["dropped"][number];
 // built is the setting that the build has, for words about the required setting that do not agree with it.
 export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[]; built?: "required" | "optional" };
+// The questions of a section with the same words that have no noun in the question (spec-alone.ts).
+export type Unclear = { sectionId: string; words: string[]; questions: string[] };
 export type PartsNotChecked = {
   decide: DecideRow[];
   compare: CompareRow[];
@@ -46,8 +49,11 @@ export type PartsNotChecked = {
   policyCovers: { text: string; dependents: string[] }[];
   // The questions that stay on the page beside a table in which the model put others of their section (PlaceStay.isToCompare). One closed line for each section.
   besideTable: { sectionId: string; tableText: string; questions: string[] }[];
-  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed. compare has the rows of compare and of
-  // besideTable, and one for policyCovers.
+  // The questions that a broker cannot read alone. In unclearGiven, the specification gives the text, so Assist keeps it.
+  unclear: Unclear[];
+  unclearGiven: Unclear[];
+  // The numbers for the title and the status. decide has the rows of decide, of optional, of notUsed, and of unclear. compare has the rows of
+  // compare, of besideTable, and of unclearGiven, and one for policyCovers.
   counts: { decide: number; compare: number };
 };
 
@@ -106,6 +112,26 @@ function namesList(text: string): boolean {
   const lead = plainWords(text.split(/[,;:(]/, 1)[0]!).split(/ (?:of|in|at|for|with|that|which|from|on|to|by|over|during|within) /, 1)[0]!;
   const last = lead.split(" ").at(-1) ?? "";
   return LIST_WORDS.test(text) || (/s$/.test(last) && !/(?:ss|us|is)$/.test(last));
+}
+
+function unclearOf(checklist: Checklist, build: SpecBuild): Pick<PartsNotChecked, "unclear" | "unclearGiven"> {
+  const given = givenTexts(checklist);
+  const fields = new Map<string, Question | TableColumn>(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question) => [[question.formName ?? "", question] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column] as const)]));
+  const [unclear, unclearGiven] = [new Map<string, Unclear>(), new Map<string, Unclear>()];
+  for (const item of build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : []))) {
+    if (item.kind !== "question" && item.kind !== "table" && item.kind !== "column") continue;
+    const field = fields.get(item.kind === "column" ? `${item.formName}_${item.column}` : item.formName);
+    const text = field?.text ?? "";
+    if (field === undefined || NO_QUESTION.includes(parseControlType(field.controlType))) continue;
+    const words = unclearWords(text);
+    if (words.length === 0) continue;
+    const rows = given.has(plainWords(text)) ? unclearGiven : unclear;
+    const key = `${item.sectionId}\n${words.join(" ")}`;
+    const row = rows.get(key) ?? { sectionId: item.sectionId, words, questions: [] };
+    row.questions.push(text);
+    rows.set(key, row);
+  }
+  return { unclear: [...unclear.values()], unclearGiven: [...unclearGiven.values()] };
 }
 
 // The questions that code did not move to a table (CorrectionState).
@@ -243,5 +269,6 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
     const own = toCompare.filter((one) => one.sectionId === sectionId);
     return { sectionId, tableText: own[0]!.tableText, questions: own.map(({ text }) => text) };
   });
-  return { decide, compare, optional, policyCovers, besideTable, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length + besideTable.length + (policyCovers.length === 0 ? 0 : 1) } };
+  const { unclear, unclearGiven } = unclearOf(checklist, build);
+  return { decide, compare, optional, policyCovers, besideTable, unclear, unclearGiven, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size + unclear.length, compare: compare.length + besideTable.length + unclearGiven.length + (policyCovers.length === 0 ? 0 : 1) } };
 }

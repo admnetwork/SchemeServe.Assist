@@ -39,6 +39,7 @@ describe("unclearWords", () => {
     "Is the winter address the same as the home address?",
     "Do two or more skippers live at the same address?",
     "Have the repairs been paid, and who did those repairs?",
+    "What type of mast is it?",
     "Boat name",
     "",
   ])("finds none in %s", (text) => {
@@ -71,6 +72,7 @@ describe("the line for a question that a broker cannot read alone", () => {
 
   it.each([
     ["a complete question is given", "We ask about the kennel. Is it heated?\n", "Is it heated?", true],
+    ["words in quotation marks are given", "Show the text \"Is it heated?\" for the kennel.\n", "Is it heated?", true],
     ["a description is not given", "We ask whether it is heated.\n", "whether it is heated", false],
   ])("knows the text that the specification gives in running text: %s", (_name, text, quote, isGiven) => {
     const sections = sectionsOf(text);
