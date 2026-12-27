@@ -134,6 +134,21 @@ function unclearOf(checklist: Checklist, build: SpecBuild): Pick<PartsNotChecked
   return { unclear: [...unclear.values()], unclearGiven: [...unclearGiven.values()] };
 }
 
+// The tables that show for two or more questions, when another table shows for only one of these questions, with a line for each. The words of
+// the specification can be about one question only, such as "If so", and code cannot tell. A table with a certain condition has no row for
+// the person, so its line is not used.
+function wideTables(records: readonly { target: string; question: string }[], tables: ReadonlySet<string>, textOf: (name: string) => string): [string, string][] {
+  const shownBy = new Map([...tables].map((table) => [table, new Set(records.filter(({ target }) => target === table).map(({ question }) => question))]));
+  return [...shownBy].flatMap(([table, questions]): [string, string][] => {
+    if (questions.size < 2) return [];
+    return [...shownBy].flatMap(([other, own]): [string, string][] => {
+      const [question = ""] = own;
+      if (own.size !== 1 || !questions.has(question)) return [];
+      return [[table, `The build also has the table "${textOf(other)}", which shows only for "${textOf(question)}". If that table has all of these items, the condition of "${textOf(table)}" is too wide.`]];
+    });
+  });
+}
+
 // The questions that code did not move to a table (CorrectionState).
 type Places = { notMoved: readonly PlaceDoubt[]; stayed: readonly PlaceStay[] };
 
@@ -202,6 +217,15 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
       const row = { sectionId, name, text: texts.get(name) ?? "", columns: columns.get(name) ?? [] };
       if (shows !== null && !notCertain.has(name) && lines.every((one) => one.isOnlyWords === true)) compare.push({ ...row, asked: lines.map(({ text }) => text), shows });
       else decide.push({ ...row, lines: lines.map(({ text }) => text), shows });
+    }
+  }
+  for (const [name, line] of wideTables(records, multiRow, (question) => texts.get(question) ?? "")) {
+    const at = compare.findIndex((row) => row.name === name);
+    const row = decide.find((other) => other.name === name);
+    if (row !== undefined) row.lines.push(line);
+    else if (at !== -1) {
+      const [{ asked, ...rest }] = compare.splice(at, 1) as [CompareRow];
+      decide.push({ ...rest, lines: [...asked, line] });
     }
   }
   // The required setting of each question of the build, also of a column.

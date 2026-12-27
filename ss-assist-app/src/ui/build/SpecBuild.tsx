@@ -634,6 +634,7 @@ function failureTexts(failure: SectionFailure): string[] {
     case "check-failed":
       return [SPEC_BUILD_TEXT.checkFailed(failure.checkIds.map((id) => ALL_CHECKS.find((check) => check.id === id)?.title ?? id))];
     case "not-applied":
+      if (failure.skipped !== undefined && failure.skipped.length > 0) return failure.skipped.map(skippedText);
       return failure.operations.map(({ index, problems }) => `Change ${index + 1}: ${problems.map(problemText).join(" ")}`);
   }
 }

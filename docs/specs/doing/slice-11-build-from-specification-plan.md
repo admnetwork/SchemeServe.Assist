@@ -1126,7 +1126,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Each clause of such a sentence must be a rule or a condition. "We decline a dog that bites, date of each bite required" keeps its question.
 - The questions that code leaves out give no fault and no correction. The person sees them with their sentences, in a closed list.
 - The list is open for a part of which nothing is built.
-- Follow-up, not built: a clearer line when one table shows for two questions, and another table shows for one of them. The condition of the first table can be too wide.
+- One table can show for two questions while another table shows for only one of them. The line of the first table then says that its condition can be too wide. In 28 saved runs, one run has this line, and it is right.
 - When some questions of a section are in a table and others stay on the page, one line names the ones that stay. It does not matter if code or the model put them in the table.
 - The line is open when code moved a question of the section. It is also open when the table has more questions of the section than the page.
 - In each other case the line is in the closed parts to compare. An example is a section with 1 question for each property and 5 for the proposer.
@@ -1152,7 +1152,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - Nobody read a real scan yet. The prompt of the reader calls the page "a broker submission", because the two uses have one prompt.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
-- Follow-up, not built: when that question is the only one of its section, the section fails.
+- When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.
 - The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.

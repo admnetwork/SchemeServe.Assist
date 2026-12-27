@@ -249,4 +249,28 @@ describe("partsNotChecked", () => {
       expect(found.notUsedClosed).toEqual([]);
     });
   });
+
+  describe("a table that shows for two questions, when another table shows for one of them", () => {
+    const yes = (name: string, text: string) => q(name, text, "YesNo");
+    const table = (name: string, text: string) => addTable("PageKennel", name, [], { text, columns: [item("Date", { text: `Date of ${text}` })] });
+    const body = rows("K1 | Has the owner lost a dog? | Yes/No | Yes | ", "K2 | Has the kennel lost a dog? | Yes/No | Yes | ", "K3 | Lost dogs | Table | Conditional | Give a list where dogs are lost", "K4 | Dogs lost by the owner | Table | Conditional | Give a list where the owner says so");
+    const operations = [yes("OwnerYN", "Has the owner lost a dog?"), yes("KennelYN", "Has the kennel lost a dog?"), table("Lost", "Lost dogs"), table("OwnerLost", "Dogs lost by the owner")];
+    const linesOf = (...conditions: ReturnType<typeof when>[]) => {
+      const { decide, compare } = partsNotChecked(checklistOf(body), kennel({ operations, conditions }));
+      return { wide: decide.filter(({ lines }) => lines.some((line) => line.includes("too wide"))), compare };
+    };
+
+    it("gives one row to decide that names both tables and the question", () => {
+      const { wide, compare } = linesOf(when("OwnerYN", ["Yes"], "Lost", "OwnerLost"), when("KennelYN", ["Yes"], "Lost"));
+      expect(wide).toHaveLength(1);
+      expect(wide[0]).toMatchObject({ name: "Lost", shows: '"Has the owner lost a dog?" is Yes, or "Has the kennel lost a dog?" is Yes' });
+      expect(wide[0]!.lines).toContain('The build also has the table "Dogs lost by the owner", which shows only for "Has the owner lost a dog?". If that table has all of these items, the condition of "Lost dogs" is too wide.');
+      expect(compare.map(({ name }) => name)).not.toContain("Lost");
+    });
+
+    it("gives no such line when each table has its own question, or when both tables show for both", () => {
+      expect(linesOf(when("OwnerYN", ["Yes"], "OwnerLost"), when("KennelYN", ["Yes"], "Lost")).wide).toEqual([]);
+      expect(linesOf(when("OwnerYN", ["Yes"], "Lost", "OwnerLost"), when("KennelYN", ["Yes"], "Lost", "OwnerLost")).wide).toEqual([]);
+    });
+  });
 });
