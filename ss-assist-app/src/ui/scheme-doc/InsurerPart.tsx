@@ -1,9 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type RefObject } from "react";
 import { itemWords, upperFirst } from "../../domain/scheme-doc/document";
 import type { InsurerName, LeftItem, LeftReason } from "../../domain/scheme-doc/insurer";
-import { countedPlaces, decisionOf, LEAVE, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
+import { decisionOf, LEAVE, type Match } from "../../domain/scheme-doc/other-insurer-check";
 import { plural } from "../text";
-import type { InsurerFile, InsurerState, Reader, Wait } from "./useInsurerVersion";
+import { AskSlot, type Guard } from "./ask-first";
+import { ShowAll, useShowAll } from "./show-all";
+import type { InsurerFile, InsurerState, Out, Reader, Wait, WordLine, WordToSee } from "./useInsurerVersion";
 
 // The choices for the version of one insurer, and what the person must look at before the download (slice 13 Task 34). The names of the
 // other insurers show here on purpose: this is the page of the person, and no text of it goes into the file.
@@ -43,19 +45,35 @@ export const INSURER_TEXT = {
   amountsNote: "You chose no rating values, and these texts have an amount. Read each one.",
   leaveAmount: (item: string) => `Leave out ${item}`,
   words: "Words to look at",
-  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. The words insurer, underwriter, carrier, and panel come from the reasons, help texts, wordings, notes, and the summary. Read the places. The places that look like a name come first. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
+  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. Read the places that look like a name: a capital letter inside a sentence, and not in a question or an option. For the words insurer, underwriter, carrier, and panel, read each place in the reasons, help texts, wordings, notes, and the summary. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
   wordPlaces: (word: string, count: number) => `“${word}”: ${plural(count, "place", "places")}`,
   times: (count: number) => `(${count} times)`,
   notThere: (words: readonly string[]) => `Not in the document: ${words.map((word) => `“${word}”`).join(", ")}.`,
+  normalUse: (count: number) => plural(count, "place in normal use", "places in normal use"),
+  noTick: "No place looks like a name, so this word needs no tick.",
+  nothingToSee: "No word needs a look.",
+  changed: (count: number) => `The document changed after your tick. New places: ${count}. They stand first.`,
+  isNew: "New:",
   looked: "I looked for these words in the document",
-  waitsValues: "Answer “Include rating values?” before the download.",
-  waitsMatches: (count: number) => `Decide on ${plural(count, "item", "items")} before the download.`,
+  isOpen: "Open",
+  open: (count: number) => `${count} open`,
+  leftIn: (place: string) => `You left this item out in “${place}”.`,
+  gone: "This item stays out, because it needs an item that stays out.",
+  keepSentence: "Keep the sentence",
+  leaveSentence: "Leave the sentence out",
+  warned: "The file does not show this warning. Read the rules, and decide on the sentence.",
+  noValues: (count: number, all: number) => `${count} of ${plural(all, "rating", "ratings")} ${count === 1 ? "has" : "have"} no values in the document.`,
+  noRating: "Assist found no rating of this insurer. A charge or a rule can still have a figure.",
+  notRead: "Assist did not read this rating.",
+  why: "Before the download:",
+  waitsValues: "Answer “Include rating values?”.",
+  waitsMatches: (count: number) => `Decide on ${plural(count, "item", "items")} with data of another insurer or an id.`,
   waitsSummary: (count: number) => `Decide on ${plural(count, "item", "items")} above first. The model gets only the items that stay.`,
+  waitsWarnings: (count: number) => `Decide on ${plural(count, "sentence", "sentences")} with a warning.`,
   waitsLooked: "Look at the words in the list, and say that you did.",
   ask: (count: number) => `This change drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
   askRun: "The summary runs now. This change stops it and drops the answers that came.",
   askChange: "Make the change and drop the summary",
-  all: (count: number) => `Show all ${count}`,
 } as const;
 
 const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
@@ -73,37 +91,60 @@ const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
   person: "You left it out.",
 };
 
-const waitText = (wait: Wait, open: number): string => ({ values: INSURER_TEXT.waitsValues, matches: INSURER_TEXT.waitsMatches(open), looked: INSURER_TEXT.waitsLooked })[wait];
+const waitText = (wait: Wait, { open, openWarnings }: InsurerFile): string => ({ values: INSURER_TEXT.waitsValues, matches: INSURER_TEXT.waitsMatches(open), warnings: INSURER_TEXT.waitsWarnings(openWarnings), looked: INSURER_TEXT.waitsLooked })[wait];
+// The title of the block where the person left an item out.
+const outText = (out: Out): string => (out === "gone" ? INSURER_TEXT.gone : INSURER_TEXT.leftIn({ matches: INSURER_TEXT.matches, amounts: INSURER_TEXT.amounts, summary: "Summary" }[out]));
+
+// The mark of an open item, in words. The page also finds the first open item by data-open (goToOpen).
+const OpenMark = () => <span className="spec__open">{INSURER_TEXT.isOpen}</span>;
+export const OpenCount = ({ count }: { count: number }) => (count === 0 ? null : <span className="spec__open">{INSURER_TEXT.open(count)}</span>);
+
+// Moves the focus to the first item that waits: its first input, or the item itself when it has none.
+export function goToOpen(root: RefObject<HTMLElement | null>, wait: Wait) {
+  const item = root.current?.querySelector<HTMLElement>(`[data-open="${wait}"]`);
+  const place = item?.matches("button, [tabindex]") ? item : item?.querySelector<HTMLElement>("input");
+  // jsdom has no scrollIntoView.
+  place?.scrollIntoView?.({ block: "center" });
+  place?.focus({ preventScroll: true });
+}
 
 const LINES_AT_ONCE = 20;
 function Lines<T>({ items, children }: { items: readonly T[]; children: (item: T, index: number) => ReactNode }) {
-  const [isAll, setIsAll] = useState(false);
+  const { isAll, showAll, newAt } = useShowAll(LINES_AT_ONCE);
   const shown = isAll ? items : items.slice(0, LINES_AT_ONCE);
   return (
     <>
-      <ul className="spec__sentences">{shown.map((item, index) => <li key={index}>{children(item, index)}</li>)}</ul>
-      {shown.length < items.length && (
-        <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
-          {INSURER_TEXT.all(items.length)}
-        </button>
-      )}
+      <ul className="spec__sentences">{shown.map((item, index) => <li key={index} {...newAt(index)}>{children(item, index)}</li>)}</ul>
+      {shown.length < items.length && <ShowAll count={items.length} onPress={showAll} />}
     </>
   );
 }
 
-function Choice({ name, label, checked, onPick }: { name: string; label: string; checked: boolean; onPick: () => void }) {
+// control is the name for the focus after a question (ask-first.tsx).
+function Choice({ name, label, checked, control, onPick }: { name: string; label: string; checked: boolean; control?: string; onPick: () => void }) {
   return (
     <label className="spec__choice">
-      <input type="radio" name={name} checked={checked} onChange={onPick} /> {label}
+      <input type="radio" name={name} checked={checked} data-control={control} onChange={onPick} /> {label}
     </label>
   );
 }
 
 const insurerText = ({ name, onScheme }: InsurerName): string => (onScheme === true ? name : `${name} (${onScheme === null ? INSURER_TEXT.maybeOnScheme : INSURER_TEXT.notOnScheme})`);
 
-// guard asks the person first when the change drops a summary with edits. alters is false for a change that keeps the facts.
-type Guard = (alters: boolean, change: () => void) => void;
+// Which ratings have no values after the answer Yes. Without this, the file can have no figure and the person does not know it.
+function RatingLines({ ratings: { all, without }, insurers }: { ratings: NonNullable<NonNullable<InsurerState["own"]>["ratings"]>; insurers: readonly InsurerName[] }) {
+  if (all === 0) return <p className="spec__warning">{INSURER_TEXT.noRating}</p>;
+  if (without.length === 0) return null;
+  const lines = without.flatMap(({ source, items }) => (items.length === 0 ? [`${upperFirst(itemWords(source))}. ${INSURER_TEXT.notRead}`] : items.map((item) => (/^table \d/.test(item.text) ? partWords(item) : leftWords(item, insurers)))));
+  return (
+    <>
+      <p className="spec__warning">{INSURER_TEXT.noValues(without.length, all)}</p>
+      <Lines items={lines}>{(text) => text}</Lines>
+    </>
+  );
+}
 
+// guard asks the person first when the change drops a summary with edits. alters is false for a change that keeps the facts.
 export function InsurerChoices({ state: { choices, change, insurers, isInsurer, own }, guard }: { state: InsurerState; guard: Guard }) {
   const id = useId();
   const { reader, insurerId, ratingValues, notes } = choices;
@@ -113,20 +154,22 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
       <fieldset className="spec__choices">
         <legend>{INSURER_TEXT.who}</legend>
         {(["internal", "insurer"] as const).map((one) => (
-          <Choice key={one} name={`${id}-reader`} label={INSURER_TEXT.readers[one]} checked={reader === one} onPick={() => guard(true, () => change({ reader: one }))} />
+          <Choice key={one} name={`${id}-reader`} label={INSURER_TEXT.readers[one]} checked={reader === one} control={`reader ${one}`} onPick={() => guard(true, () => change({ reader: one }), { slot: "reader", control: `reader ${one}` })} />
         ))}
+        <AskSlot slot="reader" />
       </fieldset>
       {isInsurer && insurers.length === 0 && <p role="status">{INSURER_TEXT.none}</p>}
       {isInsurer && insurers.length > 0 && (
-        <p>
+        <div className="spec__control">
           <label htmlFor={`${id}-insurer`}>{INSURER_TEXT.insurer}</label>{" "}
           <select
             id={`${id}-insurer`}
+            data-control="insurer"
             value={insurerId ?? ""}
             onChange={({ target }) => {
               const next = Number(target.value);
               // Each note, each answer, and each decision is for one insurer.
-              if (next > 0) guard(true, () => change({ insurerId: next, ratingValues: undefined, notes: new Set(), decisions: new Map(), looked: undefined }));
+              if (next > 0) guard(true, () => change({ insurerId: next, ratingValues: undefined, notes: new Set(), decisions: new Map(), looked: undefined }), { slot: "insurer", control: "insurer" });
             }}
           >
             <option value="" disabled>
@@ -138,18 +181,23 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
               </option>
             ))}
           </select>
-        </p>
+          <AskSlot slot="insurer" />
+        </div>
       )}
       {isInsurer && insurers.length > 0 && own === undefined && <p>{INSURER_TEXT.before}</p>}
       {own !== undefined && (
         <>
           <p>{INSURER_TEXT.lead}</p>
           <p className="compare__note">{INSURER_TEXT.drops}</p>
-          <fieldset className="spec__choices" aria-describedby={`${id}-values`}>
-            <legend>{INSURER_TEXT.hasValues}</legend>
+          <fieldset className="spec__choices" aria-describedby={`${id}-values`} data-open={ratingValues === undefined ? "values" : undefined}>
+            <legend>
+              {INSURER_TEXT.hasValues} {ratingValues === undefined && <OpenMark />}
+            </legend>
             {([["yes", true], ["no", false]] as const).map(([key, value]) => (
-              <Choice key={key} name={`${id}-values`} label={INSURER_TEXT.values[key]} checked={ratingValues === value} onPick={() => guard(value !== (ratingValues === true), () => change({ ratingValues: value }))} />
+              <Choice key={key} name={`${id}-values`} label={INSURER_TEXT.values[key]} checked={ratingValues === value} control={`values ${key}`} onPick={() => guard(value !== (ratingValues === true), () => change({ ratingValues: value }), { slot: "values", control: `values ${key}` })} />
             ))}
+            <AskSlot slot="values" />
+            {own.ratings !== undefined && <RatingLines ratings={own.ratings} insurers={insurers} />}
             <p id={`${id}-values`} className="compare__note">{INSURER_TEXT.valuesNote}</p>
           </fieldset>
           <fieldset className="spec__choices">
@@ -157,19 +205,23 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
             <p className="compare__note">{list.length === 0 ? INSURER_TEXT.noNotes : INSURER_TEXT.notesNote}</p>
             {list.length > 0 && <p className="compare__note">{INSURER_TEXT.author}</p>}
             {list.map(({ key, source, text, canPick }) => (
-              <label key={key} className="spec__choice">
+              <div key={key}>
+                <label className="spec__choice">
                 <input
                   type="checkbox"
+                  data-control={`note ${key}`}
                   disabled={!canPick}
                   checked={canPick && notes.has(key)}
                   onChange={() => {
                     const next = new Set(notes);
                     if (!next.delete(key)) next.add(key);
-                    guard(true, () => change({ notes: next }));
+                    guard(true, () => change({ notes: next }), { slot: `note ${key}`, control: `note ${key}` });
                   }}
                 />{" "}
                 <strong>{upperFirst(itemWords(source))}:</strong> <span className="spec__text">{text}</span> {!canPick && <em>{INSURER_TEXT.cannotPick}</em>}
               </label>
+              <AskSlot slot={`note ${key}`} />
+              </div>
             ))}
           </fieldset>
         </>
@@ -206,47 +258,57 @@ function MatchText({ match }: { match: Match }) {
   );
 }
 
-type Decide = (matches: readonly Match[], decision?: "leave" | "keep") => void;
+type Decide = (matches: readonly Match[], decision: "leave" | "keep" | undefined, asker: { slot: string; control: string }) => void;
+type Outs = InsurerFile["outs"];
 
 // The matches of the same names. One decision for all of them is there only when each text is in view.
-function MatchGroup({ names, matches, decisions, onDecide }: { names: string; matches: readonly Match[]; decisions: InsurerState["choices"]["decisions"]; onDecide: Decide }) {
+function MatchGroup({ names, matches, decisions, outs, onDecide }: { names: string; matches: readonly Match[]; decisions: InsurerState["choices"]["decisions"]; outs: Outs; onDecide: Decide }) {
   const id = useId();
-  const [isAll, setIsAll] = useState(matches.length <= LINES_AT_ONCE);
-  const isWhole = isAll || matches.length <= LINES_AT_ONCE;
+  const { isAll, showAll, newAt } = useShowAll(LINES_AT_ONCE);
+  // A group that showed whole at the start stays whole.
+  const [wasShort] = useState(matches.length <= LINES_AT_ONCE);
+  const isWhole = isAll || wasShort || matches.length <= LINES_AT_ONCE;
   const shown = isWhole ? matches : matches.slice(0, LINES_AT_ONCE);
+  const isOpen = (match: Match) => decisionOf(match, decisions) === undefined && !outs.has(match.key);
+  const here = matches.filter((match) => !outs.has(match.key));
+  const all = `all ${names}`;
   return (
     <div role="group" aria-label={names}>
       <h3>
         {upperFirst(names)} ({matches.length})
       </h3>
       <ul className="spec__sentences">
-        {shown.map((match) => (
-          <li key={match.key}>
-            <MatchText match={match} />
-            <div role="group" aria-label={itemOf(match)}>
-              {(["leave", "keep"] as const).map((one) => (
-                <Choice key={one} name={`${id}-${match.key}`} label={INSURER_TEXT[one](itemOf(match))} checked={decisionOf(match, decisions) === one} onPick={() => onDecide([match], one)} />
-              ))}
-            </div>
+        {shown.map((match, index) => (
+          <li key={match.key} {...newAt(index)}>
+            {isOpen(match) && <OpenMark />} <MatchText match={match} />
+            {outs.has(match.key) ? (
+              <p className="compare__note">{outText(outs.get(match.key)!)}</p>
+            ) : (
+              <div role="group" aria-label={itemOf(match)} data-open={isOpen(match) ? "matches" : undefined}>
+                {(["leave", "keep"] as const).map((one) => (
+                  <Choice key={one} name={`${id}-${match.key}`} label={INSURER_TEXT[one](itemOf(match))} checked={decisionOf(match, decisions) === one} control={`${match.key} ${one}`} onPick={() => onDecide([match], one, { slot: match.key, control: `${match.key} ${one}` })} />
+                ))}
+              </div>
+            )}
+            <AskSlot slot={match.key} />
           </li>
         ))}
       </ul>
       {!isWhole && (
         <p>
-          <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
-            {INSURER_TEXT.all(matches.length)}
-          </button>{" "}
-          {INSURER_TEXT.allFirst}
+          <ShowAll count={matches.length} onPress={showAll} open={matches.slice(LINES_AT_ONCE).some(isOpen) ? "matches" : undefined} /> {INSURER_TEXT.allFirst}
         </p>
       )}
-      {isWhole && matches.length > 1 && (
-        <div className="export-row">
-          <button type="button" className="small-button" onClick={() => onDecide(matches, "leave")}>
-            {INSURER_TEXT.leaveAll(matches.length)}
-          </button>
-          <button type="button" className="small-button" onClick={() => onDecide(matches, "keep")}>
-            {INSURER_TEXT.keepAll(matches.length)}
-          </button>
+      {isWhole && here.length > 1 && (
+        <div className="spec__control">
+          <div className="export-row">
+            {(["leave", "keep"] as const).map((one) => (
+              <button key={one} type="button" className="small-button" data-control={`${all} ${one}`} onClick={() => onDecide(here, one, { slot: all, control: `${all} ${one}` })}>
+                {one === "leave" ? INSURER_TEXT.leaveAll(here.length) : INSURER_TEXT.keepAll(here.length)}
+              </button>
+            ))}
+          </div>
+          <AskSlot slot={all} />
         </div>
       )}
     </div>
@@ -269,43 +331,94 @@ function partWords({ kind, source, text, why }: LeftItem): string {
 }
 
 const PLACES_AT_ONCE = 5;
-function WordList({ word, of, places }: WordPlaces) {
-  const [isAll, setIsAll] = useState(false);
-  const title = INSURER_TEXT.wordPlaces(word, places.length);
-  const lines = countedPlaces(places);
+function PlaceList({ lines }: { lines: readonly WordLine[] }) {
+  const { isAll, showAll, newAt } = useShowAll(PLACES_AT_ONCE);
   return (
-    <div role="group" aria-label={title}>
-      <p>
-        <strong>{title}</strong> ({of.join(", ")})
-      </p>
+    <>
       <ul>
-        {(isAll ? lines : lines.slice(0, PLACES_AT_ONCE)).map(({ text, count }, index) => (
-          <li key={index} className="spec__text">
+        {(isAll ? lines : lines.slice(0, PLACES_AT_ONCE)).map(({ text, count, isNew }, index) => (
+          <li key={index} className="spec__text" {...newAt(index)}>
+            {isNew && <strong>{INSURER_TEXT.isNew} </strong>}
             {text}
             {count > 1 && ` ${INSURER_TEXT.times(count)}`}
           </li>
         ))}
       </ul>
-      {!isAll && lines.length > PLACES_AT_ONCE && (
-        <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
-          {INSURER_TEXT.all(lines.length)}
-        </button>
+      {!isAll && lines.length > PLACES_AT_ONCE && <ShowAll count={lines.length} onPress={showAll} />}
+    </>
+  );
+}
+
+const countOf = (lines: readonly WordLine[]): number => lines.reduce((sum, { count }) => sum + count, 0);
+// First the places that look like a name. The normal uses are closed, because a word such as "Shop" can have more than 1,000.
+function WordList({ word, of, see, normal, isOpen }: WordToSee) {
+  const bodyId = useId();
+  const [isNormalOpen, setIsNormalOpen] = useState(false);
+  const title = INSURER_TEXT.wordPlaces(word, countOf(see) + countOf(normal));
+  return (
+    <div role="group" aria-label={title} data-open={isOpen ? "looked" : undefined} tabIndex={isOpen ? -1 : undefined}>
+      <p className={isOpen ? "spec__warning" : undefined}>
+        {isOpen && <OpenMark />} <strong>{title}</strong> ({of.join(", ")})
+      </p>
+      {see.length > 0 ? <PlaceList lines={see} /> : <p>{INSURER_TEXT.noTick}</p>}
+      {normal.length > 0 && (
+        <>
+          <button type="button" className="spec__toggle" aria-expanded={isNormalOpen} aria-controls={isNormalOpen ? bodyId : undefined} onClick={() => setIsNormalOpen(!isNormalOpen)}>
+            {INSURER_TEXT.normalUse(countOf(normal))}
+          </button>
+          {isNormalOpen && (
+            <div id={bodyId}>
+              <PlaceList lines={normal} />
+            </div>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+// The last step before the download, because each other choice can give a new place.
+export function InsurerWords({ state: { change }, file: { toLook, unknown, notThere, sight, openWords, newPlaces, look, hasLooked } }: { state: InsurerState; file: InsurerFile }) {
+  return (
+    <section className="export-card" aria-label={INSURER_TEXT.words}>
+      <h2 className="export-card__title" tabIndex={-1}>
+        {INSURER_TEXT.words} <OpenCount count={openWords} />
+      </h2>
+      {!hasLooked && newPlaces > 0 && (
+        <p role="status" className="spec__warning">
+          {INSURER_TEXT.changed(newPlaces)}
+        </p>
+      )}
+      {unknown.map((text) => (
+        <p key={text} className={hasLooked ? undefined : "spec__warning"} data-open={hasLooked ? undefined : "looked"} tabIndex={hasLooked ? undefined : -1}>
+          {text}
+        </p>
+      ))}
+      <p>{toLook.length > 0 ? INSURER_TEXT.wordsNote : sight.length === 0 && INSURER_TEXT.nothingToSee}</p>
+      {toLook.map((one) => (
+        <WordList key={`${one.word}, ${one.of.join(", ")}`} {...one} />
+      ))}
+      {notThere.length > 0 && <p className="compare__note">{INSURER_TEXT.notThere(notThere)}</p>}
+      {sight.length > 0 && (
+        <label className="spec__choice">
+          <input type="checkbox" checked={hasLooked} onChange={() => change({ looked: hasLooked ? undefined : look() })} /> {INSURER_TEXT.looked}
+        </label>
+      )}
+    </section>
   );
 }
 
 // What the person must see before the download.
 export function InsurerReview({ state: { choices, change, insurers, own, alters }, file, guard }: { state: InsurerState; file: InsurerFile; guard: Guard }) {
   const { decisions } = choices;
-  const { matches, amounts, toLook, unknown, notThere, sight, hasLooked } = file;
-  const decide: Decide = (some, decision) => {
+  const { matches, amounts, open, outs } = file;
+  const decide: Decide = (some, decision, asker) => {
     const next = new Map(decisions);
     for (const { key, approval } of some) {
       if (decision === undefined) next.delete(key);
       else next.set(key, decision === "leave" ? LEAVE : approval);
     }
-    guard(alters(next), () => change({ decisions: next }));
+    guard(alters(next), () => change({ decisions: next }), asker);
   };
   const { left, parts } = own!.version;
   // First what an item of the document lost.
@@ -320,38 +433,18 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
         {lines.length > 0 && <Lines items={lines}>{(text) => text}</Lines>}
       </section>
       <section className="export-card" aria-label={INSURER_TEXT.matches}>
-        <h2 className="export-card__title">
-          {INSURER_TEXT.matches} ({matches.length})
+        <h2 className="export-card__title" tabIndex={-1}>
+          {INSURER_TEXT.matches} ({matches.length}) <OpenCount count={open} />
         </h2>
         <p>{matches.length === 0 ? INSURER_TEXT.noMatches : INSURER_TEXT.matchesNote}</p>
         {byNames(matches).map(([names, some]) => (
-          <MatchGroup key={names} names={names} matches={some} decisions={decisions} onDecide={decide} />
+          <MatchGroup key={names} names={names} matches={some} decisions={decisions} outs={outs} onDecide={decide} />
         ))}
         <p className="compare__note">{INSURER_TEXT.limits}</p>
-        {notThere.length > 0 && <p className="compare__note">{INSURER_TEXT.notThere(notThere)}</p>}
-        {sight !== "" && (
-          <div className="spec__ask">
-            {unknown.map((text) => (
-              <p key={text}>{text}</p>
-            ))}
-            {toLook.length > 0 && (
-              <>
-                <h3>{INSURER_TEXT.words}</h3>
-                <p>{INSURER_TEXT.wordsNote}</p>
-                {toLook.map((one) => (
-                  <WordList key={`${one.word}, ${one.of.join(", ")}`} {...one} />
-                ))}
-              </>
-            )}
-            <label className="spec__choice">
-              <input type="checkbox" checked={hasLooked} onChange={() => change({ looked: hasLooked ? undefined : sight })} /> {INSURER_TEXT.looked}
-            </label>
-          </div>
-        )}
       </section>
       {amounts.length > 0 && (
         <section className="export-card" aria-label={INSURER_TEXT.amounts}>
-          <h2 className="export-card__title">
+          <h2 className="export-card__title" tabIndex={-1}>
             {INSURER_TEXT.amounts} ({amounts.length})
           </h2>
           <p>{INSURER_TEXT.amountsNote}</p>
@@ -359,9 +452,14 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
             {(match) => (
               <>
                 <MatchText match={match} />
-                <label className="spec__choice">
-                  <input type="checkbox" checked={decisionOf(match, decisions) === "leave"} onChange={() => decide([match], decisionOf(match, decisions) === "leave" ? undefined : "leave")} /> {INSURER_TEXT.leaveAmount(itemOf(match))}
-                </label>
+                {outs.has(match.key) ? (
+                  <p className="compare__note">{outText(outs.get(match.key)!)}</p>
+                ) : (
+                  <label className="spec__choice">
+                    <input type="checkbox" data-control={match.key} checked={decisionOf(match, decisions) === "leave"} onChange={() => decide([match], decisionOf(match, decisions) === "leave" ? undefined : "leave", { slot: match.key, control: match.key })} /> {INSURER_TEXT.leaveAmount(itemOf(match))}
+                  </label>
+                )}
+                <AskSlot slot={match.key} />
               </>
             )}
           </Lines>
@@ -371,9 +469,35 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
   );
 }
 
-// Why the two download buttons are off.
-export const InsurerWaits = ({ id, file: { waits, open } }: { id: string; file: InsurerFile }) => (
-  <p id={id} className="compare__note">
-    {waits.map((wait) => waitText(wait, open)).join(" ")}
-  </p>
+// The decision on a sentence with a warning. It stands at the sentence, in the summary.
+export function WarningChoice({ match, out, state: { choices: { decisions }, change } }: { match: Match; out?: Out; state: InsurerState }) {
+  const id = useId();
+  if (out !== undefined) return <p className="compare__note">{outText(out)}</p>;
+  const decision = decisionOf(match, decisions);
+  const pick = (value: string) => change({ decisions: new Map(decisions).set(match.key, value) });
+  return (
+    <div role="group" aria-label={INSURER_TEXT.warned} data-open={decision === undefined ? "warnings" : undefined}>
+      <p>
+        {decision === undefined && <OpenMark />} {INSURER_TEXT.warned}
+      </p>
+      <Choice name={id} label={INSURER_TEXT.keepSentence} checked={decision === "keep"} onPick={() => pick(match.approval)} />
+      <Choice name={id} label={INSURER_TEXT.leaveSentence} checked={decision === "leave"} onPick={() => pick(LEAVE)} />
+    </div>
+  );
+}
+
+// Why the two download buttons are off. Each reason goes to its first open item.
+export const InsurerWaits = ({ id, file, onGo }: { id: string; file: InsurerFile; onGo: (wait: Wait) => void }) => (
+  <div id={id} className="spec__waits">
+    <strong>{INSURER_TEXT.why}</strong>
+    <ul>
+      {file.waits.map((wait) => (
+        <li key={wait}>
+          <button type="button" className="spec__link" onClick={() => onGo(wait)}>
+            {waitText(wait, file)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </div>
 );

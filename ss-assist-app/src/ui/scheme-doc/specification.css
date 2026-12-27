@@ -142,6 +142,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin: 8px 0;
   color: var(--warning-text);
 }
 
@@ -150,6 +151,51 @@
 }
 
 /* The version for one insurer (slice 13 Task 34). */
+.spec__open {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.spec__control {
+  margin: 0 0 10px;
+}
+
+.spec__send {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spec__send .compare__note,
+.spec__send .compare__status {
+  margin: 0;
+}
+
+.spec__waits ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+/* The downloads and the reasons stay at the lower edge until their place comes into view. On a small screen they would hide too much. */
+@media (min-width: 900px) and (min-height: 700px) {
+  .spec__send--stays {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    background: var(--surface-page);
+  }
+
+  /* An item with the focus does not stand behind them. */
+  .spec :is(button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 180px;
+  }
+}
 .spec__choices {
   margin: 0 0 10px;
   padding: 0;

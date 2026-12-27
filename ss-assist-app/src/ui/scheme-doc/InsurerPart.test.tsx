@@ -452,7 +452,7 @@ describe("the cases of the review", () => {
   });
 
   it("needs no tick for a word with normal uses only, and says so", async () => {
-    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "The shop is old")] });
+    await openFor({ insurers: [MUTUAL, QUILLON, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "The shop is old")] });
     choose(INSURER_TEXT.values.no);
     expect(within(region(INSURER_TEXT.words)).getByRole("group", { name: /^“Shop”/ }).textContent).toContain(INSURER_TEXT.noTick);
     expect(screen.queryByRole("checkbox", { name: INSURER_TEXT.looked })).toBeNull();

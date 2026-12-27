@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LAYER_TEXT } from "../../domain/scheme-doc/document";
 import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
-import { coverageTexts, DECISION_TEXT, endorsementDetails, exclusionsText, GROUPS_LEAD, groupTitle, inputTexts, markText, noGroupText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
+import { coverageTexts, DECISION_TEXT, endorsementDetails, exclusionsText, GROUPS_LEAD, groupTitle, inputTexts, markText, noGroupText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText, type Titles } from "../../domain/scheme-doc/summary-section";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
+import { ShowAll, showAllText, useShowAll } from "./show-all";
 import type { SummaryState } from "./useSummary";
 
 // The summary in the panel of the specification (slice 13 Task 33). It says what goes to the model before the person starts the
@@ -38,7 +39,7 @@ export const SUMMARY_TEXT = {
   hint: "Assist looks only for words on which a rule refers or declines. Nothing else checks your text. An empty text removes the sentence.",
   warning: "Warning:",
   removed: "You removed this sentence:",
-  all: (count: number) => `Show all ${count}`,
+  all: showAllText,
   size: (items: number, units: number) => `Assist sends ${plural(items, "item", "items")} in ${partsText(units)}, with one call for each part.`,
   progress: (answered: number, units: number) => `Assist has the answer for ${answered} of ${partsText(units)}`,
 } as const;
@@ -65,28 +66,22 @@ const ItemLink = ({ item, onGo }: { item: SummaryItem; onGo: OnGo }) => (
   </button>
 );
 
-const ShowAll = ({ count, onPress }: { count: number; onPress: () => void }) => (
-  <button type="button" className="spec__link" onClick={onPress}>
-    {SUMMARY_TEXT.all(count)}
-  </button>
-);
-
-function ItemLinks({ items, onGo, hasDetails = true }: { items: readonly SummaryItem[]; onGo: OnGo; hasDetails?: boolean }) {
-  const [isAll, setIsAll] = useState(false);
+function ItemLinks({ items, onGo, hasDetails = true, titles }: { items: readonly SummaryItem[]; onGo: OnGo; hasDetails?: boolean; titles?: Titles }) {
+  const { isAll, showAll, newAt } = useShowAll(LINKS_AT_ONCE);
   const shown = isAll ? items : items.slice(0, LINKS_AT_ONCE);
   return (
     <>
       {shown.map((item, index) => (
-        <span key={item.id}>
+        <span key={item.id} {...newAt(index)}>
           {index > 0 && ", "}
           <ItemLink item={item} onGo={onGo} />
-          {hasDetails && summaryItemDetails(item)}
+          {hasDetails && summaryItemDetails(item, titles)}
         </span>
       ))}
       {shown.length < items.length && (
         <>
           {" "}
-          <ShowAll count={items.length} onPress={() => setIsAll(true)} />
+          <ShowAll count={items.length} onPress={showAll} />
         </>
       )}
     </>
@@ -95,25 +90,26 @@ function ItemLinks({ items, onGo, hasDetails = true }: { items: readonly Summary
 
 // Items with one line each: the rules of a group, or the endorsements with an exclusion.
 function ItemLines({ items, details, onGo }: { items: readonly SummaryItem[]; details: (item: SummaryItem) => string; onGo: OnGo }) {
-  const [isAll, setIsAll] = useState(false);
+  const { isAll, showAll, newAt } = useShowAll(LINES_AT_ONCE);
   const shown = isAll ? items : items.slice(0, LINES_AT_ONCE);
   return (
     <>
       <ul>
-        {shown.map((item) => (
-          <li key={item.id}>
+        {shown.map((item, index) => (
+          <li key={item.id} {...newAt(index)}>
             <ItemLink item={item} onGo={onGo} />
             {details(item)}
           </li>
         ))}
       </ul>
-      {shown.length < items.length && <ShowAll count={items.length} onPress={() => setIsAll(true)} />}
+      {shown.length < items.length && <ShowAll count={items.length} onPress={showAll} />}
     </>
   );
 }
 
 // Each change of the text counts at once, so a download never misses one.
-function Sentence({ sentence, number, onEdit, onGo }: { sentence: SummarySentence; number: number; onEdit: SummaryState["edit"]; onGo: OnGo }) {
+// choice is the decision on its warnings, in the version for one insurer.
+function Sentence({ sentence, number, titles, choice, onEdit, onGo }: { sentence: SummarySentence; number: number; titles?: Titles; choice?: ReactNode; onEdit: SummaryState["edit"]; onGo: OnGo }) {
   const { key, text, original, items, isEdited, warnings } = sentence;
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
@@ -147,9 +143,10 @@ function Sentence({ sentence, number, onEdit, onGo }: { sentence: SummarySentenc
           {warningText(warning)}
         </p>
       ))}
+      {choice}
       <p className="spec__rests">
         {markText({ isEdited })}
-        <ItemLinks items={items} onGo={onGo} />
+        <ItemLinks items={items} onGo={onGo} titles={titles} />
       </p>
       <div className="export-row">
         <button ref={button} type="button" className="small-button" aria-label={`${word}: sentence ${number}`} onClick={() => setIsOpen(!isOpen)}>
@@ -185,8 +182,9 @@ function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
 }
 
 // allRules is false when Assist did not read the rules in full. insurer is there for the document of one insurer.
-// blocked says why no call can start now.
-export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }: { state: SummaryState; insurer?: string; blocked?: string; hasGaps: boolean; allRules: boolean; onGo: OnGo }) {
+// blocked says why no call can start now. mark stands beside the title. choiceOf gives the decision on the warnings of a sentence.
+type SummaryPartProps = { state: SummaryState; insurer?: string; blocked?: string; hasGaps: boolean; allRules: boolean; titles?: Titles; mark?: ReactNode; choiceOf?: (sentence: SummarySentence) => ReactNode; onGo: OnGo };
+export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, titles, mark, choiceOf, onGo }: SummaryPartProps) {
   const { input, units, run, summary, progress, write, stop, edit } = state;
   const status = useRef<HTMLParagraphElement>(null);
   const isWorking = run?.status === "working";
@@ -207,7 +205,9 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }
   let number = 0;
   return (
     <section className="export-card" aria-label={SUMMARY_TEXT.title}>
-      <h2 className="export-card__title">{SUMMARY_TEXT.title}</h2>
+      <h2 className="export-card__title">
+        {SUMMARY_TEXT.title} {mark}
+      </h2>
       {run === null && <p>{SUMMARY_TEXT.lead}</p>}
       {(isOpen || isSilent) && (
         <p>
@@ -274,7 +274,7 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }
                 {own.length > 0 ? (
                   <ul className="spec__sentences">
                     {own.map((sentence) => (
-                      <Sentence key={sentence.key} sentence={sentence} number={(number += 1)} onEdit={edit} onGo={onGo} />
+                      <Sentence key={sentence.key} sentence={sentence} number={(number += 1)} titles={titles} choice={choiceOf?.(sentence)} onEdit={edit} onGo={onGo} />
                     ))}
                   </ul>
                 ) : (

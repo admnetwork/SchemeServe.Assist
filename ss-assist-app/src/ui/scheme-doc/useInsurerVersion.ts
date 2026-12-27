@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
-import { insurersOf, insurerVersion } from "../../domain/scheme-doc/insurer";
+import { insurersOf, insurerVersion, ratingsWithout } from "../../domain/scheme-doc/insurer";
 import { fixedTexts, insurerSpecification } from "../../domain/scheme-doc/insurer-document";
-import { amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, insurerWordPlaces, othersIn, othersInSummary, othersNow, otherInsurerSearch, placesOf, withoutSentences, type Decisions, type Match } from "../../domain/scheme-doc/other-insurer-check";
+import { countedPlaces, amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, insurerWordPlaces, othersIn, othersInSummary, othersNow, otherInsurerSearch, placesOf, placesToSee, titlesOf, warningsIn, withoutSentences, type Decisions, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
 import { withSummary } from "../../domain/scheme-doc/summary-section";
 import type { SchemeFacts } from "../../domain/scheme-doc/types";
@@ -11,10 +11,40 @@ import type { SchemeFacts } from "../../domain/scheme-doc/types";
 // new read. Assist picks no insurer, no note, no answer, and no decision for the person.
 
 export type Reader = "internal" | "insurer";
-type Choices = Readonly<{ facts?: SchemeFacts; reader: Reader; insurerId?: number; ratingValues?: boolean; notes: ReadonlySet<string>; decisions: Decisions; looked?: string }>;
+type Choices = Readonly<{ facts?: SchemeFacts; reader: Reader; insurerId?: number; ratingValues?: boolean; notes: ReadonlySet<string>; decisions: Decisions; looked?: ReadonlySet<string> }>;
 
 const START: Choices = { reader: "internal", notes: new Set(), decisions: new Map() };
 const NO_LEAVES = "[]";
+
+// Where the person left an item out, when that is not at the match itself. gone: it needs an item that stays out.
+export type Out = "matches" | "amounts" | "summary" | "gone";
+type Outs = ReadonlyMap<string, Out>;
+const rootOf = ({ removes = "" }: Match): string => removes.split(":")[0]!;
+const sentenceOf = ({ key }: Match): string => key.slice(key.indexOf(":sentence:"));
+// True when a decision to leave out one takes the text of the other away.
+const takes = (one: Match, other: Match): boolean => (one.removes === undefined || other.removes === undefined ? one.removes === other.removes && sentenceOf(one) === sentenceOf(other) : one.removes === other.removes || one.removes === rootOf(other));
+function outsOf(blocks: readonly { block: Out; items: readonly Match[] }[], decisions: Decisions): Map<string, Out> {
+  const left = blocks.flatMap(({ block, items }) => items.filter((match) => decisionOf(match, decisions) === "leave").map((match) => ({ block, match })));
+  return new Map(blocks.flatMap(({ items }) => items.flatMap((match) => {
+    if (decisionOf(match, decisions) === "leave") return [];
+    const by = left.find((one) => one.match.key !== match.key && takes(one.match, match));
+    return by === undefined ? [] : [[match.key, by.block] as const];
+  })));
+}
+const isOpen = (match: Match, decisions: Decisions, outs: Outs): boolean => decisionOf(match, decisions) === undefined && !outs.has(match.key);
+
+// A place of a word. The numbers of the items can change with a decision, and that gives no new place.
+const placeKey = (word: string, text: string): string => `${word}\n${text.replace(/((?:question|page|rule|endorsement|rating) )\d+/gi, "$1")}`;
+export type WordLine = Readonly<{ text: string; count: number; isNew: boolean }>;
+// see has the lines that the person must look at. normal has the other uses of the word.
+export type WordToSee = Pick<WordPlaces, "word" | "of"> & Readonly<{ see: readonly WordLine[]; normal: readonly WordLine[]; isOpen: boolean }>;
+function wordToSee(places: WordPlaces, looked: ReadonlySet<string> | undefined): WordToSee {
+  const { word, of } = places;
+  const must = new Set(placesToSee(places));
+  const isSeen = (text: string) => looked?.has(placeKey(word, text)) ?? false;
+  const see = countedPlaces([...must]).map((line) => ({ ...line, isNew: looked !== undefined && !isSeen(line.text) }));
+  return { word, of, see: [...see.filter(({ isNew }) => isNew), ...see.filter(({ isNew }) => !isNew)], normal: countedPlaces(places.places.filter((place) => !must.has(place))).map((line) => ({ ...line, isNew: false })), isOpen: see.some(({ text }) => !isSeen(text)) };
+}
 
 // document is the internal document of the last read.
 export function useInsurerVersion(document: Specification | undefined) {
@@ -51,16 +81,22 @@ export function useInsurerVersion(document: Specification | undefined) {
     const all = JSON.parse(leaves) as string[];
     const lost = new Set(all.filter((one) => !known.has(one)));
     if (lost.size > 0) matches.push(...othersIn(insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave: all.filter((one) => !lost.has(one)) }), facts, search).filter(({ removes }) => lost.has(removes!)));
-    return { version, search, document, places: placesOf(search, version.insurer, texts), matches, amounts };
+    return { version, search, document, titles: titlesOf(version), places: placesOf(search, version.insurer, texts, titlesOf(version)), matches, amounts, ratings: hasValues ? ratingsWithout(facts, version) : undefined };
   }, [before, facts, made, hasValues, notes, leaves]);
   const own = useMemo(() => {
     if (whole === undefined) return undefined;
-    const [inside, left] = [new Set(whole.version.origins), new Set(JSON.parse(leaves) as string[])];
-    // An item that went out for another reason needs no decision. A decision of the person stays in view.
-    const isShown = ({ key, removes = "" }: Match) => decisions.get(key) === LEAVE || (inside.has(Number(removes.split(":")[0])) && !left.has(removes));
-    return { ...whole, matches: whole.matches.filter(isShown), amounts: whole.amounts.filter(isShown) };
-  }, [whole, leaves, decisions]);
-  const open = own?.matches.filter((match) => decisionOf(match, decisions) === undefined).length ?? 0;
+    const inside = new Set(whole.version.origins);
+    const outs = outsOf([{ block: "matches", items: whole.matches }, { block: "amounts", items: whole.amounts }], decisions);
+    // An item that went out with another item needs no decision. A decision of the person stays in view.
+    const isShown = (match: Match) => {
+      if (outs.has(match.key) || decisions.get(match.key) === LEAVE || inside.has(Number(rootOf(match)))) return true;
+      if (decisionOf(match, decisions) === undefined) return false;
+      outs.set(match.key, "gone");
+      return true;
+    };
+    return { ...whole, matches: whole.matches.filter(isShown), amounts: whole.amounts.filter(isShown), outs };
+  }, [whole, decisions]);
+  const open = own?.matches.filter((match) => isOpen(match, decisions, own.outs)).length ?? 0;
   // True when the new decisions give other facts, so they drop the summary.
   const alters = (next: Decisions): boolean => JSON.stringify(leavesOf(next, hasValues)) !== leaves;
   return { choices, change, insurers, isInsurer, own, open, alters };
@@ -68,32 +104,37 @@ export function useInsurerVersion(document: Specification | undefined) {
 export type InsurerState = ReturnType<typeof useInsurerVersion>;
 
 // The document for the file, with the summary and the decisions of the person. waits is empty when the person can download it.
-export type Wait = "values" | "matches" | "looked";
+export type Wait = "values" | "matches" | "warnings" | "looked";
 
 export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, given: SchemeSummary | undefined) {
   const { decisions, ratingValues, looked } = choices;
-  const inSummary = useMemo(() => (own === undefined || given === undefined ? { matches: [], amounts: [] } : { matches: othersInSummary(given, own.search), amounts: ratingValues === true ? [] : amountsInSummary(given) }), [own, given, ratingValues]);
+  const inSummary = useMemo(() => (own === undefined || given === undefined ? { matches: [], amounts: [], warnings: [] } : { matches: othersInSummary(given, own.search), warnings: warningsIn(given), amounts: ratingValues === true ? [] : amountsInSummary(given) }), [own, given, ratingValues]);
   const made = useMemo(() => {
     if (own === undefined) return undefined;
     const matches = [...own.matches, ...inSummary.matches];
     const amounts = [...own.amounts, ...inSummary.amounts];
-    const summary = given && withoutSentences(given, [...matches, ...amounts], decisions);
-    return { matches, amounts, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
+    const summary = given && withoutSentences(given, [...matches, ...amounts, ...inSummary.warnings], decisions);
+    const outs: Outs = new Map([...own.outs, ...outsOf([{ block: "matches", items: inSummary.matches }, { block: "amounts", items: inSummary.amounts }, { block: "summary", items: inSummary.warnings }], decisions)]);
+    return { matches, amounts, warnings: inSummary.warnings, outs, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
   }, [own, given, inSummary, decisions]);
   const words = useMemo(() => {
     if (own === undefined) return [];
     const sentences = given?.sentences.map(({ text }) => text) ?? [];
-    const more = placesOf(own.search, own.version.insurer, sentences);
+    const more = placesOf(own.search, own.version.insurer, sentences, own.titles);
     return [...own.places.map((one, index) => ({ ...one, places: [...one.places, ...more[index]!.places] })), ...insurerWordPlaces(own.version, sentences).filter(({ places }) => places.length > 0)];
   }, [own, given]);
   if (own === undefined || made === undefined) return undefined;
-  const open = openFacts + inSummary.matches.filter((match) => decisionOf(match, decisions) === undefined).length;
-  // What the person must look at. A new place, or a new word, asks again.
-  const toLook = words.filter(({ places }) => places.length > 0);
+  const openIn = (matches: readonly Match[]) => matches.filter((match) => isOpen(match, decisions, made.outs)).length;
+  const [open, openWarnings] = [openFacts + openIn(inSummary.matches), openIn(made.warnings)];
+  const toLook = words.filter(({ places }) => places.length > 0).map((one) => wordToSee(one, looked));
   const { unknown } = own.search;
-  const sight = toLook.length + unknown.length === 0 ? "" : JSON.stringify([unknown, toLook]);
-  const hasLooked = sight === "" || looked === sight;
-  const waits: Wait[] = [...(ratingValues === undefined ? ["values" as const] : []), ...(open > 0 ? ["matches" as const] : []), ...(hasLooked ? [] : ["looked" as const])];
-  return { ...made, shown: own.document, search: own.search, open, toLook, unknown, sight, notThere: words.filter(({ places }) => places.length === 0).map(({ word }) => word), hasLooked, waits };
+  // What the person must look at. A new place, a new word, or a new line about an insurer asks again. A place that goes away does not.
+  const sight = [...unknown, ...toLook.flatMap(({ word, see }) => see.map(({ text }) => placeKey(word, text)))];
+  const openWords = [...unknown.filter((text) => !looked?.has(text)), ...toLook.filter((one) => one.isOpen)].length;
+  const newPlaces = toLook.flatMap(({ see }) => see.filter(({ isNew }) => isNew)).length;
+  const hasLooked = openWords === 0;
+  const waits: Wait[] = [...(ratingValues === undefined ? ["values" as const] : []), ...(open > 0 ? ["matches" as const] : []), ...(openWarnings > 0 ? ["warnings" as const] : []), ...(hasLooked ? [] : ["looked" as const])];
+  const look = () => new Set([...(looked ?? []), ...sight]);
+  return { ...made, shown: own.document, search: own.search, open, openWarnings, toLook, unknown, sight, openWords, newPlaces, look, notThere: words.filter(({ places }) => places.length === 0).map(({ word }) => word), hasLooked, waits };
 }
 export type InsurerFile = NonNullable<ReturnType<typeof useInsurerFile>>;

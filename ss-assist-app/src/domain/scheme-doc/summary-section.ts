@@ -69,21 +69,19 @@ const OTHER_TEXT: Readonly<Record<OtherReason, string>> = {
 
 export const summaryItemWords = ({ kind, source }: SummaryItem): string => (kind === "note" ? `author's note on ${itemWords(source)}` : itemWords(source));
 // The words and the insurer of an item beside its id, because an id alone says nothing to a reader.
-export const summaryItemDetails = ({ kind, rule, endorsement }: SummaryItem): string => {
+// titles has the text of each question and page, by the key of its source. Only the version for one insurer has it.
+export type Titles = ReadonlyMap<string, string>;
+export const summaryItemDetails = ({ kind, source, rule, endorsement }: SummaryItem, titles?: Titles): string => {
   if (kind === "note") return "";
+  const title = titles?.get(sourceKey(source));
+  if (title) return ` (${title})`;
   const [words, insurer] = rule ? [rule.words, rule.insurer] : endorsement ? [endorsement.title, endorsement.insurer] : [];
   return words === undefined ? "" : ` (${words}. Insurer: ${insurer})`;
 };
 // The files have no button that shows all, so they name the first items and the number of the others.
 const ITEMS_IN_FILE = 10;
 const firstOf = (texts: readonly string[]): string => `${texts.slice(0, ITEMS_IN_FILE).join(", ")}${texts.length > ITEMS_IN_FILE ? `, and ${texts.length - ITEMS_IN_FILE} more` : ""}`;
-// titles has the text of each question and page, by the key of its source. Only the files for one insurer have it.
-type Titles = ReadonlyMap<string, string>;
-const itemList = (items: readonly SummaryItem[], titles?: Titles): string =>
-  firstOf(items.map((item) => {
-    const title = item.kind === "note" ? undefined : titles?.get(sourceKey(item.source));
-    return `${summaryItemWords(item)}${title ? ` (${title})` : summaryItemDetails(item)}`;
-  }));
+const itemList = (items: readonly SummaryItem[], titles?: Titles): string => firstOf(items.map((item) => `${summaryItemWords(item)}${summaryItemDetails(item, titles)}`));
 export const titlesOfItems = (facts: readonly Fact[]): Titles =>
   new Map(facts.flatMap((fact) => (fact.kind === "question" && fact.data.text ? [[sourceKey(fact.source), fact.data.text] as const] : fact.kind === "page" && fact.data.title ? [[sourceKey(fact.source), fact.data.title] as const] : [])));
 
