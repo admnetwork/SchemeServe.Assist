@@ -11,7 +11,7 @@ import { withNeeded } from "./spec-needed";
 
 const HEAD = "| Question | Answer type | Notes |\n| --- | --- | --- |\n";
 const TABLE = `${HEAD}| Name of the beekeeper | Text | |\n| Colour of the hive | Text | |\n`;
-const CERTAIN = "The keeper must answer all questions, unless the text calls one optional.";
+const CERTAIN = "The client must answer all questions, unless the text calls one optional.";
 
 function check(sentence: string, body = TABLE) {
   const sections = sectionsOf(body, `${sentence}\n`);
@@ -42,7 +42,7 @@ describe("a sentence that needs each answer", () => {
     expect(requiredFaults(CERTAIN, optional, body)).toEqual([]);
   });
 
-  it.each(["Every answer in this part is needed.", "All answers are required if the keeper has staff.", "Each question here must have an answer."])("gives a row to decide and no fault when it is not certain: %s", (sentence) => {
+  it.each(["Every answer in this part is needed.", "All answers are required if the keeper has staff.", "Each question here must have an answer.", "All questions about claims must be answered.", "Every question on the driver is mandatory.", "For renewals all questions must be answered.", "All questions must fit on one screen.", "All questions must be answered, except the ones about bees that say so."])("gives a row to decide and no fault when it is not certain: %s", (sentence) => {
     expect(requiredFaults(sentence, optional)).toEqual([]);
     const parts = partsNotChecked(check(sentence), build(optional));
     expect(parts.optional).toEqual([{ sentence, questions: ["Colour of the hive"] }]);

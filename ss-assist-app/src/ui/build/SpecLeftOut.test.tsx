@@ -6,6 +6,7 @@ import { REPLIES, addQuestion, modelFailure, planReply, sectionReply, specAct, t
 import { deferred } from "../../../test/fake-fetch";
 import { buildIds } from "../../domain/build/built-bundle";
 import type * as CompareModule from "../../domain/build/spec-compare";
+import type * as PartsModule from "../../domain/build/spec-not-checked";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LONG_CALL_MS } from "./open-calls";
@@ -17,7 +18,7 @@ import { sectionsOf } from "../../../test/spec-kennel";
 // A build with parts that Assist did not use, a check that did not run, and a call that takes too long (slice 11 Task 35). Synthetic
 // values only.
 
-const mocks = vi.hoisted(() => ({ fails: false }));
+const mocks = vi.hoisted(() => ({ fails: false, partsFail: false }));
 vi.mock("../../domain/build/spec-compare", async (load) => {
   const real = await load<typeof CompareModule>();
   return { ...real, leftOutConditions: (...given: Parameters<typeof real.leftOutConditions>) => {
@@ -26,11 +27,20 @@ vi.mock("../../domain/build/spec-compare", async (load) => {
   } };
 });
 
+vi.mock("../../domain/build/spec-not-checked", async (load) => {
+  const real = await load<typeof PartsModule>();
+  return { ...real, partsNotChecked: (...given: Parameters<typeof real.partsNotChecked>) => {
+    if (mocks.partsFail) throw new Error("a fault");
+    return real.partsNotChecked(...given);
+  } };
+});
+
 configure({ asyncUtilTimeout: 4000 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   mocks.fails = false;
+  mocks.partsFail = false;
 });
 
 const OWNER = "1. Proposer";
@@ -116,6 +126,20 @@ it("says when the check of the conditions did not run", async () => {
   await toBuild(specAct());
   await finished();
   expect(screen.getByText(SPEC_BUILD_TEXT.conditionsNotChecked)).toBeTruthy();
+});
+
+it("keeps the build in view and says so when the check of the parts has a fault", async () => {
+  mocks.partsFail = true;
+  await toBuild(specAct());
+  await finished();
+  expect(screen.getByText(SPEC_BUILD_TEXT.partsNotChecked)).toBeTruthy();
+  expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+});
+
+it("says beside Run again that the corrections start from zero", async () => {
+  await toBuild(withLoss(() => modelFailure(3046)));
+  await finished();
+  expect(section(OWNER).getByText(SPEC_BUILD_TEXT.runAgainNote)).toBeTruthy();
 });
 
 it("shows a call that runs for more than 2 minutes, and makes only that call again", async () => {

@@ -141,9 +141,43 @@ describe("partsNotChecked", () => {
     });
 
     it("keeps the words for a place that say nothing about each item in the closed row", () => {
-      const found = withDropped(([first]) => [{ itemId: first!, part: "place", text: "On the kennel itself" }]);
-      expect(found.notUsedClosed).toEqual([{ part: "place", text: "On the kennel itself", questions: ["Kennel name"], sectionIds: ["section-1"] }]);
+      const found = withDropped(([first]) => [{ itemId: first!, part: "place", text: "We also ask for the name of the kennel" }]);
+      expect(found.notUsedClosed).toEqual([{ part: "place", text: "We also ask for the name of the kennel", questions: ["Kennel name"], sectionIds: ["section-1"] }]);
       expect(found.counts.decide).toBe(0);
+    });
+
+    // What code does not know goes to the person.
+    it.each(["Kennel by kennel", "Separately by kennel", "On the kennel itself", "In the yellow part"])("gives other words for a place to the person: %s", (text) => {
+      const found = withDropped(([first]) => [{ itemId: first!, part: "place", text }]);
+      expect(found.notUsedClosed).toEqual([]);
+      expect(found.counts.decide).toBe(1);
+    });
+
+    it.each([
+      ["required", false, 1],
+      ["optional", true, 1],
+      ["required", true, 0],
+      ["optional", false, 0],
+    ] as const)("gives unused words that say %s to the person when the build does not agree (required: %s)", (setting, required, count) => {
+      const checklist = checklistOf(body);
+      const itemId = checklist.sections[0]!.items[1]!.id;
+      const words = "We cannot go on until we get the vet name.";
+      const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId, part: "required" as const, text: words, setting }] } })) };
+      const found = partsNotChecked(read, kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Vet name", "Text", { required })] }));
+      expect(found.notUsed.map(({ text }) => text)).toEqual(count === 1 ? [words] : []);
+      expect(found.counts.decide).toBe(count);
+      expect(found.notUsedClosed).toEqual([]);
+    });
+
+    it.each([
+      ["Vaccinations", "Previous owners", 2],
+      ["List of toys", "Schedule of walks", 2],
+      ["Breed", "Colour", 0],
+    ])("closes the type table of two columns only when neither names a list: %s, %s", (first, second, count) => {
+      const checklist = checklistOf(`| Question | Answer type |\n| --- | --- |\n| ${first} | Table |\n| ${second} | Table |\n`);
+      const dogs = addTable("PageKennel", "Dogs", [], { text: "Dogs", controlType: "MultiPage", columns: [item("A", { text: first, controlType: "Number" }), item("B", { text: second, controlType: "Number" })] });
+      const typed = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((one) => ({ ...one, from: { by: "model" as const, quote: one.text, start: 0, end: 5, sentence: one.text } })) })) };
+      expect(partsNotChecked(typed, kennel({ operations: [dogs] })).decide).toHaveLength(count);
     });
 
     it.each([
