@@ -72,7 +72,7 @@ describe("loadNotes", () => {
   });
 
   it("says that a person who is not a master user cannot read the lookups", async () => {
-    expect(await loadNotes(page(fakeLookups([lookupOf([old])], { master: false })).api, 410)).toEqual({ ok: false, message: SAVE_NOTE_TEXT.noAccess });
+    expect(await loadNotes(page(fakeLookups([lookupOf([old])], { master: false })).api, 410)).toEqual({ ok: false, message: SAVE_NOTE_TEXT.noAccess, failure: { kind: "http", status: 403 } });
   });
 });
 

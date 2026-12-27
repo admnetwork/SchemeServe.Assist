@@ -228,4 +228,18 @@ describe("buildWritePlan: Publish in the write", () => {
   it("gives a separate Publish when the input does not name the place of Publish, as in slice 2", () => {
     expect(buildWritePlan({ schemeId: 55, renames: [], ruleEdits: [] }).publish).toBe("separate");
   });
+
+  // Slice 13 Task 29. The notes move only after the set has the new system ids, and Publish stays last on a hidden scheme.
+  it.each([
+    ["in-write", ["question-set.save", "question-set.publish", "rules.update", "notes.move"]],
+    ["separate", ["question-set.save", "rules.update", "notes.move", "question-set.publish"]],
+  ] as const)("puts the notes after the set save and the other records, with Publish %s", (publish, order) => {
+    const noteMoves = [{ kind: "note", n: 1, from: "question:Shop", to: "question:Trading", hash: "h-1" }] as const;
+    const plan = buildWritePlan({ schemeId: 55, renames: [], ruleEdits: EDITS, noteMoves, publish });
+    expect(plan.steps.map((step) => step.operation)).toEqual(order);
+    const step = plan.steps.find((item) => item.operation === "notes.move");
+    expect(step).toMatchObject({ records: noteMoves, api: "PUT /datalookups/{dataLookupId}" });
+    expect(step?.dependsOn).toEqual(plan.steps.filter((item) => item.n < step!.n).map((item) => item.n));
+    expect(buildWritePlan({ schemeId: 55, renames: [], ruleEdits: EDITS, noteMoves: [], publish }).steps.map((item) => item.operation)).not.toContain("notes.move");
+  });
 });

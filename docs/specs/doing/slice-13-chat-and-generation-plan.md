@@ -860,21 +860,30 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** The chat reads the notes, drafts a note from the conversation, and offers "Why this change?" after a write. A system id change moves the note.
 
 **Acceptance criteria:**
-- [ ] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
-- [ ] A draft opens the note editor. The chat cannot save it.
-- [ ] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
-- [ ] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
-- [ ] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
+- [x] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
+- [x] A draft opens the note editor. The chat cannot save it.
+- [x] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
+- [x] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
+- [x] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
+
+**Known limits:**
+- After `read_notes` with "Hide personal data", a draft with the full name of an author does not open. With "Use real data", it opens. The person can always write that name by hand.
+- With "Hide personal data", an author with one common word as the name, such as "Mark", gets a label in the author field only. The same word in the text of a note goes to the model.
+- Assist cannot remove a note or put two notes together. After "Leave the notes as they are", the old note stays.
+- "Why this change?" is only in the result of a change of the question set.
+- `search_scheme` does not search the notes.
+- When one note moved and one note did not, Assist does not move the second one. The person can leave the notes as they are.
+- With more than one change in a request, the panel goes to the next change after a save. "Why this change?" of the change before it is then out of view.
 
 **Verification:**
-- [ ] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases.
+- [x] The tool tests pass.
+- [x] The agent adds cases to E7 and runs only those cases.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 28, Task 20
 
 **Files likely touched:**
-- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.json`
+- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.ts`
 
 **Estimated scope:** Medium
 

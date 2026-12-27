@@ -125,7 +125,7 @@ export const proposeScheme: ChatTool<Args> = {
     if (draft !== undefined && !isNamed && !ofOpen) return refused(...openProposal(draft));
     if (!found.ok) return refused(found.reason, found.line);
     const { words } = found;
-    const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, n, changes, blocked, canConfirm, notNamed = [] }) => {
+    const result = shownResult(await views.proposeScheme(words, answered), ({ proposal, n, changes, blocked, canConfirm, notNamed = [], decidesNotes }) => {
       const lost = (open?.changes ?? []).filter((name) => !changes.includes(name));
       // The names of changes and pages are texts of the record, so they go in data. A note has only fixed texts and numbers.
       const waits = changes.length > 1 && !blocked && canConfirm;
@@ -136,6 +136,7 @@ export const proposeScheme: ChatTool<Args> = {
         ...(n < changes.length ? [waits ? LATER_WAIT : LATER_LOST] : []),
         ...(blocked ? ["The proposal has an issue that blocks Confirm. The page shows the issue, so ask the person to read it."] : []),
         ...(canConfirm ? [] : ["The proposal has no Confirm in this session."]),
+        ...(decidesNotes ? ["The person must decide about the notes of the scheme before Confirm. The page shows the notes and the choice above Confirm. You cannot decide it for the person."] : []),
         ...(draft === undefined ? [] : [`Proposal ${draft} is another proposal. It is still in "This session". The person can select it there.`]),
         ...(lost.length === 0 ? [] : [`This proposal does not have ${counted(lost.length, "change")} of proposal ${draft}. lostChanges names ${lost.length > MAX_LOST ? `the first ${MAX_LOST}` : "each one"}. Tell the person that these are not in proposal ${proposal}.`]),
         ...(notNamed.length === 0 ? [] : ["The words of the person do not name each page in pagesNotNamed, and the proposal puts a new question on it. Tell the person which page the proposal uses. If the person named another page, say that this scheme does not have it."]),

@@ -5,6 +5,7 @@ import { readCase, readCaseAnswers } from "./tools/case";
 import { readChecks } from "./tools/checks";
 import { readEndorsements, readLookups, readRatings } from "./tools/library";
 import { mapSubmission, proposeQuote } from "./tools/ingest";
+import { draftNote, readNotes } from "./tools/notes";
 import { proposeStatus } from "./tools/propose-case";
 import { proposeScheme } from "./tools/propose-scheme";
 import { readQuestionSet } from "./tools/question-set";
@@ -21,11 +22,12 @@ import { compareVersions, testRules } from "./tools/work";
 // Worker makes the definitions from this list.
 // No tool exists for Confirm, Publish, the edit lock, sign-in, a change of environment, a URL, or a write route.
 export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
-  ...[findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks],
+  ...[findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks, readNotes],
   ...[readCase, readCaseAnswers, readSubmission, readSubmissionFacts],
   ...[showRules, showRule, showWarnings, compareInsurers, showInsurerChange, compareSchemes, listCases, searchClients, openCase, openPanel],
   ...[testRules, compareVersions],
   makeAnswerSets,
+  draftNote,
   ...[proposeScheme],
   ...[reportProblem, giveFeedback],
   ...[proposeStatus],

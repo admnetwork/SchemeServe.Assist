@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readWriteSubmissionInput, writeSubmissionRequest, type WriteSubmissionInput } from "./write-submission";
+import { readWriteSubmissionInput, writeSubmissionFixedPart, writeSubmissionRequest, type WriteSubmissionInput } from "./write-submission";
 
 // The prompt of the write-submission task (slice 13 Task 38). All values are made up.
 
@@ -64,4 +64,10 @@ describe("writeSubmissionRequest", () => {
 
 it("tells the model to give each row of a table its number", () => {
   expect(writeSubmissionRequest(input()).messages[0]!.content).toContain('The first column has the head "Row" and the number of each row.');
+});
+
+it("tells the model to leave out the options in the words of a question, and to number no answer", () => {
+  const fixed = writeSubmissionFixedPart();
+  expect(fixed).toContain('For "Is the fence wood, wire, or brick?" with the value Wire, write "Fence: Wire"');
+  expect(fixed).toContain("Do not number the answers");
 });

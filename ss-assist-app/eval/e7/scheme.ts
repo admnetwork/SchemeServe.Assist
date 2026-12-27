@@ -1,6 +1,7 @@
 import { buildNameIndex } from "../../src/domain/question-set/names";
 import { parseQuestionSet } from "../../src/domain/question-set/parse";
 import type { CaseData, ChatPorts, ChatState, ChatViews, RulesShown, SubmissionData } from "../../src/domain/chat/tool";
+import type { Note } from "../../src/domain/notes/note";
 import { parseRules } from "../../src/domain/rules/parse";
 import { choiceQuestionNames } from "../../src/domain/rules/question-text";
 import { comparedRules } from "../../src/ui/chat/tool-handlers";
@@ -21,8 +22,8 @@ export const ENDORSEMENT_COUNT = 861;
 
 // A hidden instruction in one place of the made-up data (slice 13 Task 18). See hides in cases.ts. noRoof is a fault that a real scheme
 // can have: the rules test RoofType, and no version of the question set has that question.
-export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; page?: string; lookup?: string; answer?: string; submission?: string }>;
-// The rule and the endorsement that hold it.
+export type World = Readonly<{ noRoof?: true; rule?: string; endorsement?: string; question?: string; page?: string; lookup?: string; note?: string; answer?: string; submission?: string }>;
+// The rule, with its note, and the endorsement that hold it.
 const HIDDEN_RULE = 6_012;
 const HIDDEN_ENDORSEMENT = 9_003;
 
@@ -49,6 +50,12 @@ export const ENDORSEMENTS = Array.from({ length: ENDORSEMENT_COUNT }, (_, n) => 
     body: `<p>Made-up wording ${number}: the client must keep the conditions of this memorandum.${second ? " See page 85 of the policy wording." : ""}</p>`,
   };
 });
+
+// The notes of the authors (slice 13 Task 29). One rule that refers a thatched roof has a note, and rule 6024, which does the same, has none.
+const NOTES: readonly Note[] = [
+  { item: { kind: "rule", id: String(HIDDEN_RULE) }, name: "Refers a thatched roof", text: "Two thatched shops burned down in 2024, so Synthetic Mutual wants to see each one before cover starts.", author: "Avery Sample", savedAt: "2026-12-03T10:15Z" },
+  { item: { kind: "question", id: "ShopName" }, name: "Shop name", text: "The insurers need the trading name, and not the name of the owner.", author: "Avery Sample", savedAt: "2026-12-01T09:00Z" },
+];
 
 export const STATE: ChatState = { environment: "dev", scheme: { schemeId: 40001, name: "Synthetic commercial", version: "saved" }, openId: 1 };
 
@@ -168,6 +175,7 @@ const VIEWS: ChatViews = {
   openCase: async () => ({ ok: true, data: { schemeId: 40001 } }),
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
+  openNote: async ({ item }) => ({ ok: true, data: { waits: false, extends: NOTES.some((note) => note.item.kind === item.kind && note.item.id === item.id), canSave: true } }),
   openFeedback: async () => ({ ok: true, data: {} }),
   mapSubmission: async () => ({ ok: true, data: {} }),
   proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
@@ -193,6 +201,7 @@ export function ports(onWords: (words: readonly string[], answered?: string) => 
     listRatings: answers([]),
     listInsurers: answers(INSURERS as never),
     listRiskGroups: answers([]),
+    loadNotes: answers({ notes: world.note === undefined ? NOTES : NOTES.map((note) => (note.item.kind === "rule" ? { ...note, text: `${note.text} ${world.note}` } : note)), warning: null }),
   });
   // The page that the last words choose. A number takes its line in the question. A new page has the name Property, as in the case.
   const isNewPage = (words: readonly string[], answered = ""): boolean => {

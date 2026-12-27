@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { knownValues, type KnownValue } from "./known-values";
+import { createLabels } from "./labels";
 
 // The known values of a case, its client, and its question set. All people and addresses are made up.
 
@@ -114,5 +115,55 @@ describe("the answers", () => {
     expect(texts(values, "Date of birth")).toEqual(["1 March 1991"]);
     expect(texts(values, "Contact last name")).toEqual(["Fakenham"]);
     expect(texts(values, "Client email")).toEqual([]);
+  });
+});
+
+describe("the authors of the notes", () => {
+  const labelsOf = (...authors: string[]) => {
+    const labels = createLabels();
+    labels.know(knownValues({ authors }));
+    return labels;
+  };
+  const field = (author: string) => JSON.stringify({ author, date: "24 December 2026" });
+  // The reply as the conversation keeps it, and as the page shows it.
+  const reply = (labels: ReturnType<typeof createLabels>, text: string) => {
+    const reader = labels.reader((value) => value);
+    const parts = [reader.push(text), reader.end()];
+    return { text: parts.map((part) => part.text).join(""), show: parts.map((part) => part.show).join("") };
+  };
+
+  it.each(["Avery Quillfeather", "aquillfeather", "Mark Field", "Mark", "O'Quill-Feather", "J", "Dr No", "Unknown Other", "None"])("give a label to the author field of %s, and the page puts the name back", (author) => {
+    const labels = labelsOf(author);
+    expect(labels.hideData(field(author))).toBe(field("[Note author 1]"));
+    expect(reply(labels, "[Note author 1] wrote it.").show).toBe(`${author} wrote it.`);
+    // What the conversation keeps goes out with no name.
+    const kept = reply(labels, "[Note author 1] wrote it.").text;
+    expect(labels.hideData(kept)).toBe("[Note author 1] wrote it.");
+  });
+
+  // The words can be about the author, so the label must not bring back the full name of the client.
+  it.each(["the client", "the author"])("do not give the label of a client to an author with an initial, when code learns %s first", (first) => {
+    const labels = createLabels();
+    const client = () => labels.know(knownValues({ client: { firstname: "Anna", surname: "Sample" } }));
+    if (first === "the client") client();
+    labels.know(knownValues({ authors: ["A Sample"] }));
+    if (first === "the author") client();
+    const hidden = labels.hide("A Sample called.");
+    expect(hidden).toMatch(/^\[[^\]]+\] called\.$/);
+    expect(reply(labels, hidden).show).toBe("A Sample called.");
+    expect(reply(labels, labels.hide("Anna Sample called.")).show).toBe("Anna Sample called.");
+  });
+
+  it("hide the full name in a text, and not its parts", () => {
+    const labels = labelsOf("Mark Field", "J", "Mark");
+    expect(labels.hide("Mark Field asked for it.")).toBe("[Note author 1] asked for it.");
+    for (const text of ["Mark the question as required", "Field trials cost more", "J is a grade", '{"value":"Mark"}']) expect(labels.hideData(text)).toBe(text);
+  });
+
+  it("do not take the place of a client with the same name", () => {
+    const labels = labelsOf("Zephyrine Testley");
+    labels.know(knownValues({ client: { firstname: "Zephyrine", surname: "Testley" } }));
+    expect(labels.hide("Zephyrine Testley called.")).toBe("[Client name 1] called.");
+    expect(labels.hideData(field("Zephyrine Testley"))).toBe(field("[Note author 1]"));
   });
 });

@@ -56,7 +56,9 @@ export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 const DIFFERENCE_LINES = 10;
 
 // warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
-export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | { ok: false; message: string };
+export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | NotRead;
+// failure is the read that failed. It is absent when the read passed, and the lookup is not one that Assist can use.
+type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order"; status?: number } };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
   // notes are all the notes, from the read-back.
@@ -77,12 +79,13 @@ export type SaveNoteResult = { message: string; warning: string | null } & (
 export type SaveNoteInput = { api: ApiClient; items: SchemeItems; opened: Note | null; note: Note };
 
 type Found = { record: DataLookupRecord | null; warning: string | null };
-type FoundResult = ({ ok: true } & Found) | { ok: false; message: string };
+type FoundResult = ({ ok: true } & Found) | NotRead;
 
-function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): { ok: false; message: string } {
-  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess };
+function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): NotRead {
+  const failure = { kind: result.kind, ...(result.status === undefined ? {} : { status: result.status }) };
+  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess, failure };
   const kind = result.kind === "unstable-order" ? "incomplete" : result.kind;
-  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}` };
+  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}`, failure };
 }
 
 // The lookup of the notes with every row, or a null record when the scheme has none. Core's search finds a part of a
@@ -105,7 +108,7 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
   }
 }
 
-type LoadResult = { ok: true; found: Found; notes: Note[] } | { ok: false; message: string };
+type LoadResult = { ok: true; found: Found; notes: Note[] } | NotRead;
 
 async function load(api: ApiClient, schemeId: number): Promise<LoadResult> {
   const found = await findLookup(api, schemeId);
@@ -177,9 +180,18 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (!sameNotes(current === null ? [] : [current], opened === null ? [] : [opened])) {
     return { state: "conflict", current, message: SAVE_NOTE_TEXT.conflict, warning: before.found.warning };
   }
-  const sent = putNote(before.notes, note, items);
+  return writeNotes(api, schemeId, before, putNote(before.notes, note, items), [itemKey(note.item)]);
+}
+
+// The result of a write of the whole table.
+export type WriteNotesResult = Exclude<SaveNoteResult, { state: "conflict" }>;
+
+// Send all the notes as one table, read them back, and compare each cell. before is the load that sent comes from, with no other
+// request between them. keys are the keys of the notes that changed, so that a message names their differences first.
+async function writeNotes(api: ApiClient, schemeId: number, before: Extract<LoadResult, { ok: true }>, sent: Note[], keys: readonly string[]): Promise<WriteNotesResult> {
+  const { record } = before.found;
   const built = notesTable(sent);
-  if (!built.ok) return stop(lines(...built.issues.map(noteIssueText)), before.found.warning);
+  if (!built.ok) return { state: "not-saved", message: lines(...built.issues.map(noteIssueText)), file: null, warning: before.found.warning };
   const { table } = built;
   const file: NotesFile = { name: notesFileName(schemeId), bytes: new TextEncoder().encode(notesCsv(table)), type: "text/csv" };
 
@@ -209,11 +221,28 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, sent, warning };
   // The lookup is gone when back.record is null, so each row is missing.
   const found = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
-  // The message names the first differences only, so those of the saved row come first.
-  const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
+  // The message names the first differences only, so those of the changed rows come first.
+  const changed = new Set(keys.map(foldKey));
+  const isSavedRow = (difference: TableDifference) => "row" in difference && changed.has(foldKey(difference.row));
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person.
   const texts = differenceTexts(all, sent);
   const more = texts.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(texts.length - DIFFERENCE_LINES) : "";
   return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...texts.slice(0, DIFFERENCE_LINES), more), differences: all, file, sent, warning };
+}
+
+// Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or why there is no write.
+// "not-read": the read before the write failed, or it gave no rows, as while SchemeServe replaces the table. So nobody knows what the notes are now.
+// The save of a renamed system id uses it (move-notes.ts). It reads before each write, so a second run never sends old notes.
+export async function changeNotes<Why extends string>(
+  api: ApiClient,
+  schemeId: number,
+  change: (notes: readonly Note[]) => { notes: Note[]; keys: readonly string[] } | Why,
+): Promise<WriteNotesResult | { state: "no-write"; why: Why } | { state: "not-read"; message: string }> {
+  const before = await load(api, schemeId);
+  if (!before.ok) return { state: "not-read", message: before.message };
+  const { record } = before.found;
+  if (record !== null && hasNoRows(record)) return { state: "not-read", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) };
+  const next = change(before.notes);
+  return typeof next === "string" ? { state: "no-write", why: next } : writeNotes(api, schemeId, before, next.notes, next.keys);
 }

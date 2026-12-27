@@ -22,6 +22,8 @@ import type { Compared, useCompareVersions, VersionChoice } from "../useCompareV
 import { PUBLISHED, SAVED } from "../useCompareVersions";
 import type { FromChat, Loop, OpenSchemeRef } from "../useLoop";
 import type { useSchemeEdit } from "../useSchemeEdit";
+import { itemKey } from "../../domain/notes/note";
+import type { NotesView } from "../notes/useNotes";
 import type { FormActions } from "./useForms";
 
 // The view actions of the chat tools (slice 13 Task 15). Each one calls the hook of the control in the view, so the chat has
@@ -51,6 +53,9 @@ export type ChatPage = Readonly<{
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
   // The forms below the message box: "Report a problem" and "Give feedback". They change no view, so blocked does not stop them.
   forms: FormActions;
+  // The notes of the open scheme, and if the session can save one (slice 13 Task 29).
+  notes: Pick<NotesView, "schemeId" | "load" | "index" | "open"> | null;
+  canSaveNotes: boolean;
   // The control of each panel. A text says why the page does not offer the panel now.
   panels: Readonly<Record<Panel, (() => void) | string>>;
   // The number of the proposal that waits for the person. Undefined when none does.
@@ -83,6 +88,10 @@ export const VIEW_TEXT = {
   noVersion: "The scheme has no earlier published version with this id. Call the tool with no id to get the ids.",
   noVersions: "Assist could not read the list of earlier versions, so it cannot find the version with this id.",
   sessionEnded: "The session ended.",
+  notesNotRead: "Assist did not get the notes of the scheme, so no note editor opened. The page shows the reason at the scheme, with a button to try again.",
+  notesNoRows: "The data lookup of the notes has no rows, so Assist does not save a note, and no note editor opened. The page shows a warning at the scheme.",
+  noteSaves: "The note editor saves a note now, so your draft did not open. Tell the person.",
+  noteAsks: "The note editor waits for an answer of the person, so your draft did not open. Tell the person.",
 } as const;
 
 // The scheme edit gave a reason in place of a change.
@@ -411,8 +420,8 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     if (end.kind === "refused") return refused(end.reason);
     if (end.kind === "not-scheme-edit") return refused(NO_PROPOSAL[end.reason]);
     if (end.kind === "failed") return notRead(`Assist made no proposal. ${end.reason}`);
-    const { number, n, changes, blocked: hasIssue, canConfirm, notNamed } = end;
-    return { ok: true, data: { proposal: number, n, changes, blocked: hasIssue, canConfirm, notNamed } };
+    const { number, n, changes, blocked: hasIssue, canConfirm, notNamed, decidesNotes } = end;
+    return { ok: true, data: { proposal: number, n, changes, blocked: hasIssue, canConfirm, notNamed, ...(decidesNotes ? { decidesNotes } : {}) } };
   };
 
   const openReport: ChatViews["openReport"] = async (draft) => (isCurrent() ? { ok: true, data: { kept: page().forms.openReport(draft) } } : refused(VIEW_TEXT.left));
@@ -421,6 +430,26 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     if (!isCurrent()) return refused(VIEW_TEXT.left);
     page().forms.openFeedback();
     return { ok: true, data: {} };
+  };
+
+  // The editor changes no view, so blocked does not stop it. Only the Confirm of the person in the editor saves.
+  const openNote: ChatViews["openNote"] = async ({ schemeId, item, name, text }) => {
+    const ofScheme = () => (page().notes?.schemeId === schemeId ? page().notes : null);
+    // The page loads the notes in the background after the open of the scheme.
+    const load = await waitFor(() => (ofScheme()?.load.kind === "loading" ? undefined : ofScheme()?.load), () => isCurrent() && ofScheme() !== null);
+    const { writing, canSaveNotes } = page();
+    const notes = ofScheme();
+    if (!isCurrent() || load === undefined || notes === null) return refused(VIEW_TEXT.left);
+    if (writing !== undefined) return refused(writing);
+    if (load.kind !== "ready") return refused(VIEW_TEXT.notesNotRead);
+    if (load.noRows) return refused(VIEW_TEXT.notesNoRows);
+    const isBelow = notes.index.has(itemKey(item));
+    const opening = notes.open(item, name, text);
+    await pause(0);
+    if (opening === "busy") return refused(VIEW_TEXT.noteSaves);
+    if (opening === "waits") return refused(VIEW_TEXT.noteAsks);
+    if (opening === "not-ready") return refused(VIEW_TEXT.notesNotRead);
+    return { ok: true, data: { waits: opening === "asks", extends: isBelow, canSave: canSaveNotes } };
   };
 
   const proposeStatus: ChatViews["proposeStatus"] = async ({ status, caseId, words, answered }) => {
@@ -451,7 +480,7 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return made ? { ok: true, data: made } : refused(VIEW_TEXT.left);
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus, mapSubmission, proposeQuote };
+  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus, mapSubmission, proposeQuote, openNote };
 }
 
 const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
@@ -508,5 +537,6 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     proposeStatus: guard(views.proposeStatus),
     mapSubmission: guard(views.mapSubmission),
     proposeQuote: guard(views.proposeQuote),
+    openNote: guard(views.openNote),
   };
 }

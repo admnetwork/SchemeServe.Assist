@@ -20,6 +20,7 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "ratings.replace",
   "endorsements.update",
   "email-templates.update",
+  "notes.move",
 ]);
 
 // "create, update, ..., or case.attach-file", for the reason of an unknown operation.
@@ -35,7 +36,7 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 // case.set-status changes the status of a case record. quote.adjust and quote.renew change answers of a case, so each
 // step holds the record's values of the answers that change. rules.update changes the test values of existing rules.
 // ratings.replace replaces existing ratings. endorsements.update and email-templates.update change the tokens of existing
-// records.
+// records. notes.move changes the keys of existing notes.
 const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
   "update",
   "delete",
@@ -47,6 +48,7 @@ const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
   "ratings.replace",
   "endorsements.update",
   "email-templates.update",
+  "notes.move",
 ]);
 
 function blocking(id: string, title: string, reason: string): Issue {

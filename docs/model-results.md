@@ -1795,6 +1795,49 @@ These runs compare the default effort `max` with `high` for `pnpm eval:personal`
 
 The folders in `inputs/eval-runs/` are `2026-12-26-eff-personal-max-1` to `-3` and `2026-12-26-eff-personal-high-1` to `-3`.
 
+## Made-up presentations at the effort high: 2026-12-26
+
+These runs compare the default effort `max` with `high` for `pnpm eval:submission`. A document passes when the proof in code finds each answer in the text, and no other value. The costs have all input at the full rate.
+
+| Documents that pass | `max` | `high` |
+|---|---|---|
+| Old prompt: shop, property, and long, tidy and untidy | 17 of 18 | 17 of 18 |
+| Old prompt: six more untidy shop documents | 6 of 6 | 2 of 6 |
+| New prompt: the same six untidy shop documents | 6 of 6 | 6 of 6 |
+| New prompt: shop, property, and long, tidy and untidy | not measured | 18 of 18 |
+
+| New prompt, mean of a document | Wait at `max` | Wait at `high` | Cost at `max` | Cost at `high` |
+|---|---|---|---|---|
+| Shop, untidy, 25 to 28 answers | 50 s | 2 s | $0.095 | $0.012 |
+| Long, 48 answers | not measured | 22 s (longest 42 s) | not measured | $0.023 |
+
+- **The failures with the old prompt.** At `high`, each of the five failed documents has the right answer. The text kept the options of the question, such as "Roof slate, tile, or flat: Flat". The proof reads the other options as other values. At `max`, one long document has numbers in front of its answers.
+- **The correction.** The prompt now says to leave out the options in the words of a question, and to number no answer. The proof did not change. It protects against a wrong value.
+- **Recommendation:** `high`, with the new prompt only. The effort is still the default. Nic decides.
+
+**Limits of the test:** the schemes and the answers are made up. No person read all the texts for their style.
+
+The folders in `inputs/eval-runs/` start with `2026-12-26-eff-submission-` (old prompt) and `2026-12-26-eff-submission2-` (new prompt).
+
+## Requests in words at the effort high: 2026-12-26
+
+These runs compare `max` with `high` for E1, E5, and E6, with the method `response_format:strict-on`. Each effort has three runs, and the two efforts took turns.
+
+| Right replies in three runs | `max` | `high` | Mean wait at `max` | Mean wait at `high` |
+|---|---|---|---|---|
+| E1, scheme changes | 249 of 249 | 247 of 249 | 1.9 s | 0.6 s |
+| E1, the harder cases (`--cases parts`) | 26 of 30 | 25 of 30 | 10.8 s | 1.9 s |
+| E5, rules | 151 of 156 | 151 of 156 | 2.3 s | 0.6 s |
+| E6, cases | 95 of 96 | 95 of 96 | 1.9 s | 0.5 s |
+
+- **The two misses of E1 at `high` are bad.** In `e1-add-10`, the reply adds the question and also removes another one. In `e1-column-04`, the reply changes the control type of a list of questions. The person sees each change before a write, but the default made no such reply.
+- In `e1-part-03`, `high` gave the right change together with a refusal, two times. Code then refused the reply. In `e5-insurer-change-03`, `high` refused a request two times that `max` understood each time.
+- **Recommendation:** keep the default `max`. The usual wait is about 2 s, so `high` saves little.
+
+**Limits of the test:** three runs are few, and a difference of two replies can be chance.
+
+The folders in `inputs/eval-runs/` start with `2026-12-26-eff-e1`, `-e5`, and `-e6`.
+
 ## Suggestions from a long list (slice 13 Task 49): 2026-12-25
 
 The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default effort. It has two made-up lists: 261 trades with 16 values, and 272 forms of construction with 11 values. No value matches an option by its text. For 7 of the 27 values, no option is right.

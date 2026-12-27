@@ -282,3 +282,10 @@ describe("an answer to a question of the chat", () => {
     expect(own.outcome.text).toContain("an earlier message");
   });
 });
+
+// Slice 13 Task 29.
+it("says that the person must decide about the notes before Confirm, and only then", async () => {
+  const text = async (over: Partial<SchemeProposed>) => (await propose({}, STATE, { ok: true, data: { ...PROPOSED, ...over } })).outcome.text;
+  expect(await text({ decidesNotes: true })).toMatch(/person must decide.*notes.*You cannot decide/i);
+  expect(await text({})).not.toMatch(/decide/i);
+});
