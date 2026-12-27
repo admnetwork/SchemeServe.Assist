@@ -59,6 +59,7 @@ describe("the scheme-summary prompt", () => {
     // The schema has the list of the subjects.
     expect(fixed).toContain('"enum":["Trade or occupation","Claims",');
     expect(fixed).toMatch(/An option of a list does not prove that the product is for that trade/);
+    expect(fixed).toMatch(/the sentence starts with "The product asks", or with "For <insurer>, the product asks", and it states nothing else/);
     expect(fixed).toMatch(/Right: "The product asks about the trade of the shop\."/);
     expect(fixed).toMatch(/give an empty list/);
   });

@@ -148,6 +148,16 @@ describe("the result", () => {
     expect(part().getByRole("button", { name: "rule 5002" })).toBeTruthy();
   });
 
+  it("puts no rule of a closed group in the page, and 50 at first in an open one", async () => {
+    await openWritten(server(() => reply([]), Array.from({ length: 300 }, (_, index) => refer(5001 + index))));
+    const rows = () => part().queryAllByRole("button", { name: /^rule \d+$/ }).length;
+    expect(rows()).toBe(0);
+    fireEvent.click(part().getByRole("button", { name: "Refers: Other rules (300 rules)" }));
+    expect(rows()).toBe(50);
+    fireEvent.click(part().getByRole("button", { name: SUMMARY_TEXT.all(300) }));
+    expect(rows()).toBe(300);
+  });
+
   it("shows a warning with a link beside a sentence that has a value of a rule, also after an edit", async () => {
     await openWritten(server((items) => reply([{ part: "audience", text: "The product is for wholesalers.", ids: [idOf(items, "scheme")] }])));
     const warning = () => part().queryByText(SUMMARY_TEXT.warning)?.closest("p")?.textContent;

@@ -60,6 +60,14 @@ describe("summaryInput", () => {
     expect([tests.map(({ value }) => value), notCompared]).toEqual([values, isPart]);
   });
 
+  it.each<[string, string, string, object]>([
+    ["[ShopType]", "Equal_To", "Jeweller", { tests: [{ value: "Jeweller" }] }],
+    ["[ShopType]", "Not_Equal_To", "Jeweller", { tests: [], notCompared: true }],
+    ["IF([ShopType]='Baker','Jeweller','Other')", "Equal_To", "Jeweller", { tests: [{ value: "Jeweller" }], notCompared: true }],
+  ])("reads the test value of the formula %s, which gives a text, with %s", (FormulaOne, operator, testValue, expected) => {
+    expect(shownOf([{ type: "Formula", values: { FormulaOne }, operator, testValue }])).toMatchObject(expected);
+  });
+
   it.each(["Not_Equal_To", "Not_Contains", "In_File"])("takes no value of a test with %s, and marks the rule", (operator) => {
     const get = (testValue: string) => shownOf([{ type: "Get Answer", values: { QuestionName: "ShopType" }, operator, testValue }]);
     expect(get("Shop")).toMatchObject({ tests: [], notCompared: true });
@@ -220,6 +228,8 @@ const ITEMS = [
   item("F13", "Rule: Sets the excess to £250\nInsurer: Synthetic Fire & Marine"),
   item("F14", "Question: What is the trade of the shop?\nOptions: Bakery; Jeweller; Garage", { kind: "question" }),
   item("F15", "Page: The shop", { kind: "page" }),
+  item("F17", "Question: Is the rate more than 1.5 times the last one?", { kind: "question" }),
+  item("F18", "Question: Trade for Synthetic Mutual and Testley Underwriting Limited", { kind: "question" }),
   item("N1", "The insurer asked for 30% on 1 May 2024.", { about: "F11" }),
   item("F16", "Rule: Sets the excess to £250\nInsurer: Testley Underwriting Limited"),
   item("N4", "We made this product for small shops with one location.", { about: "F10" }),
@@ -258,6 +268,18 @@ describe("checkSentences", () => {
     ...["what trade the shop has", "which trade the shop has", "how many employees there are", "when the shop opened", "where the shop is", "who owns the shop", "whether the shop is open"].map((words): [string, ModelSentence, string | undefined] => [`a question with “${words}”`, say(`The product asks ${words}.`, "F14"), undefined]),
     ["an audience with a question word", say("The product is for bakers, which the shop asks.", "F14"), "question"],
     ["a question word with no “asks”", say("The product is for bakers who own what they sell.", "F14"), "question"],
+    // A second statement behind "asks" (the last review).
+    ...[
+      "The product asks about the trade and is for jewellers.", "The product asks about the trade, and it is only for jewellers.", "The product asks how many staff there are, and it covers jewellers.",
+      "The product asks about the trade and insures jewellers.", "The product asks about the trade, which includes jewellers.", "The product asks about the trade and also provides cover for jewellers.",
+      "The product asks about the trade. It is for jewellers.", "The product asks about the trade. Jewellers are welcome.", "The product is for jewellers and asks how many staff there are.", "The shop asks about the trade.",
+      "For jewellers, the product asks about the trade.",
+    ].map((text): [string, ModelSentence, string | undefined] => [`refused: ${text}`, say(text, "F14"), "question"]),
+    ...[
+      "The product asks if the building is listed and is occupied.", "The product asks about the building: its roof, its age, and its sum insured.", "The product asks about claims and if the rate is over 1.5 times the last one.",
+    ].map((text): [string, ModelSentence, string | undefined] => [`permitted: ${text}`, say(text, "F14", "F17"), undefined]),
+    ["a question for one insurer", say("For Synthetic Mutual, the product asks about the trade.", "F18"), undefined],
+    ["a question for one insurer, with its legal form", say("For Testley Underwriting Limited only, the product asks how many staff there are.", "F18"), undefined],
     ["a question beside a fact", say("The product is for shops of each trade.", "F10", "F14"), undefined],
     ["a decision word in the name of an insurer", say("For Testley Underwriting Limited, the excess is £250.", "F16"), undefined],
     ["a decision beside the name of an insurer", say("Testley Underwriting Limited declines shops.", "F16"), "decision"],
@@ -337,6 +359,17 @@ describe("hasFigures", () => {
     ["1 shop", "No one can open the shop, and each one has a lock.", false],
     ["1 shop", "a one-off event", false],
     ["1 shop", "one hundred shops", false],
+    ["one hundred shops", "one hundred shops", true],
+    ["28 days", "within twenty-eight days", true],
+    ["28 days", "within twenty eight days", true],
+    ["twenty-eight days", "within 28 days", true],
+    ["twenty-eight days", "within twenty-eight days", true],
+    ["8 days", "within twenty-eight days", false],
+    ["20 days", "within twenty-eight days", false],
+    ["twenty-eight days", "within 20 or 8 days", false],
+    ["5 employees", "up to thirty-five employees", false],
+    ["35 employees", "up to thirty-five employees", true],
+    ["1 claim", "one of the following trades", false],
   ])("%s, with the item “%s”: %s", (sentence, text, expected) => {
     expect(hasFigures(sentence, [text])).toBe(expected);
   });
@@ -430,6 +463,13 @@ describe("the warnings of buildSummary", () => {
     ["off licence shops", "Off-licence", true],
     ["a roof that is flat", "Thatch", false],
     ["the premium of the shop", "Premises", false],
+    ["decorating", "Decorator", true],
+    ["decorators", "Decorating", true],
+    ["floristry", "Florist", true],
+    ["wooden buildings", "Wood", true],
+    ["cities", "City", true],
+    ["cookies", "Cookie", true],
+    ["direct sales", "Director", false],
     ["a building of brick", "Builder", false],
     ["shops with more storeys", "Store", false],
     ["storm damage", "Store", false],
@@ -474,7 +514,6 @@ describe("the warnings of buildSummary", () => {
     const asks = "The product asks if the roof has thatch.";
     expect(warned(asks, ["F14", "F15"])).toBe(0);
     expect(warned(asks, ["F14", "F10"])).toBe(1);
-    expect(warned("The shop asks about thatch.", ["F14"])).toBe(1);
     expect(warned(asks, ["F14"], "The product asks for thatch.")).toBe(1);
   });
 
@@ -520,7 +559,9 @@ describe("the sentences of buildSummary", () => {
     const answers = [{ unit: UNIT, answer: answerOf([say("The product asks about the trade of the shop.", "F14"), say("The product asks about 77 employees.", "F7"), say("An alarm is a condition.", "F6")]) }, { unit: unitOf(2, second, lost), answer: null }];
     const shapeOf = (edits?: ReadonlyMap<string, string>) => buildSummary(input, answers, edits).unnamed.map(({ kind, all, items }) => [kind, all, items.map(({ id }) => id)]);
     // F7 is in a refused sentence only. The unit of F70 and F71 has no answer.
-    expect(shapeOf()).toEqual([["question", 3, ["F7", "F71"]], ["page", 1, ["F15"]], ["endorsement", 2, ["F70"]], ["rule", 4, ["F11", "F12", "F13", "F16"]], ["note", 3, ["N1", "N4", "N3"]]]);
+    expect(shapeOf()).toEqual([["question", 5, ["F7", "F17", "F18", "F71"]], ["page", 1, ["F15"]], ["endorsement", 2, ["F70"]], ["rule", 4, ["F11", "F12", "F13", "F16"]], ["note", 3, ["N1", "N4", "N3"]]]);
+    // The person can write another text, so an edited sentence no longer counts.
+    expect(shapeOf(new Map([["covers\nAn alarm is a condition.", "The product covers theft."]]))[2]).toEqual(["endorsement", 2, ["F6", "F70"]]);
     // A sentence that the person removed names nothing.
     expect(shapeOf(new Map([["covers\nAn alarm is a condition.", " "]]))[2]).toEqual(["endorsement", 2, ["F6", "F70"]]);
   });

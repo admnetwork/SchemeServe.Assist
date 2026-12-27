@@ -5,7 +5,7 @@ import { endorsement, http, noteFor, notesLookup, ok, readsWith, refer } from ".
 import { itemPlace, LAYER_TEXT, sectionTitle, specification, specificationDocx, specificationMarkdown } from "./document";
 import { schemeFacts } from "./facts";
 import { buildSummary, summaryInput, summaryUnits, type ModelSummary } from "./summary";
-import { coverageTexts, EXCLUSIONS_LEAD, NO_EXCLUSIONS, NOT_SENT, UNNAMED_LEAD, withSummary } from "./summary-section";
+import { coverageTexts, EXCLUSIONS_LEAD, NO_EXCLUSIONS, NOT_SENT, SUMMARY_RULES_TITLE, UNNAMED_LEAD, withSummary } from "./summary-section";
 import type { FactReads } from "./types";
 
 // The summary in the Markdown and in the Word file (slice 13 Task 33). Every name and value is made up.
@@ -63,6 +63,45 @@ describe("the summary in the document", () => {
     expect(part).not.toContain("What it refers and also declines");
     expect(part).toContain("2 rules that Assist read, and that run, refer or decline. Each one is in exactly one group.");
     expect(part).toContain("“Other rules” has 1 rule: 1 that the model left out.");
+  });
+
+  // Each line of a rule in a group, and never the entry of the section "Rules".
+  const ruleLines = (text: string) => [...text.matchAll(/Rule (\d+): Refers when .*?Status of the case: Quotation\./g)].map((match) => match[1]);
+  const filesWith = (count: number) => {
+    const document = documentOf({ rules: ok(Array.from({ length: count }, (_, index) => refer(5001 + index))) });
+    const whole = withSummary(document, summaryOf(document, usual));
+    const docx = strFromU8(unzipSync(specificationDocx(whole))["word/document.xml"]!).replace(/<\/w:p>/g, "\n").replace(/<[^>]*>/g, "");
+    return { whole, texts: [specificationMarkdown(whole), docx], ids: Array.from({ length: count }, (_, index) => String(5001 + index)) };
+  };
+  it("gives only the groups near the top for more than 50 rules, and each rule one time at the end of both files", () => {
+    const { whole, texts, ids } = filesWith(51);
+    expect(whole.sections.at(-1)).toMatchObject({ id: "summary-rules", title: SUMMARY_RULES_TITLE, count: 51 });
+    for (const text of texts) {
+      const [before, after] = text.split(`${SUMMARY_RULES_TITLE} (51)`);
+      expect(ruleLines(before!)).toEqual([]);
+      expect(before).toContain("Refers: Trade or occupation (1 rule)");
+      expect(before).toContain("Refers: Other rules (50 rules)");
+      expect(before).toContain("The full list is in the section “Rules that refer or decline, by subject”, at the end of this document.");
+      expect(ruleLines(after!)).toHaveLength(51);
+      expect(ruleLines(after!).sort()).toEqual(ids);
+    }
+  });
+  it("keeps the rules near the top for 50 rules or fewer", () => {
+    const { whole, texts, ids } = filesWith(50);
+    expect(whole.sections.map(({ id }) => id)).not.toContain("summary-rules");
+    for (const text of texts) {
+      expect(ruleLines(text).sort()).toEqual(ids);
+      expect(text).not.toContain("The full list is in the section");
+    }
+  });
+
+  it("names the first 10 items of a sentence, and the number of the others", () => {
+    const sets = Array.from({ length: 12 }, (_, index) => rawRule(6001 + index, [], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN1" } }]));
+    const document = documentOf({ rules: ok(sets) });
+    const partOf = (count: number) => summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, (idOf) => ({ groups: [], sentences: [{ part: "covers", text: "An endorsement applies.", ids: sets.slice(0, count).map((_, index) => idOf(String(6001 + index))) }] })))));
+    expect(partOf(12)).toMatch(/rule 6010 \([^)]*\), and 2 more\.\)/);
+    expect(partOf(12)).not.toContain("rule 6011");
+    expect(partOf(10)).toMatch(/rule 6010 \([^)]*\)\.\)/);
   });
 
   it("lists the endorsements with an exclusion, and always says that Assist found them by the word only", () => {
