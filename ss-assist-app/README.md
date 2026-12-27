@@ -211,6 +211,16 @@ This evaluation writes the summary of two made-up schemes with GLM 5.3 (slice 13
 
 The default run writes each summary one time. Options: `--runs 3`, `--only normal`, `--unit-chars 30000`, `--effort high`. The large scheme has 12 calls or more, so start with `--only normal`. The folder gets one line for each summary in `results.jsonl`. The line has the refused sentences with the reason, the kinds of the decision words, and the sentences with a warning. It has the rules that the model left out. It also has the share of the rules in "Other rules", and each call with its time and cost. It also gets one Markdown file for each summary, with the texts of the items below each sentence. The file lists each warning with its sentence, so that a person can mark it as right or false. Read these files, because no key says if a sentence is true.
 
+## Run the round trip of the build version
+
+This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `eval/round-trip/scheme.ts` has the scheme: 40 questions and columns, and 2 tables.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:round-trip --out ../inputs/eval-runs/<name>`.
+
+A run has 6 to 21 model calls. The plan has 1 and the sections have 5. There are at most 5 second calls and at most 10 corrections. A second try after a failure adds a call. The same folder resumes a run. The folder gets `specification.md`, `round-trip.jsonl` with one line for each call, `round-trip-summary.json`, and `round-trip.md` for a person. The report gives the questions found, lost, and changed. It lists the triggers and the risk groups apart, because they are not a fault of the document. The validators and the default values always show as differences, because the facts do not have them.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -291,6 +301,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, and `eval:summary` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, `eval:summary`, and `eval:round-trip` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

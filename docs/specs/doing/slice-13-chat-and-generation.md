@@ -741,8 +741,22 @@ The check before the download:
 - Before the file leaves the page, code reads the text of the finished file again. A name that the person did not keep stops the file. A kept text of one word counts only where it stands alone or beside its label. The search does not look for a name that is also in the fixed words of Assist, and the page lists it.
 - Assist looks only for the insurers that the items of the scheme name. The page says that it does not know an insurer from the past.
 
+### The version for the build
+
+The person makes this document to build a new scheme with the same questions (Task 35). It goes to "Build from a source" as a written specification.
+
+- The files have the questions only. A list of the other parts in the file would give the build more text to read. So only the page has that list.
+- Each page of the scheme is a section with a number and one table of questions. Each table question has a section of its own, with the words "repeated for each item".
+- The table has the headings Ref, Question, Answer type, Required, Condition, System ID, and SchemeServe type. The options stand in the cell of the answer type. The heading "Quote types" is there only when a question of the section has a limit.
+- The question text stays word for word. The title of a page changes when slice 11 cannot read it as a heading. A sentence then gives the real title.
+- The file has a condition when each Show trigger of the question tests one answer of one other question. The other triggers are in the list of the page.
+- The page says what the version is for, and what the build cannot take. It lists the triggers, the risk groups, the charges, the types with no words in slice 11, and the questions with no text. It also lists the pages of SchemeServe and the settings, such as help texts and date limits.
+- The facts do not have the validators, the default values, and the settings of the layout. The page says so.
+- This version has no summary and no authors' notes. A change to this reader drops a summary, and the panel asks the person first.
+- With no question in the file, there is no download.
+
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
-Slice 11 cannot build triggers and risk groups from a specification today. So the measure reports them separately, and does not count them as a fault of the document.
+Slice 11 builds simple Show triggers only, and no risk groups. So the measure reports the triggers and the risk groups separately, and does not count them as a fault of the document.
 
 ## Synthetic submissions
 

@@ -2104,3 +2104,23 @@ The code changed between the groups, so the groups do not compare as equal runs.
 One more run of the usual scheme used the final prompt. It gave 8 sentences, with none refused and no warning, in 120 s for 0.077 USD.
 
 The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, `2026-12-27-summary-3-large`, and `2026-12-27-summary-4`.
+
+## The build version of the specification (slice 13 Task 35): 2026-12-27
+
+The layout test gives the specification of each made-up scheme to the reader of slice 11. It uses no model. A column of a table counts as a question, and the table itself does not count.
+
+| Scheme | Questions found | Tables | Conditions | Not in the file |
+|---|---|---|---|---|
+| The shop of the reads | 5 of 5 | 1 | 0 | None |
+| Three insurers | 6 of 7 | 1 | 0 | 1 with no text (`HiddenCode`) |
+| Property owners | 11 of 17 | 1 | 2 | 3 lookups, 2 titles, 1 total |
+| Hard texts | 16 of 19 | 1 | 2 | 1 hidden value, 1 with no text, 1 second place |
+| The normal scheme of the summary | 14 of 14 | 1 | 0 | None |
+| The large scheme of the summary | 1,500 of 1,500 | 0 | 0 | None |
+| The round trip | 40 of 40 | 2 | 8 | None |
+
+- The page names each question that is not in the file.
+- The reader found no table and no row that it could not read. No section with questions needs an extra call to list them.
+- The round trip with the real model has no result yet. Its command is `pnpm eval:round-trip`.
+- The facts do not have the validators and the default values. So the round trip will show them as differences, and they are not a fault of the document.
+- The report of the round trip lists the triggers and the risk groups apart.

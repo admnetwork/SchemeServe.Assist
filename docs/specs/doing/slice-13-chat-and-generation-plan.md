@@ -1053,12 +1053,21 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the build reader, in the layout that slice 11 reads. Measure the round trip with the bundle compare.
 
 **Acceptance criteria:**
-- [ ] The reader of slice 11 accepts the document of each fixture scheme.
-- [ ] The record gives the questions found, and lists the triggers and the risk groups apart.
-- [ ] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
+- [x] The reader of slice 11 accepts the document of each fixture scheme.
+- [ ] The record gives the questions found, and lists the triggers and the risk groups apart. The runner does this with a fake model. The run on the real model is open.
+- [x] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
+
+**Built (2026-12-27):** the reader "The build of a new scheme in Assist", its two files, and the runner `pnpm eval:round-trip`. The spec has the layout ([The version for the build](slice-13-chat-and-generation.md#the-version-for-the-build)).
+
+**Known limits:**
+- The plan call of slice 11 sees only the titles of the sections. A page with a title such as "Documents" can go to its unused sections.
+- A condition on a question in another section can get lost, because the call of a section does not see each other section.
+- Code of slice 11 does not read a list with one option. The same applies when the first option starts with a word such as "From" or "See". The model still sees the words.
+- Each table question comes after the other questions of its page.
+- The conversion of the DOCX by Cloudflare is not tested. The page recommends the Markdown file.
 
 **Verification:**
-- [ ] The layout test passes.
+- [x] The layout test passes (`build-layout.test.ts`).
 - [ ] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
 - [ ] `pnpm test` and `pnpm build` pass.
 
