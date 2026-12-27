@@ -1,6 +1,6 @@
 import { sourceText } from "../source-text";
 import { readArgs, type ChatTool } from "../tool";
-import { needsScheme } from "./common";
+import { needsScheme, onOpenScheme } from "./common";
 import { shownResult, viewBlocked } from "./views";
 
 // The tool that opens the product specification (slice 13 Task 32). It opens the panel of the button "Product specification".
@@ -22,11 +22,11 @@ export const openSpecification: ChatTool<Record<string, never>> = {
     return read.ok ? { ok: true, args: {} } : read;
   },
   blocked: (state) => needsScheme(state) || viewBlocked(state),
-  async run(_args, { environment, scheme }, { views }) {
-    return shownResult(await views.openPanel("specification"), () => ({
+  run: onOpenScheme("The view did not open.", async (_args, { environment, scheme }, { views }) =>
+    shownResult(await views.openPanel("specification"), () => ({
       state: "done",
       text: sourceText({ source: "the page of Assist", environment, scheme, note: NOTE, data: {} }),
       line: "Opened the product specification",
-    }));
-  },
+    })),
+  ),
 };

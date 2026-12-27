@@ -137,7 +137,11 @@ export async function readSchemeFacts({ client, environment, scheme, readNotes, 
     ]);
     check();
     // readNotesLookup gives a result also when the session ends or the person cancels.
-    if (!notes.ok && notes.kind === "session-ended") throw new ReadStoppedError();
+    // The check above excludes a cancel, so this is the end of the session.
+    if (!notes.ok && notes.kind === "session-ended") {
+      state.sessionEnded = true;
+      throw new ReadStoppedError();
+    }
     const reads = { scheme, environment, readAt, ...set, publishedSet: published ?? set.questionSet, rules, insurers, endorsements, documents, ...ratings, notes } satisfies Omit<FactReads, "otherInsurers">;
     const otherInsurers = await each<string>(insurersToRead(reads), "the names", async (id) => {
       const result = await getInsurer(api, id);
