@@ -596,6 +596,16 @@ One document has three layers. The reader always sees which layer a statement co
 - The formats are Markdown and DOCX. The browser prints a PDF.
 - The document gives the scheme, the environment, the version, and the time, for an audit.
 
+The panel of the internal reader (Task 32):
+
+- "Product specification" is at the top with a scheme open. The person presses "Read the scheme". The panel sends GET only, so it works on each environment.
+- A cancel shows at once. A late answer of a cancelled read shows nothing.
+- Each section has the mark of its layer. A note stands directly after its item, in a frame with the author and the date.
+- A note whose item is gone, or whose item Assist could not check, is in a section of its own at the end.
+- When Assist cannot read the notes, the gaps say so. SchemeServe lists only the lookups of the account of the person. So an empty list does not prove that the scheme has no notes, and the document says that too.
+- Assist keeps no copy of the document. It goes when the person leaves the panel.
+- The tool `open_specification` opens the panel. It gives the model no text of the document.
+
 The person picks a reader:
 
 | Reader | Holds |
