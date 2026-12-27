@@ -1169,6 +1169,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - Open: a build can make the one box with only a part of its things. The compare gives no fault for that.
   - Open: a section title such as "Questions about the policy" does not stop the move of a question about one item.
   - Open: a table can go on at the next scanned page. Code then adds the line under its first row there, so that row counts as a header.
+  - The words of a place, such as "For each property", never count as the words of a condition. The person then gets the sentence of the question, and the line says so.
+  - Lines to decide put the words of the specification in quotation marks. Columns of one table with the same doubt are one line.
+  - With parts to decide, the status is not green, and its first button goes to them. They do not block the import.
+  - Open: 29 lines to compare were too many in one build. Texts that differ only in words such as "wanted" and "required" could close.
+  - Open: the text that Assist read from pictures is not sorted by page.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.
