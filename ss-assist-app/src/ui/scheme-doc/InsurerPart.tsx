@@ -45,7 +45,7 @@ export const INSURER_TEXT = {
   amountsNote: "You chose no rating values, and these texts have an amount. Read each one.",
   leaveAmount: (item: string) => `Leave out ${item}`,
   words: "Words to look at",
-  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. Read the places that look like a name: a capital letter inside a sentence, and not in a question or an option. For the words insurer, underwriter, carrier, and panel, read each place in the reasons, help texts, wordings, notes, and the summary. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
+  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. Read the places that look like a name. They have a capital letter inside a sentence, and are not in a question or an option. Read each place of the words insurer, underwriter, carrier, and panel. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
   wordPlaces: (word: string, count: number) => `“${word}”: ${plural(count, "place", "places")}`,
   times: (count: number) => `(${count} times)`,
   notThere: (words: readonly string[]) => `Not in the document: ${words.map((word) => `“${word}”`).join(", ")}.`,
