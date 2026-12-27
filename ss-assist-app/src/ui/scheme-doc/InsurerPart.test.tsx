@@ -25,8 +25,8 @@ vi.mock("../../client/retry", async (importOriginal) => {
 vi.mock("../../domain/scheme-doc/other-insurer-check", { spy: true });
 
 const ACT = "/apps/assist/api/act";
-type Over = { rules?: unknown[]; insurers?: unknown[]; endorsements?: unknown[]; documents?: unknown[]; set?: unknown; isRatingOff?: boolean; rating?: unknown; act?: Promise<void> };
-function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON], endorsements = threeEndorsements(), documents = threeDocuments(), set = threeSet(), isRatingOff = false, rating: ownRating, act }: Over = {}) {
+type Over = { rules?: unknown[]; insurers?: unknown[]; endorsements?: unknown[]; documents?: unknown[]; set?: unknown; isRatingOff?: boolean; rating?: unknown; act?: Promise<void>; sentences?: string[] };
+function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON], endorsements = threeEndorsements(), documents = threeDocuments(), set = threeSet(), isRatingOff = false, rating: ownRating, act, sentences = ["The product covers synthetic shops."] }: Over = {}) {
   const { rows } = notesLookup(...threeNotes()).data.lookup;
   const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
   const { ratingRecords, ratings } = threeReads();
@@ -35,7 +35,7 @@ function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON],
     const { pathname } = new URL(url, "http://localhost");
     if (pathname === ACT) {
       const { items } = JSON.parse(String(init.body)) as { items: SentItem[] };
-      return json(200, { summary: { sentences: [{ part: "covers", text: "The product covers synthetic shops.", ids: [items.find(({ kind }) => kind === "scheme")!.id] }], groups: [] }, model: "glm", durationMs: 1, issues: [] });
+      return json(200, { summary: { sentences: sentences.map((text) => ({ part: "covers", text, ids: [items.find(({ kind }) => kind === "scheme")!.id] })), groups: [] }, model: "glm", durationMs: 1, issues: [] });
     }
     if (pathname.startsWith("/questionsets/")) return json(200, set);
     if (pathname === "/rules/") return json(200, rules);
@@ -330,7 +330,7 @@ describe("the cases of the review", () => {
   ])("for %s, a name of %s shows, or the person must look for it: %s", async (own, name, reason, sign) => {
     await openFor({ insurers: [{ ...MUTUAL, name: own }, { ...FABRIKANT, name }], rules: [by(5101, reason)] });
     choose(INSURER_TEXT.values.no);
-    expect(region(INSURER_TEXT.matches).textContent).toContain(sign);
+    expect(`${region(INSURER_TEXT.matches).textContent}${region(INSURER_TEXT.words).textContent}`).toContain(sign);
     expect(isOff()).toBe(true);
   });
 
@@ -384,7 +384,7 @@ describe("the cases of the review", () => {
     choose(INSURER_TEXT.values.no);
     const list = region(INSURER_TEXT.matches);
     expect(within(list).getByRole("group", { name: "question “Preferred insurer” about an insurer" }).textContent).toContain("Panel A writes shops");
-    expect(within(list).getByRole("group", { name: "“panel”: 2 places" }).textContent).toContain("Panel B has no capacity for this");
+    expect(within(region(INSURER_TEXT.words)).getByRole("group", { name: "“panel”: 2 places" }).textContent).toContain("Panel B has no capacity for this");
     keepAll();
     expect(isOff()).toBe(true);
     tick();
@@ -405,7 +405,8 @@ describe("the cases of the review", () => {
 
   it("shows equal places one time with a count", async () => {
     await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Insurance" }], rules: Array.from({ length: 9 }, (_, index) => by(5101 + index, "Has no fire alarm")) });
-    const word = within(region(INSURER_TEXT.matches)).getByRole("group", { name: "“Fire”: 9 places" });
+    const word = within(region(INSURER_TEXT.words)).getByRole("group", { name: "“Fire”: 9 places" });
+    fireEvent.click(within(word).getByRole("button", { name: INSURER_TEXT.normalUse(9) }));
     expect(within(word).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Reason: Has no fire alarm (9 times)"]);
   });
 
@@ -419,30 +420,49 @@ describe("the cases of the review", () => {
     expect((await download(SPEC_TEXT.markdown)).text).toContain("Product specification for");
   });
 
-  it("lists the places of a normal word, and asks again for a new place", async () => {
-    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Shop Insurance" }] });
+  it("shows the names of a word first, keeps its normal uses closed, and says which places are new after the tick", async () => {
+    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "Ask Shop first"), by(5102, "The shop is old")] });
     choose(INSURER_TEXT.values.no);
-    const list = region(INSURER_TEXT.matches);
+    const list = region(INSURER_TEXT.words);
     expect(list.textContent).toContain("Not in the document: “Fire”.");
-    const word = within(list).getByRole("group", { name: /^“Shop”/ });
-    expect(word.textContent).toContain("Your shop");
-    expect(within(word).getAllByRole("listitem")).toHaveLength(5);
-    fireEvent.click(within(word).getByRole("button", { name: /^Show all/ }));
-    expect(within(word).getAllByRole("listitem").length).toBeGreaterThan(5);
+    const word = () => within(list).getByRole("group", { name: /^“Shop”/ });
+    const lines = () => within(word()).getAllByRole("listitem").map(({ textContent }) => textContent);
+    expect(lines()).toEqual(["Reason: Ask Shop first"]);
+    fireEvent.click(within(word()).getByRole("button", { name: /places in normal use$/ }));
+    expect(lines().length).toBeGreaterThan(5);
+    expect(word().textContent).toContain("Your shop");
     expect(isOff()).toBe(true);
     tick();
     expect(isOff()).toBe(false);
     await write();
+    expect(isOff()).toBe(false);
     press(`${SUMMARY_TEXT.edit}: sentence 1`);
-    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "It covers fire." } });
-    expect(within(list).getByRole("group", { name: /^“Fire”/ }).textContent).toContain("It covers fire.");
+    const type = (value: string) => fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value } });
+    type("It covers fire.");
+    expect(isOff()).toBe(false);
+    type("It covers old Shop.");
     expect(isOff()).toBe(true);
+    expect(list.textContent).toContain(INSURER_TEXT.changed(1));
+    expect(lines()[0]).toBe(`${INSURER_TEXT.isNew} It covers old Shop.`);
+    // A place that goes away clears nothing.
+    tick();
+    type("It covers.");
+    expect(isOff()).toBe(false);
+    expect(list.textContent).not.toContain(INSURER_TEXT.changed(1));
+  });
+
+  it("needs no tick for a word with normal uses only, and says so", async () => {
+    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "The shop is old")] });
+    choose(INSURER_TEXT.values.no);
+    expect(within(region(INSURER_TEXT.words)).getByRole("group", { name: /^“Shop”/ }).textContent).toContain(INSURER_TEXT.noTick);
+    expect(screen.queryByRole("checkbox", { name: INSURER_TEXT.looked })).toBeNull();
+    expect(isOff()).toBe(false);
   });
 
   it("needs no tick when no word has a place", async () => {
     await openFor();
     choose(INSURER_TEXT.values.no);
-    expect(region(INSURER_TEXT.matches).textContent).toContain("Not in the document: “Fire”, “Marine”.");
+    expect(region(INSURER_TEXT.words).textContent).toContain("Not in the document: “Fire”, “Marine”.");
     expect(screen.queryByRole("checkbox", { name: INSURER_TEXT.looked })).toBeNull();
     expect(isOff()).toBe(false);
   });
@@ -522,7 +542,7 @@ describe("the cases of the review", () => {
     await openFor(over);
     expect(within(region(INSURER_TEXT.matches)).queryAllByRole("radio", { name: KEEP })).toHaveLength(count);
     // The page has the word, with its places or in the line of the words with no place.
-    expect(region(INSURER_TEXT.matches).textContent).toMatch(/“(?:Shop|Fire|SHOP|101)”/);
+    expect(region(INSURER_TEXT.words).textContent).toMatch(/“(?:Shop|Fire|SHOP|101)”/);
   });
 
   it("puts the matches of one name together, and one decision needs all the texts in view", async () => {
@@ -617,5 +637,164 @@ describe("the cases of the review", () => {
     tick();
     expect(isOff()).toBe(true);
     expect((screen.getByRole("radio", { name: KEEP }) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+// The cases of the look in the browser (2026-12-27).
+describe("the use of the page", () => {
+  const region = (name: string) => screen.getByRole("region", { name });
+  const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
+  const by = (id: number, Reason: string) => rawRule(id, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }]);
+  const edit = (value = "My text.") => {
+    press(`${SUMMARY_TEXT.edit}: sentence 1`);
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value } });
+  };
+  const order = (...nodes: HTMLElement[]) => nodes.every((node, index) => index === 0 || (nodes[index - 1]!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+
+  it("asks for a decision on each sentence with a warning, and the files have no warning", async () => {
+    await openFor({ sentences: ["The product is for Wholesale shops."] });
+    choose(INSURER_TEXT.values.no);
+    tick();
+    await write();
+    expect(isOff()).toBe(true);
+    const summary = region(SUMMARY_TEXT.title);
+    expect(within(summary).getByRole("heading", { level: 2 }).textContent).toContain(INSURER_TEXT.open(1));
+    expect([radio(INSURER_TEXT.keepSentence).checked, radio(INSURER_TEXT.leaveSentence).checked]).toEqual([false, false]);
+    press(INSURER_TEXT.waitsWarnings(1));
+    expect(within(summary).getAllByRole("radio")).toContain(document.activeElement);
+    choose(INSURER_TEXT.keepSentence);
+    expect(isOff()).toBe(false);
+    const { text } = await download(SPEC_TEXT.markdown);
+    expect(text).toContain("The product is for Wholesale shops.");
+    expect(text).not.toMatch(/Warning|Check this sentence|Assist refused/);
+    choose(INSURER_TEXT.leaveSentence);
+    for (const button of [SPEC_TEXT.markdown, SPEC_TEXT.docx]) expect((await download(button)).text).not.toContain("Wholesale shops");
+    // A new text asks again.
+    edit("It is for a Wholesale shop.");
+    expect(isOff()).toBe(true);
+  });
+
+  it("does not ask for a decision on a warning in the internal version", async () => {
+    await open({ sentences: ["The product is for Wholesale shops."] });
+    await write();
+    expect(screen.queryByRole("radio", { name: INSURER_TEXT.keepSentence })).toBeNull();
+    expect((await download(SPEC_TEXT.markdown)).text).toContain("Warning on the sentence above");
+  });
+
+  it.each<[string, () => HTMLElement, () => void]>([
+    ["the insurer", () => screen.getByLabelText(INSURER_TEXT.insurer), () => pick(FABRIKANT.insurerId)],
+    ["the rating values", () => radio(INSURER_TEXT.values.yes), () => choose(INSURER_TEXT.values.yes)],
+    ["a note", () => within(screen.getByRole("group", { name: INSURER_TEXT.notes })).getAllByRole("checkbox")[0]!, () => fireEvent.click(within(screen.getByRole("group", { name: INSURER_TEXT.notes })).getAllByRole("checkbox")[0]!)],
+    ["a decision", () => radio("Leave out rule 5101"), () => choose("Leave out rule 5101")],
+    ["an amount", () => within(region(INSURER_TEXT.amounts)).getAllByRole("checkbox")[0]!, () => fireEvent.click(within(region(INSURER_TEXT.amounts)).getAllByRole("checkbox")[0]!)],
+    ["the reader", () => radio(INSURER_TEXT.readers.internal), () => choose(INSURER_TEXT.readers.internal)],
+  ])("asks beside the control, takes the focus, and gives it back: %s", async (_name, control, change) => {
+    await openFor({ rules: [by(5101, "Ask Quillon first")] });
+    choose(INSURER_TEXT.values.no);
+    choose("Keep rule 5101");
+    tick();
+    await write();
+    edit();
+    change();
+    const question = screen.getByRole("alert");
+    expect(document.activeElement).toBe(question);
+    // The question stands directly after its control: in the same list item, group, or paragraph.
+    expect((control().closest("li, fieldset, .spec__control") as HTMLElement).contains(question)).toBe(true);
+    press(SPEC_TEXT.askKeep);
+    expect(document.activeElement).toBe(control());
+    expect(screen.queryByRole("alert")).toBeNull();
+    change();
+    press(INSURER_TEXT.askChange);
+    expect(document.activeElement).toBe(control());
+    expect(screen.queryByLabelText(SUMMARY_TEXT.text)).toBeNull();
+  });
+
+  it("gives the focus back after the question of a new read", async () => {
+    await open();
+    await write();
+    edit();
+    press(SPEC_TEXT.again);
+    press(SPEC_TEXT.askKeep);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: SPEC_TEXT.again }));
+    press(SPEC_TEXT.again);
+    press(SPEC_TEXT.askRead);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    await screen.findByRole("button", { name: SPEC_TEXT.markdown }, { timeout: 5_000 });
+  });
+
+  it("keeps the focus after a download, and moves it to the first new line after “Show all”", async () => {
+    await openFor({ rules: Array.from({ length: 25 }, (_, index) => by(5201 + index, `Ask Quillon ${index}`)) });
+    choose(INSURER_TEXT.values.no);
+    const list = region(INSURER_TEXT.matches);
+    fireEvent.click(within(list).getByRole("button", { name: /^Show all/ }));
+    expect(document.activeElement!.textContent).toContain("Rule 5221");
+    fireEvent.click(within(list).getByRole("button", { name: "Keep all 25" }));
+    tick();
+    const button = screen.getByRole("button", { name: SPEC_TEXT.markdown });
+    button.focus();
+    press(SPEC_TEXT.markdown);
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await waitFor(() => expect(files).toHaveLength(1));
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("says beside the answer Yes which ratings have no values, and why", async () => {
+    await openFor({ rating: rawRating(9001, [{ name: "Answer", parameter: "GoneQuestion", value: "Yes" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 }) });
+    const answers = () => screen.getByRole("group", { name: new RegExp(`^${INSURER_TEXT.hasValues.replace("?", "\\?")}`) }).textContent;
+    expect(answers()).not.toContain("no values in the document");
+    choose(INSURER_TEXT.values.yes);
+    expect(answers()).toContain("1 of 1 rating has no values in the document.");
+    expect(answers()).toContain("Rating 9001, table 1, row 1: Answer GoneQuestion Yes. It names an item that the document does not have.");
+    expect(answers()).not.toMatch(/9002|9003|Fabrikant|Quillon/);
+    choose(INSURER_TEXT.values.no);
+    expect(answers()).not.toContain("no values in the document");
+  });
+
+  it("has the words after the summary and directly above the downloads, and each reason goes to its first open item", async () => {
+    await openFor({ insurers: [MUTUAL, QUILLON, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "Ask Shop and Quillon first"), by(5102, "Ask Quillon again")] });
+    expect(order(region(INSURER_TEXT.matches), region(INSURER_TEXT.amounts), region(SUMMARY_TEXT.title), region(INSURER_TEXT.words), screen.getByRole("button", { name: SPEC_TEXT.markdown }), region("Rules"))).toBe(true);
+    const title = (name: string) => within(region(name)).getByRole("heading", { level: 2 }).textContent;
+    expect(title(INSURER_TEXT.matches)).toContain(INSURER_TEXT.open(2));
+    expect(title(INSURER_TEXT.words)).toContain(INSURER_TEXT.open(1));
+    press(INSURER_TEXT.waitsValues);
+    expect(document.activeElement).toBe(radio(INSURER_TEXT.values.yes));
+    choose(INSURER_TEXT.values.no);
+    choose("Keep rule 5101");
+    expect(title(INSURER_TEXT.matches)).toContain(INSURER_TEXT.open(1));
+    press(INSURER_TEXT.waitsMatches(1));
+    expect(document.activeElement).toBe(radio("Leave out rule 5102"));
+    expect((document.activeElement!.closest("li") as HTMLElement).textContent).toContain(INSURER_TEXT.isOpen);
+    choose("Keep rule 5102");
+    expect(title(INSURER_TEXT.matches)).not.toContain("open");
+    press(INSURER_TEXT.waitsLooked);
+    expect(document.activeElement).toBe(within(region(INSURER_TEXT.words)).getByRole("group", { name: /^“Shop”/ }));
+    tick();
+    expect(title(INSURER_TEXT.words)).not.toContain("open");
+    expect(isOff()).toBe(false);
+  });
+
+  it("goes to “Show all” when the open items are not in view", async () => {
+    await openFor({ rules: Array.from({ length: 21 }, (_, index) => by(5201 + index, `Ask Quillon ${index}`)) });
+    choose(INSURER_TEXT.values.no);
+    screen.getAllByRole("radio", { name: /^Keep/ }).forEach((one) => fireEvent.click(one));
+    press(INSURER_TEXT.waitsMatches(1));
+    expect(document.activeElement).toBe(within(region(INSURER_TEXT.matches)).getByRole("button", { name: /^Show all/ }));
+  });
+
+  it("shows an item that the person kept and then left out in the amounts, with that place", async () => {
+    await openFor({ rules: [by(5101, "Ask Quillon for £250")] });
+    choose(INSURER_TEXT.values.no);
+    choose("Keep rule 5101");
+    const amount = () => within(region(INSURER_TEXT.amounts)).getByRole("checkbox", { name: "Leave out rule 5101" });
+    fireEvent.click(amount());
+    const list = region(INSURER_TEXT.matches);
+    expect(list.textContent).toContain("Ask Quillon for £250");
+    expect(list.textContent).toContain(INSURER_TEXT.leftIn(INSURER_TEXT.amounts));
+    expect(isOff()).toBe(false);
+    fireEvent.click(amount());
+    expect(radio("Keep rule 5101").checked).toBe(true);
+    // The reverse way.
+    choose("Leave out rule 5101");
+    expect(region(INSURER_TEXT.amounts).textContent).toContain(INSURER_TEXT.leftIn(INSURER_TEXT.matches));
   });
 });
