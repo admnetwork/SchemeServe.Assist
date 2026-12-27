@@ -131,10 +131,10 @@ describe("a reply that ended early", () => {
       for (let at = 0; at <= whole.length; at += 1) {
         const privacy = hiding();
         privacy.labels?.know([value]);
-        const { calls } = await send([done()], privacy, body(`The roof is flat. ${whole.repeat(times)}${whole.slice(0, at)}`));
+        const { calls } = await send([done()], privacy, body(`The roof is wide. ${whole.repeat(times)}${whole.slice(0, at)}`));
         const { messages } = JSON.parse(String(calls[0]?.init.body)) as ChatRequestBody;
         const sent = messages[1].content;
-        if (messages.length !== 3 || !sent.startsWith("The roof is flat.") || sent.length > 200 || pieces.some((piece) => sent.includes(piece))) bad.push(`${times} ${at} ${sent.slice(-60)}`);
+        if (messages.length !== 3 || !sent.startsWith("The roof is wide.") || sent.length > 200 || pieces.some((piece) => sent.includes(piece))) bad.push(`${times} ${at} ${sent.slice(-60)}`);
       }
     expect(bad).toEqual([]);
   });

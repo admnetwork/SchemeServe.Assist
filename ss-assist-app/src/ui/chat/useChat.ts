@@ -5,12 +5,13 @@ import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
+import { NO_DATA, UNKNOWN_LABEL, withoutUnfinished, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
+import { withoutRepeat } from "../../domain/chat/without-repeat";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
 import { proposeStatus } from "../../domain/chat/tools/propose-case";
@@ -448,14 +449,18 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const before = sharesNow();
       const isShared = () => sources.every((name) => sharesNow()[name] === before[name]);
       const shared = guardViews(ports.views, isShared);
-      // The history has the texts with their real values, as the page showed them.
-      const { said, replied } = conversationOf(history.current);
+      // The history has the texts with their real values, as the page showed them. With "Hide personal data", the unfinished end of a
+      // stopped reply does not go to the scheme edit.
+      const { said, replied } = conversationOf(hides() ? history.current.map((message) => withoutUnfinished(message, labels)) : history.current);
       const views: ChatPorts["views"] = {
         ...shared,
         // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
         // personal data" words with a hidden value do not go to it.
         proposeScheme: async (words, answered) => {
-          const check: SentCheck = (sent) => {
+          // The page shows the same text as the scheme edit gets. The check reads the whole text, because a cut can leave half of a value.
+          const asked = answered === undefined ? undefined : withoutRepeat(answered);
+          const check: SentCheck = (given) => {
+            const sent = answered === undefined ? given : { ...given, answered };
             if (!hides()) return undefined;
             const reason = whyNot();
             if (reason !== undefined) return reason;
@@ -472,7 +477,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           // The words also show in the proposal, so the check runs before the page starts. It runs again on the finished request.
           const reason = check({ request: words.join("\n"), ...(answered === undefined ? {} : { answered }) });
           if (reason !== undefined) return { ok: false, refused: reason };
-          const shown = await shared.proposeScheme(words, answered, check);
+          const shown = await shared.proposeScheme(words, asked, check);
           if (shown.ok) {
             turn.proposed = shown.data.proposal;
             made.current.set(shown.data.proposal, { message: said.length - words.length + 1, changes: shown.data.changes });
