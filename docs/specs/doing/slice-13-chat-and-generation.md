@@ -698,6 +698,7 @@ What goes in:
 - A rule that is off stays out. SchemeServe has no such state for an endorsement or a trigger.
 - No item shows with a part of its conditions missing, because a rate with one condition less is a false rate. When a row of a rating names an item outside the document, the document has none of the values of that rating. The same applies to a row that names a lookup. The document says "This document does not have the values of this rating." It also leaves out each factor that only such items have. The page names the rating, the row, and the item.
 - A name that code cannot place never shows. A rule, a trigger, or a charge that needs a question, a column, or a risk group outside the document stays out as a whole.
+- "Gaps" has one general line in each version, also when no trigger stays out. So it tells nothing about this scheme. The text is "A question or a page can have a condition that this document does not show."
 - When the risk group of a rating stays out or has no name, the heading of the rating says "One part of the scheme".
 - The document never has the default insurers or the lookups. A default insurer shows that the scheme can have more than one insurer.
 - An item for all insurers shows with no mark. No text of Assist in the document says that the scheme can have other insurers.

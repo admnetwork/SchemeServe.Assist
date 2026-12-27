@@ -1024,7 +1024,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - The check does not find initials, a nickname, or a wrong spelling. It does not find a hint with no name, such as "the other market". The page says this.
 - The check asks for no decision on a normal word of a name alone, such as "Royal". The page lists its places, and the person can give the tick and not read them. The lists of the normal words and of the words that say nothing, such as "Insurance", are in `other-insurer-check.ts`.
 - The last look at the file accepts a kept text of one word where it stands alone or beside a label. It does not know from which item the text comes.
-- When a trigger stays out, its question or page shows with no word on the condition. The page names the trigger, and the document does not.
+- When a trigger stays out, its question or page shows with no word on the condition. The page names the trigger. The document has only a general line in "Gaps", which is in each version.
 - A rating with a lookup, or with a field of the case in a formula, has no values in the document. So the document of such a scheme can have few rates.
 - An insurer from the past, which no item names, is not searched. The page says this.
 - A question, a page, a help text, or an option has no insurer in SchemeServe. When it is for one insurer only and does not name it, it goes in.
