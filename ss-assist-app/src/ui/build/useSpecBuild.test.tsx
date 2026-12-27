@@ -52,22 +52,6 @@ it("makes one plan call and one build when an action comes twice before the view
   expect(api.bodies("build-page").map(({ section }) => section.title)).toEqual(["1. Proposer", "2. Premises", "3. Heating"]);
 });
 
-it("runs a section after the one whose question its condition names, when the plan misses that need", async () => {
-  const text = `1. Dogs\n${rows("K1 | Does the kennel board dogs? | Yes/No | Yes | ")}2. Walks\n${rows("K2 | Number of walks | Number | Conditional | If K1 is Yes")}`;
-  const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
-  const plan = { pages: [{ title: "Dogs", sectionIds: ["section-1", "section-2"] }], notUsed: [], needs: { "section-1": [], "section-2": [] } };
-  const first = deferred<Response>();
-  const api = specAct({ plan: () => planReply(plan), section: ({ section: { title } }) => (title === "1. Dogs" ? first.promise : sectionReply({ operations: [addQuestion("PageDogs", "Walks", { text: "Number of walks", controlType: "Number" })], notBuilt: null })) });
-  const hook = renderHook(() => useSpecBuild({ send: api.fetch, onSessionEnded: vi.fn(), source, reference: undefined }));
-  act(() => hook.result.current.makePlan());
-  await waitFor(() => expect(hook.result.current.plan?.needs).toEqual({ "section-1": [], "section-2": ["section-1"] }));
-  act(() => hook.result.current.confirm());
-  await waitFor(() => expect(api.bodies("build-page")).toHaveLength(1));
-  await act(async () => first.resolve(sectionReply({ operations: [addQuestion("PageDogs", "BoardsDogs", { text: "Does the kennel board dogs?", controlType: "YesNo" })], notBuilt: null })));
-  await waitFor(() => expect(api.bodies("build-page")).toHaveLength(2));
-  expect(JSON.stringify(api.bodies("build-page")[1])).toContain("BoardsDogs");
-});
-
 it("ends the session on a 401 of the plan call", async () => {
   const { hook, ended } = open(specAct({ plan: () => json(401, { error: "unauthorized" }) }));
   act(() => hook.result.current.makePlan());

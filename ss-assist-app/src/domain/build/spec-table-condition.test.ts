@@ -4,7 +4,7 @@ import { specChecklist } from "./spec-checklist";
 import { withTextReads, type ListedQuestion } from "./spec-checklist-text";
 import { tableConditions } from "./spec-table-condition";
 
-// The condition of a table in the text beside it (slice 11 Tasks 33 and 39). Synthetic values only.
+// The condition of a table in the text beside it (slice 11 Task 33). Synthetic values only.
 
 const ASKED = rows("K1 | Does the kennel board dogs? | Yes/No | Yes | ", "K2 | Number of walks | Number | Yes | ");
 const read = (text: string) => {
@@ -20,6 +20,16 @@ describe("tableConditions", () => {
 
   it.each(["Show the table only when the kennel has dogs.", "Complete the list unless K1 is No.", "If so, we want a table of the dogs."])("is not certain of other words: %s", (text) => {
     expect(read(text)).toEqual([{ text, shownBy: null }]);
+  });
+
+  it("reads a question with its system ID after it, and only when both agree", () => {
+    const asked = "| Question | Answer type | Required | System ID |\n| --- | --- | --- | --- |\n| Does the kennel board dogs? | Yes/No | Yes | BoardsDogs |\n";
+    const shownBy = (id: string) => {
+      const [section] = specChecklist(sectionsOf(`${asked}\nShow the table only if “Does the kennel board dogs” (system ID ${id}) is Yes.\n`)).sections;
+      return tableConditions(section!, section!.items).map((one) => one.shownBy);
+    };
+    expect(shownBy("BoardsDogs")).toEqual([KNOWN]);
+    expect(shownBy("BoardsCats")).toEqual([null]);
   });
 
   it.each([

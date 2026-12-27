@@ -5,7 +5,7 @@ import { PAGE_LINES } from "./spec-quote";
 import { plainWords } from "./spec-texts";
 
 // The condition of a whole table, in a sentence beside it: "Show the table only if K1 is Yes", or "If so, we want a table of the walks" (slice 11
-// Tasks 33 and 39). A row of the checklist cannot hold it. The needs of a plan (spec-condition-needs.ts) and the compare of a build use it.
+// Task 33). A row of the checklist cannot hold it. The compare of a build uses it (lostTableConditions in spec-compare.ts).
 //
 // Code reads a sentence only when the table is what it shows, asks for, or needs. "If a dog is ill, say so in the table" is about one item.
 
