@@ -212,6 +212,40 @@ describe("the condition", () => {
   });
 });
 
+// SchemeServe joins the conditions of one question with "or".
+describe("two conditions of one question", () => {
+  const BODY = rows("K1 | Kennel type | Dropdown | Yes | Farm, home", "K2 | Has a run? | Yes/No | Conditional | Required if kennel type is farm", "K3 | Length of the run | Number | Conditional | Required if has a run is yes");
+  const type = q("KennelType", "Kennel type", "DropDown", list("Farm", "home"));
+  const [run, length] = [q("RunYN", "Has a run?", "YesNo"), q("RunLength", "Length of the run", "Number")];
+  const faultsOf = (body: string, conditions: Condition[], operations: object[] = [type, run, length]) => compare(body, { operations, conditions }).faults;
+  const early = (faults: SectionComparison["faults"]) => faults.filter((fault) => fault.kind === "condition" && fault.why === "too-early");
+
+  it("give a fault when one of them is always true while the other one is", () => {
+    const found = faultsOf(BODY.replace("Required if has a run is yes", ""), [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]);
+    expect(early(found)).toMatchObject([{ name: "RunLength" }]);
+    expect(JSON.stringify(early(found))).toContain("KennelType");
+  });
+
+  it("give the fault also for a question with other words than the specification, and through more than one question", () => {
+    const text = q("RunLength", "How long is the run of the dogs?", "Number");
+    const chain = [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "GateYN"), when("GateYN", ["Yes"], "RunLength")];
+    expect(early(faultsOf(BODY, chain, [type, run, q("GateYN", "Is there a gate?", "YesNo"), text]))).toMatchObject([{ name: "RunLength" }]);
+  });
+
+  it("give one fault for a question that has another fault of its condition", () => {
+    const found = faultsOf(BODY, [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]);
+    expect(found.filter(({ kind }) => kind === "condition")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the other question always shows", [when("KennelType", ["Farm"], "RunLength"), when("RunYN", ["Yes"], "RunLength")]],
+    ["the answers are others", [when("KennelType", ["Farm"], "RunYN"), when("KennelType", ["home"], "RunLength"), when("RunYN", ["Yes"], "RunLength")]],
+    ["there is one condition only", [when("KennelType", ["Farm"], "RunYN"), when("RunYN", ["Yes"], "RunLength")]],
+  ])("give no such fault when %s", (_name, conditions) => {
+    expect(early(faultsOf(BODY, conditions))).toEqual([]);
+  });
+});
+
 describe("a section with no result", () => {
   it("gives no fault for a section that did not run, or that the plan does not use", () => {
     const body = rows("K1 | Kennel name | Text | Yes | ");

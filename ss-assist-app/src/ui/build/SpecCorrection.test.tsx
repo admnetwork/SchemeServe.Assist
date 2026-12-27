@@ -231,6 +231,30 @@ it("shows the covers with a sum insured first, and the other covers of a general
   expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
 });
 
+it("says what is wrong with a cover that stays, and which question stops the move", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const cover = (stops: object) => ({ sectionId: "section-1", name: "Hull", text: "Hull cover", because: "Hull sum insured", tableText: "Boats", why: "used-elsewhere" as const, ...stops });
+  const lineOf = (stops: object) => {
+    showState({ ...state, notMoved: [cover(stops)] }, body);
+    const [line] = items(CORRECTION_TEXT.notMoved);
+    cleanup();
+    return line;
+  };
+  const wrong = '"Hull cover" is asked one time for the policy, but its amount "Hull sum insured" is asked for each item of "Boats". So one answer decides for all the items.';
+  expect(lineOf({ stops: { questions: ["Total hull sum insured"], hasCondition: false } })).toContain(`${wrong} Assist did not move it, because "Total hull sum insured" is asked one time for the policy and shows only for an answer of "Hull cover".`);
+  expect(lineOf({ stops: { questions: [], hasCondition: true } })).toContain(`${wrong} Assist did not move it, because it has a condition of its own.`);
+});
+
+it("shows a total that the specification does not ask for as an extra question", () => {
+  const body = "We ask for the food cost of a dog.\n";
+  const sections = sectionsOf(body);
+  const listed = { quote: "the food cost", text: "Food cost", type: "number", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+  const dogs = addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Name", { text: "Dog name" }), item("Cost", { text: "Food cost", controlType: "Money" })] });
+  showState(startCorrections(kennel({ operations: [dogs, q("TotalCost", "Total food cost", "Money")] }), withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed] } })), body);
+  expect(items(CORRECTION_TEXT.unsure).join("\n")).toContain('"Total food cost" is an extra question. The specification does not ask for it. It can be calculated from "Food cost" of each item of "Dogs". Remove it if nobody must type the total.');
+});
+
 it("names the questions that stay behind in one line", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));

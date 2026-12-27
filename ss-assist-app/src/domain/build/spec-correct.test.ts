@@ -3,7 +3,7 @@ import { addColumns, addPage, addTable, item } from "../../../test/spec-build";
 import { checklistOf, correction, fieldOf, kennel, list, pageNames, q, rows, triggersOf, version, when, type Reply } from "../../../test/spec-kennel";
 import { compareBuild } from "./spec-compare";
 import { applyCorrection, correctionReplySchema, faultId, parseCorrectionReply, sendableFaults } from "./spec-correct";
-import type { SpecBuild } from "./spec-build";
+import { conditionRecords, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import { setRequired } from "./spec-required";
 
@@ -26,6 +26,18 @@ const faultsOf = (checklist: Checklist, build: SpecBuild) => compareBuild(checkl
 const ALARM = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored", "K3 | Kennel name | Text | Yes | "));
 const alarmBuild = (...options: string[]) =>
   kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list(...options)), q("Firm", "Monitoring firm"), q("KennelName", "Kennel name")], conditions: [when("AlarmType", [options.at(-1)!], "Firm")] });
+
+describe("a question that shows too early", () => {
+  const checklist = checklistOf(rows("K1 | Kennel type | Dropdown | Yes | Farm, home", "K2 | Has a run? | Yes/No | Conditional | Required if kennel type is farm", "K3 | Length of the run | Number | Yes | "));
+  const build = () => kennel({ operations: [q("KennelType", "Kennel type", "DropDown", list("Farm", "home")), q("RunYN", "Has a run?", "YesNo"), q("RunLength", "Length of the run", "Number")], conditions: [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")] });
+
+  it("gets the one condition of the reply in the place of both", () => {
+    const result = correct(checklist, build(), { conditions: [when("RunYN", ["Yes"], "RunLength")] });
+    expect(result.notKept).toBeNull();
+    expect(conditionRecords(result.build).filter(({ target }) => target === "RunLength").map(({ question }) => question)).toEqual(["RunYN"]);
+    expect(result.corrected.map(faultId)).toEqual(["condition:section-1/item:3"]);
+  });
+});
 
 describe("a new version of a question", () => {
   it("corrects the type in place, and keeps the required setting of the record", () => {
