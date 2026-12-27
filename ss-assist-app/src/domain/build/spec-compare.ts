@@ -581,6 +581,19 @@ export function expectedRequired({ item, built, tableCanBeEmpty }: Match, record
 // The words of the required column that code does not know.
 const requiredCell = ({ other }: ChecklistItem) => other.find(({ heading }) => /required|mandatory|compulsory|optional|^m\/o/i.test(heading) && !/answer/i.test(heading))?.text;
 
+// Words that let the person give no answer, such as "if you know it", "if you have it", and "where possible". Such a question can stay optional.
+const CAN_BE_UNKNOWN = new RegExp(
+  [
+    String.raw`\b(?:if|when|where|whenever|wherever|once|unless)\b[^.;]{0,60}?\b(?:known?|knows|knew|unknown|aware|sure|certain|remembers?|recalls?|possible|available|applicable|relevant|to hand)\b`,
+    String.raw`\b(?:if|when|where|whenever|wherever|once|unless)\b[^.;]{0,60}?\b(?:has|have|had|got|holds?|finds?|gets?) (?:it|one|them|this|that|these|those|any)\b(?! \w)`,
+    String.raw`\b(?:if|when|where)\b[^.;,]{0,60}?\b(?:can|could|(?:is|are) able)\b`,
+    String.raw`\bif (?:any|so|there (?:is|are) (?:one|any|some))\b(?! \w)`,
+    String.raw`\b(?:as|so) far as\b`,
+    String.raw`\bto the (?:best|extent)\b`,
+  ].join("|"),
+  "i",
+);
+
 function compareRequired(of: Of, match: Match, records: readonly ConditionRecord[]): Judged {
   const { item, built } = match;
   const hasOwn = ownConditions(built, records).length > 0;
@@ -590,7 +603,10 @@ function compareRequired(of: Of, match: Match, records: readonly ConditionRecord
   if (item.required === null && item.requiredWords !== undefined && !built.field.required) {
     // Code cannot read in which cases the question is asked. With a condition in the build, the words decide. Without one, the person does.
     const judged = compareRequired(of, { ...match, item: { ...item, required: "required", requiredWords: undefined } }, records);
-    return hasOwn || judged.faults.length === 0 ? judged : { faults: [], notChecked: notChecked([cell, `The build has the question as optional. The specification can need an answer: "${item.requiredWords}"`]) };
+    // The words are not in the row of a table, so the correction call must get the fault, as for a question that a model read.
+    const faults = judged.faults.map((fault) => (fault.kind === "required" ? { ...fault, by: "model" as const } : fault));
+    const canBeUnknown = [item.requiredWords, item.doubt?.text, item.from?.sentence].some((words) => words !== undefined && CAN_BE_UNKNOWN.test(words));
+    return (hasOwn && !canBeUnknown) || faults.length === 0 ? { ...judged, faults } : { faults: [], notChecked: notChecked([cell, `The build has the question as optional. The specification can need an answer: "${item.requiredWords}"`]) };
   }
   const expected = expectedRequired(match, records);
   if (expected === null || item.required === null) return { faults: [], notChecked: notChecked([cell]) };

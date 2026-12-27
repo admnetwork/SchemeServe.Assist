@@ -96,8 +96,8 @@ export type CoverWords = {
 
 // The sentences about the cover. titles has the title of a section, which is a heading and not a statement: it can be a sign
 // that the cover is for each item, but it never says that the cover is for the policy. here has its row, and the text of its section that names it or speaks of the covers there and
-// names no other one. elsewhere has the sentences of the other sections that name it.
-function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWords): { here: Sentence[]; elsewhere: Sentence[]; titles: Sentence[] } {
+// names no other one. shared has the ones of them that start with "it" after a sentence about this cover and another question. elsewhere has the sentences of the other sections that name it.
+function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWords): { here: Sentence[]; elsewhere: Sentence[]; titles: Sentence[]; shared: Sentence[] } {
   const names = (words: string, subject: ReadonlySet<string>) => {
     const has = contentWords(words);
     return subject.size > 0 && [...subject].every((word) => has.has(word));
@@ -110,24 +110,33 @@ function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWo
       const words = clauses.join(" ");
       return names(words, subject) || (isOwn && ALL_COVERS.test(words) && !others.some((other) => names(words, other)));
     };
-    // "It is asked one time" is about the question of the sentence before it, also when that sentence has a word of the cover.
-    const isOfOther = (before: Sentence | undefined, clauses: Sentence) => before !== undefined && /^(?:it|this|that)\b/.test(clauses[0]!) && others.some((other) => names(before.join(" "), other)) && !names(clauses.join(" "), subject);
-    const sentences = section.notRead.flatMap((part) => sentencesOf(part.text).filter((clauses, index, all) => isAbout(clauses) && !isOfOther(all[index - 1], clauses)));
-    return { isOwn, titles: sentencesOf(section.title).filter(isAbout), sentences };
+    // "It is asked one time" is about the question of the sentence before it. "The hull survey" is another question than "hull cover", but "hull cover
+    // and the hull survey" names both.
+    const goesOn = (before: Sentence | undefined, clauses: Sentence): "other" | "both" | null => {
+      if (before === undefined || !/^(?:it|this|that)\b/.test(clauses[0]!) || names(clauses.join(" "), subject)) return null;
+      const words = before.join(" ");
+      const named = others.filter((other) => names(words, other));
+      if (named.length === 0) return null;
+      const count = (word: string) => words.split(" ").filter((one) => contentWords(one).has(word)).length;
+      return subject.size > 0 && [...subject].every((word) => count(word) > named.filter((other) => other.has(word)).length) ? "both" : "other";
+    };
+    const found = section.notRead.flatMap((part) => sentencesOf(part.text).flatMap((clauses, index, all) => (isAbout(clauses) ? [{ clauses, after: goesOn(all[index - 1], clauses) }] : []))).filter(({ after }) => after !== "other");
+    return { isOwn, titles: sentencesOf(section.title).filter(isAbout), sentences: found.map(({ clauses }) => clauses), shared: found.flatMap(({ clauses, after }) => (after === "both" ? [clauses] : [])) };
   });
   const of = (isOwn: boolean) => outside.filter((one) => one.isOwn === isOwn).flatMap(({ sentences }) => sentences);
-  return { here: [...rows.flatMap(cellsOf).flatMap(sentencesOf), ...of(true)], elsewhere: of(false), titles: outside.flatMap(({ titles }) => titles) };
+  return { here: [...rows.flatMap(cellsOf).flatMap(sentencesOf), ...of(true)], elsewhere: of(false), titles: outside.flatMap(({ titles }) => titles), shared: outside.flatMap(({ shared }) => shared) };
 }
 
 // What the specification clearly says about the place of the cover. policy tells if its row or its section says it, or only
-// another section. eachHere is true when its row or its section says "each".
+// another section, or a sentence that can be about another question. eachHere is true when its row or its section says "each".
 export type PlaceWords = { each: boolean; eachHere: boolean; policy: "here" | "elsewhere" | null };
 
 export function placeWords(checklist: Checklist, cover: CoverWords, tableText: string): PlaceWords {
-  const { here, elsewhere, titles } = sentencesAbout(checklist, cover);
+  const { here, elsewhere, titles, shared } = sentencesAbout(checklist, cover);
   const read = (sentences: readonly Sentence[]) => sentences.map((sentence) => readSentence(sentence, itemNouns(tableText), subjectOf(cover.text)));
-  const [own, other] = [read([...here, ...[cover.text, ...cover.rows.map((row) => row.text)].flatMap(sentencesOf)]), read(elsewhere)];
-  return { eachHere: own.includes("each"), each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : other.includes("policy") ? "elsewhere" : null };
+  const isShared = read(shared).includes("policy");
+  const [own, other] = [read([...here.filter((sentence) => !isShared || !shared.includes(sentence)), ...[cover.text, ...cover.rows.map((row) => row.text)].flatMap(sentencesOf)]), read(elsewhere)];
+  return { eachHere: own.includes("each"), each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : isShared || other.includes("policy") ? "elsewhere" : null };
 }
 
 // True when the row of the question names the items of the table with a word such as "each". The word "all" counts only in

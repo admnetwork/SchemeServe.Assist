@@ -111,6 +111,17 @@ function withAsked(plan: SpecPlan, checklist: Checklist, sections: readonly Spec
   return { plan: { pages, notUsed: plan.notUsed.filter(({ sectionId }) => !isPlaced.has(sectionId)), ...(plan.needs === undefined ? {} : { needs }) }, placed };
 }
 
+// A section that asks nothing for the call that finds the sections, but whose list call gave questions. One of the two calls is wrong, and a rule such
+// as "The certificate must state the name" can look like a question. So the person sees the questions.
+export type AskedAgainst = { sectionId: string; questions: string[] };
+export function askedAgainst(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): AskedAgainst[] {
+  const read = readOf(checklist, sections, reads, changes);
+  return sections.flatMap(({ id, asks }) => {
+    const questions = asks === false ? (read.get(id)?.items ?? []).flatMap(({ from, text }) => (from === undefined ? [] : [text])) : [];
+    return questions.length === 0 ? [] : [{ sectionId: id, questions }];
+  });
+}
+
 // A section on no page that asks the client for something. questions is null when no call gave its questions, or when code refused them.
 export type LeftOutAsks = { sectionId: string; questions: string[] | null };
 

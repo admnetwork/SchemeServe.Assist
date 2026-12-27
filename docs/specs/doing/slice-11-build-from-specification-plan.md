@@ -928,6 +928,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
   - A long text goes in parts of about 10,000 characters that overlap. The calls run at the same time. Code joins them: a place counts only in the part that owns it. Code cuts the part of a failed call.
   - The call also says for each subject if it asks something. Code uses this only to choose the list calls of Part B.
     - A wrong "no" of the model must not lose a question. A part whose words ask, such as "ask", "whether", or "we need", also gets its list call.
+    - The plan view shows the questions of such a part, because a rule can look like a question.
     - The first run that lost a question in this way was `e4-2026-12-26-plainJ1`. The rule makes 11 or 12 more list calls for the E4 text with no heading.
   - The call also gives the general sentences: they say how to ask the questions of more than one subject. Code takes the whole sentence. The calls that plan, list, build, and correct get it as data, and the suggestion calls do not. The view shows each one.
   - The tests are offline. A real run of 2026-12-26 measured the first form of the prompt. Two real runs of the same day measured the parts and the general sentences. After them, the rule about the general sentences changed, and no real call measured it yet.
@@ -969,6 +970,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - The same row has an optional question that the specification asks in some cases only, when the build has a condition for it.
     - The words can say that a question is required while code cannot read its condition. The checklist keeps these words (`requiredWords`).
         - When the build has a condition and the question is optional, it is a fault for the correction. Without a condition, the person gets a line.
+        - Words such as "if you know it" or "where possible" let the person give no answer. The person then gets a line and no fault.
     - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
         - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The calls that suggest questions also get them, so a question that follows the later sentence gets no wrong note.
