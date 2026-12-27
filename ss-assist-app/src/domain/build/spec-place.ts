@@ -305,7 +305,7 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
   };
   // The words of the question ask about one item of the only table that has such items. A doubt here can only repeat a line that the person has.
   const isMatched = item?.from !== undefined && matches.some(({ built }) => built.name === name);
-  const namedTables = isMatched ? multiPages.filter((table) => asksAboutItem(item.from!.quote, table.text ?? "")) : [];
+  const namedTables = isMatched ? multiPages.filter((table) => asksAboutItem(item.from!.quote, text, table.text ?? "")) : [];
   if (namedTables.length === 1 && !canBeForPolicy(ownSection(checklist, sectionId), words) && placeWords(checklist, words, namedTables[0]!.text ?? "").policy === null && !isAboutAllItems(checklist, words, namedTables[0]!.text ?? "")) {
     const found = placeIn(namedTables[0]!, null, true, item!.from!.quote);
     if (found !== null && "place" in found) return found;

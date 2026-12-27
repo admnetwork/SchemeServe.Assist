@@ -275,18 +275,31 @@ function itemNoun(tableText: string): string | null {
 // Another person or thing, or a second statement.
 const OTHER_THING = /\b(?:the|that|this|these|those|each|every|any|all|other|another|same|we|us|you|they|who|whom|whose|whether|their|his|her|our|your|proposer|insured|insurer|client|customer|applicant|broker|owner|policy|policies)\b/;
 
-// True when the words of a question ask about one item of the table: "whether the boat is laid up", or "Is the boat in good repair?". The item must be
-// the subject, so the word after it is a verb, or a word that cannot make a longer name such as "the boat owner". No other thing can be there.
-export function asksAboutItem(quote: string, tableText: string): boolean {
-  const noun = itemNoun(tableText);
-  if (noun === null || NO_ITEM.has(noun)) return false;
+// The words that a quote says about one item of the table, or null: "laid up" in "whether the boat is laid up". The item must be the subject, so the
+// word after it is a verb, or a word that cannot make a longer name such as "the boat owner". No other thing can be there.
+function saidOfItem(quote: string, noun: string): string | null {
   // The words that follow a comma can be about the answer: "whether the boat is laid up, and a yes brings more questions".
   const asked = quote.split(/[,;:](?!\d)|(?<=[.!?])\s/).map(plainWords).flatMap((clause) => {
-    const [, one, rest] = /\b(?:whether|if) (?:the|that|this|each) (\w+) ((?:is|has|was|will|can|does|needs|contains) .+)$/.exec(clause) ?? /^(?:is|has|was|will|can|does) (?:the|that|this|each) (\w+) ((?:in|on|at|near|within|under|used|let|empty|a|an|ever|currently|undergoing|\w{3,}ed)\b.*)$/.exec(clause) ?? [];
+    // "If the boat is let" at the start is a condition, and it asks nothing.
+    const [, one, rest] = /(?:\bwhether|(?<=\w )if) (?:the|that|this|each) (\w+) ((?:is|has|was|will|can|does|needs|contains) .+)$/.exec(clause) ?? /^(?:is|has|was|will|can|does) (?:the|that|this|each) (\w+) ((?:in|on|at|near|within|under|used|let|empty|a|an|ever|currently|undergoing|\w{3,}ed)\b.*)$/.exec(clause) ?? [];
     return one === undefined ? [] : [{ one, rest: rest!, before: clause.slice(0, clause.indexOf(` ${one} `)) }];
   });
   const [only] = asked;
-  return asked.length === 1 && only!.one === noun && !OTHER_THING.test(only!.rest) && !/\b(?:policy|policies|proposer|insured|client|once)\b/.test(only!.before);
+  return asked.length === 1 && only!.one === noun && !OTHER_THING.test(only!.rest) && !/\b(?:policy|policies|proposer|insured|client|once)\b/.test(only!.before) ? only!.rest : null;
+}
+
+// True when the question asks about one item of the table. A quote can hold more than one question, such as "if the boat is let and for a list of past
+// insurers". So the text of the question must also be about the item, or have the words that the quote says about it. With a second part after
+// "and", it must then also name the item.
+export function asksAboutItem(quote: string, text: string, tableText: string): boolean {
+  const noun = itemNoun(tableText);
+  if (noun === null || NO_ITEM.has(noun)) return false;
+  const said = saidOfItem(quote, noun);
+  if (said === null) return false;
+  if (saidOfItem(text, noun) !== null) return true;
+  const [first = "", ...more] = said.split(" and ");
+  const words = contentWords(text);
+  return [...contentWords(first)].some((word) => words.has(word)) && (more.length === 0 || [...words].some((word) => stem(word) === noun));
 }
 
 // True when the words say that a question is for each item, and these are the items of the table: "For each dog" and the table "Dogs", or a table

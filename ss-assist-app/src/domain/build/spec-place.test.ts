@@ -920,6 +920,20 @@ describe("a question whose words ask about one item", () => {
     expect(alone(quote, text, more)).toEqual([]);
   });
 
+  // The quote can hold more than one question, and only one of them is about the item.
+  it.each([
+    ["Ask if the boat is let and for a list of past insurers", "List of past insurers"],
+    ["We ask whether the boat is let and for how long cover is needed", "How long is cover needed?"],
+    ["We ask whether the boat has a claim and for the total of claims", "Total of claims"],
+    ["If the boat is let, we ask for the income from let homes", "Income from let homes"],
+  ])("stays when its quote asks about the item in another part: %s", (quote, text) => {
+    expect(alone(quote, text)).toEqual([]);
+  });
+
+  it("goes in the table when its quote holds a second question, and its own text is about the item", () => {
+    expect(alone("Ask if the boat is let and for a list of past insurers", "Is the boat let?")).toEqual(["LaidUpYN"]);
+  });
+
   it("stays when two tables have such items, and when the table is not a MultiPage", () => {
     const quote = "We ask whether the boat is laid up";
     expect(alone(quote, "Is the boat laid up?", "", [boats(), table("OldBoats", "Boats", column("OldName", "Old name"))])).toEqual([]);
