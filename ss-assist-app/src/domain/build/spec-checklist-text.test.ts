@@ -335,3 +335,51 @@ describe("the compare with such an item", () => {
     });
   });
 });
+
+describe("one box that holds more than one thing", () => {
+  const BODY = "Is the boat insured now? We want one box for the name, the size, and the colour of the boat.\n";
+  const THINGS = [listed("the name", "Name of the boat"), listed("the size", "Size of the boat", { type: "number" }), listed("the colour of the boat", "Colour of the boat")];
+  const NOW = listed("Is the boat insured now", "Is the boat insured now?", { type: "yes/no" });
+  const textsOf = (checklist: Checklist) => itemsOf(checklist).map(({ text }) => text);
+
+  it("is one question, and the other ones ask for nothing", () => {
+    const checklist = read([BODY], [NOW, ...THINGS]);
+    expect(itemsOf(checklist)).toMatchObject([{ text: "Is the boat insured now?" }, { text: "Name, size, and colour of the boat", type: null, from: { quote: "the name, the size, and the colour of the boat" } }]);
+    const all = sectionsOf(BODY).map(({ text }) => text).join("");
+    const { start, end } = itemsOf(checklist)[1]!.from!;
+    expect(all.slice(start, end)).toBe("the name, the size, and the colour of the boat");
+    expect(modelOf(checklist)).toMatchObject({ refused: [{ text: "Name of the boat", why: "in-one-box" }, { text: "Size of the boat", why: "in-one-box" }, { text: "Colour of the boat", why: "in-one-box" }] });
+  });
+
+  it("gives no missing fault for a build with the one box", () => {
+    const three = [listed("the owner", "Who is the owner?"), listed("the length", "Length in metres", { type: "number" }), listed("the colour of the boat", "Colour of the hull")];
+    const build = kennel({ operations: [q("BoatText", "Owner, length and colour of the boat", "TextArea")] });
+    expect(faultsOf(read(["We want one box for the owner, the length, and the colour of the boat.\n"], three), build)).toEqual([]);
+    expect(faultsOf(read(["We want the owner, the length, and the colour of the boat.\n"], three), build)).toMatchObject([{ kind: "missing", text: "Length in metres" }, { kind: "missing", text: "Colour of the hull" }]);
+  });
+
+  it("keeps the question of the model that already has all the things", () => {
+    const whole = listed("one box for the name, the size, and the colour of the boat", "Name, size and colour", { type: "text area" });
+    expect(itemsOf(read([BODY], [whole, ...THINGS]))).toMatchObject([{ text: "Name, size and colour", type: "text area" }]);
+  });
+
+  it("changes nothing when a thing has answers of its own, or when the text has no such box", () => {
+    expect(textsOf(read([BODY], [THINGS[0]!, listed("the size", "Size of the boat", { options: ["Small", "Large"] })]))).toHaveLength(2);
+    expect(textsOf(read(["We want the name, the size, and the colour of the boat.\n"], THINGS))).toHaveLength(3);
+    expect(textsOf(read(["We want one box for the name, another for the size, and one for the colour of the boat.\n"], THINGS))).toHaveLength(3);
+  });
+});
+
+// The person must not take the words of another sentence for the condition of the question (slice 11 Task 35).
+it("says that the specification has no words for a condition, also when another sentence has words of a condition", () => {
+  const build = kennel({ operations: [q("BiteYN", "Did a dog bite a person?", "YesNo"), q("StaffCount", "Number of staff", "Number")], conditions: [when("BiteYN", ["Yes"], "StaffCount")] });
+  const linesOf = (body: string) => {
+    const sections = sectionsOf(body);
+    const list = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed("Did a dog bite a person", "Did a dog bite a person?", { type: "yes/no" }), listed("the number of staff", "Number of staff", { type: "number" })] } });
+    return compareBuild(list, build).flatMap(({ notChecked }) => notChecked).filter(({ name, what }) => name === "StaffCount" && what === "condition").map(({ text }) => text);
+  };
+  const [line] = linesOf("Did a dog bite a person? The kennel is closed if the vet says so. We use the number of staff.\n");
+  expect(line).toMatch(/^The build has a condition for this question\. The specification has no words for it that code can find\. The nearest words in the specification are: ".*if the vet says so/);
+  // Words that name the question of the condition can be the right ones.
+  expect(linesOf("Did a dog bite a person? If a dog did bite a person, tell the vet. We use the number of staff.\n")[0]).not.toMatch(/no words for it/);
+});

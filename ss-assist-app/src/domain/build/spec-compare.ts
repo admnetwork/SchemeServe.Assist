@@ -595,6 +595,8 @@ export const KEPT_TEXT: Readonly<Record<KeptReason, string>> = {
 export const TICK_TEXT = "SchemeServe refuses the quote when a required tick box is empty, so the person must tick it.";
 export const BOXES_TEXT = "A person can leave each tick box empty, because each answer has its own tick box. SchemeServe does not check that one is ticked.";
 const NO_WORDS = "The build has a condition for this question. The specification has no words for it that code can find.";
+// The words of another sentence of the section can be about another question, so the person must not take them for the condition of this one.
+const NEAR_WORDS = (words: string) => `${NO_WORDS} The nearest words in the specification are: "${words}"`;
 
 // The required setting that the build must have. It follows the specification, with the exceptions of KeptReason. The result
 // is null when the specification does not give the setting in words that code knows. withConditions in spec-conditions.ts
@@ -659,11 +661,14 @@ function compareRequired(of: Of, match: Match, records: readonly ConditionRecord
 }
 
 // The words of the specification that can give the condition of a question, when its own row does not.
-function wordsAround({ item }: Match, controllers: readonly ChecklistItem[], { section }: SectionPairs, sections: readonly SectionPairs[]): string {
+// isNear is true for words of a sentence that does not belong to the question or to a question of its condition.
+function wordsAround({ item }: Match, controllers: readonly ChecklistItem[], { section }: SectionPairs, sections: readonly SectionPairs[]): { words: string; isNear: boolean } {
   const before = sections.slice(0, sections.findIndex((one) => one.section === section) + 1).map((one) => one.section);
   const texts = [item.doubt?.text ?? "", item.notes ?? "", item.text, section.title, ...before.reverse().flatMap(({ notRead }) => notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;:!?])\s+|\n/)))];
   const ofController = controllers.flatMap(({ notes }) => notes ?? []);
-  return texts.slice(0, 3).find((text) => hasConditionWords(text)) ?? ofController[0] ?? texts.slice(3).find((text) => hasConditionWords(text) && !isRule(text)) ?? NO_WORDS;
+  const own = texts.slice(0, 3).find((text) => hasConditionWords(text)) ?? ofController[0];
+  const near = own ?? texts.slice(3).find((text) => hasConditionWords(text) && !isRule(text));
+  return { words: near ?? NO_WORDS, isNear: own === undefined && near !== undefined && near !== section.title };
 }
 
 function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, items, fieldOf, sections }: Context): Judged {
@@ -678,10 +683,10 @@ function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, 
   if (!isConditional(item)) {
     // A model would remove a condition that is correct, so a condition that the row does not give is only a doubt.
     if (own.length > 0) {
-      const words = wordsAround(match, items.filter(({ id }) => own.some(({ question }) => fieldOf.get(id)?.name === question)), pairs, sections);
+      const { words, isNear } = wordsAround(match, items.filter(({ id }) => own.some(({ question }) => fieldOf.get(id)?.name === question)), pairs, sections);
       // The words of another sentence can be about another question. They count when they name the question of each built condition.
       const isNamed = own.every(({ question }) => namesCover(words, sections.flatMap(({ built: all }) => all).find(({ name }) => name === question)?.text ?? ""));
-      return notChecked(words, reasons.length === 0 && (item.doubt !== undefined || isNamed));
+      return isNear && !isNamed && item.doubt === undefined ? notChecked(NEAR_WORDS(words)) : notChecked(words, reasons.length === 0 && (item.doubt !== undefined || isNamed));
     }
     return item.doubt === undefined ? nothing : notChecked(item.doubt.text, ofTable.length > 0);
   }
