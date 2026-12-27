@@ -902,10 +902,10 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
   1. Nothing basic is missing. A missing basic question fails, also with a reason. The number of built questions is information only.
   2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message. A person judges if each reason helps the underwriter.
   3. No question and no condition is invented. An addition of Assist is a suggestion that the person must accept.
-  4. Each condition of the build is correct. When Assist is not sure, it asks.
+  4. Each condition of the build is right. When Assist is not sure, it asks.
   5. A build takes at most 15 minutes.
 
-  Mark 1 was "at least 57 of the 63 questions, each one correct". Nic changed it on 2026-12-26. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well". The faults of the built questions are a list for a person to read.
+  Mark 1 was "at least 57 of the 63 questions, each one right". Nic changed it on 2026-12-26. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well". The faults of the built questions are a list for a person to read.
 - [ ] Nic approves the list of basic questions finally. On 2026-12-26 he agreed to the [51 of the 63](../../../ss-assist-app/eval/e4/basic-questions.md), and this approval is **provisional**. Ask him again, with detail, at the first scored results.
   - A question is basic when a case can be set up, priced, or accepted wrongly without it. The proposer type (Q2) is also basic.
   - A built basic question counts as missing when its list lacks an answer that a rule or a rate needs, such as HMO.
@@ -932,7 +932,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - A wrong "no" of the model must not lose a question. A part whose words ask, such as "ask", "whether", or "we need", also gets its list call.
     - The plan view shows the questions of such a part, because a rule can look like a question.
     - The first run that lost a question in this way was `e4-2026-12-26-plainJ1`. The rule makes 11 or 12 more list calls for the E4 text with no heading.
-  - The call also gives the general sentences: they say how to ask the questions of more than one subject. Code takes the whole sentence. The calls that plan, list, build, and correct get it as data, and the suggestion calls do not. The view shows each one.
+  - The call also gives the general sentences: they say how to ask the questions of more than one subject. Code takes the whole sentence. The calls that plan, list, build, and right get it as data, and the suggestion calls do not. The view shows each one.
   - The tests are offline. A real run of 2026-12-26 measured the first form of the prompt. Two real runs of the same day measured the parts and the general sentences. After them, the rule about the general sentences changed, and no real call measured it yet.
 - **Part B, the checklist.** For a text with no heading, the list calls run before the plan call. The plan call gets the questions of each section, so it can place the section and give its needs. When the plan leaves out a section with questions, code puts it on the page of the nearest section, and the view says so. For the text that code cannot read as a table, a model call gives the questions that the text asks for. Each item has a quote, and code refuses an item whose quote is not in the text. The items have the form of `ChecklistItem`, so the compare, the corrections, and the view use them. A checklist item of a model is less sure than one of a table, so a fault from it never deletes a question. The calls run beside the calls of the sections.
   - A section gets a call only when a page of the plan uses it. Code must also have left text in it that can ask a question. Code left such text when it read no question in the section. It also did when the section has another table, or more text than an introduction. The six question sections of the E4 specification with tables get no call.
@@ -974,7 +974,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - When the build has a condition and the question is optional, it is a fault for the correction. Without a condition, the person gets a line.
         - Words such as "if you know it" or "where possible" let the person give no answer. The person then gets a line and no fault.
     - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
-        - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
+        - The calls that list, build, or right an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The calls that suggest questions also get them, so a question that follows the later sentence gets no wrong note.
         - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
         - An old answer is a fault only when a later sentence names it with a take-away word. A new list alone is a doubt.
@@ -1000,7 +1000,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
         - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
-- **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
+- **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, has the same 63 requirements. A judge gives the pass marks of this form.
 - **Part D, the view (open).** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 
 Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
