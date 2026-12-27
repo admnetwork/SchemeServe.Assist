@@ -12,6 +12,7 @@ import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "./spec-read";
+import { PictureList, PictureNote } from "./SpecPictures";
 import type { SpecDivision, SpecSource } from "./useSpecBuild";
 
 // The first steps of a specification build (slice 11 Task 22): the sections of the specification, and the page plan of the
@@ -80,7 +81,7 @@ export const SPEC_PLAN_TEXT = {
 // division is absent for a specification with headings, and before the call that finds the sections.
 export function SpecReadView({ source: { read }, division }: { source: SpecSource; division?: SpecDivision }) {
   const id = useId();
-  const { text, startOnly, unread } = read;
+  const { text, startOnly, unread, pictures = [] } = read;
   const sections = division?.sections ?? read.sections;
   const note = division === undefined ? SPEC_READ_TEXT.startOnly : division.by === "model" ? SPEC_READ_TEXT.byModel(division.notPlaced, division.failedParts, division.why) : SPEC_READ_TEXT.byCode(division.why ?? SPEC_READ_TEXT.noPlace);
   return (
@@ -100,6 +101,7 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
           </ul>
         </div>
       )}
+      <PictureList pictures={pictures} />
       {division !== undefined && division.general.length > 0 && (
         <>
           <h3 className="export-card__label">{SPEC_PLAN_TEXT.general}</h3>
@@ -144,7 +146,12 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
 export function SectionText({ section }: { section: SpecSection }) {
   return (
     <Disclosure label="the text" of={section.title}>
-      {() => <p className="spec-text">{section.text}</p>}
+      {() => (
+        <>
+          <PictureNote section={section} />
+          <p className="spec-text">{section.text}</p>
+        </>
+      )}
     </Disclosure>
   );
 }

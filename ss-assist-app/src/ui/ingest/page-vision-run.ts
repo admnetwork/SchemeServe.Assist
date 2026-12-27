@@ -46,6 +46,8 @@ export type VisionFailure =
   | "session-ended"
   | "forbidden"
   | "file-header"
+  // The build of a specification gives this one (src/ui/build/spec-pages.ts).
+  | "no-page-text"
   | "skipped";
 
 export type { UncheckedReason };

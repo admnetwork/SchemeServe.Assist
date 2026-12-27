@@ -20,6 +20,7 @@ import type { Stage } from "../Proposal";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { BuiltSetView } from "./BuiltSetView";
+import { SpecPicturesProvider } from "./SpecPictures";
 import { SpecWords, SpecWordsProvider } from "./SpecWords";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
@@ -189,9 +190,11 @@ type Props = {
 export function SpecBuild(props: Props) {
   const { sections, corrections, asked, build } = props.spec;
   return (
-    <SpecWordsProvider sections={sections} checklist={corrections?.checklist ?? asked} build={corrections?.build ?? build}>
-      <BuildSteps {...props} />
-    </SpecWordsProvider>
+    <SpecPicturesProvider pictures={props.source.read.pictures}>
+      <SpecWordsProvider sections={sections} checklist={corrections?.checklist ?? asked} build={corrections?.build ?? build}>
+        <BuildSteps {...props} />
+      </SpecWordsProvider>
+    </SpecPicturesProvider>
   );
 }
 

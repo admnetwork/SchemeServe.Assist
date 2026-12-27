@@ -5,6 +5,7 @@ import type { SpecSection } from "../../domain/build/spec-sections";
 import { specWords, type FoundWords, type WordsTarget } from "../../domain/build/spec-words";
 import { markedText } from "../ingest/SubmissionSource";
 import { Disclosure } from "./choice-parts";
+import { PictureNote } from "./SpecPictures";
 
 // From a question or a reason to its words in the specification (slice 11 Task 35, Part D). A button opens the text of the section below the line,
 // with the words marked. The focus stays on the button, as for each other closed part of the build. The text shows as plain text only.
@@ -56,6 +57,7 @@ function MarkedSection({ found: { section, marks, isCertain } }: { found: FoundW
   return (
     <>
       <p className="compare__note">{marks.length === 0 ? SPEC_WORDS_TEXT.notFound(title) : isCertain ? SPEC_WORDS_TEXT.found(title) : SPEC_WORDS_TEXT.notCertain(title)}</p>
+      <PictureNote section={section} />
       <div ref={box} className="spec-text" role="region" aria-label={SPEC_WORDS_TEXT.text(title)} tabIndex={0}>
         {markedText(text, marks)}
       </div>

@@ -915,7 +915,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
 - [x] From a question or a reason, the underwriter can go to its words in the specification.
-- [ ] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
+- [x] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
 
 **Verification:**
 - [ ] Offline tests with the fake AI, and real runs on the plain-language specification.
@@ -1144,6 +1144,12 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - It is also on each built item of a section.
   - Code finds each place in the text of the specification. A mark is never text of the model.
   - The view says when the place is not certain, and when Assist did not find the words. It then shows the whole section with no mark.
+- The page reader of slice 5 reads each page of a PDF that code cannot read, such as a scan (`spec-pages.ts`, `SpecPages.tsx`).
+  - The pictures of the pages go to the model only after the person starts the step. The step names each page and shows its progress.
+  - Assist goes on by itself only when each page has text. Else the person reads the open pages again, or goes on without them.
+  - A page for which the model gives no text counts as not read.
+  - Each section with text from a picture says so and names the page. The list of the sections says if Assist checked the tick boxes.
+  - Nobody read a real scan yet. The prompt of the reader calls the page "a broker submission", because the two uses have one prompt.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - Follow-up, not built: when that question is the only one of its section, the section fails.
