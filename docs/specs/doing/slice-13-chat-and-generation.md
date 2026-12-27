@@ -684,6 +684,32 @@ The person makes this choice before the download, and neither answer is preselec
 
 A check scans the insurer version for the names and ids of the other insurers. A match blocks the download until the person decides on it.
 
+### The version for one insurer
+
+The person makes this document for one insurer and sends it out of the company (Task 34).
+
+What goes in:
+
+- The person chooses "One insurer" and then picks the insurer. Assist picks none, also when the scheme has only one. When Assist knows the name of no insurer, it makes no document.
+- An item goes in only when code knows that it belongs to this insurer or to all insurers. All other items are internal and stay out. The page lists them with the reason, and only the person sees that list.
+- An item that names an item outside the document also stays out. An example is a rule that adds an endorsement of another insurer. The same applies to a rule that names a lookup, a file, or an email template.
+- The document never has the default insurers or the lookups. A default insurer shows that the scheme can have more than one insurer.
+- An item for all insurers shows with no mark. No text of Assist in the document says that the scheme can have other insurers.
+- The rules, questions, pages, endorsements, and ratings get new numbers. The document and its file name have no id of SchemeServe.
+- The counts, gaps, cautions, and left-out lines come from the facts that stay. The document gives the number of the rules that it leaves out, and says that the sender can tell more.
+- No note goes in before the person picks it. A note about an internal item stays out. The document leaves out the name of the author, because it is personal data of a colleague.
+- With "Include rating values", the document has the values of this insurer and the values for all insurers.
+- The summary comes from these facts and the picked notes only. A change of the reader, the insurer, a note, or the rating values drops it. With edits, the panel asks the person first.
+
+The check before the download:
+
+- Code looks at the final text of the document, with the summary and the edits of the person. It looks for the names of the other insurers, also with no legal form and by the first own word of the name. Case, accents, hyphens, and line breaks make no difference.
+- It also looks for the codes and titles of the endorsements that stay out, and the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
+- Each match shows with its text and its place. The person leaves the text out or keeps it. The download waits for each decision, and a new or changed text asks again.
+- The page names what the search cannot find, such as an insurer with no name. The person must then look for it and say so.
+- Without rating values, the page shows each text with an amount: a currency sign, a percent sign, or their words. This does not stop the download, and the person can leave a text out.
+- Before the file leaves the page, code reads the text of the finished file again. A name that the page did not show stops the file.
+
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
 Slice 11 cannot build triggers and risk groups from a specification today. So the measure reports them separately, and does not count them as a fault of the document.
 
