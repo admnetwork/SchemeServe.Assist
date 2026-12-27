@@ -16,7 +16,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const BODY = { task: "scheme-summary", items: [{ id: "F1", kind: "scheme", text: "Scheme: Testley shops" }] };
 // The route gives an id that does not exist to the browser, which refuses the sentence and counts it.
-const SENTENCES = [{ part: "covers", text: "The product covers Testley shops.", ids: ["F1"] }, { part: "covers", text: "It covers more.", ids: ["F9"] }];
+const SUMMARY = { groups: [{ subject: "Claims", ids: ["F9"] }], sentences: [{ part: "covers", text: "The product covers Testley shops.", ids: ["F1"] }, { part: "covers", text: "It covers more.", ids: ["F9"] }] };
 
 async function post(steps: FakeAiStep[], body: unknown = BODY) {
   const ai = new FakeAi(steps);
@@ -30,24 +30,24 @@ async function post(steps: FakeAiStep[], body: unknown = BODY) {
 const reply = (value: unknown): FakeAiStep => ({ reply: choicesReply(JSON.stringify(value)) });
 
 describe("POST /apps/assist/api/act, task scheme-summary", () => {
-  it("calls the model once, as a stream, with no effort and no cap, and gives the sentences", async () => {
-    const { ai, status, body } = await post([reply({ sentences: SENTENCES })]);
+  it("calls the model once, as a stream, with no effort and no cap, and gives the sentences and the groups", async () => {
+    const { ai, status, body } = await post([reply(SUMMARY)]);
     expect(status).toBe(200);
-    expect(body).toMatchObject({ sentences: SENTENCES, issues: [] });
+    expect(body).toMatchObject({ summary: SUMMARY, issues: [] });
     expect(ai.calls).toHaveLength(1);
     const { inputs } = ai.calls[0]!;
     expect(inputs.stream).toBe(true);
     for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
   });
 
-  it("gives an empty list as an answer", async () => {
-    expect((await post([reply({ sentences: [] })])).body).toMatchObject({ sentences: [], issues: [] });
+  it("gives empty lists as an answer", async () => {
+    expect((await post([reply({ sentences: [], groups: [] })])).body).toMatchObject({ summary: { sentences: [], groups: [] }, issues: [] });
   });
 
-  it.each([[{}], [{ sentences: [{ part: "other", text: "Shops.", ids: [] }] }], [{ sentences: [{ part: "covers", text: "", ids: [] }] }]])("gives a blocking issue for a reply that it cannot read: %j", async (value) => {
+  it.each([[{}], [{ sentences: [] }], [{ sentences: [{ part: "refers", text: "Shops.", ids: [] }], groups: [] }], [{ sentences: [], groups: [{ subject: "Roof" }] }]])("gives a blocking issue for a reply that it cannot read: %j", async (value) => {
     const { status, body } = await post([reply(value)]);
     expect(status).toBe(200);
-    expect(body).toMatchObject({ sentences: null, issues: [{ id: "act:unreadable-summary", blocking: true }] });
+    expect(body).toMatchObject({ summary: null, issues: [{ id: "act:unreadable-summary", blocking: true }] });
   });
 
   it("refuses a unit that leaves no room for the reply, and cuts nothing", async () => {
@@ -62,7 +62,7 @@ describe("POST /apps/assist/api/act, task scheme-summary", () => {
     expect([bad.status, bad.ai.calls.length]).toEqual([400, 0]);
     const failed = await post([{ error: platformError(500, "Testley") }]);
     expect(failed.status).toBe(502);
-    await post([reply({ sentences: SENTENCES })]);
+    await post([reply(SUMMARY)]);
     expect(JSON.stringify([bad.body, failed.body, logs.map((log) => log.mock.calls)])).not.toContain("Testley");
   });
 });

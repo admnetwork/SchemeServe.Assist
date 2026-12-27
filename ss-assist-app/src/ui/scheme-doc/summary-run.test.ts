@@ -5,9 +5,11 @@ import { runSummaryUnits, waitingUnit, type UnitProgress } from "./summary-run";
 
 // The calls that write the summary (slice 13 Task 33). Each value is made up. No call goes to a model.
 
-const item = (id: number): SummaryItem => ({ id: `F${id}`, kind: "rule", text: `Rule: Refers when Claims is more than ${id}`, source: { kind: "rule", id: String(5000 + id) }, decides: ["refers"] });
+const item = (id: number): SummaryItem => ({ id: `F${id}`, kind: "rule", text: `Rule: Sets the fee when Claims is more than ${id}`, source: { kind: "rule", id: String(5000 + id) } });
 const UNITS: SummaryUnit[] = [1, 2, 3, 4, 5, 6].map((number) => ({ number, items: [item(number)] }));
-const ok = (sentences: unknown = [{ part: "covers", text: "Shops.", ids: ["F1"] }]) => json(200, { sentences, model: "glm", durationMs: 1, issues: [] });
+const GOOD = { sentences: [{ part: "covers", text: "Shops.", ids: ["F1"] }], groups: [] };
+const EMPTY = { sentences: [], groups: [] };
+const ok = (summary: unknown = GOOD) => json(200, { summary, model: "glm", durationMs: 1, issues: [] });
 
 async function run(answer: (id: string, call: number) => Response | Promise<Response>, over: { units?: UnitProgress[]; signal?: AbortSignal } = {}) {
   const bodies: { task: string; items: { id: string }[] }[] = [];
@@ -37,13 +39,13 @@ describe("runSummaryUnits", () => {
   it("makes one more call for a unit that failed, and then names the failure", async () => {
     const { bodies, units } = await run((id) => (id === "F2" ? json(503, { error: "unavailable" }) : ok()));
     expect(bodies).toHaveLength(UNITS.length + 1);
-    expect(units.filter(({ state }) => state !== "answered")).toEqual([{ unit: UNITS[1], state: "failed", sentences: null, failure: "unavailable" }]);
+    expect(units.filter(({ state }) => state !== "answered")).toEqual([{ unit: UNITS[1], state: "failed", answer: null, failure: "unavailable" }]);
   });
 
   it("keeps an empty list as an answer, and not as a failure", async () => {
-    const { bodies, units } = await run((id) => ok(id === "F2" ? [] : undefined));
+    const { bodies, units } = await run((id) => ok(id === "F2" ? EMPTY : undefined));
     expect(bodies).toHaveLength(UNITS.length);
-    expect(units[1]).toMatchObject({ state: "answered", sentences: [] });
+    expect(units[1]).toMatchObject({ state: "answered", answer: EMPTY });
   });
 
   it("marks a unit as failed when Assist cannot read the reply", async () => {
@@ -52,10 +54,16 @@ describe("runSummaryUnits", () => {
   });
 
   it("sends only the units with no answer again", async () => {
-    const units = UNITS.map((unit, index): UnitProgress => (index === 0 ? { unit, state: "failed", sentences: null, failure: "failed" } : { unit, state: "answered", sentences: [], failure: null }));
+    const units = UNITS.map((unit, index): UnitProgress => (index === 0 ? { unit, state: "failed", answer: null, failure: "failed" } : { unit, state: "answered", answer: EMPTY, failure: null }));
     const again = await run(() => ok(), { units });
     expect(again.bodies.map(({ items }) => items[0]!.id)).toEqual(["F1"]);
     expect(again.units.every(({ state }) => state === "answered")).toBe(true);
+  });
+
+  it("keeps the old answer of a unit that goes again, until a new one comes", async () => {
+    const units = [{ ...waitingUnit(UNITS[0]!), answer: EMPTY }];
+    expect((await run(() => json(403, {}), { units })).units[0]).toMatchObject({ state: "answered", answer: EMPTY, failure: "forbidden" });
+    expect((await run(() => ok(), { units })).units[0]).toMatchObject({ state: "answered", answer: GOOD, failure: null });
   });
 
   it("stops, keeps the answers that came, and marks the others as stopped", async () => {

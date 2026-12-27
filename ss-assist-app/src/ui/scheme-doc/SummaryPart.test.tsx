@@ -7,8 +7,8 @@ import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups } from "../../../test/fake-lookups";
 import { endorsement, noteFor, notesLookup, ratingEntry, rawRating, refer, template } from "../../../test/scheme-facts";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
-import type { ModelSentence, SentItem } from "../../domain/scheme-doc/summary";
-import { NO_SENTENCE } from "../../domain/scheme-doc/summary-section";
+import type { ModelGroup, ModelSentence, SentItem } from "../../domain/scheme-doc/summary";
+import { NO_SENTENCE, NOT_SENT } from "../../domain/scheme-doc/summary-section";
 import { SPEC_TEXT, SpecificationPanel } from "./SpecificationPanel";
 import { SUMMARY_TEXT } from "./SummaryPart";
 
@@ -21,17 +21,18 @@ vi.mock("../../client/retry", async (importOriginal) => {
 
 type Answer = (items: SentItem[], call: number) => Response | Promise<Response>;
 const ACT = "/apps/assist/api/act";
-const reply = (sentences: unknown) => json(200, { sentences, model: "glm", durationMs: 1, issues: [] });
+const reply = (sentences: ModelSentence[], groups: ModelGroup[] = []) => json(200, { summary: { sentences, groups }, model: "glm", durationMs: 1, issues: [] });
 const idOf = (items: SentItem[], kind: string, text = "") => items.find((item) => item.kind === kind && item.text.includes(text))!.id;
-// One good sentence, one from the note, and three that code refuses.
+// One good sentence, one from the note, and four that code refuses. The rule that declines is in no group.
 const usual: Answer = (items) =>
   reply([
     { part: "covers", text: "The product covers synthetic shops.", ids: [idOf(items, "scheme")] },
-    { part: "refers", text: "An author wrote a made-up reason for the referral of a retail shop.", ids: [idOf(items, "rule", "Retail"), idOf(items, "note")] },
+    { part: "audience", text: "An author wrote a made-up reason.", ids: [idOf(items, "note")] },
+    { part: "covers", text: "Refused: it declines wholesale shops.", ids: [idOf(items, "decision-rule", "Wholesale")] },
     { part: "covers", text: "Refused: no item.", ids: [] },
     { part: "covers", text: "Refused: unknown item.", ids: ["F999"] },
     { part: "covers", text: "Refused: it has 77 shops.", ids: [idOf(items, "scheme")] },
-  ] satisfies ModelSentence[]);
+  ], [{ subject: "Type of shop", ids: [idOf(items, "decision-rule", "Retail")] }]);
 
 function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule(5002, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Wholesale" }], [{ type: "Decline", values: {} }])]) {
   const { rows } = notesLookup(noteFor("rule", "5001", "Made-up reason of the author.")).data.lookup;
@@ -108,7 +109,8 @@ describe("before the call", () => {
     await open(api);
     expect(partText()).toContain(SUMMARY_TEXT.sends);
     expect(partText()).toContain(SUMMARY_TEXT.author);
-    expect(partText()).toMatch(/Assist sends \d+ items in 1 unit\./);
+    expect(partText()).toContain(NOT_SENT);
+    expect(partText()).toMatch(/Assist sends \d+ items in 1 part of the scheme, with one call for each part\./);
     await new Promise((done) => setTimeout(done, 30));
     expect(acts(api)).toEqual([]);
     expect(await markdown()).not.toContain("## Summary");
@@ -128,28 +130,45 @@ describe("the result", () => {
     await openWritten(server());
     expect(part().getByText("The product covers synthetic shops.")).toBeTruthy();
     expect(partText()).not.toContain("Refused:");
-    expect(partText()).toContain("Assist refused 3 sentences of the model: 1 named no item; 1 named an item that does not exist; 1 had a number, an amount, a percentage, or a date that its items do not have.");
+    expect(partText()).toContain("Assist refused 4 sentences of the model: 1 named no item; 1 named an item that does not exist; 1 spoke of a decision or a rule that refers or declines, which only code writes; 1 had a number, an amount, a percentage, or a date that its items do not have.");
     expect(partText()).toContain("Written by the model from the items named: the scheme");
-    // The rule that declines is in no sentence.
-    expect(partText()).toContain("1 of 2 rules that refer or decline are in no sentence.");
+    expect(partText()).toContain(NOT_SENT);
+    expect(partText()).toContain("Assist did not check the meaning, such as over or under, yes or no, or a condition that is missing.");
+  });
+
+  it("shows each rule that refers or declines in a closed group, with the words of code", async () => {
+    await openWritten(server());
+    expect(partText()).toContain("2 rules that Assist read, and that run, refer or decline. Each one is in exactly one group.");
+    const group = part().getByRole("button", { name: "Refers: Type of shop (1 rule)" });
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(part().queryByRole("button", { name: "rule 5001" })).toBeNull();
+    fireEvent.click(group);
+    expect(part().getByRole("button", { name: "rule 5001" }).closest("li")!.textContent).toMatch(/^rule 5001: Refers when .*Retail.*\. Insurer: .*\. Record type: All\.$/);
+    fireEvent.click(part().getByRole("button", { name: "Declines: Other rules (1 rule)" }));
     expect(part().getByRole("button", { name: "rule 5002" })).toBeTruthy();
   });
 
-  it("goes from a sentence to its rule and to its note", async () => {
+  it("goes from a sentence to its note, and from a group to its rule", async () => {
     await openWritten(server());
+    fireEvent.click(part().getByRole("button", { name: "Refers: Type of shop (1 rule)" }));
     fireEvent.click(part().getByRole("button", { name: "rule 5001" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Rule 5001" }));
     fireEvent.click(part().getByRole("button", { name: "author's note on rule 5001" }));
     expect(document.activeElement).toBe(screen.getByRole("figure", { name: /^Author's note on rule 5001 by / }));
   });
 
-  it("names a unit with no sentence when the model gives an empty list", async () => {
-    await openWritten(server(() => reply([])));
-    expect(partText()).toMatch(/The model answered, but no sentence shows for 1 unit of 1: unit 1 \(the scheme to endorsement 1, \d+ items\)\. Read these items yourself\./);
-    expect(part().getAllByText(NO_SENTENCE)).toHaveLength(4);
+  it("names a part with no sentence when the model gives an empty list, and sends it again", async () => {
+    const api = server((items, call) => (call === 1 ? reply([]) : usual(items, call)));
+    await openWritten(api);
+    expect(partText()).toMatch(/The model answered, but no sentence shows for 1 part of the scheme, of 1: part 1 \(the scheme to endorsement 1, \d+ items\)\. Read these items yourself\./);
+    expect(part().getAllByText(NO_SENTENCE)).toHaveLength(2);
+    press(SUMMARY_TEXT.silent);
+    await part().findByText("The product covers synthetic shops.");
+    expect(acts(api)).toHaveLength(2);
+    expect(part().queryByRole("button", { name: SUMMARY_TEXT.silent })).toBeNull();
   });
 
-  it("sends a large scheme in units, and names the unit that failed", async () => {
+  it("sends a large scheme in parts, names the part that failed, and still shows its rules", async () => {
     const rules = Array.from({ length: 600 }, (_, index) => refer(5001 + index));
     let failing = true;
     const api = server((items) => (failing && items.some(({ kind }) => kind === "scheme") ? json(403, { error: "forbidden" }) : reply([])), rules);
@@ -160,8 +179,11 @@ describe("the result", () => {
     expect(acts(api).length).toBeGreaterThan(1);
     expect(new Set(sent).size).toBe(sent.length);
     expect(sent.length).toBeGreaterThan(600);
-    expect(partText()).toMatch(/The model gave no answer for 1 unit of \d+: unit 1 \(/);
-    expect(partText()).toMatch(/The call for unit 1 \(.*\) failed\. You are not allowed to use the model in Assist\./);
+    expect(partText()).toMatch(/The model gave no answer for 1 part of the scheme, of \d+: part 1 \(/);
+    expect(partText()).toMatch(/The call for part 1 \(.*\) failed\. You are not allowed to use the model in Assist\./);
+    // The model grouped no rule, and each one shows.
+    expect(part().getByRole("button", { name: "Refers: Other rules (600 rules)" })).toBeTruthy();
+    expect(partText()).toMatch(/\d+ in a part of the scheme with no answer, so the model did not group them; \d+ that the model left out\./);
     const before = acts(api).length;
     failing = false;
     press(SUMMARY_TEXT.again);
@@ -180,7 +202,50 @@ describe("the result", () => {
     held.resolve(reply([{ part: "covers", text: "Late.", ids: ["F1"] }]));
     await new Promise((done) => setTimeout(done, 30));
     expect(partText()).not.toContain("Late.");
-    expect(partText()).toContain("The model gave no answer for 1 unit of 1");
+    expect(partText()).toContain("The model gave no answer for 1 part of the scheme, of 1");
+  });
+
+  it("shows the answers that came while the others wait, and turns the downloads off with a reason", async () => {
+    const held = deferred<Response>();
+    const isFirst = (items: SentItem[]) => items.some(({ kind }) => kind === "scheme");
+    const api = server((items) => (isFirst(items) ? reply([{ part: "covers", text: "First answer.", ids: [idOf(items, "scheme")] }]) : held.promise), Array.from({ length: 600 }, (_, index) => refer(5001 + index)));
+    await open(api);
+    press(SUMMARY_TEXT.start);
+    await part().findByText("First answer.");
+    for (const name of [SPEC_TEXT.markdown, SPEC_TEXT.docx]) {
+      const button = screen.getByRole<HTMLButtonElement>("button", { name });
+      expect(button.disabled).toBe(true);
+      expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe(SUMMARY_TEXT.noFile);
+    }
+    expect(part().queryByRole("button", { name: /Other rules/ })).toBeNull();
+    press(SUMMARY_TEXT.stop);
+    expect(part().getByText("First answer.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: SPEC_TEXT.markdown }).disabled).toBe(false);
+    held.resolve(reply([]));
+  });
+
+  it("says that Assist did not read all the rules", async () => {
+    await openWritten(server((items) => reply([{ part: "covers", text: "Shops.", ids: [idOf(items, "scheme")] }]), [{ ruleId: "wrong" }]));
+    expect(partText()).toContain("Assist did not read all the rules.");
+  });
+
+  it("ends the job as confirmed after a stop with an answer, and as not confirmed with none", async () => {
+    const outcomes = (api: Api) => api.calls.filter(({ url }) => url.endsWith("/api/usage")).map(({ init }) => (JSON.parse(String(init.body)) as { outcome: string }).outcome);
+    const held = deferred<Response>();
+    const some = server((items) => (items.some(({ kind }) => kind === "scheme") ? reply([{ part: "covers", text: "First answer.", ids: [idOf(items, "scheme")] }]) : held.promise), Array.from({ length: 600 }, (_, index) => refer(5001 + index)));
+    await open(some);
+    press(SUMMARY_TEXT.start);
+    await part().findByText("First answer.");
+    press(SUMMARY_TEXT.stop);
+    await waitFor(() => expect(outcomes(some)).toEqual(["confirmed"]));
+    cleanup();
+    const none = server(() => held.promise);
+    await open(none);
+    press(SUMMARY_TEXT.start);
+    await waitFor(() => expect(acts(none)).toHaveLength(1));
+    press(SUMMARY_TEXT.stop);
+    await waitFor(() => expect(outcomes(none)).toEqual(["not-confirmed"]));
+    held.resolve(reply([]));
   });
 
   it("tells the page when the session ends", async () => {
@@ -217,6 +282,42 @@ describe("the edits and the files", () => {
     await openWritten(server());
     change("Not done yet.");
     expect(await markdown()).toContain("Not done yet.");
+  });
+
+  it("lets the person edit the subject of a group", async () => {
+    await openWritten(server());
+    press("Refers: Type of shop (1 rule)");
+    press(`${SUMMARY_TEXT.edit}: the subject “Type of shop”`);
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.subject), { target: { value: "Retail shops" } });
+    expect(part().getByRole("button", { name: "Refers: Retail shops (1 rule)" })).toBeTruthy();
+    expect(partText()).toContain("A person edited this subject, and nothing checked it.");
+    expect(await markdown()).toContain("#### Refers: Retail shops (1 rule)");
+  });
+
+  it("asks before a read that stops a run", async () => {
+    const held = deferred<Response>();
+    const api = server(() => held.promise);
+    await open(api);
+    press(SUMMARY_TEXT.start);
+    await waitFor(() => expect(acts(api)).toHaveLength(1));
+    const before = api.calls.length;
+    press(SPEC_TEXT.again);
+    expect(screen.getByRole("alert").textContent).toContain(SPEC_TEXT.askRun);
+    expect(api.calls).toHaveLength(before);
+    // The run ends, so nothing is left to ask about.
+    press(SUMMARY_TEXT.stop);
+    expect(screen.queryByRole("alert")).toBeNull();
+    held.resolve(reply([]));
+  });
+
+  it("asks only after a press, also when the person undoes an edit and makes a new one", async () => {
+    await openWritten(server());
+    change("My own words.");
+    press(SPEC_TEXT.again);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    press(`${SUMMARY_TEXT.undo}: sentence 1`);
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "Other words." } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("asks before a read that drops an edit", async () => {

@@ -1,10 +1,11 @@
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import { rawRule } from "../../../test/chat-reads";
 import { http, noteFor, notesLookup, ok, readsWith, refer } from "../../../test/scheme-facts";
 import { itemPlace, LAYER_TEXT, sectionTitle, specification, specificationDocx, specificationMarkdown } from "./document";
 import { schemeFacts } from "./facts";
-import { buildSummary, summaryInput, summaryUnits, type ModelSentence } from "./summary";
-import { coverageTexts, withSummary } from "./summary-section";
+import { buildSummary, summaryInput, summaryUnits, type ModelSummary } from "./summary";
+import { coverageTexts, NOT_SENT, withSummary } from "./summary-section";
 import type { FactReads } from "./types";
 
 // The summary in the Markdown and in the Word file (slice 13 Task 33). Every name and value is made up.
@@ -12,28 +13,32 @@ import type { FactReads } from "./types";
 const documentOf = (over: Partial<FactReads> = {}) =>
   specification(schemeFacts(readsWith({ rules: ok([refer(5001), refer(5002)]), notes: notesLookup(noteFor("rule", "5001", "Made-up reason.")), ...over }), (html) => html.replace(/<[^>]*>/g, "")), new Date("2026-12-27T08:05:30Z"));
 
-function summaryOf(document: ReturnType<typeof documentOf>, make: (idOf: (kind: string, id: string) => string) => ModelSentence[] | null, edits?: ReadonlyMap<string, string>) {
+type IdOf = (id: string, kind?: string) => string;
+function summaryOf(document: ReturnType<typeof documentOf>, make: (idOf: IdOf) => ModelSummary | null, edits?: ReadonlyMap<string, string>) {
   const input = summaryInput(document.facts.facts);
-  const idOf = (kind: string, id: string) => input.items.find((item) => item.kind === kind && item.source.id === id)!.id;
+  const idOf: IdOf = (id, kind) => input.items.find((item) => item.source.id === id && (kind === undefined || item.kind === kind))!.id;
   const [unit] = summaryUnits(input.items);
-  return buildSummary(input, [{ unit: unit!, sentences: make(idOf) }], edits);
+  return buildSummary(input, [{ unit: unit!, answer: make(idOf) }], edits);
 }
-const covers = (idOf: (kind: string, id: string) => string): ModelSentence[] => [
-  { part: "covers", text: "The product covers synthetic shops.", ids: [idOf("scheme", "40001")] },
-  { part: "refers", text: "It refers a retail shop. An author wrote a reason for it.", ids: [idOf("rule", "5001"), idOf("note", "5001")] },
-];
+const usual = (idOf: IdOf): ModelSummary => ({
+  sentences: [
+    { part: "covers", text: "The product covers synthetic shops.", ids: [idOf("40001")] },
+    { part: "audience", text: "An author wrote a reason.", ids: [idOf("5001", "note")] },
+  ],
+  groups: [{ subject: "Type of shop", ids: [idOf("5001")] }],
+});
 const summaryPart = (markdown: string) => markdown.split("\n## Summary\n")[1]!.split("\n## ")[0]!;
 
 describe("the summary in the document", () => {
   it("stands directly after the scheme, with the mark of the model and the named items", () => {
     const document = documentOf();
-    const whole = withSummary(document, summaryOf(document, covers));
+    const whole = withSummary(document, summaryOf(document, usual));
     expect(whole.sections.map(({ id }) => id).slice(0, 3)).toEqual(["scheme", "summary", "note-list"]);
     const part = summaryPart(specificationMarkdown(whole));
     expect(part).toContain(LAYER_TEXT.summary.what);
     expect(part).toContain("The product covers synthetic shops. (Written by the model from the items named: the scheme.)");
-    expect(part).toContain("(Written by the model from the items named: rule 5001, author's note on rule 5001.)");
-    expect(part).toContain("### What it declines\n\nThe summary has no sentence here. That does not prove that the scheme has nothing here.");
+    expect(part).toContain("(Written by the model from the items named: author's note on rule 5001.)");
+    expect(part).toContain("Assist did not check the meaning, such as over or under, yes or no, or a condition that is missing. Read the items before you send this text to a person.");
     const word = strFromU8(unzipSync(specificationDocx(whole))["word/document.xml"]!).replace(/<[^>]*>/g, "");
     expect(word).toContain("Written by the model from the items named: the scheme.");
   });
@@ -41,35 +46,64 @@ describe("the summary in the document", () => {
   it("does not change the rest of the document, and without a summary nothing changes", () => {
     const document = documentOf();
     const before = specificationMarkdown(document);
-    const whole = withSummary(document, summaryOf(document, covers));
+    const whole = withSummary(document, summaryOf(document, usual));
     expect(before).not.toContain("Summary");
     expect(specificationMarkdown({ ...whole, sections: whole.sections.filter(({ id }) => id !== "summary") })).toBe(before);
     expect(document.sections.map(sectionTitle)).not.toContain("Summary");
   });
 
-  it("gives an edited sentence its own mark, and leaves out a sentence that the person removed", () => {
-    const document = documentOf();
-    const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, covers, new Map([["1/1", "My own words."], ["1/2", ""]])))));
-    expect(part).toContain("My own words. (Edited by a person, and not checked. The sentence of the model named: the scheme.)");
-    expect(part).not.toContain("The product covers synthetic shops.");
-    expect(part).not.toContain("It refers a retail shop");
-    expect(part).toContain("A person removed 1 sentence.");
-    expect(part).not.toContain("Written by the model from the items named");
+  it("gives each rule with its words in one group, with the decision of code", () => {
+    const document = documentOf({ rules: ok([refer(5001, 5), refer(5002)]) });
+    const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual))));
+    expect(part).toContain("### What it refers");
+    expect(part).toMatch(/#### Refers: Type of shop \(1 rule\)\n\n- Rule 5001: Refers when .*Retail.*\. Insurer: Synthetic Fire\. Record type: All\./);
+    expect(part).toMatch(/#### Refers: Other rules \(1 rule\)\n\nThese rules have no subject of the model that Assist can use\.\n\n- Rule 5002: /);
+    expect(part).toContain("### What it declines\n\nNo rule that Assist read, and that runs, only declines.");
+    expect(part).not.toContain("What it refers and also declines");
+    expect(part).toContain("2 rules that Assist read, and that run, refer or decline. Each one is in exactly one group.");
+    expect(part).toContain("“Other rules” has 1 rule: 1 that the model left out.");
   });
 
-  it("says what the summary does not have: the refused sentences, the units, and the rules in no sentence", () => {
+  it("gives the words of a rule beside its id", () => {
+    const document = documentOf({ rules: ok([rawRule(5003, [], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN1" } }])]) });
+    const summary = summaryOf(document, (idOf) => ({ sentences: [{ part: "covers", text: "An endorsement applies.", ids: [idOf("5003")] }], groups: [] }));
+    expect(summaryPart(specificationMarkdown(withSummary(document, summary)))).toMatch(/from the items named: rule 5003 \(.*SYN1.*\)\.\)/);
+  });
+
+  it("gives an edited text its own mark, and leaves out a sentence that the person removed", () => {
     const document = documentOf();
-    const refused = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, (idOf) => [...covers(idOf), { part: "covers", text: "Good.", ids: [] }, { part: "covers", text: "It has 77 shops.", ids: [idOf("scheme", "40001")] }]))));
+    const edits = new Map([["covers\nThe product covers synthetic shops.", "My own words."], ["audience\nAn author wrote a reason.", ""], ["refers\n type of shop ", "My subject"]]);
+    const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual, edits))));
+    expect(part).toContain("My own words. (Edited by a person, and not checked. The sentence of the model named: the scheme.)");
+    expect(part).not.toContain("The product covers synthetic shops.");
+    expect(part).not.toContain("An author wrote a reason.");
+    expect(part).toContain("A person removed 1 sentence.");
+    expect(part).not.toContain("Written by the model from the items named");
+    expect(part).toContain("#### Refers: My subject (1 rule)\n\nA person edited this subject, and nothing checked it.");
+  });
+
+  it("says what the summary does not have: the refused sentences, the parts with no sentence, and the kinds that did not go", () => {
+    const document = documentOf();
+    const refused = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, (idOf) => ({ groups: [], sentences: [...usual(idOf).sentences, { part: "covers", text: "Good.", ids: [] }, { part: "covers", text: "It has 77 shops.", ids: [idOf("40001")] }] })))));
     expect(refused).toContain("Assist refused 2 sentences of the model: 1 named no item; 1 had a number, an amount, a percentage, or a date that its items do not have.");
-    expect(refused).toContain("1 of 2 rules that refer or decline are in no sentence.");
-    expect(refused).toContain("The rules in no sentence: rule 5002.");
-    expect(coverageTexts(summaryOf(document, () => null))[0]).toMatch(/^The model gave no answer for 1 unit of 1: unit 1 \(the scheme to endorsement 2, \d+ items\)\. The summary has nothing from there\.$/);
-    expect(coverageTexts(summaryOf(document, () => []))[0]).toMatch(/^The model answered, but no sentence shows for 1 unit of 1: unit 1 .*Read these items yourself\.$/);
+    expect(refused).toContain(NOT_SENT);
+    expect(coverageTexts(summaryOf(document, () => null), true)[0]).toMatch(/^The model gave no answer for 1 part of the scheme, of 1: part 1 \(the scheme to endorsement 2, \d+ items\)\. The summary has no sentence from there\.$/);
+    expect(coverageTexts(summaryOf(document, () => null), true)).toContain("“Other rules” has 2 rules: 2 in a part of the scheme with no answer, so the model did not group them.");
+    expect(coverageTexts(summaryOf(document, () => ({ sentences: [], groups: [] })), true)[0]).toMatch(/^The model answered, but no sentence shows for 1 part of the scheme, of 1: part 1 .*Read these items yourself\.$/);
+  });
+
+  it("says that Assist did not read all the rules, and never that the scheme has none", () => {
+    const document = documentOf({ rules: http(500), notes: ok({ lookup: null }) });
+    const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, () => ({ sentences: [], groups: [] })))));
+    expect(part).toContain("Assist did not read all the rules. So the rules that refer or decline can be more than those here.");
+    expect(part).toContain("No rule that Assist read, and that runs, refers or declines.");
+    const whole = documentOf();
+    expect(summaryPart(specificationMarkdown(withSummary(whole, summaryOf(whole, usual))))).not.toContain("Assist did not read all the rules");
   });
 
   it("says that the summary can miss a part that Assist did not read", () => {
     const document = documentOf({ endorsements: http(500) });
-    expect(summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, covers))))).toContain("1 part was not read in full: Endorsements. The summary can miss what stands there.");
+    expect(summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual))))).toContain("1 part was not read in full: Endorsements. The summary can miss what stands there.");
   });
 });
 
