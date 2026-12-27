@@ -643,7 +643,7 @@ What it refers and what it declines:
 What the product covers and who it is for:
 
 - The prompt asks for a short summary, with at most about 6 sentences for each part. This is a guide and no token cap. One sentence joins the questions about one subject.
-- The model chooses what to leave out. So the page and the files give the number of the questions, pages, and endorsements that no sentence names. They also list these endorsements by title, because an endorsement can limit the cover.
+- The model chooses what to leave out. So the page and the files give the number of the items that no sentence names. The count has the questions, pages, endorsements, notes, and rules that do not refer or decline. They also list the endorsements by title, because an endorsement can limit the cover.
 - Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
   1. It names no item.
   2. It names an item that is not in its unit.
