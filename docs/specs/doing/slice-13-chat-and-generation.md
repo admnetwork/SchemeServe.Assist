@@ -593,17 +593,22 @@ One document has three layers. The reader always sees which layer a statement co
 
 - Code checks that each named item exists. It drops a sentence with no valid item and shows the count.
 - The person can edit the summary before the download.
-- The formats are Markdown and DOCX. The browser prints a PDF.
-- The document gives the scheme, the environment, the version, and the time, for an audit.
+- The formats are Markdown and DOCX. To print, or to make a PDF, the person downloads the DOCX. The page shows only a part of the document, and the panel says so.
+- The document gives the scheme, the environment, the version, and the start and the end of the read, for an audit.
 
 The panel of the internal reader (Task 32):
 
 - "Product specification" is at the top with a scheme open. The person presses "Read the scheme". The panel sends GET only, so it works on each environment.
 - A cancel shows at once. A late answer of a cancelled read shows nothing.
 - Each section has the mark of its layer. A note stands directly after its item, in a frame with the author and the date.
-- A note whose item is gone, or whose item Assist could not check, is in a section of its own at the end.
+- A note with no item in the document is in a section of its own at the end. The document says that the item is gone only when Assist can know it. An empty list, a Published version, or a scheme of another account does not prove it.
+- A question can be on two pages. The note is then at the first place, and the second place points to it.
+- "Gaps" lists the ids of the items that lost a part, such as a page with validators.
+- A write or an open on the page stops the read. The save of a note and a read of the export turn the button off, and a read that runs goes on.
+- When a person saves a note during the read, the document gives a gap. The person can then read the scheme again.
+- The panel keeps one read queue. It takes a new one only when a request of a cancelled read is still open, and a wait after a 429 goes on.
 - When Assist cannot read the notes, the gaps say so. SchemeServe lists only the lookups of the account of the person. So an empty list does not prove that the scheme has no notes, and the document says that too.
-- Assist keeps no copy of the document. It goes when the person leaves the panel.
+- Assist keeps no copy of the document. It goes when the person leaves the panel. The chat does not change the view before the first download.
 - The tool `open_specification` opens the panel. It gives the model no text of the document.
 
 The person picks a reader:
