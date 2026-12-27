@@ -1,8 +1,8 @@
 // The words of a specification that ask a person for a fact (slice 11 Task 35).
 //
 // There are two checks. canAskIn is broad: it only decides if the text of a section gets a call, and a call too many costs only seconds.
-// asksAt is strict: it decides if the words of one question ask for it. Without it, a sentence about a document, a message, or a rule becomes a
-// question that the build does not have, and the correction call then invents it.
+// tellsOnly needs a positive sign that the words of a question ask for nothing: they describe a document, they are the words of a message, or they are
+// a rule. With no such sign the question stays, because a person can remove a wrong question but cannot see a lost one.
 
 const ASKS = [
   /\?/,
@@ -16,93 +16,117 @@ const ASKS = [
 // "We do not want" is about the cover and not about an answer.
 export const canAskIn = (text: string): boolean => ASKS.some((words) => words.test(text));
 
-// Words that ask, also in a sentence that has a rule: "Ask whether the gate locks, and refer it if not". "We need to refer it" and "we want to warn the
-// broker" ask nothing.
-const TO_KNOW = "(?:know|ask|see|have|collect|record|capture|be told|understand|find out)";
+type Place = { start: number; end: number };
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+// Words that ask for a fact, also when the sentence has a document, a message, or a rule.
 const CLEAR = [
   /\?/,
   /\bask(?:s|ed|ing)?\b/i,
   /\b(?:need(?:s|ed)?|like|wants?|have|has) to (?:know|be told)\b/i,
   /\b(?:tell|give|let|send) us\b/i,
-  new RegExp(String.raw`\b(?:we|you|i)(?: (?!do\b|don|not\b|never\b)\w+){0,2} (?:want|need|require|collect|capture|record)\b(?! to (?!${TO_KNOW}\b))`, "i"),
+  /\b(?:we|you|i)(?: (?!do\b|don|not\b|never\b)\w+){0,2} (?:want|need|require|collect|capture|record)\b(?! to (?!(?:know|ask|see|have|collect|record|capture|be told|understand|find out)\b))/i,
 ];
-// Words that ask only when the sentence is no rule and has no document as its subject: "The owner must state the number of runs".
-const WEAK = [
-  /\b(?:confirms?|questions?|yes or no|drop ?-?down|(?:tick|select|choose|enter)s?)\b/i,
-  /\b(?:must|should|(?:needs?|has|have) to|please)(?: also| then)? (?:state|say|give|tell|provide|declare|enter|answer|supply|disclose)\b/i,
-  /^\W*(?:state|provide|enter|supply|declare|describe)\b/i,
-  // "Whether the dog has a chip matters to us", and not "It should show whether the dog has a chip".
-  /^\W*whether\b/i,
-];
+const isClear = (words: string) => CLEAR.some((one) => one.test(words));
 
-const DOCUMENT = "(?:statements?|certificates?|schedules?|documents?|letters?|wordings?|polic(?:y|ies)|reports?|summar(?:y|ies)|bordereaux?|invoices?|receipts?|notices?|messages?|warnings?|e-?mails?|pdfs?|notes?)";
-const DOCUMENT_WORD = new RegExp(String.raw`\b${DOCUMENT}\b(?! holders?\b)`, "i");
-const MESSAGE_WORD = /\b(?:messages?|warnings?)\b/i;
-const VERB = /\b(?:must|should|shall|will|wants?|needs?|requires?|collects?|records?|captures?|like|has to|have to|confirms?|shows?|states?|lists?|includes?|contains?|gives?|sets? out|asks?|takes?|opens?|runs?|tells?|selects?|chooses?|enters?|please)\b/i;
-const DETERMINER = "(?:the|an?|each|every|our|your|its|this|that)";
-const OF_ANOTHER = new RegExp(String.raw`^(.*\S)\s+(?:of|for|to|in|on|by|with|from|at)\s+${DETERMINER}\s+(?:(?!\b${DETERMINER}\b).)*$`, "i");
-// The noun of the subject: "schedule" for "The schedule for the owner must state", and "owner" for "For each policy the owner must state".
-function subjectOf(words: string): string {
-  let subject = (words.split(VERB, 1)[0] ?? "").split(/[,;:]/).at(-1)!.trim();
-  for (let next = OF_ANOTHER.exec(subject); next !== null; next = OF_ANOTHER.exec(subject)) subject = next[1]!;
-  return subject.split(new RegExp(String.raw`\b${DETERMINER}\s+`, "i")).at(-1)!;
+// A document that Assist or the insurer makes. A schedule, a report, and a policy are not here, because "The schedule must list each dog" can ask the
+// owner for the dogs.
+const DOCUMENT = /^(?:statements?|certificates?|documents?|letters?|wordings?|summar(?:y|ies)|invoices?|receipts?|notices?|e-?mails?|pdfs?)$/i;
+const SHOWS = /^(.*?)\s(?:(?:should|must|will|shall|needs? to|has to|have to|always|also|then)\s+)*(?:shows?|sets? out|takes? the reader|lists?|states?|includes?|contains?|says?|displays?|prints?|summari[sz]es?|repeats?)\b/i;
+const PRONOUN = /^(?:it|this|they|these)$/i;
+
+// The noun of the subject of a sentence that shows something: "certificate" for "The certificate for the owner must state", "number" for "The statement
+// number is", and "owner" for "For each certificate the owner must state". It is null when the sentence shows nothing.
+function shownBy(words: string): string | null {
+  const before = SHOWS.exec(words)?.[1]?.split(/[,;:]/).at(-1)!.trim();
+  if (before === undefined) return null;
+  const subject = /^(?:for|in|on|at|with|to|of)\s/i.test(before) ? before.split(/\b(?:the|an?|each|every|our|your|its)\s+/i).at(-1)! : before;
+  return subject.split(/\s(?:of|for|to|in|on|by|with|from|at)\s/i, 1)[0]!.split(" ").at(-1)!;
 }
-const isAboutDocument = (words: string) => VERB.test(words) && DOCUMENT_WORD.test(subjectOf(words));
-// "We need one certificate for each boat" asks for a document of Assist.
-const WANTS_DOCUMENT = new RegExp(String.raw`\bwe(?: \w+){0,2} (?:want|need|require) (?:an?|one|two|the)(?: [\w-]+){0,2} ${DOCUMENT}\b(?! (?:number|date|name|type|reference|holder))`, "i");
 
-const RULE = /\b(?:refer(?:s|red|rals?)?|declin\w*|endorse\w*|loadings?|discounts?)\b/i;
-
-function asks(words: string): boolean {
-  if (/\?/.test(words)) return true;
-  if (WANTS_DOCUMENT.test(words)) return false;
-  // "The form should ask" asks, but a warning that asks is a message.
-  if (isAboutDocument(words)) return !MESSAGE_WORD.test(subjectOf(words)) && /\bask(?:s|ed)?\b/i.test(words);
-  return CLEAR.some((one) => one.test(words)) || (!RULE.test(words) && WEAK.some((one) => one.test(words)));
+// True for a sentence such as "The certificate should show the name". A pronoun is the subject of the sentence before it.
+function describesDocument(plain: string, { start, end }: Place): boolean {
+  const own = oneLine(plain.slice(start, end));
+  const noun = shownBy(own);
+  if (noun === null || isClear(own)) return false;
+  if (!PRONOUN.test(noun)) return DOCUMENT.test(noun);
+  const before = plain.slice(0, start).trimEnd();
+  const from = Math.max(0, ...[...before.matchAll(/[.!?]["'\u2019)]?\s+|\n[ \t]*\n\s*/g)].map((found) => found.index + found[0].length));
+  return before !== "" && describesDocument(plain, { start: from, end: before.length });
 }
 
 const QUOTED = [/"[^"]*"/g, /\u201c[^\u201d]*\u201d/g, /(?<=^|[\s(:,])['\u2018](?=\S)(?:[^'\u2019]|['\u2019](?=\w))*['\u2019](?!\w)/g];
-// The text with a space for each character in quotation marks, so that each place stays the same. A mark with no partner in its paragraph has no effect.
-function withoutQuoted(text: string): string {
-  return text
-    .split(/(\n[ \t]*\n)/)
-    .map((paragraph) => QUOTED.reduce((so, marks) => so.replace(marks, (found) => " ".repeat(found.length)), paragraph))
-    .join("");
+// The places in quotation marks. A mark with no partner in its paragraph gives none.
+function quotedIn(text: string): Place[] {
+  let at = 0;
+  return text.split(/(\n[ \t]*\n)/).flatMap((paragraph) => {
+    const start = at;
+    at += paragraph.length;
+    return QUOTED.flatMap((marks) => [...paragraph.matchAll(marks)].map((found) => ({ start: start + found.index, end: start + found.index + found[0].length })));
+  });
+}
+const SAYS = /\b(?:says?|shows?|displays?|warns?|message|warning|reads?|prints?)\b[\s:,]*$/i;
+
+// True when the words of the question are the words of a message: 'say "Please confirm the fence."'. A question in the marks stays.
+function isMessage(text: string, quote: Place, sentences: readonly Place[]): boolean {
+  const all = quotedIn(text);
+  const span = all.find(({ start, end }) => quote.start < end && quote.end > start);
+  if (span === undefined || text.slice(span.start, span.end).includes("?") || !SAYS.test(text.slice(Math.max(0, span.start - 60), span.start))) return false;
+  const isQuoted = (at: number) => all.some(({ start, end }) => at >= start && at < end);
+  return !sentences.some(({ start, end }) => isClear(oneLine(text.slice(start, end).split("").map((letter, index) => (isQuoted(start + index) ? " " : letter)).join(""))));
 }
 
-type Place = { start: number; end: number };
 const LIST_LINE = /^[ \t]*(?:[-*\u2022|]|\d+[.)])/;
-
-// The line that introduces the list or the table of the place, such as "We need these facts:". It is empty when there is none.
-function leadOf(text: string, start: number): string {
-  const lines = text.slice(0, start).split("\n");
-  const own = text.slice(start).split("\n", 1)[0]!;
-  const line = lines.pop()! + own;
-  if (!LIST_LINE.test(line)) return "";
+// The place of the line that introduces the list or the table of the place, such as "The certificate shows:". It is null when there is none.
+function leadOf(text: string, start: number): Place | null {
+  const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+  if (!LIST_LINE.test(text.slice(lineStart))) return null;
+  const lines = text.slice(0, lineStart).split("\n");
   while (lines.length > 0 && (LIST_LINE.test(lines.at(-1)!) || lines.at(-1)!.trim() === "")) lines.pop();
   const before = lines.join("\n").trimEnd();
-  return before.endsWith(":") ? before.split(/(?<=[.!?])\s+|\n[ \t]*\n/).at(-1)! : "";
+  if (!before.endsWith(":")) return null;
+  const from = Math.max(0, ...[...before.matchAll(/[.!?]\s+|\n[ \t]*\n\s*/g)].map((found) => found.index + found[0].length));
+  return { start: from, end: before.length };
 }
 
-// True when the sentences at the places ask a person for something. Words in quotation marks are the words of a message or of a document, so they
-// do not count. sentences has the places of the sentences of one question in the text.
-export function asksAt(text: string, sentences: readonly Place[]): boolean {
-  const plain = withoutQuoted(text);
-  return sentences.some(({ start, end }) => asks(plain.slice(start, end).replace(/\s+/g, " ").trim()) || asks(leadOf(plain, start).replace(/\s+/g, " ").trim()));
+// The place with the parts of its sentence that a blank line or a page break cuts off after a comma.
+function wholeSentence(text: string, { start, end }: Place): Place {
+  const before = text.slice(0, start).trimEnd();
+  if (!before.endsWith(",")) return { start, end };
+  const from = Math.max(0, ...[...before.matchAll(/[.!?]["'\u2019)]?\s+|\n[ \t]*\n\s*/g)].map((found) => found.index + found[0].length));
+  return wholeSentence(text, { start: from, end });
 }
 
-const IS_CONDITION = /^(?:if|when|where|for|unless|once|after|before)\b/i;
-const RULE_FIRST = /^(?:and |but |then |so )?(?:(?:we|it|they|you|assist|the (?:insurer|underwriters?|system|case|quote|risk|policy))\s+)?(?:(?:also|always|then|will|would|must|should|do|does|is|are|be|simply|only|automatically)\s+)*(?:refer(?:s|red)?|declin(?:e|es|ed)|endorse[sd]?)\b/i;
+// True when the sentences of a question tell about a document, a message, or a rule, and ask a person for nothing. quote has the place of the words of
+// the question, and sentences has the places of its sentences.
+export function tellsOnly(text: string, quote: Place, sentences: readonly Place[]): boolean {
+  if (sentences.length === 0) return false;
+  if (isMessage(text, quote, sentences) || isOnlyRule(text, sentences)) return true;
+  return sentences.every((sentence) => describesDocument(text, leadOf(text, sentence.start) ?? wholeSentence(text, sentence)));
+}
+
+const IS_CONDITION = /^(?:if|when|where|unless|once|after|before)\b/i;
+const RULE_FIRST = /^(?:and |but |then |so )?(?:(?:we|it|they|you|assist|the (?:insurer|underwriters?|system))\s+)?(?:(?:also|always|then|will|would|must|should|do|does|is|are|be|simply|only|automatically|needs? to|has to|have to)\s+)*(?:refer(?:s|red)?|declin(?:e|es|ed)|endorse[sd]?)\b/i;
 // "A dog that bites is declined."
 const RULE_LAST = /\b(?:is|are|be)\s+(?:(?:also|always|then|automatically)\s+)*(?:referred|declined|endorsed)\b/i;
+// Words for a fact that a person gives: "with their grade noted" and "type and date of each".
+const FACT = /\b(?:required?|needs?|needed|noted|given?|gives|stated?|states|recorded|supplied|provided?|entered|selects?|confirm(?:s|ed)?|please|details?|types?|dates?|numbers?|percentages?|names?|ages?|amounts?|years?|values?|grades?|reasons?|how|what|which|whether|each)\b/i;
 
-// True when the sentence is only what an underwriter does with an answer: "We decline a dog that bites". A sentence that asks, or that says a fact before the
-// rule, is none.
+// True when the sentences are only what an underwriter does with an answer: "We decline a dog that bites". Each clause must be a rule or a condition. The
+// clauses after a rule can be the rest of its list, such as "for fights, races, or guard work", and the "or" shows that. Else a fact can follow, and
+// the question stays.
 export function isOnlyRule(text: string, sentences: readonly Place[]): boolean {
-  if (sentences.length === 0 || asksAt(text, sentences)) return false;
-  return sentences.every(({ start, end }) => {
-    const clauses = text.slice(start, end).replace(/\s+/g, " ").trim().split(/,(?!\d)\s*|[;:]\s*/);
-    const first = clauses.findIndex((clause) => !IS_CONDITION.test(clause));
-    return first !== -1 && first <= 1 && (RULE_FIRST.test(clauses[first]!) || RULE_LAST.test(clauses[first]!));
-  });
+  return (
+    sentences.length > 0 &&
+    sentences.every(({ start, end }) => {
+      const words = oneLine(text.slice(start, end));
+      if (FACT.test(words) || isClear(words) || /[;:]|\s[\u2013\u2014-]\s/.test(words)) return false;
+      const clauses = words.split(/,(?!\d)\s*/);
+      const isRule = (clause: string) => RULE_FIRST.test(clause) || RULE_LAST.test(clause);
+      const first = clauses.findIndex(isRule);
+      if (first === -1 || !clauses.slice(0, first).every((clause) => IS_CONDITION.test(clause))) return false;
+      const rest = clauses.slice(first + 1).filter((clause) => !isRule(clause) && !IS_CONDITION.test(clause) && !/^as\b/i.test(clause));
+      return rest.length === 0 || /\bor\b/i.test(rest.at(-1)!);
+    })
+  );
 }

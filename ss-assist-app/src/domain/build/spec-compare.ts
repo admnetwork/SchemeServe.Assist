@@ -770,12 +770,22 @@ const earlyWords = (early: string, late: string) => `The condition on "${early}"
 // True for a question that a sentence can need (canBeNeeded), but that must stay optional in SchemeServe, such as a column of a table that can be empty.
 const staysOptional = (match: Match, records: readonly ConditionRecord[]) => match.item.canBeNeeded === true && (match.item.condition !== null || match.item.doubt !== undefined) && expectedRequired({ ...match, item: { ...match.item, required: "required" } }, records)?.value === false;
 
-// One line for each table for which code is not certain that it can be empty. It is with the section that built the table.
-function emptyTableLines({ built }: SectionPairs, { emptyTables: empty, records }: Context): NotChecked[] {
+// One line for each table for which code is not certain that it can be empty. It is with the section that built the table. The line comes when the build
+// has a required column, or when the build has a column as optional that the specification marks as required.
+function emptyTableLines({ built }: SectionPairs, { emptyTables: empty, records, sections }: Context): NotChecked[] {
   return built.flatMap((one): NotChecked[] => {
     const words = isTable(one) ? empty.get(one.name) : undefined;
-    const isNeeded = (one.field as Question).columns?.some(({ formName, required }) => required && !records.some(({ target }) => target === `${one.name}_${formName ?? ""}`));
-    return words === undefined || words.isCertain || !isNeeded ? [] : [{ itemId: one.name, name: one.name, what: "required", text: `Can this list have no item? Assist is not certain, so it changed no setting. The specification says: "${words.text}" The build has required questions in the list, and SchemeServe always checks its first row. When the list can be empty, make these questions optional.` }];
+    if (words === undefined || words.isCertain) return [];
+    const isShownBySelf = (name: string) => !records.some(({ target }) => target === name);
+    const hasRequired = ((one.field as Question).columns ?? []).some(({ formName, required }) => required && isShownBySelf(`${one.name}_${formName ?? ""}`));
+    const optional = sections.flatMap(({ paired }) => paired.matches).filter(({ item, built: column }) => column.table?.formName === one.name && item.required === "required" && !column.field.required && isShownBySelf(column.name)).map(({ built: column }) => `"${column.text}"`);
+    if (!hasRequired && optional.length === 0) return [];
+    const text = [
+      `Can this list have no item? Assist is not certain, so it changed no setting. The specification says: "${words.text}" SchemeServe always checks its first row.`,
+      ...(hasRequired ? ["The build has required questions in the list. When the list can be empty, make them optional."] : []),
+      ...(optional.length > 0 ? [`The build has these questions as optional, and the specification needs them: ${optional.join(", ")}. When the list always has an item, make them required.`] : []),
+    ].join(" ");
+    return [{ itemId: one.name, name: one.name, what: "required", text }];
   });
 }
 

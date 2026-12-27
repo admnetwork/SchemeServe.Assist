@@ -1118,9 +1118,12 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - "The dogs, if any" is clear.
 - "If any dog on the list bites" is about one item, and it says nothing about an empty list.
 - When the words can be about an empty list, code changes nothing. The person gets one line for the table, with the sentence.
-- For a part that the first reading marks as asking nothing, code keeps a question only when its own sentence asks (`spec-asks.ts`). Words in quotation marks do not count.
-- In each other part with no heading, a sentence that is only a rule gives no question. An example is "We decline a dog that bites".
-- The questions that code leaves out are in one closed list, with their sentences. They give no fault and no correction.
+- Code leaves out a question of a text only with a positive sign that its words ask for nothing (`spec-asks.ts`). Each other question stays.
+- The first reading can mark a part as asking nothing. The signs there are a described document, a message in quotation marks, and a rule.
+- In each other part with no heading, the only sign is a sentence that is a rule and no more. An example is "We decline a dog that bites".
+- Each clause of such a sentence must be a rule or a condition. "We decline a dog that bites, date of each bite required" keeps its question.
+- The questions that code leaves out give no fault and no correction. The person sees them with their sentences, in a closed list.
+- The list is open for a part of which nothing is built.
 - The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.

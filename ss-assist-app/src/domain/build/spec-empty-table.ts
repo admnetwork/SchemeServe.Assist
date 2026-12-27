@@ -66,6 +66,13 @@ const EMPTY_WORDS = /\b(?:if|where|when) (?:there (?:is|are) )?any\b\s*(?:$|[.,;
 const CAN_HAVE_NONE = new RegExp(String.raw`\b(?:if|when|where|unless|only for|provided that)\b([^,;:.]*?)${LIST}(?! (?:that|which|who|whose|with|without|under|over|aged|older|younger|is|are|has|have|was|were|needs?|does|do|can)\b)`, "i");
 const ONLY_NAMES_ONE = /^\s*(?:(?:any|the|a|an|each|every|one|no|either|this|that|all|some|of|other|single)\s+)*$|\b(?:of|for|to|in|on|at|by|with|about) (?:(?:any|the|an?|each|every|one|this|that|all)\s+)*$/i;
 
+// "Dogs, where applicable" and "List the dogs if the owner has them": the condition comes after the list. "The vet of the dog, if known" is about one
+// column, and "List each dog if it has bitten" is about one item.
+const CONDITION_AFTER = new RegExp(String.raw`^(.*?)${LIST}[\s,(\u2013\u2014-]*(?:if|when|where|wherever|unless|only (?:if|when|where|for))\b(?! (?:it|he|she|one|this|that|the|a|an|any|each) (?:is|are|has|have|was|does|can)\b)(?!.*${LIST})`, "i");
+const IS_ONE_ITEM = /\b(?:any|an?|each|every|one|no|this|that)\s+$/i;
+const IS_PART_OF = /\b(?:of|for|to|in|on|at|by|with|about)\s+(?:(?:the|all|any|our|your|their)\s+)*$/i;
+const IS_LIST_OF = /\b(?:details?|lists?|tables?|schedules?|information|particulars)\s+(?:of|for|about|on)\s+(?:(?:the|all|any|our|your|their)\s+)*$/i;
+
 function readSentence(sentence: string, tableText: string, columns: readonly string[]): EmptyWords | null {
   const words = marked(sentence.replace(/\s+/g, " ").trim(), tableText);
   const text = sentence.replace(/\s+/g, " ").trim();
@@ -79,7 +86,9 @@ function readSentence(sentence: string, tableText: string, columns: readonly str
   const isAboutColumn = columns.some((column) => [...contentWords(marked(column, tableText).replaceAll(LIST, " "))].some((word) => own.has(word)));
   if (/\boptional(ly)?\b/i.test(words)) return isAboutColumn ? null : { isCertain: false, text };
   const found = hasConditionWords(sentence) ? CAN_HAVE_NONE.exec(words) : null;
-  return found !== null && !ONLY_NAMES_ONE.test(found[1]!) ? { isCertain: false, text } : null;
+  if (found !== null && !ONLY_NAMES_ONE.test(found[1]!)) return { isCertain: false, text };
+  const after = CONDITION_AFTER.exec(words)?.[1];
+  return after !== undefined && !IS_ONE_ITEM.test(after) && (!IS_PART_OF.test(after) || IS_LIST_OF.test(after)) ? { isCertain: false, text } : null;
 }
 
 // What the section says about an empty list. rows has the items of the checklist that are the table itself.

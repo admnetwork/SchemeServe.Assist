@@ -1,4 +1,4 @@
-import { asksAt, isOnlyRule } from "./spec-asks";
+import { isOnlyRule, tellsOnly } from "./spec-asks";
 import { object } from "./spec-build";
 import { answerType } from "./spec-answer-types";
 import { hasConditionWords, isRule, sectionLimit, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting, type TextRead as TextState } from "./spec-checklist";
@@ -303,11 +303,11 @@ function isNotAsked(finder: Finder, at: Place): boolean {
 }
 
 // True when the sentence of a question asks a person for nothing. asks is the answer of the call that found the parts of a specification with no
-// heading. When it says that a part asks nothing, the sentence must have words that ask. In each other part, only a sentence that is a rule and no
-// more is left out: "We decline a dog that bites" gives no question of its own, and the call for the suggestions can still give one.
+// heading. When it says that a part asks nothing, a sentence about a document or a message is also a sign. In each other part, only a sentence that
+// is a rule and no more is left out. The call for the suggestions can still give a question for the rule.
 function asksNobody({ asks, text }: SpecSection, finder: Finder, at: Place): boolean {
   const sentences = finder.sentencesAt(at);
-  return asks === undefined ? false : asks ? isOnlyRule(text, sentences) : !asksAt(text, sentences);
+  return asks === undefined ? false : asks ? isOnlyRule(text, sentences) : tellsOnly(text, at, sentences);
 }
 
 const typeOf = (type: string) => (type === NOT_SAID ? null : type);

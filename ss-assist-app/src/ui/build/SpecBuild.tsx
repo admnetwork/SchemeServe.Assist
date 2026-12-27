@@ -448,6 +448,8 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
+  // Also a section that can still build something in this run.
+  const builtIds = new Set((spec.build?.pages ?? []).flatMap((page) => page.sections).flatMap(({ sectionId, state }) => (state === "built" || (state === "not-run" && spec.leftOut[sectionId] === undefined) ? [sectionId] : [])));
   const given = new Set(spec.corrections?.given.map(({ name }) => name));
   const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
@@ -500,7 +502,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );
