@@ -70,7 +70,13 @@ export function specWords({ sections, checklist, build }: Parts): (target: Words
         // A short quote, such as "Required for boats", can be in the rows of other questions. Then the nearest place is the one of the question.
         const [mark] = found.get(section.id)?.marks ?? [];
         const distance = ({ start, end }: Place) => (mark === undefined ? 0 : Math.max(start - mark.end, mark.start - end));
-        add(section, mark === undefined ? places : [places.reduce((near, place) => (distance(place) < distance(near) ? place : near))], isCertain);
+        // The row of the question comes first, because the same words can be at the end of the row above it. When its row does not have them, no other
+        // row is certain.
+        const line = mark === undefined ? undefined : { start: section.text.lastIndexOf("\n", mark.start - 1) + 1, end: (section.text.indexOf("\n", mark.end) + 1 || section.text.length + 1) - 1 };
+        const inLine = line === undefined ? [] : places.filter(({ start, end }) => start >= line.start && end <= line.end);
+        const isRow = line !== undefined && section.text.slice(line.start, line.end).includes("|");
+        const near = (inLine.length > 0 ? inLine : places).reduce((best, place) => (distance(place) < distance(best) ? place : best));
+        add(section, mark === undefined ? places : [near], isCertain && (!isRow || inLine.length > 0 || places.length === 1));
         return true;
       }
       return false;

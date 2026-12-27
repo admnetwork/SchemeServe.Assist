@@ -56,6 +56,17 @@ describe("specWords", () => {
     expect(words!.start).toBeGreaterThan(name!.end);
   });
 
+  it("takes the words of the own row, and not the same words at the end of the row above", () => {
+    const own = sectionsOf(rows("K1 | Kennel size | Dropdown | Conditional | Only for farms", "K2 | Kennel name | Text | Conditional | Only for farms", "K3 | Kennel door | Text | Yes | "));
+    const find = specWords({ sections: own, checklist: specChecklist(own), build });
+    const [found] = find({ sectionId: "section-1", about: ["KennelName"], quotes: ["Only for farms"] });
+    expect(found!.isCertain).toBe(true);
+    expect(found!.marks[1]!.start).toBe(own[0]!.text.lastIndexOf("Only for farms"));
+    // The row of the door does not have the words, so the place is not certain.
+    const door = specWords({ sections: own, checklist: specChecklist(own), build: kennel({ operations: [q("Door", "Kennel door")] }) });
+    expect(door({ sectionId: "section-1", about: ["Door"], quotes: ["Only for farms"] })[0]!.isCertain).toBe(false);
+  });
+
   it("says that a place is not certain when only the same words are there", () => {
     const parts = { sections, build, checklist: specChecklist(sectionsOf("", "")) };
     expect(wordsOf({ sectionId: "section-1", about: ["KennelName"] }, parts)).toEqual([["section-1", ["Kennel name"], false]]);
