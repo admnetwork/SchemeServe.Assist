@@ -957,7 +957,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The panel tests and the text tests pass.
 - [ ] Manual check: Nic downloads the document of one scheme on dev.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 30, Task 31, Task 29
 
@@ -996,7 +996,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 32
 
@@ -1039,7 +1039,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] `insurer.test.ts`, `insurer-document.test.ts`, and `InsurerPart.test.tsx` pass.
 - [ ] Manual check: Nic reads the version for one insurer.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 33
 
@@ -1072,7 +1072,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The layout test passes (`build-layout.test.ts`).
 - [x] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 32
 
@@ -1394,7 +1394,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The row tests and the panel tests pass.
 - [ ] Steve filters the file of one scheme.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 45, Task 30, Task 34
 
@@ -1441,7 +1441,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Verification:**
 - [x] The links resolve.
-- [ ] The STE linter gives 0 hard violations.
+- [x] The STE linter gives 0 hard violations. In the index, one line repeats a description of the harness template and stays as it is.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 46, Task 47

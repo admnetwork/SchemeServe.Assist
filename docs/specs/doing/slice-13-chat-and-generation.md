@@ -175,7 +175,7 @@ This phase changes the code only. A deployment to live still needs its enrolment
 ### One turn
 
 1. The person sends a message, by text or by voice.
-2. The browser sends the conversation, the chosen sources, the mode, and the names of the tools to `POST /apps/assist/api/chat`. The Worker builds the tool list and the system message from its own registry.
+2. The browser sends the conversation, the mode, and the names of the tools to `POST /apps/assist/api/chat`. The conversation has the results of the chosen sources only. The Worker builds the tool list and the system message from its own registry.
 3. The Worker makes one model call and streams the reply. The Worker stores nothing.
 4. If the reply has tool calls, the browser checks each one and runs it with the person's session.
 5. The browser sends the results back, and step 3 repeats.
