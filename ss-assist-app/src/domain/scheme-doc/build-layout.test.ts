@@ -465,6 +465,21 @@ describe("the list of what the build cannot take", () => {
     expect(only(show("X", eq("A", "Shop")), show("X", eq("A", "Retail")))).toEqual(["another trigger of the question is not in the file, and one part alone would hide the question too often.", "“Retail” is not an option of “Use”."]);
   });
 
+  it("says that the kind of the table is the reason, and only when it is", () => {
+    const reasonsOf = (type: string, ...questionTriggers: ReturnType<typeof show>[]) => {
+      const table = (name: string, text: string, kind: string) => q(name, kind, { text, columns: [col("Lock", "YesNo", { text: "Locked?" })] });
+      return limitOf(versionOf(factsOf(setOf([page("P1", [table("T", "Trailers", type), table("U", "Yards", "MultiPage"), q("X", "Text", { text: "Name" })], questionTriggers)]))), "Triggers").map((text) => text.replace(/^.* Reason: /, ""));
+    };
+    expect(reasonsOf("MultiPage", show("X", eq("T_Lock", "Yes")))).toEqual([]);
+    const [reason] = reasonsOf("TableControl", show("X", eq("T_Lock", "Yes")));
+    expect(reason).toContain("“Trailers” shows its items as rows (TableControl)");
+    expect(reason).toContain("(MultiPage)");
+    for (const type of ["MultiPage", "TableControl"]) {
+      expect(reasonsOf(type, show("U_Lock", eq("T_Lock", "Yes")))).toEqual(["it tests a column of another table."]);
+      expect(reasonsOf(type, show("T", eq("T_Lock", "Yes")))).toEqual(["the table would depend on its own column."]);
+    }
+  });
+
   it("gives a reason to each trigger of each scheme here", () => {
     for (const make of Object.values(SCHEMES_HERE)) for (const text of limitOf(versionOf(make()), "Triggers")) expect(text).toMatch(/ Reason: .+\.$/);
   });
@@ -483,6 +498,29 @@ describe("the list of what the build cannot take", () => {
     const both = versionOf({ ...facts, gaps: [...facts.gaps, { part: "riskGroups", text: "A made-up gap." }] });
     expect(both.document.gapLine).toContain("1 part was not read in full: Risk groups.");
     expect(JSON.stringify(both.document.sections.find(({ id }) => id === "gaps"))).toContain("A made-up gap.");
+  });
+
+  it("names the links to document templates, also of a question that is not in the file", () => {
+    const version = versionOf(factsOf(setOf([page("P1", [q("Terms", "CheckBox", { text: "Do you agree?", termsConditionsTemplateId: "71" }), q("Form", "DownloadDocument", { text: "Download the form", downloadDocumentTemplateId: "72" })])])));
+    expect(limitOf(version, "Links to document templates")).toEqual(["“Do you agree?”", "“Download the form” (the question is not in the file)"]);
+    expect(limitOf(version, "Settings of questions and pages")).toEqual([]);
+  });
+
+  it("says in the list which part Assist did not read, as the page does", () => {
+    const facts = factsOf(setOf([page("P1", [q("X", "Text", { text: "Name" })])]));
+    const gap = "A made-up gap.";
+    const without = { ...facts, gaps: [] as SchemeFacts["gaps"] };
+    const version = versionOf({ ...without, gaps: [{ part: "riskGroups", text: gap, details: ["A made-up detail."] }, { part: "insurers", text: "Not for this version." }] });
+    const text = buildListMarkdown(version);
+    expect(text).toContain(version.document.gapLine!.split(":")[0]!);
+    expect(text).toMatch(/^- .*Risk groups.*A made-up gap\\?\. A made-up detail/m);
+    expect(text).not.toContain("Not for this version");
+    expect(buildListMarkdown(versionOf(without))).not.toContain(BUILD_TEXT.listGaps);
+  });
+
+  it("says what the chat can change after the import", () => {
+    const where = BUILD_TEXT.where.join(" ");
+    for (const words of ["add a question or an option", "required or optional", "help text", "information text", "quote types"]) expect(where).toContain(words);
   });
 
   it("makes a file of its own, and the specification does not change with it", () => {
