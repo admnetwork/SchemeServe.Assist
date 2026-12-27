@@ -83,6 +83,8 @@ describe("buildPageFixedPart", () => {
   it("says when to name a section in the needs, when not, and that the first reply must be complete", () => {
     const line = fixed.split("\n").find((item) => item.includes('"needs" lists'))!;
     for (const part of [/each row of a table/, /cannot be correct without/, /condition alone/, /order/, /empty list/, /full reply/]) expect(line).toMatch(part);
+    // The strict schema always has the field, so the model must always give it.
+    expect(line).toMatch(/When the user message lists no such section, give an empty list\.$/);
     // The relation of the example is not the one of E4: covers in a table.
     expect(/For example, [^.]*\./.exec(line)![0]).not.toMatch(/table|row|cover/);
   });
