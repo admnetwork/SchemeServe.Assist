@@ -87,7 +87,7 @@ export function coverageTexts({ sentences, units, refused, other, unnamed, notCo
   const [open, empty] = [unitsIn("no-answer"), unitsIn("no-sentence")];
   const others = OTHER_REASONS.reduce((sum, reason) => sum + other[reason], 0);
   const warned = sentences.filter(({ warnings }) => warnings.length > 0).length;
-  const left = unnamed.filter(({ items }) => items.length > 0).map(({ kind, all, items }) => `${items.length} of ${counted(all, kind)}`);
+  const left = unnamed.filter(({ items }) => items.length > 0).map(({ kind, all, items }) => `${items.length} of ${kind === "rule" ? counted(all, "rule that does not refer or decline", "rules that do not refer or decline") : counted(all, kind)}`);
   return [
     ...(open.length === 0 ? [] : [`The model gave no answer for ${partsText(open.length)}, of ${units.length}: ${open.join("; ")}. The summary has no sentence from there.`]),
     ...(empty.length === 0 ? [] : [`The model answered, but no sentence shows for ${partsText(empty.length)}, of ${units.length}: ${empty.join("; ")}. Read these items yourself.`]),

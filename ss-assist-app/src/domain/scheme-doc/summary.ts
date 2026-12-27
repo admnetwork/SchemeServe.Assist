@@ -518,7 +518,8 @@ export type UnitState = "answered" | "no-sentence" | "no-answer";
 export type UnitCoverage = Readonly<{ unit: SummaryUnit; state: UnitState }>;
 export type UnitAnswer = Readonly<{ unit: SummaryUnit; answer: ModelSummary | null }>;
 
-export const UNNAMED_KINDS = ["question", "page", "endorsement"] as const;
+// "rule" is a rule that does not refer or decline.
+export const UNNAMED_KINDS = ["question", "page", "endorsement", "rule", "note"] as const;
 // all is the number of the items of the kind.
 export type Unnamed = Readonly<{ kind: (typeof UNNAMED_KINDS)[number]; all: number; items: readonly SummaryItem[] }>;
 
