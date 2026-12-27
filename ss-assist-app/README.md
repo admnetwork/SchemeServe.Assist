@@ -209,7 +209,7 @@ This evaluation writes the summary of two made-up schemes with GLM 5.3 (slice 13
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
 3. Start the run in a second terminal: `pnpm eval:summary --out ../inputs/eval-runs/<name>`.
 
-The default run writes each summary one time. Options: `--runs 3`, `--only normal`, `--unit-chars 30000`, `--effort high`. The large scheme has many calls, so start with `--only normal`. The folder gets one line for each summary in `results.jsonl`. The line has the refused sentences with the reason, and the rules in no sentence. It also has each call with its time and cost. It also gets one Markdown file for each summary, with the texts of the items below each sentence. Read these files, because no key says if a sentence is true.
+The default run writes each summary one time. Options: `--runs 3`, `--only normal`, `--unit-chars 30000`, `--effort high`. The large scheme has many calls, so start with `--only normal`. The folder gets one line for each summary in `results.jsonl`. The line has the refused sentences with the reason, the subjects that failed, and the rules that the model left out. It has the share of the rules in "Other rules", and each call with its time and cost. It also gets one Markdown file for each summary, with the texts of the items below each sentence. Read these files, because no key says if a sentence is true.
 
 ## Deploy by copy
 

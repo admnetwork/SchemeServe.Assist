@@ -45,7 +45,7 @@ A model call of the task `find-personal` has the workflow `privacy`. One search 
 
 A model call of the task `match-options` has the workflow `ingestion` and the job of its submission. The event has no count of the values or the options, and no text of them.
 
-A model call of the task `scheme-summary` has the workflow `specification`. One press of the button is one job, with one call or more for each unit. The job is `confirmed` when a unit has an answer. The event has no text of the scheme.
+A model call of the task `scheme-summary` has the workflow `specification`. One press of the button is one job, with one call or more for each unit. The job is `confirmed` when a unit got an answer in this run, also when the person then stopped it. A stop with no answer gives `not-confirmed`. The event has no text of the scheme.
 
 A model call of the task `transcribe` has the route `transcribe` and the workflow `voice`. Its `audioMs` is the length of the recording, from the reply of the model. It has no token count, because Whisper bills the length.
 

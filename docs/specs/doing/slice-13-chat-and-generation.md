@@ -590,7 +590,7 @@ One document has three layers. The reader always sees which layer a statement co
 |---|---|---|
 | Facts | Code | Pages, questions, options, triggers, risk groups, rules in words, endorsements, documents, and rating names |
 | Reasons | The author | The notes, beside the item that they explain |
-| Summary | GLM 5.3 | What the product covers, who it is for, and what it refers or declines. Each sentence names the items that it rests on. |
+| Summary | GLM 5.3 and code | The model writes what the product covers and who it is for. Each sentence names the items that it rests on. Code writes what the product refers or declines, in groups by subject. |
 
 - Code checks that each named item exists. It drops a sentence with no valid item and shows the count. "The summary" below has the other checks.
 - The person can edit the summary before the download.
@@ -617,24 +617,49 @@ The panel of the internal reader (Task 32):
 
 The summary (Task 33):
 
-- The person starts the call with "Send the facts and write the summary". Nothing goes to the model before that. The panel says what goes, and it gives the number of the items and the units.
-- The model gets the texts of the scheme, insurers, pages, questions, risk groups, rules, endorsements, and notes. It gets no case data, no id of SchemeServe, and no name of the author of a note.
-- The triggers, charges, document templates, lookups, and ratings do not go. A rule that does not run does not go. The panel counts these rules, and the notes whose item did not go.
+- The person starts the call with "Send the facts and write the summary". Nothing goes to the model before that. The panel says what goes, and it gives the number of the items and the calls.
+- The model gets the texts of the scheme, insurers, pages, questions, risk groups, rules, endorsements, and notes. It gets no case data and no name of the author of a note.
+- Code gives each item an id of its own in place of its SchemeServe id. A text can still have a name of SchemeServe. The words of a rule can name an endorsement code, and a question with no text sends its system name.
+- The triggers, charges, default insurers, document templates, lookups, and ratings do not go. So the model does not see a condition that shows or hides a question. The panel and the document always say this.
+- A rule that does not run does not go. A page, question, or column that a trigger always hides does not go. The panel counts them, and the notes whose item did not go.
 - What the chat holds back also stays out of this request. The panel counts the items that lost a part.
-- Code puts the items in units of about 60,000 characters, and each unit is one call. A note stays with its item. Code never cuts an item, and it proves that each item is in exactly one unit.
-- No last call joins the units. Code puts the sentences of all units under four parts: covers, audience, refers, and declines. So no text of the model goes round the check.
+- Code puts the items in units of about 60,000 characters, and each unit is one call. The page calls a unit a "part of the scheme". A note stays with its item. Code never cuts an item, and it proves that each item is in exactly one unit.
+- No last call joins the units. Code joins them, so no text of the model goes round the checks.
+
+What it refers and what it declines:
+
+- The model writes no sentence about a referral or a decline, because a word check cannot prove the direction of a decision.
+- For these rules, the model gives groups only: a subject of at most 8 words, and the ids of the rules.
+- Code writes the rest: the decision, the number of rules, and the words of each rule with its insurer and record type. An example is "Refers: Roof and construction (12 rules)".
+- Code takes the decision from the actions of the rule. A group with both kinds becomes two groups. A rule that refers and also declines has a heading of its own.
+- Each of these rules is in exactly one group. Code makes the group "Other rules" for four kinds of rules, and the panel gives the count of each kind:
+  1. The part of the scheme has no answer.
+  2. The model left the rule out.
+  3. The model put the rule in two groups.
+  4. The subject did not pass the check.
+- A subject passes with no figure, no word of a decision, and no name of an insurer. Groups of different units with the same subject join.
+- A group is closed at first on the page. The files give one line for each rule: its id, words, insurer, and record type. The section "Rules" has the parts of each rule.
+- When Assist did not read all the rules, the lines on the rules say so.
+
+What the product covers and who it is for:
+
 - Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
   1. It names no item.
   2. It names an item that is not in its unit.
-  3. It has a number, an amount, a percentage, or a date that its items do not have.
-  4. It names a note and does not say that an author wrote it, or it says so and names no note.
-  5. It says that the product refers or declines, and its items do not say so.
-- The checks do not prove that a sentence is true. Each sentence shows with its items, and each item is a link to its place on the page.
-- The panel names each unit with no answer, and each unit where no sentence shows. It also lists each rule that refers or declines and that no sentence names.
-- A stop keeps the answers that came. The person can send the units with no answer again.
-- The person can edit or remove each sentence. An edited sentence loses the mark of the model. The document says that nothing checked its text.
+  3. It names a rule that refers or declines, or it has a word of a decision. These are all forms of refer, decline, accept, exclude, refuse, and reject.
+  4. It names an insurer that its items do not name.
+  5. It has a number, an amount, a percentage, or a date that its items do not have. A number word that code cannot read must be in an item as the same word.
+  6. It names a note and does not say that an author wrote it, or it says so and names no note.
+- The checks do not read the meaning. The mark on the page and in the files says so, and it asks the person to read the items before they send the text to a person.
+- Each sentence shows with its items, and each item is a link to its place on the page. A rule also shows its words.
+
+The run and the edits:
+
+- The answers show while the other parts wait. The two download buttons are off until the run ends or the person stops it.
+- The panel names each part with no answer, and each part where no sentence shows. The person can send each of the two kinds again. An old answer stays until a new one comes.
+- The person can edit or remove each sentence, and edit the subject of a group. An edited text loses the mark of the model. The document says that nothing checked it. An edit stays when another part answers later.
 - The summary stands directly after "The scheme" in the Markdown and in the DOCX. Without a summary, the document does not change.
-- A new read of the scheme drops the summary. With edits, the panel asks the person first.
+- A new read of the scheme drops the summary. With edits, or while the summary runs, the panel asks the person first.
 
 The person picks a reader:
 
