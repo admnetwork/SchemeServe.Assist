@@ -55,8 +55,8 @@ export type PlaceMove = Cover & { tableText: string; from: string; name: string;
 // isPolicyCover is true for a cover without an amount for each item. It stays with the policy (Nic, 2026-12-24), so it is no question to the person.
 export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; hasAmount?: true; dependents?: string[]; isPolicyCover?: true; stops?: { questions: string[]; hasCondition: boolean }; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
 
-// A question that stays on its page when code moved another question of its section to the table. The person must see it, because the specification
-// can ask it for each item too.
+// A question that stays on its page when another question of its section is in the table of the items. Code moved the other one, or the model put it
+// there. The person must see the question that stays, because the specification can ask it for each item too.
 export type PlaceStay = { sectionId: string; name: string; text: string; tableText: string; isPolicyCover?: true };
 
 const allQuestions = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
@@ -356,6 +356,18 @@ function movedTables({ pages }: SpecBuild): Map<string, string> {
   return new Map(items.flatMap((item) => (item.kind === "column" && item.isMoved === true ? [[item.sectionId, item.formName] as const] : [])).reverse());
 }
 
+// The MultiPage in which the model put questions of a section, by section. A table that the section built itself does not count, because its
+// other questions then have their place beside the table. A section with more than one has the first.
+function tablesOfModel({ set, pages }: SpecBuild): Map<string, string> {
+  const isItems = new Set(allQuestions(set).filter(isMultiPage).map(({ formName }) => formName));
+  return new Map(pages.flatMap((page) => page.sections).flatMap((state) => {
+    const items = state.state === "built" ? state.items : [];
+    const own = new Set(items.flatMap((item) => (item.kind === "table" ? [item.formName] : [])));
+    const found = items.find((item) => item.kind === "column" && !own.has(item.formName) && isItems.has(item.formName));
+    return found?.kind === "column" ? [[state.sectionId, found.formName] as const] : [];
+  }));
+}
+
 // The amount for each item can have any type, such as a text for "Agreed hull value". Money with other words can be one too. A limit of the policy is
 // none. A table counts when one of its columns does.
 function canBeItemAmount(question: Question | TableColumn): boolean {
@@ -536,10 +548,11 @@ export function moveCovers(from: SpecBuild, checklist: Checklist): { build: Spec
   return { build: pass.build, moves, doubts: pass.doubts, stayed: stayedIn(pass.build, checklist, pass.named) };
 }
 
-// Each question that stays when others of its section moved. named has the ones with a doubt, and the ones that a cover of the policy keeps. A
+// Each question that stays when others of its section are in the table of the items. named has the ones with a doubt, and the ones that a cover of the policy keeps. A
 // question that the specification clearly gives to the policy is right on its page.
 function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<string>): PlaceStay[] {
-  const moved = movedTables(build);
+  // The table of the moves comes before the one of the model.
+  const moved = new Map([...tablesOfModel(build), ...movedTables(build)]);
   if (moved.size === 0) return [];
   const facts = factsOf(build, checklist);
   const byName = new Map(allQuestions(build.set).map((question) => [question.formName ?? "", question]));

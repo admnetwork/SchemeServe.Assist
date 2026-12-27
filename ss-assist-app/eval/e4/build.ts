@@ -493,7 +493,7 @@ function correctionReport(state: CorrectionState | null, lines: readonly E1Line[
     promptTokens: sum(({ promptTokens }) => promptTokens),
     completionTokens: sum(({ completionTokens }) => completionTokens),
     moves: (state?.moves ?? []).map(({ from, name, isClear, withCover }) => `${from} is now ${name}${withCover !== undefined ? `, with "${withCover}"` : isClear ? "" : ", and the specification does not say its place clearly"}`),
-    notMoved: [...(state?.stayed ?? []).map(({ name, tableText, isPolicyCover }) => `${name}: ${isPolicyCover ? POLICY_COVER : `stays, and others of its section moved to "${tableText}"`}`), ...(state?.notMoved ?? []).map(({ name, why, isPolicyCover, dependents = [] }) => `${name}: ${isPolicyCover ? POLICY_COVER : why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`)],
+    notMoved: [...(state?.stayed ?? []).map(({ name, tableText, isPolicyCover }) => `${name}: ${isPolicyCover ? POLICY_COVER : `stays, and others of its section are in "${tableText}"`}`), ...(state?.notMoved ?? []).map(({ name, why, isPolicyCover, dependents = [] }) => `${name}: ${isPolicyCover ? POLICY_COVER : why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`)],
     requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
     corrected: (state?.corrected ?? []).map(({ text }) => text),
     open: state === null ? [] : openFaults(state),

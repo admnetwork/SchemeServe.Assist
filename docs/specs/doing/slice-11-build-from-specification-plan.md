@@ -1125,6 +1125,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - The questions that code leaves out give no fault and no correction. The person sees them with their sentences, in a closed list.
 - The list is open for a part of which nothing is built.
 - Follow-up, not built: a clearer line when one table shows for two questions, and another table shows for one of them. The condition of the first table can be too wide.
+- When some questions of a section are in a table and others stay on the page, one line names the ones that stay. It does not matter if code or the model put them in the table.
+- Open point: in the saved plain runs, that line mostly names the claims questions of the proposer. They are correct on the page, so the line can need a limit.
+- Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
+- Other options on such a question stay a problem. The section then loses only that question, with a line.
+- Follow-up, not built: when that question is the only one of its section, the section fails.
 - The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.

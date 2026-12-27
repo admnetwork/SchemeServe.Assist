@@ -169,7 +169,7 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
 function stayedTexts(stayed: readonly PlaceStay[]): string[] {
   return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => {
     const own = stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text);
-    return `Assist moved other questions of the same section to each item of "${table}". ${own.length === 1 ? "This question stays, and Assist asks it" : "These questions stay, and Assist asks each"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
+    return `Assist asks other questions of the same section for each item of "${table}". But it asks ${own.length === 1 ? "this question" : "these questions"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
   });
 }
 function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops }: PlaceDoubt): string {
