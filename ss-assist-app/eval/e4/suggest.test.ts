@@ -76,9 +76,9 @@ describe("the hashes", () => {
     // Changed on 2026-12-27 from 794588f4. The strict schema of the section call always has "needs", and its rule asks for an empty list.
     // Changed on 2026-12-26 from fef42876. The rule about conditions now says to give two conditions when an answer of either of two questions
     // shows a question. A run from before it stays comparable, apart from that rule.
-    expect(await e4PromptHash()).toBe("c76d3645eb6ba0001e66c7d9cca246800ac1510e08957ea77981ea2179bce68a");
+    expect(await e4PromptHash()).toBe("23ce64c30764173d18b8c70449d79b7b605e4695706ffb403520a536599e05c0");
     // This hash includes the prompts. It was 38a471db.
-    expect(await e4InputHash(loadE4())).toBe("e9fbfd91b5e5b512603579b1dfce7ed03a31b2791c5098c87c5505704cc8ff14");
+    expect(await e4InputHash(loadE4())).toBe("7b34b85e1758a0659e863fee9a9883ee136836fc7fa9dc0ddd155558cf2de741");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());

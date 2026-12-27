@@ -193,7 +193,7 @@ describe("buildPageFixedPart", () => {
   it.each([
     ["2. ", "or when a SchemeServe rule above says to leave it out, such as a value that SchemeServe calculates"],
     ["7. ", "except that a question with more than one answer can give one column for each answer, as a SchemeServe rule above says"],
-    ["14. ", "but leave out what a SchemeServe rule above says to leave out"],
+    ["14. ", "leave out a note only when a SchemeServe rule above says to leave it out"],
     ["15. ", 'except a prompt such as "- Select -"'],
   ])("names the exception in the numbered rule %s", (start, text) => {
     expect(fixed.split("\n").find((line) => line.startsWith(start))).toContain(text);
