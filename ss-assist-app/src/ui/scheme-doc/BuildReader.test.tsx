@@ -123,4 +123,41 @@ describe("the reader Build", () => {
     expect((screen.getByRole("button", { name: SPEC_TEXT.markdown }) as HTMLButtonElement).disabled).toBe(true);
     expect(container.textContent).toContain(BUILD_TEXT.none);
   });
+
+  it("copies and downloads the list of what the build cannot take", async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as object, { clipboard: { writeText } }));
+    const { container, onUnsent } = await open();
+    fireEvent.click(build());
+    expect(container.textContent).toContain(BUILD_TEXT.listNote);
+    press(BUILD_TEXT.copy);
+    await waitFor(() => expect(container.textContent).toContain(BUILD_TEXT.copied));
+    expect(writeText.mock.calls[0]![0]).toContain("Risk groups");
+    press(BUILD_TEXT.download);
+    expect(files).toHaveLength(1);
+    expect(files[0]!.name).toMatch(/^parts-to-add-after-import-dev-40001-saved-\d{4}-\d\d-\d\d\.md$/);
+    expect(await files[0]!.blob.text()).toBe(writeText.mock.calls[0]![0]);
+    expect(container.textContent).toContain(files[0]!.name);
+    // The list is not the specification, so the document still waits for its download.
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("says when the browser refuses the copy", async () => {
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as object, { clipboard: undefined }));
+    const { container } = await open();
+    fireEvent.click(build());
+    press(BUILD_TEXT.copy);
+    await waitFor(() => expect(container.textContent).toContain(BUILD_TEXT.refused));
+    vi.unstubAllGlobals();
+  });
+
+  it("has only the sentences that fit this version", async () => {
+    const { container } = await open();
+    expect(container.textContent).toContain(SPEC_TEXT.print);
+    fireEvent.click(build());
+    expect(container.textContent).not.toContain(SPEC_TEXT.print);
+    expect(container.textContent).not.toContain("new note");
+    expect(container.textContent).toContain(BUILD_TEXT.again);
+  });
 });

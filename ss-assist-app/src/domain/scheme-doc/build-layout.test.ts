@@ -13,7 +13,7 @@ import { neededBySentence, withNeeded } from "../build/spec-needed";
 import { specSections } from "../build/spec-sections";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
 import type { QuestionSet } from "../question-set/types";
-import { BUILD_TEXT, buildDocx, buildFileName, buildMarkdown, buildVersion, type BuildVersion } from "./build-layout";
+import { BUILD_TEXT, buildDocx, buildFileName, buildListFileName, buildListMarkdown, buildMarkdown, buildVersion, type BuildVersion } from "./build-layout";
 import { INTERNAL_TEXT, LAYER_TEXT, ofKind, specification } from "./document";
 import { schemeFacts } from "./facts";
 import { docxTexts } from "./other-insurer-check";
@@ -217,13 +217,14 @@ describe("the build version", () => {
     expect(limitOf(version, "Questions with no text")).toEqual(["Blank, on the page When you trade: the next step."]);
     expect(limitOf(version, "Second places of a question")).toEqual(["Is it A | B?, on the page lower case"]);
     const settings = limitOf(version, "Settings of questions and pages");
-    expect(settings.find((text) => text.startsWith("Choice with keys"))).toContain("other keys for the options");
+    expect(settings.find((text) => text.startsWith("Choice with keys"))).toContain("options that SchemeServe saves as another text");
     expect(settings.find((text) => text.startsWith("Shown for two"))).toContain("help text");
     const trip = versionOf(roundTripFacts());
     expect(limitOf(trip, "Required columns")).toEqual(["Losses, column Date of the loss", "Losses, column Cause of the loss", "Losses, column Amount paid", "Losses, column Is the claim open?"]);
     expect(limitOf(trip, "Risk groups")).toHaveLength(2);
     expect(limitOf(trip, "Triggers")).toHaveLength(2);
-    expect(trip.limits.map(({ title }) => title)).toContain("Validators and default values");
+    expect(limitOf(trip, "Validators and default values")).toEqual(["Page “The yard”: validators", "“Number of employees”: default value"]);
+    expect(limitOf(trip, "Charges, discounts, and loads")).toEqual(["Risk group “Main”: 1 charge, discount, or load", "Risk group “Contents”: 1 charge, discount, or load"]);
   });
 
   it("limits a question to its quote types, only where the scheme does", () => {
@@ -298,7 +299,7 @@ describe("the conditions of the build version", () => {
   it("uses only the triggers on the page of the question", () => {
     const version = made(page("P1", [choice("A", "Use", "Shop", "Cafe"), text("X", "Name")]), page("P2", [text("Y", "Town")], [show("X", eq("A", "Shop"))]));
     expect(rowOf(version, "Name")).toMatchObject({ required: true, condition: "" });
-    expect(triggersOf(version)).toEqual(["Show “Name” when “Use” is “Shop”. SchemeServe ignores it, because the question is on another page."]);
+    expect(triggersOf(version)).toEqual(["Show “Name” when “Use” is “Shop”. Reason: SchemeServe ignores it, because the question is on another page."]);
     expect(open(version)).toEqual([]);
   });
 
@@ -440,5 +441,60 @@ describe("the other parts of the build version", () => {
 
   it("says that the tables come after the other questions of their page", () => {
     expect(versionOf(roundTripFacts()).limits.map(({ title }) => title)).toContain("Order of the tables");
+  });
+});
+
+describe("the list of what the build cannot take", () => {
+  const choice = (name: string, text: string, ...values: string[]) => q(name, "DropDown", { text, options: options(...values) });
+  const eq = (name: string, value: string) => rule(name, "EQUAL", "String", value);
+
+  it("gives each trigger its reason", () => {
+    const only = (...questionTriggers: ReturnType<typeof show>[]) => {
+      const pages = [page("P1", [choice("A", "Use", "Shop", "Cafe"), q("T", "Text", { text: "Town" }), q("N", "Number", { text: "Rooms" }), q("X", "Text", { text: "Name" })], questionTriggers)];
+      return limitOf(versionOf(factsOf(setOf(pages))), "Triggers").map((text) => text.replace(/^.* Reason: /, ""));
+    };
+    expect(only(show("X", eq("A", "Retail")))).toEqual(["“Retail” is not an option of “Use”."]);
+    expect(only(show("X", eq("A", "Shop"), eq("A", "Cafe")))).toEqual(["it has 2 conditions, and the build makes a trigger with 1."]);
+    expect(only(hide("X", eq("A", "Shop")))).toEqual(["the build cannot hide a question."]);
+    expect(only(show("X", rule("A", "NOT_EQUAL", "String", "Shop")))).toEqual(["the build has no test with “is not”."]);
+    expect(only(show("X", rule("A", "REGEX", "String", "^S")))).toEqual(["the build cannot test a part of an answer."]);
+    expect(only(show("X", eq("T", "Leeds")))).toEqual(["the build cannot test the answer of “Town”, because its type is Text."]);
+    expect(only(show("X", eq("Z", "Yes")))).toEqual(["“Z” is not in the file."]);
+    expect(only(show("X", rule("N", "EQUAL", "Decimal", "0")))).toEqual(["SchemeServe reads an empty number as 0."]);
+    // The question gets all its triggers or none.
+    expect(only(show("X", eq("A", "Shop")), show("X", eq("A", "Retail")))).toEqual(["another trigger of the question is not in the file, and one part alone would hide the question too often.", "“Retail” is not an option of “Use”."]);
+  });
+
+  it("gives a reason to each trigger of each scheme here", () => {
+    for (const make of Object.values(SCHEMES_HERE)) for (const text of limitOf(versionOf(make()), "Triggers")) expect(text).toMatch(/ Reason: .+\.$/);
+  });
+
+  it("says which quote types lose a question that is on two pages", () => {
+    const text = q("X", "Text", { text: "Name" });
+    const version = versionOf(factsOf(setOf([page("P1", [text], [], { showOnMtaQuote: false, showOnRenewalQuote: false }), page("P2", [text], [], { showOnFirstPremiumQuote: false, showOnMtaQuote: false })])));
+    expect(limitOf(version, "Second places of a question")).toEqual(["Name, on the page Synthetic P2. The new scheme does not have the question for these quote types: renewal."]);
+  });
+
+  it("names a gap only in a part that this version uses", () => {
+    const noInsurers = versionOf(schemeFacts(readsWith({ insurers: { ok: false, kind: "http", status: 500 } }), (html) => html));
+    expect(noInsurers.document.gapLine).toBeUndefined();
+    expect(noInsurers.document.sections.map(({ id }) => id)).not.toContain("gaps");
+    const facts = schemeFacts(readsWith({ insurers: { ok: false, kind: "http", status: 500 } }), (html) => html);
+    const both = versionOf({ ...facts, gaps: [...facts.gaps, { part: "riskGroups", text: "A made-up gap." }] });
+    expect(both.document.gapLine).toContain("1 part was not read in full: Risk groups.");
+    expect(JSON.stringify(both.document.sections.find(({ id }) => id === "gaps"))).toContain("A made-up gap.");
+  });
+
+  it("makes a file of its own, and the specification does not change with it", () => {
+    const version = versionOf(roundTripFacts());
+    const text = buildListMarkdown(version);
+    for (const { title, items } of version.limits) {
+      expect(text).toContain(title);
+      expect((text.match(/^- /gm) ?? []).length).toBeGreaterThanOrEqual(items.length);
+    }
+    expect(text).toContain("“Number of employees”: default value");
+    expect(text).toMatch(/^# Parts to add after the import: Synthetic boat yards\n/);
+    expect(buildListFileName(version)).toBe("parts-to-add-after-import-dev-40035-saved-2026-12-24.md");
+    expect(buildMarkdown(version)).not.toContain("Reason:");
   });
 });

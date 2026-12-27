@@ -142,6 +142,15 @@ describe("the round trip", () => {
     expect(reportOf(reference, renamed, version).triggers).toMatchObject({ lostByBuild: [], added: [] });
   });
 
+  it("names both pages of the scheme when the build joins them", () => {
+    const withTrigger = (own: QuestionSet): QuestionSet => ({ ...own, pageTriggers: [{ action: "Show", pageName: "PageBoats", rules: structuredClone(set.questionPages.find(({ questionPageId }) => questionPageId === "PageClient")!.questionTriggers[0]!.rules) }] });
+    const joined = withTrigger(roundTripSet());
+    const pageOf = (id: string) => joined.questionPages.find(({ questionPageId }) => questionPageId === id)!;
+    pageOf("PageBoats").questions.push(...pageOf("PageClient").questions.splice(0));
+    const { triggers } = reportOf(withTrigger(roundTripSet()), joined, version);
+    expect(triggers.added).toEqual(['Show the page “The client” and “Boats” when LegalForm is "Limited company"']);
+  });
+
   describe("a build with one fault", () => {
     const withFault = (edit: (pageOf: (id: string) => QuestionSet["questionPages"][number]) => void) => {
       const built = roundTripSet();
