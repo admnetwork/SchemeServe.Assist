@@ -3,7 +3,7 @@ import { promptRules } from "../../domain/build/schemeserve-rules";
 import { CORRECTION_REPLY_SCHEMA, correctionReplySchema, parseCorrectionReply } from "../../domain/build/spec-correct";
 import type { CorrectionInput } from "../../domain/build/spec-correct-input";
 import { BUILD_CORRECT_OUTPUT_NAME, buildCorrectFixedPart, buildCorrectMessages, buildCorrectRequest, readBuildCorrectInput } from "./build-correct";
-import { buildPageFixedPart } from "./build-page";
+import { buildPageFixedPart, QUESTION_TEXT_RULE } from "./build-page";
 
 // The prompt of the correction call of a specification build (slice 11 Task 33). All values are synthetic.
 
@@ -42,6 +42,11 @@ describe("the fixed part", () => {
     expect(fixed).toMatch(/A missing question and a question that the specification does not ask for can be one question in two wordings/);
     expect(fixed).toMatch(/one tick box for each answer/);
     expect(fixed).not.toContain("alwaysShow");
+  });
+
+  it("has the rule for the text of a question that a section call has, for a new version and for a new question", () => {
+    expect(fixed).toContain(QUESTION_TEXT_RULE);
+    expect(fixed).toMatch(/for the text of a new version and of a new question/);
   });
 
   it("names no field that the reply does not have", () => {

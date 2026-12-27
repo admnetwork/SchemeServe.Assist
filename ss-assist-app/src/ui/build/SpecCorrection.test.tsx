@@ -284,6 +284,15 @@ it("names the questions beside a table of the model in one closed line for each 
   expect(screen.getByText(/But it asks this question one time for the policy: "Flares"\./)).toBeTruthy();
 });
 
+it("names the questions that a broker cannot read alone: open, or closed when the specification gives the text", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Is it heated? | Yes/No | Yes | ");
+  show(body, q("KennelName", "Kennel name"), q("HeatedYN", "Is it heated?", "YesNo"), q("OwnYN", "Do you own it?", "YesNo"));
+  expect(items(CORRECTION_TEXT.decide).join("\n")).toContain('A broker reads each question alone. This question does not say who or what "you" and "it" mean: "Do you own it?".');
+  expect(screen.queryByText(/Is it heated/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText(/The specification gives the text, so Assist did not change it. This question does not say who or what "it" means: "Is it heated\?"\./)).toBeTruthy();
+});
+
 it("names the covers without an amount in one closed line, and never in the open list", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));

@@ -12,6 +12,7 @@ import {
   buildPageRequest,
   readBuildPageInput,
   type BuildPageInput,
+  QUESTION_TEXT_RULE,
 } from "./build-page";
 
 // The prompt of the section call of a specification build (slice 11 Tasks 21 and 28). All values are synthetic.
@@ -196,6 +197,16 @@ describe("buildPageFixedPart", () => {
     ["15. ", 'except a prompt such as "- Select -"'],
   ])("names the exception in the numbered rule %s", (start, text) => {
     expect(fixed.split("\n").find((line) => line.startsWith(start))).toContain(text);
+  });
+
+  it("asks for a question that a broker can read alone, and keeps the text that the specification gives", () => {
+    const line = fixed.split("\n").find((item) => item.startsWith("14. "))!;
+    expect(line).toContain(QUESTION_TEXT_RULE);
+    expect(line).toMatch(/reads each question alone/);
+    expect(line).toMatch(/gives the text of a question.*do not change a word/);
+    expect(line).toMatch(/who or what/);
+    expect(line).toMatch(/"we", "us", and "our" .* are the insurer/);
+    expect(line).toMatch(/Keep the tense, the period/);
   });
 
   it("has no token cap or reasoning setting", () => {
