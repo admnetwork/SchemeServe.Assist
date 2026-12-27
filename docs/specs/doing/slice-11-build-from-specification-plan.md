@@ -1152,6 +1152,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
   - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
   - A question of a page that names no subject, such as "What happened?", also has a line. The 28 saved runs have none. A column has no such line, because its table names the subject.
+- Code finds a question that gives the role of the insurer to the person who answers (`spec-insurer.ts`). An example is "the most we will pay" that became "the most that you will pay".
+  - The same verb or noun must follow the two words, and another word near it must be the same. A noun such as "limit" is enough alone.
+  - It is a fault of the wording. The correction call gets the two texts, and it can change only the text.
+  - When the correction does not change it, the line is in the parts to decide, with the reason of the model.
+  - Words with "you" or "your" in the specification give no fault. "We have" and "we are" give none, because they can be about the client.
 - From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
   - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
   - It is also on each built item of a section.

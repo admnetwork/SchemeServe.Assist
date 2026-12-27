@@ -105,6 +105,10 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
         return `${quoted(text)} is ${fault.built ? "required" : "optional"}. The words of the specification can make it ${fault.expected ? "required" : "optional"}: ${words.map(quoted).join(" and ")}.${fault.because === undefined ? "" : ` ${fault.because}`}`;
       }
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
+    case "wording": {
+      const quote = item?.from?.quote ?? item?.text ?? "";
+      return `The build asks ${quoted(text)}. The words of the specification: ${quoted(quote)}.${item?.from !== undefined && isPart(item.from) ? ` Their sentence: ${quoted(item.from.sentence)}.` : ""} ${quoted(fault.insurer)} is about the insurer, and ${quoted(fault.person)} makes it a fact about the person who answers. Give a new version whose text keeps the role of the insurer.`;
+    }
     case "condition":
       return conditionFaultWords({ ...fault, reasons: fault.reasons.map(reasonWords) }, item, text);
   }

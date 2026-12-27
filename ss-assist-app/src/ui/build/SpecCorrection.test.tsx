@@ -545,3 +545,14 @@ it("gives a fault of the type in the words of the screen", () => {
   showState(startCorrections(kennel({ operations: [q("Dogs", "Count of dogs", "DatePicker")] }), checklistOf(body)), body);
   expect(document.body.textContent).toContain('"Count of dogs" has a date as its answer. The specification asks for "Number".');
 });
+
+it("shows a question that asks the person for a fact of the insurer in the parts to decide only, with the answer of the correction", () => {
+  const text = "What is the most that you will pay for one boat?";
+  const build = kennel({ operations: [q("Most", text)] });
+  showRead("Tell us the most we will pay for one boat.\n", [readItem("the most we will pay for one boat", "What is the most that we will pay for one boat?", { type: "text" })], build, { answers: { "wording:Most": { reason: "The broker gives the amount.", seen: "", call: 0 } } });
+  const own = items(CORRECTION_TEXT.decide).filter((line) => line?.includes(text));
+  expect(own).toHaveLength(1);
+  expect(own[0]).toContain('The specification speaks of the insurer: "we will pay". The build asks the person: "you will pay".');
+  expect(own[0]).toContain("The broker gives the amount.");
+  expect(screen.queryByRole("list", { name: CORRECTION_TEXT.open })).toBeNull();
+});
