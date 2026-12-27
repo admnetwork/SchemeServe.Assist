@@ -707,12 +707,12 @@ What goes in:
 - The document does not give the environment, and no type name of SchemeServe. The record types and the rating factors show in words.
 - No note goes in before the person picks it. A note about an internal item stays out. The document leaves out the name of the author, because it is personal data of a colleague.
 - In a rating, a plain value is an option. Only a name in square brackets, or in a place that SchemeServe reads as a question, shows as a question.
-- The document says that it holds rating values only when a rating has them. Without them, it always says that a rating can have a factor that the document does not show.
+- The document says that it holds rating values only when a rating has them. Without them, it always says that a rating can have a factor that the document does not show. With the answer No, it also says that a text can have an amount.
 - The summary speaks of the rules and endorsements "in this document", because others can stay out.
 - The files have no text for the person who makes them. They have no warning, no mark of a check, and no count of the refused sentences. They say that a model wrote the sentences from the items, and that the reader must read the items. The page still shows the warnings and the counts.
 - In the summary, the text of a question or a page stands beside its number. A heading of the DOCX stays on the page of the text that follows it.
 - With "Include rating values", the document has the values of this insurer and the values for all insurers.
-- The summary comes from these facts and the picked notes only. It can start only after a decision on each match in the facts. A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out drops it. With edits, the panel asks the person first.
+- The summary comes from these facts and the picked notes only. It can start only after a decision on each match in the facts. A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out drops it. The panel asks the person first.
 
 The check before the download:
 
@@ -720,7 +720,14 @@ The check before the download:
 - A name after "T/A" or "trading as" counts too. Case, accents, hyphens, line ends, and HTML make no difference. A long word also counts inside a longer word, such as an email address.
 - Code also looks for the codes and titles of the endorsements that stay out, and for the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
 - A normal word, such as "Fire", would match in too many texts. The same applies to a name of one word and to a word with fewer than 3 letters. Code does not look for these words alone. It looks for a code of letters or a short number only as a code. The page lists each of these words with its places in the document. Equal places are one line with a count. The page shows 5 lines at first.
-- A place looks like a name when it has a capital letter inside a sentence. A place in the text of a question or an option does not. These places come first, and only they need the tick. An option of one word, such as "Shop", counts as a name in a reason. The other places are closed under "N places in normal use". A word with no place like a name needs no tick, and its line says so.
+- The kind of a text decides if a word with a capital letter can be a name. The places that can be a name come first, and only they need the tick. The other places are closed under "N places in normal use".
+  - The name of a page, a risk group, an endorsement, a document, a charge, or an excess: each capital letter counts, also the first one.
+  - A reason, a note, a help text, and a sentence that a person changed: the same rule applies. A colleague writes about another insurer there.
+  - An option or a column: the same rule applies, but not when most other words of the title have a capital letter.
+  - A question: as for an option, but the first word does not count.
+  - A wording: only a capital letter inside a sentence counts.
+  - Each place of a name that starts with a digit counts.
+- Equal places are one line. When no place can be a name, the word needs no tick. The page then says what the closed list can still hold.
 - The list also has the words insurer, underwriter, carrier, and panel from the reasons, help texts, wordings, notes, and the summary. The person must look at each place of these four words, because "Panel B has no capacity" starts a sentence. A new place asks again. The page then says how many places are new, and shows them first. A place that goes away asks for nothing. One line gives the words with no place, and they need no tick. When Assist does not know a name or a list, the person always gives the tick.
 - The page groups the matches by name, and shows each place of a name with the words around it. The person leaves the item out or keeps it. One decision for a whole group is there only when all its texts are in view. A new or changed text asks again. Code also searches the facts after the decisions, so a text that a decision changes is searched too.
 - An item that the person leaves out goes as a whole, and so do the items that need it. The numbers and the counts follow. Three texts go alone, because other items need their item. They are the help of a question, the title of a page, and the name of the scheme. The document does not say that something is missing there.
@@ -729,7 +736,8 @@ The check before the download:
 - An item that the person left out in another block stays in view, and names that block.
 - After the answer Yes, the page says how many ratings have no values in the document, with the reason for each one.
 - The words are the last step, after the summary and directly above the downloads. Each reason that holds back the download is a link to its first open item. On a large screen, the reasons and the downloads stay in view. An open item has the mark "Open", and the title of its block has the count.
-- The question before a loss of edits stands beside the control that asks. It takes the focus, and the answer gives the focus back.
+- The question before the loss of a summary stands beside the control that asks, also when the summary has no edits. It takes the focus, and the answer gives the focus back. The question stays until the person answers, also when the run ends. After the change, the page says that the document has no summary now.
+- A sentence that the person left out shows as left out in the summary.
 - Before the file leaves the page, code reads the text of the finished file again. A name that the person did not keep stops the file. A kept text of one word counts only where it stands alone or beside its label. The search does not look for a name that is also in the fixed words of Assist, and the page lists it.
 - Assist looks only for the insurers that the items of the scheme name. The page says that it does not know an insurer from the past.
 
