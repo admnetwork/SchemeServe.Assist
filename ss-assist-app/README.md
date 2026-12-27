@@ -237,7 +237,7 @@ The default run writes each summary one time. Options: `--runs 3`, `--only norma
 
 ## Run the round trip of the build version
 
-This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `test/round-trip-scheme.ts` has the scheme: 40 questions and columns, and 2 tables.
+This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `test/round-trip-scheme.ts` has the scheme: 42 questions and columns, and 2 tables.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.

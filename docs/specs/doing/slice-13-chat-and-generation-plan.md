@@ -1062,8 +1062,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Known limits:**
 - The plan call of slice 11 sees only the titles of the sections. A page with a title such as "Documents" can go to its unused sections.
 - A condition on a question in another section can get lost, because the call of a section does not see each other section.
-- Code of slice 11 does not read each list of options, such as a list with one option. The model still sees the words, and the page names each such question.
-- A question whose own text starts with "If" can become optional in the build, because the reader takes the words as a condition.
+- Code of slice 11 does not read each list of options, such as an option with a line break. The model still sees the words, and the page names each such question.
 - No code proves a condition on a tick box, a number, or two questions with "or", or a condition with a system ID. The model of the build reads them.
 - For a scheme with 1,500 questions and 1,485 conditions, the page needs about 1 second to make this version.
 - Each table question comes after the other questions of its page.

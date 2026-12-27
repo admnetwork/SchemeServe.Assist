@@ -74,8 +74,8 @@ function harness(files = new Map<string, string>(), processes = "") {
 }
 
 describe("the round trip", () => {
-  it("has 40 questions and columns, and each one is in the file", () => {
-    expect(version.questions).toBe(40);
+  it("has 42 questions and columns, and each one is in the file", () => {
+    expect(version.questions).toBe(42);
     expect(version.tables).toBe(2);
     expect(version.sections).toHaveLength(5);
   });
@@ -84,7 +84,7 @@ describe("the round trip", () => {
     const { calls, files, run } = harness();
     const report = await run();
     expect(calls.filter((id) => !id.startsWith("fix-")).sort()).toEqual(["plan", ...PLAN.pages.flatMap(({ sectionIds }, index) => sectionIds.map((id) => `page-${index + 1}~${id}`))].sort());
-    expect(report.questions).toEqual({ of: 42, inFile: 42, found: 41, byName: 41 });
+    expect(report.questions).toEqual({ of: 44, inFile: 44, found: 43, byName: 43 });
     expect(report.lost).toEqual([{ name: LOST, text: "Turnover in the last financial year", inFile: true }]);
     expect(report.changed.find(({ name }) => name === RETYPED)).toEqual({ name: RETYPED, type: { reference: "Number", built: "Text" } });
     // The file makes the question optional, because it has no condition for it.
