@@ -887,13 +887,19 @@ The mapping of a clean copy (Task 44):
 - A read that fails stops the file, or the About sheet lists the gap. A partial file never looks complete.
 - Each cell is typed text or a number, never a formula. So a value that starts with `=` stays text.
 - A value over Excel's limit for a cell continues in the next row, with a mark.
-- An id, a code, and a value of the source are text. Only a count, a priority, and a place in an order are numbers.
-- The counts come from the items. For each sheet, About gives the rows before and after the cut of a long text. It says so when a text continues.
+- An id, a code, and a value of the source are text. A count, a priority, and a place in an order are numbers. A new number of the file for one insurer is also a number, so a sort gives 1, 2, 10.
+- A rule part that names more than one question has a list in the cell, such as "1; 3". The list is a text.
+- The counts come from the items. For each sheet, About gives the rows before the cut of a long text. When a text continues, it also gives the rows after the cut, and it says so.
+- "Complete: Yes" says when Assist held back a part of an item. About also names an id that more than one page has.
+- A row with a long text has a height of 8 lines at most. The cell has the whole text.
+- When the panel closes, or a choice changes while Assist makes the file, there is no file.
 - When the facts do not have each item that Assist counted, there is no file.
 
 The file for one insurer:
 
 - It uses the filter, the decisions, the words list, and the last look of [the version for one insurer](#the-version-for-one-insurer). The check reads each sheet, also a sheet that the person did not pick.
+- Another insurer drops the answers, the notes, and the decisions. So the page asks first. This is the same for the product specification.
+- The name of a risk group gives one decision, on the group. "Leave out" takes the name away and keeps the questions. This is the same for the product specification.
 - It has new numbers in place of the ids of SchemeServe. The numbers join the sheets and have no hole. An id of SchemeServe has holes, and a hole shows that an item stays out.
 - It has no priority, no insurer column, no on or off flag, no raw values, no authority level, no author, and no environment. A priority has holes too.
 - The Notes sheet is there only when the person picked a note.

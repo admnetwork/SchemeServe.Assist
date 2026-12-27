@@ -1382,6 +1382,10 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - The limits of the check in Task 34 apply to the tables too.
 - The file for one insurer gives the count of the rules that it leaves out, the same as the document. So the insurer knows that the scheme has more rules.
 - A page with no question has no row in "Questions". The About sheet names each one.
+- Two pages with the same id show the title of the last one in "Questions". The About sheet says so.
+- A new read drops the decisions for an insurer with no question. The panel says it below the download.
+- The decisions of this panel are apart from those of the product specification. So the person decides two times when they need both files.
+- At a page width of 480, the download block does not stay in view.
 - The writer marks each text cell, so Excel does not run it as a formula. A person who saves a sheet as CSV loses this protection.
 - The raw values of a rule part are in one cell, with one line for each parameter. A filter on one parameter needs "contains".
 - The file did not open in Excel yet. The tests read it with code, and LibreOffice opens it.
