@@ -10,7 +10,7 @@ import type { SchemeFacts } from "../../domain/scheme-doc/types";
 // The reader of the document, and the version for one insurer (slice 13 Task 34). Each choice is for one read of the scheme. It goes with a
 // new read. Assist picks no insurer, no note, no answer, and no decision for the person.
 
-export type Reader = "internal" | "insurer";
+export type Reader = "internal" | "insurer" | "build";
 type Choices = Readonly<{ facts?: SchemeFacts; reader: Reader; insurerId?: number; ratingValues?: boolean; notes: ReadonlySet<string>; decisions: Decisions; looked?: ReadonlySet<string> }>;
 
 const START: Choices = { reader: "internal", notes: new Set(), decisions: new Map() };

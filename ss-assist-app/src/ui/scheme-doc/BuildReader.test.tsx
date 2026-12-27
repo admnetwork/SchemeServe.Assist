@@ -118,7 +118,7 @@ describe("the reader Build", () => {
   });
 
   it("has no download when it has no question", async () => {
-    const { container } = await open(server({}, 500));
+    const { container } = await open(server({}, 404));
     fireEvent.click(build());
     expect((screen.getByRole("button", { name: SPEC_TEXT.markdown }) as HTMLButtonElement).disabled).toBe(true);
     expect(container.textContent).toContain(BUILD_TEXT.none);

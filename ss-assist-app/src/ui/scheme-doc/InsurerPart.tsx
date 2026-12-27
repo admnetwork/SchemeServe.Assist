@@ -13,7 +13,7 @@ import type { InsurerFile, InsurerState, Out, Reader, Wait, WordLine, WordToSee 
 
 export const INSURER_TEXT = {
   who: "Who reads the document?",
-  readers: { internal: "People of the account", insurer: "One insurer" } satisfies Record<Reader, string>,
+  readers: { internal: "People of the account", insurer: "One insurer", build: "The build of a new scheme in Assist" } satisfies Record<Reader, string>,
   insurer: "Insurer",
   pick: "Pick an insurer",
   notOnScheme: "not on the scheme",
@@ -159,7 +159,7 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
     <section className="export-card" aria-label={INSURER_TEXT.who}>
       <fieldset className="spec__choices">
         <legend>{INSURER_TEXT.who}</legend>
-        {(["internal", "insurer"] as const).map((one) => (
+        {(["internal", "insurer", "build"] as const).map((one) => (
           <Choice key={one} name={`${id}-reader`} label={INSURER_TEXT.readers[one]} checked={reader === one} control={`reader ${one}`} onPick={() => guard(true, () => change({ reader: one }), { slot: "reader", control: `reader ${one}` })} />
         ))}
         <AskSlot slot="reader" />

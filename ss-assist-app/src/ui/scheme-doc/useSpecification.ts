@@ -5,6 +5,7 @@ import { pacedReads, type ReadPace, type ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { DOCX_MIME } from "../../domain/office/docx";
+import { buildDocx, buildFileName, buildMarkdown, type BuildVersion } from "../../domain/scheme-doc/build-layout";
 import { specification, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
 import { docxTexts, markdownTexts, notShown, type OtherInsurerSearch } from "../../domain/scheme-doc/other-insurer-check";
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
@@ -90,8 +91,8 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
   const [state, setState] = useState<SpecificationState>({ status: "none" });
   const [file, setFile] = useState<FileState>(NO_FILE);
   const making = useRef(false);
-  // The last download of the document that shows, with the summary that the file has.
-  const [downloaded, setDownloaded] = useState<{ summary?: SchemeSummary; insurer?: Specification }>();
+  // The last download of the document that shows, with the summary that the file has. version is absent for the internal document.
+  const [downloaded, setDownloaded] = useState<{ summary?: SchemeSummary; version?: Specification }>();
   const queueNow = useReadQueue(session, fetch);
   // The read of this number is the only one that can change the state.
   const latest = useRef(0);
@@ -173,12 +174,12 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
 
   const document = state.status === "ready" ? state.document : undefined;
   const save = useCallback(
-    async (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput) => {
+    async (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
       if (document === undefined || making.current || (insurer !== undefined && insurer.waits.length > 0)) return;
       making.current = true;
       const whole = insurer !== undefined ? insurer.document : summary === undefined ? document : withSummary(document, summary);
       const own = latest.current;
-      const name = specificationFileName(whole, extension);
+      const name = build ? buildFileName(build, extension) : specificationFileName(whole, extension);
       setFile({ kind: "making" });
       try {
         try {
@@ -189,8 +190,8 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
         }
         if (latest.current !== own) return;
         if (insurer !== undefined && !insurer.isNow()) return setFile(NO_FILE);
-        const markdown = extension === "md" ? specificationMarkdown(whole) : undefined;
-        const bytes = markdown === undefined ? specificationDocx(whole) : new TextEncoder().encode(markdown);
+        const markdown = extension === "md" ? (build ? buildMarkdown(build) : specificationMarkdown(whole)) : undefined;
+        const bytes = markdown === undefined ? (build ? buildDocx(build) : specificationDocx(whole)) : new TextEncoder().encode(markdown);
         if (insurer !== undefined) {
           // The last look at the text of the finished file, before it leaves the page.
           const names = notShown(insurer.search, insurer.kept, [name, ...(markdown === undefined ? docxTexts(bytes) : markdownTexts(markdown))]);
@@ -198,7 +199,7 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
         }
         downloadFile(name, bytes, markdown === undefined ? DOCX_MIME : "text/markdown");
         setFile({ kind: "done", name });
-        setDownloaded({ summary, insurer: insurer?.document });
+        setDownloaded({ summary, version: insurer?.document ?? build?.document });
       } catch (error) {
         console.error("Assist product specification:", error);
         setFile({ kind: "failed", text: extension === "docx" ? SPEC_ERROR.docx(error instanceof Error ? error.message : "") : SPEC_ERROR.markdown });
@@ -208,6 +209,6 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
   );
 
   // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.
-  const isUnsent = (summary?: SchemeSummary, insurer?: Specification) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary || downloaded.insurer !== insurer));
+  const isUnsent = (summary?: SchemeSummary, version?: Specification) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary || downloaded.version !== version));
   return { state, file, read, cancel, save, clearFile, isUnsent };
 }

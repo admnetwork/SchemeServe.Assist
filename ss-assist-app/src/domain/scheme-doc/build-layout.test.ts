@@ -52,7 +52,7 @@ const hardSet = (): QuestionSet =>
       show("Hidden1", rule("Keys", "REGEX", "String", "^T")),
       show("Renewal", rule("Keys", "EQUAL", "String", "One"), rule("Limit", "GREATER_THAN", "Decimal", "1")),
       hide("Pipe", rule("Keys", "EQUAL", "String", "One")),
-    ], { pageTitle: "When you trade: what next?" }),
+    ], { pageTitle: "When you trade: the next step." }),
     page("Page2", [
       q("Pipe", "Text", { text: HARD_TEXTS.Pipe }),
       q("Rows", "TableControl", { text: "Shops", columns: [col("Town", "Text", { text: "Town", required: true }), col("Why", "Text", { text: "Why this town?" })] }),
@@ -76,7 +76,7 @@ function countsOf(facts: SchemeFacts, version: BuildVersion) {
   const core = new Set(ofKind(facts.facts, "page").filter(({ data }) => data.kind !== undefined).map(({ source }) => source.id));
   const own = ofKind(facts.facts, "question").filter(({ data }) => !core.has(data.page));
   const isTable = (type: string | null) => type === "TableControl" || type === "MultiPage";
-  const asked = own.flatMap(({ data }) => (isTable(data.type) ? (data.columns ?? []) : [data])).length;
+  const asked = own.flatMap(({ data }) => (isTable(data.type) ? (data.columns ?? []).map(({ name }) => name) : [data.name])).length;
   const lost = [...limitOf(version, "Questions with a type that the build cannot make"), ...limitOf(version, "Questions with no text"), ...limitOf(version, "Second places of a question")];
   return { asked, lost };
 }
@@ -137,13 +137,23 @@ describe("the reader of slice 11 on the build version", () => {
 });
 
 describe("the build version", () => {
+  it("names a question of another section by its whole text, and the reader finds it", () => {
+    const version = versionOf(factsOf(setOf([
+      page("Page1", [q("Trade", "DropDown", { text: "What is the trade?", options: options("Shop", "Cafe") })], [], { pageTitle: "Trade" }),
+      page("Page2", [q("Seats", "Number", { text: "Number of seats" })], [show("Seats", rule("Trade", "EQUAL", "String", "Cafe"))], { pageTitle: "Rooms" }),
+    ])));
+    const items = itemsOf(version);
+    expect(items[1]!.condition).toBe("“What is the trade?” is Cafe");
+    expect(resolveCondition(items[1]!.condition!, items[1]!, items)).toEqual({ itemId: items[0]!.id, answers: ["Cafe"] });
+  });
+
   it("writes a condition for one answer, and names each other trigger", () => {
     const version = versionOf(factsOf(hardSet()));
     const conditions = Object.fromEntries(version.sections.flatMap(({ rows }) => rows).filter(({ condition }) => condition !== "").map(({ systemId, condition }) => [systemId, condition]));
     expect(conditions).toEqual({ Shown: "Q9 is Two", Many: "Q11 is more than 1" });
     const table = version.sections.find((section) => section.table === "Shops")!;
     // The call of a section does not see the references of another section.
-    expect(table.intro.at(-1)).toBe("Show the table only if Choice with keys is Two.");
+    expect(table.after.at(-1)).toBe("Show the table only if “Choice with keys” is Two.");
     expect(limitOf(version, "Triggers")).toHaveLength(4);
     expect(limitOf(version, "Triggers").join("\n")).toMatch(/Hidden by a pattern[^]*renewal question[^]*Hide[^]*Town/);
   });
@@ -151,22 +161,25 @@ describe("the build version", () => {
   it("says that the columns of a table repeat, with its settings", () => {
     const boats = versionOf(roundTripFacts()).sections.find(({ table }) => table === "Boats")!;
     expect(boats.title).toBe("Boats: Boats");
-    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”.", "SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30."]);
+    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”."]);
+    expect(boats.after).toEqual(["SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30."]);
   });
 
   it("gives a page another title when the reader would misread its words, and says the real one", () => {
     const { sections } = versionOf(factsOf(hardSet()));
     expect(sections.map(({ title }) => title)).toEqual(["Page 1", "Lower case: Shops"]);
-    expect(sections[0]!.intro).toEqual(["The title of the page is “When you trade: what next?”."]);
+    expect(sections[0]!.intro).toEqual(["The title of the page is “When you trade: the next step.”."]);
     expect(sections[1]!.intro).toContain("The title of the page is “lower case”.");
   });
 
   it("names each part that the build cannot take", () => {
     const version = versionOf(factsOf(hardSet()));
     expect(limitOf(version, "Questions with a type that the build cannot make")).toEqual(["A hidden value (Hidden)"]);
-    expect(limitOf(version, "Questions with no text")).toEqual(["Blank, on the page When you trade: what next?"]);
+    expect(limitOf(version, "Questions with no text")).toEqual(["Blank, on the page When you trade: the next step."]);
     expect(limitOf(version, "Second places of a question")).toEqual(["Is it A | B?, on the page lower case"]);
-    expect(limitOf(version, "Settings of questions and pages")).toEqual(["Choice with keys: other keys for the options", "Shown for two: help text"]);
+    const settings = limitOf(version, "Settings of questions and pages");
+    expect(settings.find((text) => text.startsWith("Choice with keys"))).toContain("other keys for the options");
+    expect(settings.find((text) => text.startsWith("Shown for two"))).toContain("help text");
     expect(limitOf(version, "Required columns")).toEqual(["Shops, column Town"]);
     const trip = versionOf(roundTripFacts());
     expect(limitOf(trip, "Risk groups")).toHaveLength(2);

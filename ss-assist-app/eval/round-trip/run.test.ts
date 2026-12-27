@@ -35,7 +35,7 @@ function replyFor(sectionId: string): object {
     const { options: _options, ...fields } = fieldsOf(question);
     return { op: "add-table", page: page.questionPageId, question: { ...fields, keyColumn: null, linkText: question.linkText, rowLimit: question.maxPageLimit, columns: question.columns.map(fieldsOf) } };
   });
-  const names = new Set(rows.map(({ systemId }) => (table === undefined ? systemId : `${questions[0]!.formName}_${systemId}`)));
+  const names = new Set([...rows.map(({ systemId }) => (table === undefined ? systemId : `${questions[0]!.formName}_${systemId}`)), ...(table === undefined ? [] : [questions[0]!.formName!])]);
   const conditions = page.questionTriggers.filter(({ action, rules, targetQuestion }) => action === "Show" && rules.length === 1 && names.has(targetQuestion ?? "")).map(({ targetQuestion, rules: [test] }) => ({ show: [targetQuestion], question: test!.testQuestionName, test: "is", answers: [test!.testValue] }));
   const addPage = { op: "add-page", page: { questionPageId: page.questionPageId, pageTitle: page.pageTitle, stubTitle: page.stubTitle, ...FLAGS } };
   return { operations: isFirst ? [addPage, ...operations] : operations, conditions, notBuilt: null, needs: [] } satisfies Record<keyof Required<SectionReply>, unknown>;

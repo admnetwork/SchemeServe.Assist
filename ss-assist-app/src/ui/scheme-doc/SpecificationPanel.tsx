@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import type { DocxRun, DocxText } from "../../domain/office/docx";
 import { plainOf, type MarkdownBlock } from "../../domain/office/markdown";
+import { BUILD_TEXT, buildVersion } from "../../domain/scheme-doc/build-layout";
 import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
@@ -21,7 +22,7 @@ import { useSpecification, type SpecificationOff } from "./useSpecification";
 import { useSummary } from "./useSummary";
 import { useInsurerFile, useInsurerVersion } from "./useInsurerVersion";
 
-// The product specification of the open scheme, for the internal reader (slice 13 Task 32) or for one insurer (Task 34). The person reads the scheme, reads the
+// The product specification of the open scheme, for the internal reader (slice 13 Task 32), for one insurer (Task 34), or for the build of slice 11 (Task 35). The person reads the scheme, reads the
 // document on the page, and downloads it. The panel only reads, so it shows on each environment.
 // A scheme can have 2,000 rules and 1,500 questions. So a section shows its items only when it is open, and a part of them at a time.
 
@@ -96,14 +97,18 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const [goal, setGoal] = useState<Goal>();
   const internal = state.status === "ready" ? state.document : undefined;
   const version = useInsurerVersion(internal);
+  const isBuild = version.choices.reader === "build";
+  const build = useMemo(() => (isBuild && internal !== undefined ? buildVersion(internal) : undefined), [isBuild, internal]);
   // Undefined for an insurer reader until the person picks the insurer. The summary takes the facts of the document that shows, and no others.
-  const facts = version.isInsurer ? version.own?.version.facts : internal?.facts;
+  // The build version has no summary, so it gives no facts.
+  const facts = isBuild ? undefined : version.isInsurer ? version.own?.version.facts : internal?.facts;
   const summary = useSummary({ session, fetch, onSessionEnded, facts: facts?.facts, isBlocked: version.open > 0 });
   const insurerFile = useInsurerFile(version, summary.summary);
   const fileNow = useRef(insurerFile?.document);
   fileNow.current = insurerFile?.document;
-  const shown = version.isInsurer ? insurerFile?.shown : internal;
+  const shown = build?.document ?? (version.isInsurer ? insurerFile?.shown : internal);
   const waits = (insurerFile?.waits.length ?? 0) > 0;
+  const isEmpty = build?.questions === 0;
   const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
   const isWriting = summary.run?.status === "working";
   const losesWork = edits > 0 || isWriting;
@@ -158,7 +163,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     void read();
   };
   const isReading = state.status === "reading";
-  useUnsent(isUnsent(summary.summary, insurerFile?.document) || isWriting, onUnsent);
+  useUnsent((!isEmpty && isUnsent(summary.summary, insurerFile?.document ?? build?.document)) || isWriting, onUnsent);
   useEffect(() => heading.current?.focus(), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
@@ -168,7 +173,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   }, [isReading]);
   const readOff = off !== undefined || isReading;
   const warningOf = (key: string) => insurerFile?.warnings.find((match) => match.key.startsWith(`warning:sentence:${key}\n`));
-  const summaryPart = shown !== undefined && (
+  const summaryPart = shown !== undefined && !isBuild && (
     <SummaryPart
       state={summary}
       insurer={shown.forInsurer?.name}
@@ -203,7 +208,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">
-        Version: {VERSION_TEXT[scheme.version]}. Reader: {version.isInsurer ? `${version.own?.version.insurer.name ?? INSURER_TEXT.readers.insurer}.` : INTERNAL_TEXT}
+        Version: {VERSION_TEXT[scheme.version]}. Reader: {isBuild ? BUILD_TEXT.reader : version.isInsurer ? `${version.own?.version.insurer.name ?? INSURER_TEXT.readers.insurer}.` : INTERNAL_TEXT}
       </p>
       <div className="export-row">
         <button type="button" className="small-button" data-control="read" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
@@ -278,11 +283,11 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                   key={extension}
                   type="button"
                   className="small-button"
-                  disabled={isWriting || waits}
+                  disabled={isWriting || waits || isEmpty}
                   // A button that is off loses the focus. So this one stays on while Assist makes the file, and a press then does nothing.
                   aria-disabled={file.kind === "making" || undefined}
                   aria-describedby={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
-                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document })}
+                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document }, build)}
                 >
                   {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
                 </button>
@@ -308,20 +313,20 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
           <p className="compare__note">{SPEC_TEXT.print}</p>
           {insurerFile === undefined && summaryPart}
-          <Document key={shown.forInsurer?.name ?? "internal"} document={shown} goal={goal} onGo={setGoal} />
+          <Document key={shown.forInsurer?.name ?? version.choices.reader} document={shown} goal={goal} onGo={setGoal} />
         </>
       )}
     </article>
   );
 }
 
-const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps"]);
+const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps", "build", "build-limits"]);
 
-function Document({ document: { sections, notes, forInsurer }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
+function Document({ document: { sections, notes, forInsurer, layers }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
   return (
     <>
       {sections.map((section) => (
-        <Section key={section.id} section={section} layers={forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined}>
+        <Section key={section.id} section={section} layers={layers ?? forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined}>
           {section.id === "note-list" && notes.length > 0 ? <NoteList notes={notes} onGo={onGo} /> : undefined}
         </Section>
       ))}

@@ -31,7 +31,7 @@ export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>>
 // the entry has, such as 1 for a question and 0 for the head of its page.
 export type SpecEntry = Readonly<{ source?: FactSource; items: number; blocks: readonly MarkdownBlock[] }>;
 
-export type SectionId = "scheme" | "summary" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes" | "summary-rules";
+export type SectionId = "scheme" | "summary" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes" | "summary-rules" | "build" | "build-limits";
 
 // count is the sum of the items of the entries, or null when Assist did not read them in full. Undefined for a section with no items.
 // In "gaps" it is the number of the parts with a gap. unit names one item, when the title has more than one kind.
@@ -45,7 +45,8 @@ export type NotePlace = Readonly<{ item: string; author: string; date: string; s
 export type ForInsurer = Readonly<{ name: string; plainTitle: string; header: string; fileName: string; layers: typeof LAYER_TEXT }>;
 
 // gapLine names the parts that Assist did not read in full. It is absent when there is none. forInsurer is absent for the internal document.
-export type Specification = Readonly<{ facts: SchemeFacts; made: Date; title: string; gapLine?: string; notes: readonly NotePlace[]; sections: readonly SpecSection[]; forInsurer?: ForInsurer }>;
+// layers has the words of the marks on the page for the build version (build-layout.ts).
+export type Specification = Readonly<{ layers?: typeof LAYER_TEXT; facts: SchemeFacts; made: Date; title: string; gapLine?: string; notes: readonly NotePlace[]; sections: readonly SpecSection[]; forInsurer?: ForInsurer }>;
 
 export const countText = (count: number, unit?: string): string => (unit === undefined ? String(count) : counted(count, unit));
 
@@ -232,7 +233,7 @@ function conditionText({ question, comparison, value, valueType, parameter, colu
 }
 
 // Core shows or hides the target when each condition of the trigger is true (domain/ingest/in-play.ts).
-function triggerText({ data }: FactOf<"trigger">, names: Names): DocxText {
+export function triggerText({ data }: FactOf<"trigger">, names: Names): DocxText {
   // The heading above the trigger names its page.
   const { action, targetKind, target: id, page: _page, conditions, hidden, ...rest } = data;
   nothingElse(rest);
