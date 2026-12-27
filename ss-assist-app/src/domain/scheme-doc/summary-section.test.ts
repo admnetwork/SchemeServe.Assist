@@ -5,7 +5,7 @@ import { endorsement, http, noteFor, notesLookup, ok, readsWith, refer } from ".
 import { itemPlace, LAYER_TEXT, sectionTitle, specification, specificationDocx, specificationMarkdown } from "./document";
 import { schemeFacts } from "./facts";
 import { buildSummary, summaryInput, summaryUnits, type ModelSummary } from "./summary";
-import { coverageTexts, EXCLUSIONS_LEAD, NO_EXCLUSIONS, NOT_SENT, withSummary } from "./summary-section";
+import { coverageTexts, EXCLUSIONS_LEAD, NO_EXCLUSIONS, NOT_SENT, UNNAMED_LEAD, withSummary } from "./summary-section";
 import type { FactReads } from "./types";
 
 // The summary in the Markdown and in the Word file (slice 13 Task 33). Every name and value is made up.
@@ -72,6 +72,28 @@ describe("the summary in the document", () => {
     };
     expect(textOf([endorsement(1), endorsement(2, 41, { title: "Flood exclusion" })])).toContain(`${EXCLUSIONS_LEAD}\n\n- Endorsement 2: SYN2: Flood exclusion. Insurer: Synthetic Mutual.\n\n### Who it is for`);
     expect(textOf([endorsement(1)])).toContain(NO_EXCLUSIONS);
+  });
+
+  it("says how many questions, pages, and endorsements no sentence names, and lists the endorsements by title", () => {
+    const document = documentOf({ endorsements: ok({ items: [endorsement(1), endorsement(2, 41, { title: "Alarm condition" })], reported: 2 }) });
+    const all = summaryInput(document.facts.facts).items;
+    const [questions, pages] = ["question", "page"].map((kind) => all.filter((item) => item.kind === kind).length);
+    const words = (count: number, one: string) => `${count} of ${count} ${one}${count === 1 ? "" : "s"}`;
+    const partOf = (make: (idOf: IdOf) => ModelSummary) => summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, make))));
+    const part = partOf((idOf) => ({ groups: [], sentences: [{ part: "covers", text: "An alarm is a condition.", ids: [idOf("1", "endorsement")] }] }));
+    expect(UNNAMED_LEAD).toBe("No sentence names these endorsements. An endorsement can limit the cover. Read them.");
+    expect(part).toContain(`${UNNAMED_LEAD}\n\n- Endorsement 2: SYN2: Alarm condition. Insurer: Synthetic Mutual.\n\n### Who it is for`);
+    expect(part).toContain(`No sentence names ${words(questions!, "question")}, ${words(pages!, "page")}, and 1 of 2 endorsements.`);
+    const ids = all.filter(({ kind }) => ["question", "page", "endorsement"].includes(kind)).map(({ id }) => id);
+    expect(partOf(() => ({ groups: [], sentences: [{ part: "covers", text: "The product asks about these things.", ids }] }))).not.toContain("No sentence names");
+  });
+
+  it("says with how many rules Assist did not compare the sentences", () => {
+    const other = (id: number) => rawRule(id, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, operator: "Not_Equal_To", testValue: "Shop" }], [{ type: "Decline", values: {} }]);
+    const document = documentOf({ rules: ok([refer(5001), other(5002), other(5003)]) });
+    const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, () => ({ groups: [], sentences: [{ part: "covers", text: "The product is for shops.", ids: ["F1"] }] })))));
+    expect(part).toContain("Assist did not compare the sentences with a value in words of 2 rules. Such a rule tests for each other value, or it has a test that Assist does not read.");
+    expect(part).not.toContain("Warning on");
   });
 
   it("puts a warning below a sentence with a value on which a rule refers", () => {

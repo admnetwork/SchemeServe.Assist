@@ -28,6 +28,18 @@ describe("the scheme-summary prompt", () => {
     expect(JSON.parse(data)).toEqual({ items: ITEMS });
   });
 
+  it("asks for a short summary that joins the questions about one subject", () => {
+    const fixed = schemeSummaryFixedPart();
+    expect(fixed).toMatch(/Join the questions about one subject into one sentence, and name each of them in "ids"/);
+    expect(fixed).toMatch(/Never write one sentence for each question/);
+    expect(fixed).toMatch(/A good summary has at most about 6 sentences for each part/);
+    expect(fixed).toMatch(/first the notes about the scheme, then the endorsements, then the sections of the cover, and then the questions/);
+    expect(fixed).toMatch(/Leave out the name of the scheme, and a risk group whose name says nothing alone, such as "Main"/);
+    expect(fixed).toMatch(/A question about the risk, such as the roof, the alarm, or the claims, is not about the audience/);
+    expect(fixed).toMatch(/Wrong for "audience": "The product asks about the roof\."/);
+    expect(fixed).toMatch(/also when the item has it as a word/);
+  });
+
   it("sends no effort and no token cap, and asks for a strict form", () => {
     const request = schemeSummaryRequest({ items: ITEMS });
     expect(request).toMatchObject({ task: "scheme-summary", output: { method: "response_format", strict: true } });

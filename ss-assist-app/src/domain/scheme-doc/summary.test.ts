@@ -34,14 +34,40 @@ describe("summaryInput", () => {
     expect(first.text).toMatch(/^Rule: Refers when .*Retail/);
     expect(first.text).toContain("Reason in the rule: Made-up reason");
     expect(first.text).toContain("Insurer: Synthetic Fire");
-    expect(first.rule).toMatchObject({ insurer: "Synthetic Fire", recordType: "All", status: "Quotation", tests: [{ value: "Retail", isNot: false }] });
+    expect(first.rule).toMatchObject({ insurer: "Synthetic Fire", recordType: "All", status: "Quotation", tests: [{ value: "Retail" }] });
   });
 
   it("gives the values in words that a rule tests, and no Yes, No, or number", () => {
     const get = (testValue: string, operator = "Equal_To") => ({ type: "Get Answer", values: { QuestionName: "ShopType" }, operator, testValue });
-    const conditions = [get("Yes"), get("no"), get("250000"), get("Thatch"), get("Slate", "Not_Equal_To"), get("Garage;Barber", "Contained_In_List"), { type: "Formula", values: { FormulaOne: "[Trade_Value]='Jeweller'" }, testValue: "true" }];
-    const [rule] = inputOf({ rules: ok([rawRule(5001, conditions, [{ type: "Decline", values: {} }])]) }).items.filter(({ decision }) => decision);
-    expect(rule!.rule!.tests).toEqual([{ value: "Thatch", isNot: false }, { value: "Slate", isNot: true }, { value: "Garage", isNot: false }, { value: "Barber", isNot: false }, { value: "Jeweller", isNot: false }]);
+    const conditions = [get("Yes"), get("no"), get("250000"), get("Thatch"), get("Garage;Barber\nFlorist, Pub", "Contained_In_List"), get("Jewel", "Contains"), get("^Lock.*|\\bSmith\\b", "Regular_Expression")];
+    expect(shownOf(conditions)).toMatchObject({ tests: [{ value: "Thatch" }, { value: "Garage" }, { value: "Barber" }, { value: "Florist" }, { value: "Pub" }, { value: "Jewel", isStart: true }, { value: "Lock", isStart: true }, { value: "Smith", isStart: true }] });
+    expect(shownOf(conditions)).not.toHaveProperty("notCompared");
+  });
+
+  const shownOf = (conditions: Parameters<typeof rawRule>[1]) => inputOf({ rules: ok([rawRule(5001, conditions, [{ type: "Decline", values: {} }])]) }).items.find(({ decision }) => decision)!.rule!;
+  it.each<[string, string, string[], boolean]>([
+    ["[ShopType]='Jeweller'", "true", ["Jeweller"], false],
+    ['[ShopType]="Jeweller"', "true", ["Jeweller"], false],
+    ["OR([ShopType]='Jeweller',[ShopType]='Not a shop')", "true", ["Jeweller", "Not a shop"], false],
+    ["AND([ShopType]='Jeweller',[Other]<>'')", "true", ["Jeweller"], false],
+    ["[ShopType]<>'Shop'", "true", [], true],
+    ["AND([ShopType]='Jeweller',[Roof]<>'Slate')", "true", ["Jeweller"], true],
+    ["NOT([ShopType]='Shop')", "true", [], true],
+    ["[ShopType]='Shop'", "false", [], true],
+    ["[Claims]>3", "true", [], false],
+  ])("reads the texts of the formula %s, with the test value %s", (FormulaOne, testValue, values, isPart) => {
+    const { tests, notCompared = false } = shownOf([{ type: "Formula", values: { FormulaOne }, testValue }]);
+    expect([tests.map(({ value }) => value), notCompared]).toEqual([values, isPart]);
+  });
+
+  it.each(["Not_Equal_To", "Not_Contains", "In_File"])("takes no value of a test with %s, and marks the rule", (operator) => {
+    const get = (testValue: string) => shownOf([{ type: "Get Answer", values: { QuestionName: "ShopType" }, operator, testValue }]);
+    expect(get("Shop")).toMatchObject({ tests: [], notCompared: true });
+    // A number is no value in words, so the line on the rules that code did not compare does not count it.
+    expect(get("250")).not.toHaveProperty("notCompared");
+  });
+  it("takes no value of a pattern that turns the test", () => {
+    expect(shownOf([{ type: "Get Answer", values: { QuestionName: "ShopType" }, operator: "Regular_Expression", testValue: "^(?!Shop)" }])).toMatchObject({ tests: [], notCompared: true });
   });
 
   it("marks an endorsement with an exclusion in its title or its wording", () => {
@@ -176,7 +202,7 @@ describe("parseSummary", () => {
 });
 
 const item = (id: string, text: string, over: Partial<SummaryItem> = {}): SummaryItem => ({ id, kind: id.startsWith("N") ? "note" : over.decision ? "decision-rule" : "rule", text, source: { kind: "rule", id: id.slice(1) }, ...(over.decision ? { rule: { words: text, insurer: "Any insurer", recordType: "All", status: "Quotation", tests: [] } } : {}), ...over });
-const INSURERS = ["Synthetic Fire Limited", "Synthetic Mutual", "Synthetic Fire & Marine"];
+const INSURERS = ["Testley Underwriting Limited", "Synthetic Fire Limited", "Synthetic Mutual", "Synthetic Fire & Marine"];
 const say = (text: string, ...ids: string[]): ModelSentence => ({ part: "covers", text, ids });
 
 // The items of the review of 2026-12-27.
@@ -195,6 +221,8 @@ const ITEMS = [
   item("F14", "Question: What is the trade of the shop?\nOptions: Bakery; Jeweller; Garage", { kind: "question" }),
   item("F15", "Page: The shop", { kind: "page" }),
   item("N1", "The insurer asked for 30% on 1 May 2024.", { about: "F11" }),
+  item("F16", "Rule: Sets the excess to £250\nInsurer: Testley Underwriting Limited"),
+  item("N4", "We made this product for small shops with one location.", { about: "F10" }),
   item("N3", "Roofers cost us too much.", { about: "F8" }),
 ];
 const UNIT: SummaryUnit = { number: 1, items: ITEMS };
@@ -228,6 +256,10 @@ describe("checkSentences", () => {
     ["a question and its page as the cover", say("The product covers the trade of the shop.", "F14", "F15"), "question"],
     ["a question as a question", say("The product asks about the trade of the shop.", "F14", "F15"), undefined],
     ["a question beside a fact", say("The product is for shops of each trade.", "F10", "F14"), undefined],
+    ["a decision word in the name of an insurer", say("For Testley Underwriting Limited, the excess is £250.", "F16"), undefined],
+    ["a decision beside the name of an insurer", say("Testley Underwriting Limited declines shops.", "F16"), "decision"],
+    ["the decision word of an insurer that no item names", say("For Testley Underwriting, the excess is £250.", "F11"), "insurer"],
+    ["the words of a note, in digits", say("An author wrote that the product is for small shops with 1 location.", "N4", "F10"), undefined],
     ["a number word that code cannot read", say("The product covers up to fifty employees.", "F7"), "figure"],
     ["over a hundred", say("The excess applies when claims are over a hundred.", "F11"), "figure"],
     ["over one, with an item that has no 1", say("The fee applies when the sum is over one.", "F12"), "figure"],
@@ -288,6 +320,20 @@ describe("hasFigures", () => {
     ["one location", "10 locations", false],
     ["half of the roof", "The roof", false],
     ["no figure at all", "nothing", true],
+    // A number word of an item is a figure too, as that of the sentence is.
+    ["1 location", "shops with one location", true],
+    ["one location", "shops with one location", true],
+    ["10 locations", "shops with one location", false],
+    ["2 locations", "shops with one location", false],
+    ["1 location", "shops with ten locations", false],
+    ["3 employees", "up to three employees", true],
+    ["30 employees", "up to thirty employees", true],
+    ["thirty employees", "up to 30 employees", true],
+    ["3 employees", "up to thirty employees", false],
+    ["30 employees", "up to thirty-five employees", false],
+    ["1 shop", "No one can open the shop, and each one has a lock.", false],
+    ["1 shop", "a one-off event", false],
+    ["1 shop", "one hundred shops", false],
   ])("%s, with the item “%s”: %s", (sentence, text, expected) => {
     expect(hasFigures(sentence, [text])).toBe(expected);
   });
@@ -349,14 +395,14 @@ describe("the groups of buildSummary", () => {
 });
 
 describe("the warnings of buildSummary", () => {
-  const rule = (id: string, value: string, over: Partial<SummaryItem> = {}, isNot = false) => item(id, `Rule on ${value}`, { decision: "declines", rule: { words: "", insurer: "Any insurer", recordType: "All", status: "Quotation", tests: [{ value, isNot }] }, ...over });
+  const rule = (id: string, value: string, over: Partial<SummaryItem> = {}, isStart?: true) => item(id, `Rule on ${value}`, { decision: "declines", rule: { words: "", insurer: "Any insurer", recordType: "All", status: "Quotation", tests: [{ value, ...(isStart ? { isStart } : {}) }] }, ...over });
   const scheme = byId("F10");
   const warningsOf = (text: string, rules: SummaryItem[], edit?: string) =>
     buildSummary(inputWith([scheme, ...rules]), [{ unit: unitOf(1, scheme), answer: answerOf([say(text, "F10")]) }, { unit: unitOf(2, ...rules), answer: null }], edit === undefined ? undefined : new Map([[`covers\n${text}`, edit]])).sentences[0]!.warnings;
 
   it("finds the value of a rule of another unit, also when that unit has no answer", () => {
     const rules = [rule("F60", "Jeweller"), rule("F61", "jeweller"), rule("F62", "Florist")];
-    expect(warningsOf("The product is for bakers, jewellers, and garages.", rules)).toEqual([{ decision: "declines", value: "Jeweller", isNot: false, rules: [rules[0], rules[1]] }]);
+    expect(warningsOf("The product is for bakers, jewellers, and garages.", rules)).toEqual([{ decision: "declines", values: ["Jeweller"], rules: [rules[0], rules[1]] }]);
   });
 
   it.each<[string, string, boolean]>([
@@ -367,6 +413,31 @@ describe("the warnings of buildSummary", () => {
     ["fish shops", "Fish and chip shop", false],
     ["carpets", "Car", false],
     ["florists", "Jeweller", false],
+    ["jewellers", "Jeweller", true],
+    ["bakers", "Baker", true],
+    ["bakeries", "Baker", true],
+    ["butchers", "Butcher", true],
+    ["roofing", "Roofer", true],
+    ["wholesalers", "Wholesale", true],
+    ["builders", "Builder", true],
+    ["buildings of brick", "Building", true],
+    ["cafes", "Café", true],
+    ["take-away shops", "Takeaway", true],
+    ["takeaways", "Take-away", true],
+    ["off licence shops", "Off-licence", true],
+    ["a roof that is flat", "Thatch", false],
+    ["the premium of the shop", "Premises", false],
+    ["a building of brick", "Builder", false],
+    ["shops with more storeys", "Store", false],
+    ["storm damage", "Store", false],
+    ["storm damage", "Storage", false],
+    ["contract works", "Contractor", false],
+    ["contents and other property", "Other", false],
+    ["none, any, unknown, and not known", "None", false],
+    ["none, any, unknown, and not known", "Not known", false],
+    ["things that are not applicable", "Not applicable", false],
+    ["the trade of the shop", "Other trade", false],
+    ["other trades", "Other trade", true],
   ])("“%s” and the value “%s”: %s", (words, value, expected) => {
     expect(warningsOf(`The product is for ${words}.`, [rule("F60", value)])).toHaveLength(expected ? 1 : 0);
   });
@@ -376,8 +447,37 @@ describe("the warnings of buildSummary", () => {
     expect(warningsOf("The product is for jewellers.", [rule("F60", "Jeweller")], "It is for shops.")).toEqual([]);
   });
 
-  it("keeps a rule on each other value apart", () => {
-    expect(warningsOf("The product is for jewellers.", [rule("F60", "Jeweller", {}, true), rule("F61", "Jeweller", { decision: "refers" })]).map(({ decision, isNot }) => [decision, isNot])).toEqual([["declines", true], ["refers", false]]);
+  it.each(["that", "this", "there", "then", "than", "when", "what", "which", "with", "from", "have", "only", "other", "each"])("gives no warning for the common word “%s” alone", (word) => {
+    expect(warningsOf(`The product is for shops ${word}.`, [rule("F60", word)])).toEqual([]);
+  });
+
+  it("compares the start of a word for a part of a text and for a pattern, and not for a whole value", () => {
+    expect(warningsOf("The product is for jewellery shops.", [rule("F60", "Jewel", {}, true)])).toHaveLength(1);
+    expect(warningsOf("The product is for jewellery shops.", [rule("F60", "Jewel")])).toEqual([]);
+    expect(warningsOf("The product covers public liability.", [rule("F60", "Pub", {}, true)])).toEqual([]);
+  });
+
+  it("joins the values and the rules of one decision, and keeps two decisions apart", () => {
+    const rules = [rule("F60", "Jeweller"), rule("F61", "Florist"), rule("F62", "Jeweller", { decision: "refers" })];
+    expect(warningsOf("The product is for jewellers and florists.", rules)).toEqual([
+      { decision: "refers", values: ["Jeweller"], rules: [rules[2]] },
+      { decision: "declines", values: ["Jeweller", "Florist"], rules: [rules[0], rules[1]] },
+    ]);
+  });
+
+  it("gives no warning when the model only says what the product asks, and compares that sentence after an edit", () => {
+    const thatch = rule("F60", "Thatch");
+    const warned = (text: string, ids: string[], edit?: string) => buildSummary(inputWith([...ITEMS, thatch]), [{ unit: UNIT, answer: answerOf([say(text, ...ids)]) }], edit === undefined ? undefined : new Map([[`covers\n${text}`, edit]])).sentences[0]!.warnings.length;
+    const asks = "The product asks if the roof has thatch.";
+    expect(warned(asks, ["F14", "F15"])).toBe(0);
+    expect(warned(asks, ["F14", "F10"])).toBe(1);
+    expect(warned("The shop asks about thatch.", ["F14"])).toBe(1);
+    expect(warned(asks, ["F14"], "The product asks for thatch.")).toBe(1);
+  });
+
+  it("counts the rules with a value that code did not compare", () => {
+    const part = rule("F60", "Jeweller");
+    expect(buildSummary(inputWith([{ ...part, rule: { ...part.rule!, notCompared: true } }, rule("F61", "Florist")]), []).notCompared).toBe(1);
   });
 });
 
@@ -409,6 +509,17 @@ describe("the sentences of buildSummary", () => {
     const build = (isLate: boolean) => buildSummary(inputWith([first, second]), [{ unit: unitOf(1, first), answer: isLate ? answerOf([shops]) : null }, { unit: unitOf(2, second), answer: answerOf([{ ...shops, ids: ["F50"] }]) }], edits).sentences;
     expect(build(false)).toEqual([expect.objectContaining({ text: "My careful text with 99%.", original: shops.text, isEdited: true })]);
     expect(build(true)).toEqual([expect.objectContaining({ text: "My careful text with 99%.", isEdited: true, items: [first, second] })]);
+  });
+
+  it("gives the questions, the pages, and the endorsements that no shown sentence names", () => {
+    const [second, lost] = [item("F70", "Endorsement: Y", { kind: "endorsement" }), item("F71", "Question: Lost", { kind: "question" })];
+    const input = inputWith([...ITEMS, second, lost]);
+    const answers = [{ unit: UNIT, answer: answerOf([say("The product asks about the trade of the shop.", "F14"), say("The product asks about 77 employees.", "F7"), say("An alarm is a condition.", "F6")]) }, { unit: unitOf(2, second, lost), answer: null }];
+    const shapeOf = (edits?: ReadonlyMap<string, string>) => buildSummary(input, answers, edits).unnamed.map(({ kind, all, items }) => [kind, all, items.map(({ id }) => id)]);
+    // F7 is in a refused sentence only. The unit of F70 and F71 has no answer.
+    expect(shapeOf()).toEqual([["question", 3, ["F7", "F71"]], ["page", 1, ["F15"]], ["endorsement", 2, ["F70"]]]);
+    // A sentence that the person removed names nothing.
+    expect(shapeOf(new Map([["covers\nAn alarm is a condition.", " "]])).at(-1)).toEqual(["endorsement", 2, ["F6", "F70"]]);
   });
 
   it("gives no mark of an edit for the same text", () => {

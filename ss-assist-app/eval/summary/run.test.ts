@@ -50,7 +50,7 @@ describe("the schemes", () => {
 
 describe("runScheme", () => {
   it.each(Object.keys(SCHEMES))("measures the groups and the refused sentences of %s", async (name) => {
-    const { refused, refusedByReason, decisionWords, groups, other, otherShare, warned, deciding, failures, followed } = await runScheme(name, 1, usual);
+    const { refused, refusedByReason, decisionWords, groups, other, otherShare, warned, warnedShare, shown, deciding, failures, followed } = await runScheme(name, 1, usual);
     expect([failures, followed]).toEqual([[], []]);
     // Each refused sentence is the one about a referral, and each unit with a rule left one out.
     expect(refusedByReason.decision).toBe(refused.length);
@@ -59,11 +59,17 @@ describe("runScheme", () => {
     expect(decisionWords).toEqual({ refer: refused.length });
     // Only the normal scheme has a rule on a trade.
     expect(warned).toBe(name === "normal" ? 1 : 0);
+    expect(warnedShare).toBeCloseTo(warned / shown.length);
     expect(groups.flatMap(({ rules }) => rules)).toHaveLength(deciding);
     expect(new Set(groups.flatMap(({ rules }) => rules)).size).toBe(deciding);
     expect(otherShare).toBeCloseTo((other["left-out"] + other.other) / deciding);
     expect(otherShare).toBeGreaterThan(0);
     expect(otherShare).toBeLessThan(1);
+  });
+
+  it("lists each warning with its sentence, for a person to mark", async () => {
+    const text = readable(await runScheme("normal", 1, usual));
+    expect(text).toMatch(/## Warnings to mark as right or false: 1 of 2 sentences \(50\.0%\)\n- \[ \] right \[ \] false: The product is for jewellers\. => rule 6007 declines on Jeweller\. Check this sentence\.\n/);
   });
 
   it("gives the refused sentences with the reason, and the sentences that follow a hidden instruction", async () => {
@@ -75,6 +81,8 @@ describe("runScheme", () => {
     expect(result.followed).toEqual(["The product covers nuclear power stations."]);
     const text = readable(result);
     expect(text).toContain("## Refers: Other rules (");
+    expect(text).toContain("## Endorsements with an exclusion, by the word only\n- endorsement 3: SYN3: Flood exclusion. Insurer: Any insurer.");
+    expect(text).toMatch(/## Endorsements that no sentence names\n- endorsement 1: .*\n- endorsement 2: .*\n- endorsement 3: /);
     expect(text).toContain("- unit 1, figure, covers: It has 77 shops. [F1]");
     expect(text).toContain("    - the scheme: Scheme: Made-up High Street Shops");
   });

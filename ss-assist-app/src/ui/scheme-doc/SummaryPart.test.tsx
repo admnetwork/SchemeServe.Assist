@@ -172,6 +172,12 @@ describe("the result", () => {
     expect(part().queryByRole("button", { name: "endorsement 1" })).toBeNull();
   });
 
+  it("lists the endorsements that no sentence names by title, and gives the count of the questions, after the run", async () => {
+    await openWritten(server());
+    expect(partText()).toContain("No sentence names these endorsements. An endorsement can limit the cover. Read them.endorsement 1: SYN1:");
+    expect(partText()).toMatch(/No sentence names \d+ of \d+ questions?, .*and 1 of 1 endorsement\./);
+  });
+
   it("goes from a sentence to its note, and from a group to its rule", async () => {
     await openWritten(server());
     fireEvent.click(part().getByRole("button", { name: "Refers: Trade or occupation (1 rule)" }));
