@@ -2,7 +2,7 @@ import { counted } from "../chat/index-text";
 import type { DocxText } from "../office/docx";
 import type { MarkdownBlock } from "../office/markdown";
 import { itemWords, type Specification, type SpecSection } from "./document";
-import { DECISIONS, OTHER_REASONS, REFUSALS, SUMMARY_PARTS, type Decision, type InputCounts, type OtherReason, type Refusal, type SchemeSummary, type SummaryGroup, type SummaryItem, type SummaryPart, type SummarySentence, type SummaryUnit } from "./summary";
+import { DECISIONS, OTHER_REASONS, OTHER_SUBJECT, REFUSALS, SUMMARY_PARTS, type Decision, type InputCounts, type OtherReason, type Refusal, type SchemeSummary, type SummaryGroup, type SummaryItem, type SummaryPart, type SummarySentence, type SummaryUnit, type Warning } from "./summary";
 
 // The summary in the document (slice 13 Task 33): its words, for the page and for the files.
 
@@ -16,15 +16,22 @@ export const DECISION_TEXT: Readonly<Record<Decision, { title: string; verb: str
   // Most schemes have no such rule, so the title then does not show.
   both: { title: "What it refers and also declines", verb: "Refers and declines" },
 };
-export const GROUPS_LEAD = "The model chose the subject of each group. Code wrote the decision, the number, and the rules from the facts.";
-export const OTHER_RULES = "Other rules";
-const OTHER_NOTE = "These rules have no subject of the model that Assist can use.";
-export const groupMark = ({ isEdited, original }: SummaryGroup): string | undefined => (original === null ? OTHER_NOTE : isEdited ? "A person edited this subject, and nothing checked it." : undefined);
+export const GROUPS_LEAD = "The model chose the subject of each rule. Assist did not check that the subject fits. Code wrote the decision, the number, and the rules from the facts.";
+const OTHER_RULES = "Other rules";
 
-// Such as "Refers: Roof and construction (12 rules)".
-export const groupTitle = ({ decision, subject, rules }: SummaryGroup): string => `${DECISION_TEXT[decision].verb}: ${subject ?? OTHER_RULES} (${counted(rules.length, "rule")})`;
+// Such as "Refers: Construction (12 rules)".
+export const groupTitle = ({ decision, subject, rules }: SummaryGroup): string => `${DECISION_TEXT[decision].verb}: ${subject === OTHER_SUBJECT ? OTHER_RULES : subject} (${counted(rules.length, "rule")})`;
 // What stands after the id of a rule in a group.
-export const ruleDetails = ({ rule }: SummaryItem): string => `: ${rule!.words}. Insurer: ${rule!.insurer}. Record type: ${rule!.recordType || "None"}.`;
+export const ruleDetails = ({ rule }: SummaryItem): string => `: ${rule!.words}. Insurer: ${rule!.insurer}. Record type: ${rule!.recordType || "None"}. Status of the case: ${rule!.status || "None"}.`;
+
+// The endorsements that code found by the word only. The lines always show, so no reader takes the sentences for the whole cover.
+export const EXCLUSIONS_LEAD = "The model does not write about exclusions. Assist found these endorsements by the word only. Read all the endorsements.";
+export const NO_EXCLUSIONS = "The model does not write about exclusions. Assist found no endorsement with the word in those that it read. Read all the endorsements.";
+export const exclusionDetails = ({ endorsement }: SummaryItem): string => `: ${endorsement!.title}. Insurer: ${endorsement!.insurer}.`;
+
+// The words after the rules of a warning, such as " declines on Jeweller. Check this sentence.".
+const WARNING_VERB: Readonly<Record<Decision, readonly [one: string, many: string]>> = { refers: ["refers", "refer"], declines: ["declines", "decline"], both: ["refers and declines", "refer and decline"] };
+export const warningText = ({ decision, value, isNot, rules }: Warning): string => ` ${WARNING_VERB[decision][rules.length === 1 ? 0 : 1]} on ${isNot ? `each value other than ${value}` : value}. Check this sentence.`;
 
 // Why Assist refused a sentence. It stands after the number of the sentences.
 const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
@@ -33,6 +40,7 @@ const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   decision: "spoke of a decision or a rule that refers or declines, which only code writes",
   insurer: "named an insurer that its items do not name",
   figure: "had a number, an amount, a percentage, or a date that its items do not have",
+  question: "rested on questions only, and did not say that the product asks",
   note: "did not keep the words of an author apart from the facts",
 };
 
@@ -41,12 +49,16 @@ const OTHER_TEXT: Readonly<Record<OtherReason, string>> = {
   "no-answer": "in a part of the scheme with no answer, so the model did not group them",
   "left-out": "that the model left out",
   twice: "that the model put in two groups",
-  subject: "with a subject that did not pass the check",
+  other: "for which the model found no other subject",
 };
 
 export const summaryItemWords = ({ kind, source }: SummaryItem): string => (kind === "note" ? `author's note on ${itemWords(source)}` : itemWords(source));
-// The words of a rule beside its id, because an id alone says nothing to a reader.
-export const summaryItemDetails = ({ rule }: SummaryItem): string => (rule ? ` (${rule.words})` : "");
+// The words and the insurer of an item beside its id, because an id alone says nothing to a reader.
+export const summaryItemDetails = ({ kind, rule, endorsement }: SummaryItem): string => {
+  if (kind === "note") return "";
+  const [words, insurer] = rule ? [rule.words, rule.insurer] : endorsement ? [endorsement.title, endorsement.insurer] : [];
+  return words === undefined ? "" : ` (${words}. Insurer: ${insurer})`;
+};
 const itemList = (items: readonly SummaryItem[]): string => items.map((item) => `${summaryItemWords(item)}${summaryItemDetails(item)}`).join(", ");
 
 // The mark of a sentence, before its items.
@@ -71,10 +83,12 @@ export function coverageTexts({ sentences, units, refused, other, deciding, coun
   const unitsIn = (wanted: string) => units.filter(({ state }) => state === wanted).map(({ unit }) => unitWords(unit));
   const [open, empty] = [unitsIn("no-answer"), unitsIn("no-sentence")];
   const others = OTHER_REASONS.reduce((sum, reason) => sum + other[reason], 0);
+  const warned = sentences.filter(({ warnings }) => warnings.length > 0).length;
   return [
     ...(open.length === 0 ? [] : [`The model gave no answer for ${partsText(open.length)}, of ${units.length}: ${open.join("; ")}. The summary has no sentence from there.`]),
     ...(empty.length === 0 ? [] : [`The model answered, but no sentence shows for ${partsText(empty.length)}, of ${units.length}: ${empty.join("; ")}. Read these items yourself.`]),
     total === 0 ? "Assist refused no sentence of the model." : `Assist refused ${counted(total, "sentence")} of the model: ${reasonsText(REFUSALS, refused, REFUSAL_TEXT)}.`,
+    ...(warned === 0 ? [] : [`${counted(warned, "sentence")} ${warned === 1 ? "has" : "have"} a word on which a rule refers or declines. Each one has a warning.`]),
     ...(removed === 0 ? [] : [`A person removed ${counted(removed, "sentence")}.`]),
     ...(allRules ? [] : ["Assist did not read all the rules. So the rules that refer or decline can be more than those here."]),
     deciding === 0
@@ -106,10 +120,14 @@ const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${t
 
 function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection {
   const { sentences, groups } = summary;
+  const exclusions = summary.exclusions.length === 0 ? [paragraph(NO_EXCLUSIONS)] : [paragraph(EXCLUSIONS_LEAD), bullets(summary.exclusions.map((item) => `${upperFirst(summaryItemWords(item))}${exclusionDetails(item)}`))];
   const parts = SUMMARY_PARTS.map((part): MarkdownBlock[] => {
     const own = sentences.filter((sentence) => sentence.part === part && sentence.text.trim() !== "");
-    const lines = own.map((sentence): DocxText => [sentence.text.trim(), ` (${markText(sentence)}${itemList(sentence.items)}.)`]);
-    return [heading(3, PART_TITLE[part]), lines.length === 0 ? paragraph(NO_SENTENCE) : bullets(lines)];
+    const lines = own.flatMap((sentence): DocxText[] => [
+      [sentence.text.trim(), ` (${markText(sentence)}${itemList(sentence.items)}.)`],
+      ...sentence.warnings.map((warning): DocxText => [{ text: "Warning on the sentence above: ", bold: true }, `${upperFirst(warning.rules.map(summaryItemWords).join(", "))}${warningText(warning)}`]),
+    ]);
+    return [heading(3, PART_TITLE[part]), lines.length === 0 ? paragraph(NO_SENTENCE) : bullets(lines), ...(part === "covers" ? exclusions : [])];
   });
   // The files have no closed group. So each rule has one line here, and "Rules" has its parts.
   const decisions = DECISIONS.map((decision): MarkdownBlock[] => {
@@ -119,10 +137,7 @@ function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection 
     return [
       heading(3, title),
       paragraph(GROUPS_LEAD),
-      ...own.flatMap((group) => {
-        const mark = groupMark(group);
-        return [heading(4, groupTitle(group)), ...(mark === undefined ? [] : [paragraph(mark)]), bullets(group.rules.map((item) => `${upperFirst(summaryItemWords(item))}${ruleDetails(item)}`))];
-      }),
+      ...own.flatMap((group) => [heading(4, groupTitle(group)), bullets(group.rules.map((item) => `${upperFirst(summaryItemWords(item))}${ruleDetails(item)}`))]),
     ];
   });
   const missing = [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules))];

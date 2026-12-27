@@ -60,8 +60,9 @@
 //   with no match (slice 13 Task 49). The body holds those values, their questions, and the options only. The browser sends it
 //   only with "Use real data", and takes an option only when it is in the list (src/ui/ingest/list-run.ts).
 // - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the summary of one unit of the facts and
-//   the notes of a scheme (slice 13 Task 33): sentences, and groups of the rules that refer or decline. The body holds the texts and the ids that code gave only. The browser
-//   makes the units, and checks each sentence and each group against the items (src/domain/scheme-doc/summary.ts).
+//   the notes of a scheme (slice 13 Task 33): sentences, and a subject for each rule that refers or declines. The body holds
+//   the texts and the ids that code gave only. The browser makes the units, and it checks the sentences and writes the rules
+//   (src/domain/scheme-doc/summary.ts).
 // The route of the Worker is actReply (act-stream.ts). It calls act, and it keeps the connection to the browser open in a long call.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 

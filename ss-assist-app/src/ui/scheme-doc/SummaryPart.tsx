@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LAYER_TEXT } from "../../domain/scheme-doc/document";
-import { DECISIONS, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
-import { coverageTexts, DECISION_TEXT, groupMark, GROUPS_LEAD, groupTitle, inputTexts, markText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, unitWords } from "../../domain/scheme-doc/summary-section";
+import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
+import { coverageTexts, DECISION_TEXT, exclusionDetails, EXCLUSIONS_LEAD, GROUPS_LEAD, groupTitle, inputTexts, markText, NO_EXCLUSIONS, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -32,11 +32,10 @@ export const SUMMARY_TEXT = {
   missing: "What the summary does not have",
   edit: "Edit",
   done: "Done",
-  undo: "Use the text of the model",
+  undo: "Use the sentence of the model",
   text: "Text of the sentence",
-  subject: "Subject of the group",
-  hint: "Nothing checks your text. An empty text removes the sentence.",
-  subjectHint: "Nothing checks your text. An empty text gives the subject of the model back.",
+  hint: "Assist looks only for words on which a rule refers or declines. Nothing else checks your text. An empty text removes the sentence.",
+  warning: "Warning:",
   removed: "You removed this sentence:",
   all: (count: number) => `Show all ${count}`,
   size: (items: number, units: number) => `Assist sends ${plural(items, "item", "items")} in ${partsText(units)}, with one call for each part.`,
@@ -55,7 +54,7 @@ const FAILURE_TEXT: Readonly<Record<UnitFailureKind, string>> = {
 
 // What shows at first. A sentence can name hundreds of items, and a group can have 2,000 rules.
 export const LINKS_AT_ONCE = 10;
-export const RULES_AT_ONCE = 50;
+export const LINES_AT_ONCE = 50;
 
 type OnGo = (item: SummaryItem) => void;
 
@@ -71,7 +70,7 @@ const ShowAll = ({ count, onPress }: { count: number; onPress: () => void }) => 
   </button>
 );
 
-function ItemLinks({ items, onGo }: { items: readonly SummaryItem[]; onGo: OnGo }) {
+function ItemLinks({ items, onGo, hasDetails = true }: { items: readonly SummaryItem[]; onGo: OnGo; hasDetails?: boolean }) {
   const [isAll, setIsAll] = useState(false);
   const shown = isAll ? items : items.slice(0, LINKS_AT_ONCE);
   return (
@@ -80,18 +79,41 @@ function ItemLinks({ items, onGo }: { items: readonly SummaryItem[]; onGo: OnGo 
         <span key={item.id}>
           {index > 0 && ", "}
           <ItemLink item={item} onGo={onGo} />
-          {summaryItemDetails(item)}
+          {hasDetails && summaryItemDetails(item)}
         </span>
-      ))}{" "}
+      ))}
+      {shown.length < items.length && (
+        <>
+          {" "}
+          <ShowAll count={items.length} onPress={() => setIsAll(true)} />
+        </>
+      )}
+    </>
+  );
+}
+
+// Items with one line each: the rules of a group, or the endorsements with an exclusion.
+function ItemLines({ items, details, onGo }: { items: readonly SummaryItem[]; details: (item: SummaryItem) => string; onGo: OnGo }) {
+  const [isAll, setIsAll] = useState(false);
+  const shown = isAll ? items : items.slice(0, LINES_AT_ONCE);
+  return (
+    <>
+      <ul>
+        {shown.map((item) => (
+          <li key={item.id}>
+            <ItemLink item={item} onGo={onGo} />
+            {details(item)}
+          </li>
+        ))}
+      </ul>
       {shown.length < items.length && <ShowAll count={items.length} onPress={() => setIsAll(true)} />}
     </>
   );
 }
 
-// The field and the buttons for one text of the model. Each change counts at once, so a download never misses one. name tells the buttons
-// apart, such as "sentence 1". children is the text while the field is closed.
-type TextEditProps = { name: string; label: string; hint: string; text: string; isEdited: boolean; onChange: (text: string | undefined) => void; children?: ReactNode };
-function TextEdit({ name, label, hint, text, isEdited, onChange, children }: TextEditProps) {
+// Each change of the text counts at once, so a download never misses one.
+function Sentence({ sentence, number, onEdit, onGo }: { sentence: SummarySentence; number: number; onEdit: SummaryState["edit"]; onGo: OnGo }) {
+  const { key, text, original, items, isEdited, warnings } = sentence;
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -104,59 +126,47 @@ function TextEdit({ name, label, hint, text, isEdited, onChange, children }: Tex
   }, [isOpen]);
   const word = isOpen ? SUMMARY_TEXT.done : SUMMARY_TEXT.edit;
   return (
-    <>
+    <li>
       {isOpen ? (
         <>
-          <label htmlFor={id}>{label}</label>
-          <textarea ref={field} id={id} className="spec__edit" rows={2} value={text} aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.target.value)} />
-          <p id={`${id}-hint`} className="compare__note">{hint}</p>
+          <label htmlFor={id}>{SUMMARY_TEXT.text}</label>
+          <textarea ref={field} id={id} className="spec__edit" rows={3} value={text} aria-describedby={`${id}-hint`} onChange={(event) => onEdit(key, event.target.value)} />
+          <p id={`${id}-hint`} className="compare__note">{SUMMARY_TEXT.hint}</p>
         </>
+      ) : text.trim() === "" ? (
+        <p>
+          {SUMMARY_TEXT.removed} <del>{original}</del>
+        </p>
       ) : (
-        children
+        <p>{text}</p>
       )}
-      <div className="export-row">
-        <button ref={button} type="button" className="small-button" aria-label={`${word}: ${name}`} onClick={() => setIsOpen(!isOpen)}>
-          {word}
-        </button>
-        {isEdited && (
-          <button type="button" className="small-button" aria-label={`${SUMMARY_TEXT.undo}: ${name}`} onClick={() => onChange(undefined)}>
-            {SUMMARY_TEXT.undo}
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-function Sentence({ sentence, number, onEdit, onGo }: { sentence: SummarySentence; number: number; onEdit: SummaryState["edit"]; onGo: OnGo }) {
-  const { key, text, original, items, isEdited } = sentence;
-  return (
-    <li>
-      <TextEdit name={`sentence ${number}`} label={SUMMARY_TEXT.text} hint={SUMMARY_TEXT.hint} text={text} isEdited={isEdited} onChange={(next) => onEdit(key, next)}>
-        {text.trim() === "" ? (
-          <p>
-            {SUMMARY_TEXT.removed} <del>{original}</del>
-          </p>
-        ) : (
-          <p>{text}</p>
-        )}
-      </TextEdit>
+      {warnings.map((warning) => (
+        <p key={`${warning.decision}/${warning.isNot}/${warning.value}`} className="spec__warning">
+          <strong>{SUMMARY_TEXT.warning}</strong> <ItemLinks items={warning.rules} onGo={onGo} hasDetails={false} />
+          {warningText(warning)}
+        </p>
+      ))}
       <p className="spec__rests">
         {markText({ isEdited })}
         <ItemLinks items={items} onGo={onGo} />
       </p>
+      <div className="export-row">
+        <button ref={button} type="button" className="small-button" aria-label={`${word}: sentence ${number}`} onClick={() => setIsOpen(!isOpen)}>
+          {word}
+        </button>
+        {isEdited && (
+          <button type="button" className="small-button" aria-label={`${SUMMARY_TEXT.undo}: sentence ${number}`} onClick={() => onEdit(key, undefined)}>
+            {SUMMARY_TEXT.undo}
+          </button>
+        )}
+      </div>
     </li>
   );
 }
 
-// draft is the text of the field. It can be empty, and the group then has the subject of the model.
-function Group({ group, draft, onEdit, onGo }: { group: SummaryGroup; draft?: string; onEdit: SummaryState["edit"]; onGo: OnGo }) {
-  const { key, original, rules, isEdited } = group;
+function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(false);
-  const [isAll, setIsAll] = useState(false);
-  const shown = isAll ? rules : rules.slice(0, RULES_AT_ONCE);
-  const mark = groupMark(group);
   return (
     <div>
       <h4>
@@ -164,19 +174,9 @@ function Group({ group, draft, onEdit, onGo }: { group: SummaryGroup; draft?: st
           {groupTitle(group)}
         </button>
       </h4>
-      {mark !== undefined && <p className="compare__note">{mark}</p>}
       {isOpen && (
         <div id={bodyId}>
-          {original !== null && <TextEdit name={`the subject “${original}”`} label={SUMMARY_TEXT.subject} hint={SUMMARY_TEXT.subjectHint} text={draft ?? original} isEdited={isEdited} onChange={(next) => onEdit(key, next)} />}
-          <ul>
-            {shown.map((item) => (
-              <li key={item.id}>
-                <ItemLink item={item} onGo={onGo} />
-                {ruleDetails(item)}
-              </li>
-            ))}
-          </ul>
-          {shown.length < rules.length && <ShowAll count={rules.length} onPress={() => setIsAll(true)} />}
+          <ItemLines items={group.rules} details={ruleDetails} onGo={onGo} />
         </div>
       )}
     </div>
@@ -200,7 +200,7 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
   const isOpen = answered < units.length;
   const isSilent = summary?.units.some((one) => one.state === "no-sentence") ?? false;
   // The rules of a part that still waits are not lost, so "Other rules" shows after the run.
-  const groups = summary?.groups.filter(({ original }) => !isWorking || original !== null) ?? [];
+  const groups = summary?.groups.filter(({ subject }) => !isWorking || subject !== OTHER_SUBJECT) ?? [];
   let number = 0;
   return (
     <section className="export-card" aria-label={SUMMARY_TEXT.title}>
@@ -276,6 +276,12 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
                 ) : (
                   !isWorking && <p>{NO_SENTENCE}</p>
                 )}
+                {part === "covers" && (
+                  <>
+                    <p>{summary.exclusions.length === 0 ? NO_EXCLUSIONS : EXCLUSIONS_LEAD}</p>
+                    {summary.exclusions.length > 0 && <ItemLines items={summary.exclusions} details={exclusionDetails} onGo={onGo} />}
+                  </>
+                )}
               </div>
             );
           })}
@@ -288,7 +294,7 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
                 <h3>{title}</h3>
                 <p className="compare__note">{own.length === 0 ? none : GROUPS_LEAD}</p>
                 {own.map((group) => (
-                  <Group key={group.key} group={group} draft={run.edits.get(group.key)} onEdit={edit} onGo={onGo} />
+                  <Group key={group.key} group={group} onGo={onGo} />
                 ))}
               </div>
             );

@@ -127,6 +127,10 @@
   overflow-wrap: anywhere;
 }
 
+.spec__warning {
+  color: var(--warning-text);
+}
+
 .spec__edit {
   display: block;
   width: 100%;

@@ -5,8 +5,8 @@ import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type 
 // The calls that write the summary of a scheme (slice 13 Task 33): one call for each unit, and at most one more after a failed
 // call. A body holds the texts and the ids of one unit only. Nothing here logs or stores a text.
 
-// stopped: the run ended before the unit had an answer. A unit that goes again keeps its old answer until a new one comes. failure is
-// that of the last call.
+// stopped: the run ended before the unit had an answer. A unit that goes again keeps its old groups, and
+// its old sentences until new ones come. failure is that of the last call.
 export type UnitProgress = Readonly<{ unit: SummaryUnit; state: "waiting" | "answered" | "failed" | "stopped"; answer: ModelSummary | null; failure: UnitFailureKind | null }>;
 
 export const waitingUnit = (unit: SummaryUnit): UnitProgress => ({ unit, state: "waiting", answer: null, failure: null });
@@ -44,7 +44,8 @@ export async function runSummaryUnits(input: {
       const { unit, answer: old } = units[open[place]!]!;
       // A call that Stop ended has no failure of its own.
       const isStopped = given === null && signal.aborted;
-      const answer = given ?? old;
+      // A unit with an old answer goes again only for its sentences.
+      const answer = given === null || old === null ? (given ?? old) : { sentences: given.sentences, groups: old.groups };
       units[open[place]!] = { unit, answer, failure: isStopped ? null : failure, state: answer !== null ? "answered" : isStopped ? "stopped" : "failed" };
       if (current()) input.onProgress([...units]);
     },

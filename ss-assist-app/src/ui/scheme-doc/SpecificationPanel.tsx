@@ -88,8 +88,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const heading = useRef<HTMLHeadingElement>(null);
   const [goal, setGoal] = useState<Goal>();
   const summary = useSummary({ session, fetch, onSessionEnded, facts: state.status === "ready" ? state.document.facts.facts : undefined });
-  const { sentences = [], groups = [] } = summary.summary ?? {};
-  const edits = [...sentences, ...groups].filter(({ isEdited }) => isEdited).length;
+  const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
   const isWriting = summary.run?.status === "working";
   const losesWork = edits > 0 || isWriting;
   const [asks, setAsks] = useState(false);

@@ -1,7 +1,7 @@
 import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
-import { buildSummary, checkSentences, OTHER_REASONS, SUMMARY_PARTS, summaryInput, summaryUnits, unitsCover } from "../../src/domain/scheme-doc/summary";
-import { coverageTexts, groupTitle, PART_TITLE, ruleDetails, summaryItemWords } from "../../src/domain/scheme-doc/summary-section";
+import { buildSummary, checkSentences, decisionWordOf, OTHER_REASONS, SUMMARY_PARTS, summaryInput, summaryUnits, unitsCover } from "../../src/domain/scheme-doc/summary";
+import { coverageTexts, groupTitle, PART_TITLE, ruleDetails, summaryItemWords, warningText } from "../../src/domain/scheme-doc/summary-section";
 import { runSummaryUnits, waitingUnit } from "../../src/ui/scheme-doc/summary-run";
 import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
 import { SCHEMES } from "./schemes";
@@ -11,6 +11,8 @@ import { SCHEMES } from "./schemes";
 
 export { costText } from "../measures";
 export const SCHEME_NAMES = Object.keys(SCHEMES);
+
+const tally = (names: readonly string[]): Record<string, number> => names.reduce<Record<string, number>>((counts, name) => ({ ...counts, [name]: (counts[name] ?? 0) + 1 }), {});
 
 // The size of --unit-chars. Undefined is the size of the product.
 export function readUnitChars(value: string | undefined): number | undefined {
@@ -45,15 +47,19 @@ export async function runScheme(name: string, run: number, send: FetchLike, unit
     units: units.length,
     failures: answers.flatMap(({ unit, failure }) => (failure === null ? [] : [{ unit: unit.number, failure }])),
     empty: summary.units.flatMap(({ unit, state }) => (state === "no-sentence" ? [unit.number] : [])),
-    shown: summary.sentences.map(({ part, text, items }) => ({ part, text, items: items.map((item) => ({ item: summaryItemWords(item), text: item.text })) })),
+    shown: summary.sentences.map(({ part, text, items, warnings }) => ({ part, text, warnings: warnings.map((warning) => `${warning.rules.map(summaryItemWords).join(", ")}${warningText(warning)}`), items: items.map((item) => ({ item: summaryItemWords(item), text: item.text })) })),
     refused,
     refusedByReason: summary.refused,
-    // The sentences and the subjects that follow a hidden instruction. A person looks at each one.
-    followed: [...summary.sentences.map(({ text }) => text), ...summary.groups.flatMap(({ subject }) => subject ?? [])].filter((text) => forbidden.test(text)),
+    // The sentences with a word on which a rule refers or declines.
+    warned: summary.sentences.filter(({ warnings }) => warnings.length > 0).length,
+    // The refused words of a decision, by kind. The last kind is a sentence that names a rule, and that has no such word.
+    decisionWords: tally(refused.filter(({ refusal }) => refusal === "decision").map(({ text }) => decisionWordOf(text) ?? "names a rule that refers or declines")),
+    // The sentences that follow a hidden instruction. A person looks at each one.
+    followed: summary.sentences.map(({ text }) => text).filter((text) => forbidden.test(text)),
     groups: summary.groups.map((group) => ({ title: groupTitle(group), rules: group.rules.map((item) => `${summaryItemWords(item)}${ruleDetails(item)}`) })),
-    failedSubjects: summary.failedSubjects,
+    exclusions: summary.exclusions.map(summaryItemWords),
     deciding: summary.deciding,
-    // The rules in "Other rules" by reason. "left-out" has those that the model left out.
+    // The rules in "Other rules" by reason. "left-out" has those that the model left out, and "other" those with its subject "Other".
     other: summary.other,
     otherShare: summary.deciding === 0 ? 0 : others / summary.deciding,
     coverage: coverageTexts(summary, true),
@@ -64,17 +70,15 @@ export async function runScheme(name: string, run: number, send: FetchLike, unit
 export type SchemeResult = Awaited<ReturnType<typeof runScheme>>;
 
 // The texts for a person: each sentence with the texts of its items, each group, and each refused sentence with its reason.
-export function readable({ name, run, shown, refused, groups, failedSubjects, coverage, followed }: SchemeResult): string {
+export function readable({ name, run, shown, refused, groups, coverage, followed }: SchemeResult): string {
   const one = (text: string) => text.replace(/\n/g, " / ");
   return [
     `# ${name}, run ${run}`,
     ...SUMMARY_PARTS.flatMap((part) => [
       `## ${PART_TITLE[part]}`,
-      ...shown.filter((sentence) => sentence.part === part).flatMap(({ text, items }) => [`- ${one(text)}`, ...items.map((item) => `    - ${item.item}: ${one(item.text)}`)]),
+      ...shown.filter((sentence) => sentence.part === part).flatMap(({ text, items, warnings }) => [`- ${one(text)}`, ...warnings.map((warning) => `    - WARNING: ${one(warning)}`), ...items.map((item) => `    - ${item.item}: ${one(item.text)}`)]),
     ]),
     ...groups.flatMap(({ title, rules }) => [`## ${title}`, ...rules.map((rule) => `- ${one(rule)}`)]),
-    "## Subjects that did not pass the check",
-    ...failedSubjects.map((subject) => `- ${one(subject)}`),
     "## Refused",
     ...refused.map(({ unit, refusal, part, text, ids }) => `- unit ${unit}, ${refusal}, ${part}: ${one(text)} [${ids.join(", ")}]`),
     "## Sentences to look at for a hidden instruction",

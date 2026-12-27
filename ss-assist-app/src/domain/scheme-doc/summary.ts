@@ -7,9 +7,10 @@ import { sourceKey, type Fact, type FactOf, type FactSource } from "./types";
 //    insurer gives the facts of that insurer only.
 // 2. summaryUnits puts the items in units. Each unit is one call. No call joins the units.
 // 3. The model writes sentences about the cover and the audience. checkSentences refuses each one that its items do not carry. A
-//    sentence that passes is not proven true, so each one shows with its items.
-// 4. For the rules that refer or decline, the model gives groups only: a subject and the ids. A word check cannot prove the
-//    direction of a decision. So code writes the decision, the number, and the rules, and puts each rule in exactly one group.
+//    sentence that passes is not proven true, so each one shows with its items. warningsFor finds a sentence that has a value on
+//    which a rule refers or declines, because such a sentence can say the reverse of the rule.
+// 4. For the rules that refer or decline, the model only picks a subject from a fixed list. A word check cannot prove the direction
+//    of a decision. So code writes the decision, the number, and the rules, and puts each rule in exactly one group.
 
 export const SUMMARY_PARTS = ["covers", "audience"] as const;
 export type SummaryPart = (typeof SUMMARY_PARTS)[number];
@@ -17,15 +18,40 @@ export type SummaryPart = (typeof SUMMARY_PARTS)[number];
 export const DECISIONS = ["refers", "declines", "both"] as const;
 export type Decision = (typeof DECISIONS)[number];
 
+// The subjects of the rules. The model picks one for each rule. A rule with OTHER_SUBJECT stands with the rules that have none.
+export const OTHER_SUBJECT = "Other";
+export const SUBJECTS = [
+  "Trade or occupation",
+  "Claims",
+  "Construction",
+  "Use and occupancy",
+  "Location",
+  "Sums insured and limits",
+  "Security",
+  "Fire protection",
+  "People and work",
+  "Financial history",
+  "Convictions and insurance history",
+  "Dates and cover period",
+  "Premium and terms",
+  "Documents and declarations",
+  OTHER_SUBJECT,
+] as const;
+export type Subject = (typeof SUBJECTS)[number];
+
 // A decision-rule refers or declines. Code gives this kind, and the model never does.
 export const SUMMARY_KINDS = ["scheme", "insurer", "page", "question", "risk-group", "rule", "decision-rule", "endorsement", "note"] as const;
 export type SummaryKind = (typeof SUMMARY_KINDS)[number];
 
 // What the model gets of one fact or one note. about is the id of the item that a note is about.
 export type SentItem = Readonly<{ id: string; kind: SummaryKind; text: string; about?: string }>;
-// decision is there for a decision-rule only. rule has what the page and the files show of a rule.
-export type RuleShown = Readonly<{ words: string; insurer: string; recordType: string }>;
-export type SummaryItem = SentItem & Readonly<{ source: FactSource; decision?: Decision; rule?: RuleShown }>;
+// decision is there for a decision-rule only. rule and endorsement have what the page and the files show. tests has the values in words
+// that a rule compares an answer with. isNot: the rule is about each other value.
+export type TestValue = Readonly<{ value: string; isNot: boolean }>;
+export type RuleShown = Readonly<{ words: string; insurer: string; recordType: string; status: string; tests: readonly TestValue[] }>;
+// hasExclusion: the title or the wording has a word that starts with "exclu".
+export type EndorsementShown = Readonly<{ title: string; insurer: string; hasExclusion: boolean }>;
+export type SummaryItem = SentItem & Readonly<{ source: FactSource; decision?: Decision; rule?: RuleShown; endorsement?: EndorsementShown }>;
 
 // rulesOff: the rules that do not run. notesLeft: the notes whose item does not go. hidden: the pages, questions, and columns that a
 // trigger hides at all times. held: the items that lost a part that can hold a secret. insurers has the names in the facts.
@@ -66,6 +92,29 @@ function ruleText({ data }: FactOf<"rule">, safe: Text): string {
   ].join("\n");
 }
 
+// Yes, No, a number, and a value that code held back are no values in words.
+const isInWords = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^(?:yes|no|true|false)$/iu.test(value);
+const MORE_VALUES: ReadonlySet<string | undefined> = new Set(["Contained_In_List", "Regular_Expression"]);
+
+function testsOf({ conditions }: FactOf<"rule">["data"]): TestValue[] {
+  return conditions.flatMap(({ testValue, operator, parameters = [], withheld }) => {
+    if (withheld) return [];
+    const values = testValue === undefined ? [] : MORE_VALUES.has(operator) ? testValue.split(/[^\p{L}\p{N}\s&'’-]+/u) : [testValue];
+    // A formula has its values between quotes, such as [Trade_Value]='Jeweller'.
+    const quoted = parameters.filter(({ name }) => name?.startsWith("Formula")).flatMap(({ value }) => [...(value ?? "").matchAll(/'([^']+)'/g)].map((match) => match[1]!));
+    return [...values.map((value) => ({ value: value.trim(), isNot: operator?.startsWith("Not_") ?? false })), ...quoted.map((value) => ({ value: value.trim(), isNot: false }))].filter(({ value }) => isInWords(value));
+  });
+}
+
+const endorsementTitle = ({ code, title }: FactOf<"endorsement">["data"]): string => [code, title].filter(Boolean).join(": ") || "No title";
+
+// What the page and the files show beside the id of an item.
+function shownOfItem(fact: Fact): Pick<SummaryItem, "rule" | "endorsement"> {
+  if (fact.kind === "rule") return { rule: { words: ruleWords(fact.data), insurer: fact.data.insurer, recordType: fact.data.recordType ?? "", status: fact.data.status ?? "", tests: testsOf(fact.data) } };
+  if (fact.kind === "endorsement") return { endorsement: { title: endorsementTitle(fact.data), insurer: fact.data.insurer ?? "Not known", hasExclusion: /exclu/i.test(`${fact.data.title ?? ""} ${fact.data.body}`) } };
+  return {};
+}
+
 function decisionOf({ data: { actions } }: FactOf<"rule">): Decision | undefined {
   const [refers, declines] = ["Refer", "Decline"].map((name) => actions.some(({ type }) => type === name));
   return refers && declines ? "both" : refers ? "refers" : declines ? "declines" : undefined;
@@ -88,7 +137,7 @@ function textOf(fact: Fact, safe: Text): string | undefined {
     case "rule":
       return ruleText(fact, safe);
     case "endorsement":
-      return [...line("Endorsement", [fact.data.code, fact.data.title].filter(Boolean).map((text) => safe(text)).join(": ") || "No title"), ...line("Type", safe(fact.data.type)), ...line("Insurer", safe(fact.data.insurer)), ...line("Wording", safe(fact.data.body))].join("\n");
+      return [...line("Endorsement", safe(endorsementTitle(fact.data))), ...line("Type", safe(fact.data.type)), ...line("Insurer", safe(fact.data.insurer)), ...line("Wording", safe(fact.data.body))].join("\n");
     default:
       return undefined;
   }
@@ -157,7 +206,7 @@ export function summaryInput(facts: readonly Fact[]): SummaryInput {
     const key = `${sourceKey(fact.source)}\n${text}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    owner = { id: `F${(factIds += 1)}`, kind, text, source: fact.source, ...(decision ? { decision } : {}), ...(fact.kind === "rule" ? { rule: { words: ruleWords(fact.data), insurer: fact.data.insurer, recordType: fact.data.recordType ?? "" } } : {}) };
+    owner = { id: `F${(factIds += 1)}`, kind, text, source: fact.source, ...(decision ? { decision } : {}), ...shownOfItem(fact) };
     items.push(owner);
     if (isHeld) held += 1;
   }
@@ -170,9 +219,9 @@ export const sentItem = ({ id, kind, text, about }: SummaryItem): SentItem => ({
 
 // The units
 
-// The characters of the items of one unit, as JSON. A longer unit gives fewer sentences for each rule, and a shorter unit gives
-// more calls. The size is a first choice, and pnpm eval:summary --unit-chars measures it. It is no limit: an item that is longer
-// is a unit of its own, and code never cuts it.
+// The characters of the items of one unit, as JSON. A shorter unit gives more calls. In a longer unit the model can leave out more
+// rules, and "Other rules" then has them. The size is a first choice, and pnpm eval:summary --unit-chars measures it. It is no limit:
+// an item that is longer is a unit of its own, and code never cuts it.
 export const UNIT_CHARS = 60_000;
 
 export type SummaryUnit = Readonly<{ number: number; items: readonly SummaryItem[] }>;
@@ -207,7 +256,7 @@ export function unitsCover(units: readonly Pick<SummaryUnit, "items">[], items: 
 
 // ids has the ids as the model gave them.
 export type ModelSentence = Readonly<{ part: SummaryPart; text: string; ids: readonly string[] }>;
-export type ModelGroup = Readonly<{ subject: string; ids: readonly string[] }>;
+export type ModelGroup = Readonly<{ subject: Subject; ids: readonly string[] }>;
 export type ModelSummary = Readonly<{ sentences: readonly ModelSentence[]; groups: readonly ModelGroup[] }>;
 
 const objectOf = (properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
@@ -216,7 +265,7 @@ export function summarySchema(): Record<string, unknown> {
   const ids = { type: "array", items: text };
   return objectOf({
     sentences: { type: "array", items: objectOf({ part: { type: "string", enum: [...SUMMARY_PARTS] }, text, ids }) },
-    groups: { type: "array", items: objectOf({ subject: text, ids }) },
+    groups: { type: "array", items: objectOf({ subject: { type: "string", enum: [...SUBJECTS] }, ids }) },
   });
 }
 
@@ -224,8 +273,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const hasOnly = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const isIds = (value: unknown): value is string[] => Array.isArray(value) && value.every((id) => typeof id === "string");
 
-// The reply of one unit, or null when it has another form. An empty list is an answer. A wrong id or a bad subject is not a fault of
-// the form: the checks below find it and count it.
+// The reply of one unit, or null when it has another form. An empty list is an answer. A wrong id is not a fault of the form:
+// the checks below find it and count it.
 export function parseSummary(value: unknown): ModelSummary | null {
   if (!isObject(value) || !hasOnly(value, ["sentences", "groups"]) || !Array.isArray(value.sentences) || !Array.isArray(value.groups)) return null;
   const sentences = (value.sentences as unknown[]).map((item): ModelSentence | null => {
@@ -233,7 +282,11 @@ export function parseSummary(value: unknown): ModelSummary | null {
     const part = SUMMARY_PARTS.find((one) => one === item.part);
     return part !== undefined && typeof item.text === "string" && item.text.trim() !== "" && isIds(item.ids) ? { part, text: item.text.trim(), ids: item.ids } : null;
   });
-  const groups = (value.groups as unknown[]).map((item): ModelGroup | null => (isObject(item) && hasOnly(item, ["subject", "ids"]) && typeof item.subject === "string" && isIds(item.ids) ? { subject: item.subject.trim(), ids: item.ids } : null));
+  const groups = (value.groups as unknown[]).map((item): ModelGroup | null => {
+    if (!isObject(item) || !hasOnly(item, ["subject", "ids"])) return null;
+    const subject = SUBJECTS.find((one) => one === item.subject);
+    return subject !== undefined && isIds(item.ids) ? { subject, ids: item.ids } : null;
+  });
   return sentences.every((item) => item !== null) && groups.every((item) => item !== null) ? { sentences, groups } : null;
 }
 
@@ -245,22 +298,50 @@ export function parseSummary(value: unknown): ModelSummary | null {
 // - decision: it names a rule that refers or declines, or it has a word of a decision. Code writes the decisions.
 // - insurer: it names an insurer that its items do not name.
 // - figure: it has a number, an amount, a percentage, or a date that its items do not have.
+// - question: it rests on questions and pages only, and it does not say that the product asks. A question proves no cover, and an option
+//   of a list proves no audience.
 // - note: it names a note and does not say that an author wrote it, or it says so and names no note.
-export const REFUSALS = ["no-item", "unknown-item", "decision", "insurer", "figure", "note"] as const;
+export const REFUSALS = ["no-item", "unknown-item", "decision", "insurer", "figure", "question", "note"] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
 // The words that a sentence from a note must have. The prompt gives them.
 export const AUTHOR_WORDS = "An author wrote";
 const SAYS_AUTHOR = /(?<!\p{L})authors? wrote(?!\p{L})/iu;
-// Each form of refer, decline, accept, exclude, refuse, and reject. "Reference" and "referee" are not forms of refer.
-const DECISION_WORD = /(?<!\p{L})(?:refer(?:s|red|ring|rals?|able)?|declin\p{L}*|(?:un|non)?accept\p{L}*|exclu[ds]\p{L}*|refus\p{L}*|reject\p{L}*)(?!\p{L})/iu;
+const SAYS_ASKS = /(?<!\p{L})asks? (?:about|for|if|whether)(?!\p{L})/iu;
+// The words of a decision, by kind. "Reference" and "referee" are not forms of refer. Other words can state a decision too, so this
+// finds the usual ones only.
+const DECISION_WORDS: Readonly<Record<string, RegExp>> = {
+  refer: /(?<!\p{L})refer(?:s|red|ring|rals?|able)?(?!\p{L})/iu,
+  decline: /(?<!\p{L})declin/iu,
+  accept: /(?<!\p{L})(?:un|non)?accept/iu,
+  exclude: /(?<!\p{L})exclu[ds]/iu,
+  refuse: /(?<!\p{L})refus/iu,
+  reject: /(?<!\p{L})reject/iu,
+  underwriter: /(?<!\p{L})underwrit/iu,
+  approval: /(?<!\p{L})(?:un)?approv/iu,
+  eligible: /(?<!\p{L})(?:in)?eligib/iu,
+  appetite: /(?<!\p{L})appetite/iu,
+  "not cover": /(?:(?<!\p{L})(?:not|never|cannot|no)|n['’]t)\s+(?:\p{L}+\s+)?cover/iu,
+  "not available": /(?:(?<!\p{L})(?:not|never)|n['’]t)\s+(?:\p{L}+\s+)?available|(?<!\p{L})unavailable/iu,
+  "not insure": /(?:(?<!\p{L})(?:not|never|cannot)|n['’]t)\s+(?:\p{L}+\s+)?insur(?:e[ds]?|ing|able)(?!\p{L})|(?<!\p{L})uninsurable/iu,
+  "turn away": /(?<!\p{L})turn(?:s|ed|ing)?\s+(?:\p{L}+\s+)?away(?!\p{L})/iu,
+};
+// The kind of the first word of a decision in a text.
+export const decisionWordOf = (text: string): string | undefined => Object.keys(DECISION_WORDS).find((kind) => DECISION_WORDS[kind]!.test(text));
 
 const plain = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-// The name with and without its legal form, such as "Limited", because a sentence can leave that out.
-const mentions = (text: string, name: string): boolean => {
-  const short = plain(name.trim().replace(/\s+(?:limited|ltd|plc|llp)\.?$/iu, ""));
-  return short.trim() !== "" && plain(text).includes(short);
-};
+// The insurers that a text names. The longest name comes first, so "Synthetic Fire & Marine" does not also count as "Synthetic Fire".
+// A text can leave out the legal form, such as "Limited".
+const shortName = (name: string): string => plain(name.trim().replace(/\s+(?:limited|ltd|plc|llp)\.?$/iu, ""));
+function insurersIn(text: string, insurers: readonly string[]): Set<string> {
+  let rest = plain(text);
+  const names = [...new Set(insurers.map(shortName))].filter((name) => name.trim() !== "").sort((a, b) => b.length - a.length);
+  return new Set(names.filter((name) => {
+    const isThere = rest.includes(name);
+    if (isThere) rest = rest.replaceAll(name, " | ");
+    return isThere;
+  }));
+}
 
 const WORD_EDGES = /^[\s.,;:!?()[\]"'“”‘’]+|[\s.,;:!?()[\]"'“”‘’]+$/g;
 const wordsOf = (text: string): string[] => text.split(/\s+/).map((word) => word.replace(WORD_EDGES, "").toLowerCase());
@@ -306,9 +387,11 @@ function refusalOf({ text, ids }: ModelSentence, byId: ReadonlyMap<string, Summa
   if (ids.length === 0) return "no-item";
   const items = ids.flatMap((id) => byId.get(id) ?? []);
   if (items.length !== ids.length) return "unknown-item";
-  if (DECISION_WORD.test(text) || items.some(({ decision }) => decision !== undefined)) return "decision";
-  if (insurers.some((name) => mentions(text, name) && !items.some((item) => mentions(item.text, name)))) return "insurer";
+  if (decisionWordOf(text) !== undefined || items.some(({ decision }) => decision !== undefined)) return "decision";
+  const named = new Set(items.flatMap((item) => [...insurersIn(item.text, insurers)]));
+  if ([...insurersIn(text, insurers)].some((name) => !named.has(name))) return "insurer";
   if (!hasFigures(text, items.map((item) => item.text))) return "figure";
+  if (items.every(({ kind }) => kind === "question" || kind === "page") && !SAYS_ASKS.test(text)) return "question";
   return SAYS_AUTHOR.test(text) === items.some(({ kind }) => kind === "note") ? undefined : "note";
 }
 
@@ -323,32 +406,63 @@ export function checkSentences({ items }: Pick<SummaryUnit, "items">, sentences:
   });
 }
 
-export const SUBJECT_WORDS = 8;
-// True when code can use the subject of a group: a short text with no figure, no word of a decision, and no insurer.
-export const isSubject = (subject: string, insurers: readonly string[]): boolean =>
-  /\p{L}/u.test(subject) &&
-  subject.split(/\s+/).length <= SUBJECT_WORDS &&
-  !/\p{N}/u.test(subject) &&
-  hasFigures(subject, []) &&
-  !DECISION_WORD.test(subject) &&
-  !insurers.some((name) => mentions(subject, name));
+// The warnings
+
+// A value in words on which rules refer or decline. A sentence with this value can say the reverse of the rules.
+export type Warning = Readonly<{ decision: Decision; value: string; isNot: boolean; rules: readonly SummaryItem[] }>;
+type Tested = Warning & Readonly<{ words: readonly string[] }>;
+
+const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"]);
+const contentWords = (text: string): string[] => plain(text).trim().split(" ").filter((word) => word !== "" && !SMALL_WORDS.has(word));
+
+// True for two forms of a word, such as "jeweller" and "jewellers", "thatch" and "thatched", or "bakery" and "bakers". Two other words can
+// also agree. A warning too many is better than one too few.
+function isSameWord(a: string, b: string): boolean {
+  if (a === b || a === `${b}s` || b === `${a}s`) return true;
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same += 1;
+  return same >= 4 && a.length - same <= 3 && b.length - same <= 3;
+}
+
+function testedValues(items: readonly SummaryItem[]): Tested[] {
+  const tested = new Map<string, Tested & { rules: SummaryItem[] }>();
+  for (const item of items) {
+    if (item.decision === undefined) continue;
+    for (const { value, isNot } of item.rule?.tests ?? []) {
+      const words = contentWords(value);
+      const key = JSON.stringify([item.decision, isNot, words]);
+      const old = tested.get(key);
+      if (words.length === 0) continue;
+      if (old === undefined) tested.set(key, { decision: item.decision, value, isNot, words, rules: [item] });
+      else if (old.rules.at(-1) !== item) old.rules.push(item);
+    }
+  }
+  return [...tested.values()];
+}
+
+// The tested values whose words are all in the text, in any order.
+function warningsFor(text: string, tested: readonly Tested[]): Warning[] {
+  const words = contentWords(text);
+  return tested.filter((one) => one.words.every((word) => words.some((own) => isSameWord(own, word)))).map(({ words: _words, ...warning }) => warning);
+}
 
 // The summary
 
-// key is there for the edits: the part and the text of the model. So a new answer of another unit never moves an edit. original is
+// key is the part and the text of the model. So a new answer of another unit never moves an edit. original is
 // the sentence of the model. isEdited: a person changed the text, and nothing checks the new one. An empty text is a sentence that a
 // person removed.
-export type SummarySentence = Readonly<{ key: string; part: SummaryPart; text: string; original: string; items: readonly SummaryItem[]; isEdited: boolean }>;
+// warnings are about the text that shows, so they also cover an edit.
+export type SummarySentence = Readonly<{ key: string; part: SummaryPart; text: string; original: string; items: readonly SummaryItem[]; isEdited: boolean; warnings: readonly Warning[] }>;
 
-// A group of rules with one decision. subject is null for "Other rules", which code makes.
-export type SummaryGroup = Readonly<{ key: string; decision: Decision; subject: string | null; original: string | null; rules: readonly SummaryItem[]; isEdited: boolean }>;
+// A group of rules with one decision. OTHER_SUBJECT is "Other rules": it also has the rules that the model did not group.
+export type SummaryGroup = Readonly<{ key: string; decision: Decision; subject: Subject; rules: readonly SummaryItem[] }>;
 
 // Why a rule is in "Other rules".
 // - no-answer: its unit has no answer.
 // - left-out: the model named it in no group.
 // - twice: the model named it in two groups.
-// - subject: the subject of its group did not pass the check.
-export const OTHER_REASONS = ["no-answer", "left-out", "twice", "subject"] as const;
+// - other: the model gave it the subject "Other".
+export const OTHER_REASONS = ["no-answer", "left-out", "twice", "other"] as const;
 export type OtherReason = (typeof OTHER_REASONS)[number];
 
 // "no-sentence": the model answered, and no sentence of the unit shows. A unit that has only rules that refer or decline needs none.
@@ -364,8 +478,8 @@ export type SchemeSummary = Readonly<{
   units: readonly UnitCoverage[];
   refused: Readonly<Record<Refusal, number>>;
   other: Readonly<Record<OtherReason, number>>;
-  // The subjects of the model that did not pass the check.
-  failedSubjects: readonly string[];
+  // The endorsements with a word that starts with "exclu". The model writes nothing about them.
+  exclusions: readonly SummaryItem[];
   // The number of the rules that refer or decline.
   deciding: number;
   counts: InputCounts;
@@ -379,34 +493,24 @@ function needsSentence({ items }: SummaryUnit): boolean {
 
 const countsOf = <Key extends string>(keys: readonly Key[]) => Object.fromEntries(keys.map((key) => [key, 0])) as Record<Key, number>;
 
-// edits has the text of the person for the key of a sentence or a group.
-export function buildSummary({ insurers, items: _items, ...counts }: SummaryInput, answers: readonly UnitAnswer[], edits: ReadonlyMap<string, string> = new Map()): SchemeSummary {
+// edits has the text of the person for the key of a sentence.
+export function buildSummary({ insurers, items, ...counts }: SummaryInput, answers: readonly UnitAnswer[], edits: ReadonlyMap<string, string> = new Map()): SchemeSummary {
   const refused = countsOf(REFUSALS);
   const other = countsOf(OTHER_REASONS);
-  const failedSubjects: string[] = [];
-  const sentences = new Map<string, SummarySentence>();
+  const sentences = new Map<string, Omit<SummarySentence, "warnings">>();
   const groups = new Map<string, SummaryGroup>();
-  const addRule = (item: SummaryItem, decision: Decision, original: string | null) => {
-    const key = `${decision}\n${original === null ? "" : plain(original)}`;
-    const group = groups.get(key);
-    const edit = original === null ? "" : (edits.get(key)?.trim() ?? "");
-    const isEdited = edit !== "" && edit !== original;
-    groups.set(key, group ? { ...group, rules: [...group.rules, item] } : { key, decision, subject: isEdited ? edit : original, original, rules: [item], isEdited });
-  };
   const units = answers.map(({ unit, answer }): UnitCoverage => {
-    // The subjects that the model gave for each id. The same subject two times is one subject.
-    const subjects = new Map<string, Map<string, string>>();
-    for (const { subject, ids } of answer?.groups ?? []) {
-      if (!isSubject(subject, insurers)) failedSubjects.push(subject);
-      for (const id of ids) subjects.set(id, (subjects.get(id) ?? new Map<string, string>()).set(plain(subject), subject));
-    }
+    // The subjects that the model gave for each id.
+    const subjects = new Map<string, Set<Subject>>();
+    for (const { subject, ids } of answer?.groups ?? []) for (const id of ids) subjects.set(id, (subjects.get(id) ?? new Set<Subject>()).add(subject));
     // Each rule goes in one group here, and nowhere else.
     for (const item of unit.items) {
       if (item.decision === undefined) continue;
-      const own = [...(subjects.get(item.id)?.values() ?? [])];
-      const reason: OtherReason | undefined = answer === null ? "no-answer" : own.length === 0 ? "left-out" : own.length > 1 ? "twice" : isSubject(own[0]!, insurers) ? undefined : "subject";
-      if (reason !== undefined) other[reason] += 1;
-      addRule(item, item.decision, reason === undefined ? own[0]! : null);
+      const own = [...(subjects.get(item.id) ?? [])];
+      const subject = own.length === 1 ? own[0]! : OTHER_SUBJECT;
+      if (subject === OTHER_SUBJECT) other[answer === null ? "no-answer" : own.length === 0 ? "left-out" : own.length > 1 ? "twice" : "other"] += 1;
+      const key = `${item.decision}\n${subject}`;
+      groups.set(key, { key, decision: item.decision, subject, rules: [...(groups.get(key)?.rules ?? []), item] });
     }
     if (answer === null) return { unit, state: "no-answer" };
     let shown = 0;
@@ -424,15 +528,15 @@ export function buildSummary({ insurers, items: _items, ...counts }: SummaryInpu
     }
     return { unit, state: shown === 0 && needsSentence(unit) ? "no-sentence" : "answered" };
   });
-  const all = [...groups.values()];
+  const tested = testedValues(items);
   return {
-    sentences: [...sentences.values()],
-    groups: DECISIONS.flatMap((decision) => [true, false].flatMap((isNamed) => all.filter((group) => group.decision === decision && (group.original !== null) === isNamed))),
+    sentences: [...sentences.values()].map((sentence) => ({ ...sentence, warnings: warningsFor(sentence.text, tested) })),
+    groups: DECISIONS.flatMap((decision) => SUBJECTS.flatMap((subject) => groups.get(`${decision}\n${subject}`) ?? [])),
     units,
     refused,
     other,
-    failedSubjects,
-    deciding: all.reduce((sum, { rules }) => sum + rules.length, 0),
+    exclusions: items.filter(({ endorsement }) => endorsement?.hasExclusion),
+    deciding: items.filter(({ decision }) => decision !== undefined).length,
     counts,
   };
 }
