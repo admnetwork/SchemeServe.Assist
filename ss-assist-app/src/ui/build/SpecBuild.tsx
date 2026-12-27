@@ -70,6 +70,7 @@ export const SPEC_BUILD_TEXT = {
   stop: "Stop",
   goOn: "Go on with the build",
   runAgain: "Run again",
+  runAgainNote: "The corrections of the build then start from zero.",
   setBack: "Set back",
   sections: "Sections",
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
@@ -89,6 +90,7 @@ export const SPEC_BUILD_TEXT = {
   inPartLead: "The build does not have some parts that the model gave for these sections. The row of the section lists them. You can run the section again. These points do not block the import.",
   inPartItem: (title: string, count: number) => `"${title}": ${plural(count, "part is", "parts are")} not in the build. `,
   toSection: (title: string) => `Go to the section "${title}"`,
+  partsNotChecked: "Assist has a fault, so it did not list the parts of the build that it cannot check. Compare the build with the specification.",
   conditionsNotChecked: "Assist has a fault, so it did not check which conditions of the specification the build does not have. Compare the conditions with the specification.",
   changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
@@ -458,6 +460,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
       </h2>
       <p className="compare__note">{SPEC_BUILD_TEXT.sectionsLead}</p>
       {spec.conditionsNotChecked && <p className="banner banner--unknown-outcome">{SPEC_BUILD_TEXT.conditionsNotChecked}</p>}
+      {spec.partsNotChecked && <p className="banner banner--unknown-outcome">{SPEC_BUILD_TEXT.partsNotChecked}</p>}
       <ul className="build-list" aria-label="Pages of the build">
         {build.pages.map((page) => {
           const open = page.sections.filter((section) => isOpenSection(section) && leftOut[section.sectionId] === undefined).map(({ sectionId }) => sectionId);
@@ -579,6 +582,7 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
           <button type="button" className="small-button" disabled={cannotRun} aria-label={`${SPEC_BUILD_TEXT.runAgain}: ${title}`} onClick={onRunAgain}>
             {SPEC_BUILD_TEXT.runAgain}
           </button>
+          <span className="mapping-row__source">{SPEC_BUILD_TEXT.runAgainNote}</span>
         </div>
       )}
       {!off && given === undefined && isOpenSection(state) && <ReasonForm of={title} onReason={give} input={reason} />}

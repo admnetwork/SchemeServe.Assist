@@ -3,16 +3,25 @@ import { ABOUT_ALL, MUST, NEED_NOT, SENTENCE_END } from "./spec-checklist-text";
 import { isChangeOf } from "./spec-changes";
 import type { GeneralSentence } from "./spec-general";
 import type { SpecSection } from "./spec-sections";
+import { plainWords } from "./spec-texts";
 
 // The sentence of a specification that says that each answer is needed (slice 11 Task 35), such as "The keeper must answer all
 // questions, unless the text calls one optional". A build with too many optional questions must never be silent:
-// - When the sentence is certain, each question with no other words about it is required (ChecklistItem.neededBy). An optional question
+// - When the sentence is certain, with no word outside a short list, each question with no other words about it is required (ChecklistItem.neededBy). An optional question
 //   of the build is then a fault for the correction, with the exceptions of SchemeServe (expectedRequired in spec-compare.ts).
 // - When it is not certain, for example because it is about one part only, the person gets the optional questions (partsNotChecked).
 
 const EXCEPTION = /[,;(]?\s*\b(?:except|unless|other than|apart from|but not)\b/i;
 // The exception names what the specification itself says about a question. Code looks for these words, so the exception is no doubt.
 const SAID = /\b(?:optional(?:ly)?|says?|said|stated?|marked|calls?|called|noted?|conditional|appl(?:y|ies)|relevant)\b/i;
+// The words of a sentence about all the questions. With another word, the sentence can be about some of them only, such as "All questions about claims".
+const KNOWN = new Set(
+  "a all an and any answer answered answers are asked be before broker by can client complete completed compulsory customer detail details each essential every fact facts field fields fill filled for from give given gives has have in insurer is it mandatory must necessary need needed needs of on our or please proposer provided quotation quote question questions required requires so that the them they these those to underwriter us we with you your".split(" "),
+);
+// An exception can also have the words for what the specification says about a question.
+const KNOWN_LATER = new Set("applies apply but called calls case cases certain circumstances conditional else except if is marked matter matters not note noted one ones only optional optionally other otherwise relevant said say says something specification state stated states text than this unless what when where which".split(" "));
+const hasOnly = (text: string, ...lists: ReadonlySet<string>[]) => plainWords(text).split(" ").every((word) => word === "" || lists.some((list) => list.has(word)));
+
 const LIMIT = /\b(?:if|when|where|only|not|never|no|most|some|this|these|those|here|above|below|following|section|part|page|table|list)\b|n['\u2019]t\b/i;
 
 // "certain", "not-certain", or null for a sentence that needs no answer.
@@ -20,7 +29,7 @@ export function neededBySentence(text: string): "certain" | "not-certain" | null
   const at = EXCEPTION.exec(text)?.index ?? text.length;
   const [head, tail] = [text.slice(0, at), text.slice(at)];
   if (!ABOUT_ALL.test(head) || !MUST.test(head)) return null;
-  return LIMIT.test(head) || NEED_NOT.test(head) || (tail.trim().length > 1 && !SAID.test(tail)) ? "not-certain" : "certain";
+  return LIMIT.test(head) || NEED_NOT.test(head) || !hasOnly(head, KNOWN) || !hasOnly(tail, KNOWN, KNOWN_LATER) || (tail.trim().length > 1 && !SAID.test(tail)) ? "not-certain" : "certain";
 }
 
 const REQUIRED_HEADING = /required|mandatory|compulsory|optional|^m\/o/i;

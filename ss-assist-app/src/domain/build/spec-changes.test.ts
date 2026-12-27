@@ -74,6 +74,26 @@ describe("a changed question of a text", () => {
     expect(faultsOf(checklist, ground("Grass", "Gravel"))).toEqual([expect.objectContaining({ kind: "options", missing: ["slate"], added: ["Gravel"] })]);
   });
 
+  it("gives no fault for an old answer that the later sentence does not take away", () => {
+    const { checklist } = read("Add slate to the ground that a hive can stand on.", [dropdown(["grass", "slate"], "Add slate")]);
+    const found = compareBuild(checklist, kennel({ operations: [ground("Grass", "Gravel", "Slate")] }));
+    expect(found.flatMap(({ faults }) => faults)).toEqual([]);
+    expect(found.flatMap(({ notChecked }) => notChecked).map(({ text }) => text).join()).toContain("Gravel");
+  });
+
+  it.each([
+    ["Remove gravel from what the hive can stand on.", true],
+    ["The hive can stand on grass or slate now.", true],
+    ["Not many keepers let the hive stand on gravel, but slate is common.", false],
+    ["The hive can stand on slate, which comes after grass in the list.", false],
+    ["Do not remove gravel from what the hive can stand on.", false],
+    ["The hive can also stand on grass or slate.", false],
+  ])("knows when a sentence takes an old answer away: %s", (sentence, isTaken) => {
+    const { checklist } = read(sentence, [dropdown(sentence.includes("slate") ? ["grass", "slate"] : ["grass", "clay"], sentence.includes("slate") ? "grass or slate" : "grass, gravel or clay")], "We ask what the hive stands on: grass, gravel or clay.\n");
+    const faults = faultsOf(checklist, sentence.includes("slate") ? ground("Grass", "Gravel", "Slate") : ground("Grass", "Gravel", "Clay"));
+    expect(faults.some((fault) => fault.kind === "options" && fault.added.includes("Gravel"))).toBe(isTaken);
+  });
+
   it("does not take an answer that neither text has", () => {
     const { checklist } = read("Add slate to the ground that a hive can stand on.", [dropdown(["grass", "gravel", "marble"], "grass or gravel")]);
     expect(itemsOf(checklist)[0]!.options).toBeNull();
@@ -110,6 +130,25 @@ describe("a changed question of a text", () => {
     expect(checklist.sections[0]!.model).toMatchObject({ state: "read", refused: [{ text: "Name of the bee inspector", why: "taken-back", sentence }] });
     expect(faultsOf(checklist, q("Inspector", "Name of the bee inspector"))).toEqual([{ kind: "invented", name: "Inspector", text: "Name of the bee inspector" }]);
     expect(faultsOf(checklist, ground("Grass", "Gravel"))).toEqual([]);
+  });
+
+  it("stays, with a line for the person, when the sentence is about another question", () => {
+    const body = "We ask for the owner name. We ask for the vet name.\n";
+    const taken = (text: string) => listed(`the ${text.toLowerCase()}`, text, { required: "not asked", requiredQuote: "Forget the vet name" });
+    const { checklist } = read("Forget the vet name.", [taken("Owner name"), listed("the vet name", "Vet name")], body);
+    expect(itemsOf(checklist).map(({ text }) => text)).toEqual(["Owner name", "Vet name"]);
+    expect(checklist.sections[0]!.model).toMatchObject({ refused: [{ text: "Owner name", why: "change-unclear", sentence: "Forget the vet name." }] });
+    const right = read("Forget the vet name.", [listed("the owner name", "Owner name"), taken("Vet name")], body);
+    expect(itemsOf(right.checklist).map(({ text }) => text)).toEqual(["Owner name"]);
+  });
+
+  it("keeps a new question of a later sentence, also when its words are near an old one", () => {
+    const sections = sectionsOf(HIVES, LATER("Also ask for the phone of the bee inspector."));
+    const sentence = "Also ask for the phone of the bee inspector.";
+    const start = sections.map(({ text }) => text).join("").indexOf(sentence);
+    const reads = { "section-1": { questions: [listed("the name of the bee inspector", "Name of the bee inspector")] }, "section-2": { questions: [listed("the phone of the bee inspector", "Phone of the bee inspector")] } };
+    const checklist = withTextReads(specChecklist(sections), sections, ["section-1", "section-2"], reads, [{ text: sentence, start, end: start + sentence.length }]);
+    expect(checklist.sections[1]!.items.map(({ text }) => text)).toEqual(["Phone of the bee inspector"]);
   });
 
   it("stays when the words that take it back are not in a later sentence", () => {
@@ -153,6 +192,18 @@ describe("a changed question of a table", () => {
     const checklist = known({ required: "not asked", requiredQuote: sentence }, sentence, "Bee inspector");
     expect(itemsOf(checklist).map(({ text }) => text)).toEqual(["Ground under the hive"]);
     expect(faultsOf(checklist, q("Ground", "Ground under the hive", "DropDown", list("Grass", "Gravel")), q("Inspector", "Bee inspector"))).toEqual([{ kind: "invented", name: "Inspector", text: "Bee inspector" }]);
+  });
+
+  it("keeps the old answers that the sentence does not take away, when the model leaves them out", () => {
+    const checklist = known({ type: "dropdown", options: ["Grass", "slate"], optionsQuote: "Add slate" }, "Add slate to the ground under the hive.");
+    expect([...itemsOf(checklist)[0]!.options!].sort()).toEqual(["Grass", "gravel", "slate"]);
+  });
+
+  it("stays when the sentence takes back another row", () => {
+    const table = rows("H1 | Owner name | Text | Yes | ", "H2 | Vet name | Text | Yes | ");
+    const { checklist } = read("Forget the vet name.", [listed("Forget the vet name.", "Owner name", { required: "not asked", requiredQuote: "Forget the vet name." })], table);
+    expect(itemsOf(checklist).map(({ text }) => text)).toEqual(["Owner name", "Vet name"]);
+    expect(checklist.sections[0]!.model).toMatchObject({ refused: [{ text: "Owner name", why: "change-unclear" }] });
   });
 
   it("does not change with no exact quote of a later sentence", () => {

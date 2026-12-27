@@ -65,6 +65,15 @@ describe("the questions that stay behind when code moves others of the section",
     expect(moveCovers(build, checklist).stayed.find(({ name }) => name === "LegalYN")).not.toHaveProperty("isPolicyCover");
   });
 
+  it.each([
+    ["a table with an amount column", table("LegalTable", "Legal parts", column("Part", "Part of the hull"), column("Value", "Value of the part", "Money")), "LegalTable"],
+    ["an amount built as a text", onCovers("Agreed", "Agreed hull value"), "Agreed"],
+    ["an amount built as a list", { ...q("Agreed", "Agreed hull value", "DropDown", list("Low", "High")), page: "PageCovers" }, "Agreed"],
+  ])("are no cover of the policy when %s depends on them", (_name, more, name) => {
+    const build = marina([...SHOWN, when("LegalYN", ["Yes"], name)], [...covers(), more]);
+    expect(moveCovers(build, checklist).stayed.find((one) => one.name === "LegalYN")).not.toHaveProperty("isPolicyCover");
+  });
+
   it("move too when the specification asks them for each item", () => {
     const { build, stayed } = moveCovers(withSurvey(), listOf(`${SURVEY}Asked for each boat`));
     expect(fieldOf(build, "Boats_SurveyYN")).toMatchObject({ text: "Hull survey in the last 5 years?" });
@@ -662,6 +671,16 @@ describe("a cover that a model read in the text", () => {
       expect(placed(EACH, onPage([], [])).doubts).toMatchObject([{ name: "HullYN", why: "not-clear", dependents: [], isPolicyCover: true }]);
       const limit = onPage([when("HullYN", ["Yes"], "HullLimit")], [onCovers("HullLimit", "Limit of indemnity", "Money")]);
       expect(placed(EACH, limit)).toMatchObject({ moves: [], doubts: [{ name: "HullYN", why: "not-clear", dependents: ["Limit of indemnity"], isPolicyCover: true }] });
+    });
+
+    it("does not call a cover with an amount in other forms a cover of the policy", () => {
+      const agreed = onPage([when("HullYN", ["Yes"], "Agreed")], [onCovers("Agreed", "Agreed hull value")]);
+      const parts = onPage([when("HullYN", ["Yes"], "Parts")], [table("Parts", "Parts of the hull", column("Part", "Part"), column("Value", "Value of the part", "Money"))]);
+      for (const build of [agreed, parts]) {
+        const { doubts } = placed(EACH, build);
+        expect(doubts.map(({ name }) => name)).toContain("HullYN");
+        expect(doubts[0]).not.toHaveProperty("isPolicyCover");
+      }
     });
 
     it("reads a question with no word for a cover as one, when the list has a cover beside it", () => {

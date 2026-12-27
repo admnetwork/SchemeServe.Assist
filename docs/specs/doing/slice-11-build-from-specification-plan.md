@@ -967,6 +967,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
         - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
+        - An old answer is a fault only when a later sentence takes it away or gives the complete new list. If not, it is a doubt.
+        - When a sentence is more about another question, it changes nothing, and the view says that the change is not clear.
         - Follow-up, not built: later changes in a specification with headings. It has no such call, and Task 35 adds none for it.
     - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
     - When code moves questions of a section to each item, one line names the other questions of that section (`spec-place.ts`).
@@ -974,6 +976,11 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - A cover without an amount for each item stays with the policy. All such covers are one line in the closed parts to compare.
     - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
         - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
+    - Words that code does not know go to the person, and never to a closed row.
+    - Follow-ups of the third review, not built:
+        - "Run again" starts the corrections from zero. The view says it beside the button, but the earlier corrections do not stay.
+        - Two sections can build the same question from two places of the text. Assist shows a doubt and does not join them.
+        - `isTableInRow` can read a sentence such as "the rating table cannot include these rows" as a table inside a row.
     - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
         - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.

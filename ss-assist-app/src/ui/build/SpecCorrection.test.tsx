@@ -265,11 +265,11 @@ it("gives one closed line with the count of the questions that the specification
 it("keeps the words that say nothing about a question in one closed row with the count", () => {
   const body = "| Question | Answer type |\n| --- | --- |\n| Kennel name | Text |\n";
   const checklist = checklistOf(body);
-  const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "place" as const, text: "On the kennel itself" }] } })) };
+  const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "place" as const, text: "We also ask for the name of the kennel" }] } })) };
   showState(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), read), body);
-  expect(screen.queryByText(/On the kennel itself/)).toBeNull();
+  expect(screen.queryByText(/We also ask for the name of the kennel/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notUsedLabel(1)) }));
-  expect(screen.getByText(/On the kennel itself/)).toBeTruthy();
+  expect(screen.getByText(/We also ask for the name of the kennel/)).toBeTruthy();
 });
 
 it("shows the parts to decide open, and the parts to compare closed, with both counts in the title", () => {

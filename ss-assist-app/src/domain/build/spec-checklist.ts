@@ -57,7 +57,8 @@ export type ChecklistItem = {
   shownBy?: { itemId: string; answers: string[] };
   // The later sentence of the specification that changed the question (spec-changes.ts). before has the old words, so that an answer that is only
   // there gives a fault. hasType and hasCondition are true when the sentence gives that part.
-  changed?: { text: string; before: string; hasType?: true; hasCondition?: true };
+  // list has the later sentences about the question, when one of them changes the answers.
+  changed?: { text: string; before: string; hasType?: true; hasCondition?: true; list?: string[] };
   // The sentence that says that each answer is needed, when it gives required (spec-needed.ts). canBeNeeded is true when such a sentence is not
   // certain, and no other words of the specification are about the setting.
   neededBy?: string;
@@ -77,8 +78,9 @@ export type ChecklistSection = { sectionId: string; title: string; items: Checkl
 //   taken-back: a later sentence takes the question back. change-unclear: a later sentence changes it, and code cannot read how. changes-earlier: it
 //   only changes a question of an earlier section, which has the change.
 // - dropped: the parts of a question that the words of the specification do not support. A general part is a sentence about all questions.
+//   setting is what the model read in the words for the required setting.
 export type TextRead =
-  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times" | "taken-back" | "change-unclear" | "changes-earlier"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string }[] }
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times" | "taken-back" | "change-unclear" | "changes-earlier"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string; setting?: RequiredSetting }[] }
   | { state: "failed"; why: string }
   | { state: "not-run" };
 // One entry for each section of the specification, in order.
