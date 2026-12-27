@@ -693,22 +693,29 @@ What goes in:
 - The person chooses "One insurer" and then picks the insurer. Assist picks none, also when the scheme has only one. When Assist knows the name of no insurer, it makes no document.
 - An item goes in only when code knows that it belongs to this insurer or to all insurers. All other items are internal and stay out. The page lists them with the reason, and only the person sees that list.
 - An item that names an item outside the document also stays out. An example is a rule that adds an endorsement of another insurer. The same applies to a rule that names a lookup, a file, or an email template.
+- A rule for each insurer stays out when it tests a question about an insurer. Code finds the words insurer, underwriter, carrier, and panel in the name or the text of the question. A rule or a trigger that tests the name of another insurer also stays out.
+- A rule that is off stays out. SchemeServe has no such state for an endorsement or a trigger.
+- When a row of a rating names an item outside the document, the row leaves that part out. Only the page says so.
 - The document never has the default insurers or the lookups. A default insurer shows that the scheme can have more than one insurer.
 - An item for all insurers shows with no mark. No text of Assist in the document says that the scheme can have other insurers.
 - The rules, questions, pages, endorsements, and ratings get new numbers. The document and its file name have no id of SchemeServe.
-- The counts, gaps, cautions, and left-out lines come from the facts that stay. The document gives the number of the rules that it leaves out, and says that the sender can tell more.
+- The counts, gaps, cautions, and left-out lines come from the facts that stay. The document gives the number of the rules that it leaves out, and no reason. When Assist did not read an item that can belong to this insurer, the gaps name its part.
+- The document does not give the environment, and no type name of SchemeServe. The record types and the rating factors show in words.
 - No note goes in before the person picks it. A note about an internal item stays out. The document leaves out the name of the author, because it is personal data of a colleague.
 - With "Include rating values", the document has the values of this insurer and the values for all insurers.
-- The summary comes from these facts and the picked notes only. A change of the reader, the insurer, a note, or the rating values drops it. With edits, the panel asks the person first.
+- The summary comes from these facts and the picked notes only. It can start only after a decision on each match in the facts. A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out drops it. With edits, the panel asks the person first.
 
 The check before the download:
 
-- Code looks at the final text of the document, with the summary and the edits of the person. It looks for the names of the other insurers, also with no legal form and by the first own word of the name. Case, accents, hyphens, and line breaks make no difference.
-- It also looks for the codes and titles of the endorsements that stay out, and the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
-- Each match shows with its text and its place. The person leaves the text out or keeps it. The download waits for each decision, and a new or changed text asks again.
-- The page names what the search cannot find, such as an insurer with no name. The person must then look for it and say so.
-- Without rating values, the page shows each text with an amount: a currency sign, a percent sign, or their words. This does not stop the download, and the person can leave a text out.
-- Before the file leaves the page, code reads the text of the finished file again. A name that the page did not show stops the file.
+- Code looks in each text of the facts that go in, and in each sentence of the summary, also after an edit. It looks for the names of the other insurers. It takes the last words of a name away one at a time. It also looks for each word that is not a normal word.
+- A name after "T/A" or "trading as" counts too. Case, accents, hyphens, line ends, and HTML make no difference. A long word also counts inside a longer word, such as an email address.
+- Code also looks for the codes and titles of the endorsements that stay out, and for the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
+- A normal word, such as "Fire", would match in too many texts. The same applies to a name of one word and to a word with fewer than 3 letters. Code does not look for these words alone. It looks for a code of letters or a short number only as a code. The page lists all of these words. The person must look for them and say so.
+- The page groups the matches by name, and shows each place of a name with the words around it. The person leaves the item out or keeps it. One decision for a whole group is there only when all its texts are in view. A new or changed text asks again.
+- An item that the person leaves out goes as a whole, and so do the items that need it. The numbers and the counts follow. Three texts go alone, because other items need their item. They are the help of a question, the title of a page, and the name of the scheme. The document does not say that something is missing there.
+- Without rating values, the page shows each amount in the reasons, wordings, help texts, and notes. This does not stop the download, and the person can leave the item out.
+- Before the file leaves the page, code reads the text of the finished file again. A name that the person did not keep stops the file. The search does not look for a name that is also in the fixed words of Assist, and the page lists it.
+- Assist looks only for the insurers that the items of the scheme name. The page says that it does not know an insurer from the past.
 
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
 Slice 11 cannot build triggers and risk groups from a specification today. So the measure reports them separately, and does not count them as a fault of the document.
