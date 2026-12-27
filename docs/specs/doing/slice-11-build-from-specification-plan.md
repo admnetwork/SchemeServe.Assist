@@ -1166,6 +1166,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - It is a fault when code can read the question and its answers. The build must also have a certain match for the question and the table.
   - The correction call then gets the sentence and that question, also from another section.
   - In each other case it is a line for the person. A table that has a condition gets no line for words that code cannot read.
+- The note of the model for a section is from before the corrections, so it can be out of date (`spec-old-note.ts`).
+  - When a correction changed a question or a table that the note names, the row says so. It also gives what the build has now.
+  - The values come from the build and never from the note. A note that names a question in part has the general line only.
 - From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
   - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
   - It is also on each built item of a section.
