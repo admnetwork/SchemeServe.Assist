@@ -2019,7 +2019,21 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 - **On another try:** the same call mostly ended normally. In `plainC2`, one correction call was endless two times in a row.
 - **At the default effort:** the runs `plain1`, `plain2`, and `plain4` had no such call that we know of.
 
-These numbers do not prove that `high` is the cause. The runs at the default effort are few, and nobody compared the two efforts for this.
+**The cause of the repeats in second build calls (2026-12-27):** the prompt showed a field that the strict schema did not have.
+
+- The prompt of `build-page` shows the field `needs`. The strict schema of a second call (`~again`) left it out.
+- The model ended `notBuilt` and could not write the next field. It then repeated its last text.
+- A direct comparison changed only the sent schema, at the effort `high` in both halves:
+
+| Sent schema | Calls that repeated at the first try | Calls that failed two times |
+| --- | --- | --- |
+| Without `needs` (`5eeae14f`) | 11 of 14 | 8 of 14 |
+| With `needs` | 0 of 14 | 0 of 14 |
+
+- So `high` is not the cause by itself.
+- The other endless calls, such as the correction call in `plainC2`, are not a part of this comparison.
+
+**The rule for all tasks:** each field of a schema that the prompt shows must be in the strict schema of the call. `src/worker/prompts/shown-schema.test.ts` checks it. Only enum values and left-out variants can differ.
 
 **The guard:** the adapter stops a call that repeats itself (`src/worker/repeat-watch.ts`). It needs the same block of text 20 times in a row, with at least 4,000 characters. A replay of the recorded pieces stopped after about 4,100 repeated characters. None of 584 texts from the saved replies of ten runs stopped.
 
