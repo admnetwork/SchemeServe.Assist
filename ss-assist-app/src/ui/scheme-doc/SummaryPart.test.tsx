@@ -35,7 +35,7 @@ const usual: Answer = (items) =>
   ], [{ subject: "Trade or occupation", ids: [idOf(items, "decision-rule", "Retail")] }]);
 
 function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule(5002, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Wholesale" }], [{ type: "Decline", values: {} }])], endorsements: unknown[] = [endorsement(1)]) {
-  const { rows } = notesLookup(noteFor("rule", "5001", "Made-up reason of the author.")).data.lookup;
+  const { rows } = notesLookup(noteFor("endorsement", "1", "Made-up reason of the author.")).data.lookup;
   const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
   const list = (items: unknown[]) => json(200, { totalItemCount: items.length, items });
   let calls = 0;
@@ -177,8 +177,8 @@ describe("the result", () => {
     fireEvent.click(part().getByRole("button", { name: "Refers: Trade or occupation (1 rule)" }));
     fireEvent.click(part().getByRole("button", { name: "rule 5001" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Rule 5001" }));
-    fireEvent.click(part().getByRole("button", { name: "author's note on rule 5001" }));
-    expect(document.activeElement).toBe(screen.getByRole("figure", { name: /^Author's note on rule 5001 by / }));
+    fireEvent.click(part().getByRole("button", { name: "author's note on endorsement 1" }));
+    expect(document.activeElement).toBe(screen.getByRole("figure", { name: /^Author's note on endorsement 1 by / }));
   });
 
   it("names a part with no sentence when the model gives none, and sends it again with its groups kept", async () => {
@@ -294,9 +294,9 @@ describe("the edits and the files", () => {
     change("My own words.");
     press(DONE_1);
     expect(part().getByText("My own words.")).toBeTruthy();
-    expect(partText()).toContain("Edited by a person, and not checked. The sentence of the model named: the scheme");
+    expect(partText()).toContain("Edited by a person. Assist compared it with the rules, and did not check the rest. The sentence of the model named: the scheme");
     const text = await markdown();
-    expect(text).toContain("My own words. (Edited by a person, and not checked. The sentence of the model named: the scheme.)");
+    expect(text).toContain("My own words. (Edited by a person. Assist compared it with the rules, and did not check the rest. The sentence of the model named: the scheme.)");
     expect(text).not.toContain("The product covers synthetic shops.");
     press(`${SUMMARY_TEXT.undo}: sentence 1`);
     expect(part().getByText("The product covers synthetic shops.")).toBeTruthy();

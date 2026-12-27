@@ -11,7 +11,7 @@ import type { FactReads } from "./types";
 // The summary in the Markdown and in the Word file (slice 13 Task 33). Every name and value is made up.
 
 const documentOf = (over: Partial<FactReads> = {}) =>
-  specification(schemeFacts(readsWith({ rules: ok([refer(5001), refer(5002)]), notes: notesLookup(noteFor("rule", "5001", "Made-up reason.")), ...over }), (html) => html.replace(/<[^>]*>/g, "")), new Date("2026-12-27T08:05:30Z"));
+  specification(schemeFacts(readsWith({ rules: ok([refer(5001), refer(5002)]), notes: notesLookup(noteFor("endorsement", "1", "Made-up reason.")), ...over }), (html) => html.replace(/<[^>]*>/g, "")), new Date("2026-12-27T08:05:30Z"));
 
 type IdOf = (id: string, kind?: string) => string;
 function summaryOf(document: ReturnType<typeof documentOf>, make: (idOf: IdOf) => ModelSummary | null, edits?: ReadonlyMap<string, string>) {
@@ -23,7 +23,7 @@ function summaryOf(document: ReturnType<typeof documentOf>, make: (idOf: IdOf) =
 const usual = (idOf: IdOf): ModelSummary => ({
   sentences: [
     { part: "covers", text: "The product covers synthetic shops.", ids: [idOf("40001")] },
-    { part: "audience", text: "An author wrote a reason.", ids: [idOf("5001", "note")] },
+    { part: "audience", text: "An author wrote a reason.", ids: [idOf("1", "note")] },
   ],
   groups: [{ subject: "Trade or occupation", ids: [idOf("5001")] }],
 });
@@ -37,7 +37,7 @@ describe("the summary in the document", () => {
     const part = summaryPart(specificationMarkdown(whole));
     expect(part).toContain(LAYER_TEXT.summary.what);
     expect(part).toContain("The product covers synthetic shops. (Written by the model from the items named: the scheme.)");
-    expect(part).toContain("(Written by the model from the items named: author's note on rule 5001.)");
+    expect(part).toContain("(Written by the model from the items named: author's note on endorsement 1.)");
     expect(part).toContain("Assist did not check the meaning, such as over or under, yes or no, or a condition that is missing. Read the items before you send this text to a person.");
     const word = strFromU8(unzipSync(specificationDocx(whole))["word/document.xml"]!).replace(/<[^>]*>/g, "");
     expect(word).toContain("Written by the model from the items named: the scheme.");
@@ -92,7 +92,7 @@ describe("the summary in the document", () => {
     const document = documentOf();
     const edits = new Map([["covers\nThe product covers synthetic shops.", "My own words."], ["audience\nAn author wrote a reason.", ""]]);
     const part = summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual, edits))));
-    expect(part).toContain("My own words. (Edited by a person, and not checked. The sentence of the model named: the scheme.)");
+    expect(part).toContain("My own words. (Edited by a person. Assist compared it with the rules, and did not check the rest. The sentence of the model named: the scheme.)");
     expect(part).not.toContain("The product covers synthetic shops.");
     expect(part).not.toContain("An author wrote a reason.");
     expect(part).toContain("A person removed 1 sentence.");

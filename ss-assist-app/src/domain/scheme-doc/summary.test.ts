@@ -191,6 +191,7 @@ const ITEMS = [
   item("F14", "Question: What is the trade of the shop?\nOptions: Bakery; Jeweller; Garage", { kind: "question" }),
   item("F15", "Page: The shop", { kind: "page" }),
   item("N1", "The insurer asked for 30% on 1 May 2024.", { about: "F11" }),
+  item("N3", "Roofers cost us too much.", { about: "F8" }),
 ];
 const UNIT: SummaryUnit = { number: 1, items: ITEMS };
 
@@ -205,6 +206,7 @@ describe("checkSentences", () => {
     ["the right amount", say("The excess is £250 when claims are over 1.", "F11"), undefined],
     ["the words of an author", say("An author wrote that the insurer asked for 30%.", "N1"), undefined],
     ["a note as a fact", say("The insurer asked for 30%.", "N1"), "note"],
+    ["a note about a rule that refers", say("An author wrote that roofers cost too much.", "N3"), "decision"],
     ["an author with no note", say("An author wrote that the excess is £250.", "F11"), "note"],
     // The false sentences of the review.
     ["a referral as a decline", say("The product declines a customer whom another insurer declined.", "F1"), "decision"],
