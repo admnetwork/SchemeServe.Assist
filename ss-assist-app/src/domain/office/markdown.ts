@@ -12,10 +12,14 @@ export const plainOf = (text: DocxText): string => (typeof text === "string" ? t
 // The quote for a Word file: a table with one column, and the head on each page.
 export const quoteTable = ({ head, text }: QuoteBlock): DocxBlock => ({ kind: "table", head: [head], rows: [[text]] });
 
-const cellText = (text: DocxText): string => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&");
+// A control character has no place in a text file. A Word file shows U+FFFD for it (xml.ts), so this does too.
+const cellText = (text: DocxText): string =>
+  escapeMarkdown(plainOf(text))
+    .replace(/[&~]/g, "\\$&")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "\uFFFD");
 
 // Markdown reads some signs at the start of a line as a list, a head, or a line across the page.
-const lineText = (text: DocxText): string => cellText(text).replace(/^([-+=~])/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+const lineText = (text: DocxText): string => cellText(text).replace(/^([-+=])/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
 
 // Each line of the text stays a line. A line end inside a paragraph is a "\" at the end of the line.
 function quoteLines({ head, text }: QuoteBlock): string {

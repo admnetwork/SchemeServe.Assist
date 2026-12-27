@@ -18,7 +18,6 @@ import type { QuestionSet, Rule as TriggerRule } from "../question-set/types";
 import { insurerLabel } from "../rules/insurer-label";
 import { parseRules, type ParsedRules } from "../rules/parse";
 import { choiceQuestionNames, questionTextIndex } from "../rules/question-text";
-import { NO_DELETED_MARKER } from "../rules/readings";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/types";
 import { rulesInViewOrder } from "../rules/view-groups";
 import type { QuestionTexts } from "../rules/words";
@@ -48,7 +47,8 @@ const UNKNOWN: Mark = { insurer: "unknown", internal: "unknown" };
 
 const NOT_LIST = "SchemeServe sent a form that Assist does not expect.";
 const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what} (${failureText(failure)}).`;
-const IN_SPEC = "The product specification and the scheme tables do not have it.";
+// The reason of a part that is left out on purpose. The document does not show it, because it only repeats the line.
+export const IN_SPEC = "The product specification and the scheme tables do not have it.";
 
 // The line for the fields that Assist does not know, or nothing. items has each item with such a field.
 const newFields = (part: PartName, fields: readonly string[], items: readonly FactSource[]): LeftOut[] => {
@@ -286,6 +286,9 @@ function newRuleFields(raw: unknown): LeftOut[] {
   return newFields("rules", found.flatMap(({ fields }) => fields), items.map(({ id }) => ({ kind: "rule", id: String(id) })));
 }
 
+// Reading NO_DELETED_MARKER of rules/readings.ts, in words for the reader of the document.
+const DELETED_CONDITIONS = "SchemeServe does not mark a deleted condition. So a rule here can show a condition that a person deleted.";
+
 function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: QuestionSet | null, set: QuestionSet | null, insurerNames: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
   const questionTexts: QuestionTexts = published ? questionTextIndex(published, plain) : new Map();
   const choices = published ? choiceQuestionNames(published) : undefined;
@@ -313,7 +316,7 @@ function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: Qu
     made.gaps.push({ part: "rules", text: `${name} has a form that Assist cannot read.`, ...(ruleId === null ? {} : { source: { kind: "rule", id: String(ruleId) } as const }) });
   }
   if (rules.length + problems.length === 0) made.cautions.push(emptyList("rules", "rule"));
-  else made.cautions.push({ part: "rules", text: NO_DELETED_MARKER.reading });
+  else made.cautions.push({ part: "rules", text: DELETED_CONDITIONS });
   made.leftOut.push({ part: "rules", what: "the internal ids of the conditions, actions, parameters, and types", count: null, reason: IN_SPEC }, ...newRuleFields(raw));
   holdBack("rules", held, made);
   return facts;
@@ -524,9 +527,15 @@ export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
   const items: SchemeItems = {
     schemeId: scheme.schemeId,
     set,
+    isPublished: scheme.version === "published",
     ruleIds: rules ? rules.rules.map(({ ruleId }) => ruleId) : null,
     endorsementIds: library ? library.items.map(({ endorsementLibId }) => endorsementLibId as number) : null,
   };
-  const isWhole = { rule: rules?.problems.length === 0, endorsement: library !== null && library.items.length === library.reported };
+  // An empty list does not prove that an item is gone (emptyList). For a scheme of another account, Core also leaves out endorsements
+  // (EndorsementsApi/DAL/EndorsementLibsDb.cs:59, :66-69). Such a scheme gives no risk groups (setFacts).
+  const isWhole = {
+    rule: rules !== undefined && rules.problems.length === 0 && rules.rules.length > 0,
+    endorsement: library !== null && library.items.length > 0 && library.items.length === library.reported && set?.riskGroups.length !== 0,
+  };
   return { scheme, environment, readAt, facts: withNotes(reads, facts, items, isWhole, made), ...made };
 }

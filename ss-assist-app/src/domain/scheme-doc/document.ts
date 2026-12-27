@@ -3,7 +3,8 @@ import { counted } from "../chat/index-text";
 import { writeDocx, type DocxText } from "../office/docx";
 import { markdownLayout, quoteTable, type MarkdownBlock } from "../office/markdown";
 import type { ComparisonType } from "../question-set/types";
-import { sourceKey, type Fact, type FactOf, type FactSource, type PartName, type SchemeFacts, type TriggerCondition } from "./types";
+import { IN_SPEC } from "./facts";
+import { sourceKey, type Fact, type FactOf, type FactSource, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
 
 // The internal specification of a scheme (slice 13 Task 32). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "The product
 // specification". One list of sections gives the page, the Markdown, and the DOCX, so the three have the same text. Pure
@@ -21,13 +22,15 @@ export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>>
   note: { name: "Author's notes", what: "These are the words of the authors. They are not facts from SchemeServe." },
 };
 
-// One item, or one part of a long table. source is the item that the entry is about.
-export type SpecEntry = Readonly<{ source?: FactSource; blocks: readonly MarkdownBlock[] }>;
+// One item, or one part of a long table. source is the item that the entry is about. items is the number of items of the section that
+// the entry has, such as 1 for a question and 0 for the head of its page.
+export type SpecEntry = Readonly<{ source?: FactSource; items: number; blocks: readonly MarkdownBlock[] }>;
 
 export type SectionId = "scheme" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes";
 
-// count is the number of the items, or null when Assist did not read them in full. Undefined for a section with no items.
-export type SpecSection = Readonly<{ id: SectionId; title: string; layer: Layer; count?: number | null; lead?: string; entries: readonly SpecEntry[] }>;
+// count is the sum of the items of the entries, or null when Assist did not read them in full. Undefined for a section with no items.
+// unit names the items when the title has more than one kind.
+export type SpecSection = Readonly<{ id: SectionId; title: string; layer: Layer; count?: number | null; unit?: string; lead?: string; entries: readonly SpecEntry[] }>;
 
 export type Specification = Readonly<{ facts: SchemeFacts; made: Date; title: string; sections: readonly SpecSection[] }>;
 
@@ -53,6 +56,9 @@ const PART_TEXT: Readonly<Record<PartName | "scheme", string>> = {
 // Such as "24 December 2026, 10:15 UTC". The text names the zone, because a reader can be in another one.
 export const timeWords = (iso: string): string => `${dateWords(iso.slice(0, 10))}, ${iso.slice(11, 16)} UTC`;
 
+// Takes the fields that a function does not use. So a field that is new in the facts does not compile here.
+const nothingElse = (_rest: Record<string, never>): void => undefined;
+
 // The parts of an entry
 
 const heading = (level: 3 | 4, text: string): MarkdownBlock => ({ kind: "heading", level, text });
@@ -67,17 +73,19 @@ const joined = (parts: readonly (string | false | undefined)[]): string => parts
 // The rows of one table in a list. A long table goes in parts, so that the page can show a part of it.
 const TABLE_ROWS = 100;
 function tableEntries(head: readonly string[], rows: readonly (readonly string[])[], widths: readonly number[], source?: FactSource): SpecEntry[] {
-  return Array.from({ length: Math.ceil(rows.length / TABLE_ROWS) }, (_, index) => ({
-    ...(source ? { source } : {}),
-    blocks: [{ kind: "table", head, rows: rows.slice(index * TABLE_ROWS, (index + 1) * TABLE_ROWS), widths }],
-  }));
+  return Array.from({ length: Math.ceil(rows.length / TABLE_ROWS) }, (_, index) => {
+    const part = rows.slice(index * TABLE_ROWS, (index + 1) * TABLE_ROWS);
+    // The rows of an item are not items of the section.
+    return { ...(source ? { source, items: 0 } : { items: part.length }), blocks: [{ kind: "table", head, rows: part, widths }] };
+  });
 }
 
-function noteBlocks({ state, name, text, author, savedAt }: FactOf<"note">["data"], source?: FactSource): MarkdownBlock[] {
+function noteBlocks({ state, name, text, author, savedAt, ...rest }: FactOf<"note">["data"], source?: FactSource): MarkdownBlock[] {
+  nothingElse(rest);
   const place = source === undefined ? [] : [
     heading(3, `${source.kind} ${source.id}`),
     ...bullets([
-      ...line("Item", state === "gone" ? "Item not found. The scheme does not have this item now." : "Assist could not check if the scheme has this item."),
+      ...line("Item", state === "gone" ? "Item not found. The scheme does not have this item now." : "This document does not have the item. Assist does not know if the scheme has it."),
       ...line("Name of the item at the last save of the note", name),
     ]),
   ];
@@ -85,61 +93,72 @@ function noteBlocks({ state, name, text, author, savedAt }: FactOf<"note">["data
 }
 
 type QuestionData = FactOf<"question">["data"];
-type ControlData = Pick<QuestionData, "type" | "required"> & Partial<QuestionData>;
+type ColumnData = NonNullable<QuestionData["columns"]>[number];
+// What a question and a column have in common.
+type ControlData = Omit<ColumnData, "includeHour">;
+// T with no field that ControlData does not have.
+type Known<T> = T & Readonly<Record<Exclude<keyof T, keyof ControlData>, never>>;
 
 const optionText = (option: NonNullable<QuestionData["options"]>[number]): string => (option === null ? "(empty)" : typeof option === "string" ? option : `${option.value ?? "(empty)"} (key ${option.key ?? "(empty)"})`);
 
-// What a question and a column have in common, as pairs of a label and a value.
 type Part = readonly [label: string, value: string | number | null | undefined];
 const yesOnly = (value: boolean | undefined): string | undefined => (value ? "Yes" : undefined);
-function controlParts(control: ControlData): Part[] {
-  return [
-    ["Type in SchemeServe", control.type],
-    ["Required", yesNo(control.required)],
-    ["Read only", yesOnly(control.readOnly)],
-    ["Shows only for", control.quoteTypes && (control.quoteTypes.join(", ") || "no quote type")],
-    ["Options", control.options?.map(optionText).join("; ")],
-    ["Lookup", control.lookup],
-    ["Help text", control.help],
-    ["Information text", control.info],
-    ["Link text", control.linkText],
-    ["Limit in the past, in days", control.minDays],
-    ["Limit in the past, in months", control.minMonths],
-    ["Limit in the past, in years", control.minYears],
-    ["Limit in the future, in days", control.maxDays],
-    ["Limit in the future, in months", control.maxMonths],
-    ["Limit in the future, in years", control.maxYears],
-    ["Minimum date offset", control.minDateOffset],
-    ["Maximum date offset", control.maxDateOffset],
-    ["Includes the time", yesOnly(control.includeTime)],
-    ["Maximum length", control.maxWordLength],
-    ["File types", control.uploadTypes],
-  ];
-}
-
 const isThere = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
 
+// The pairs of a label and a value. The caller shows the name and the text.
+function controlParts<T extends ControlData>(control: Known<T>): Part[] {
+  const { name: _name, text: _text, type, required, readOnly, quoteTypes, options, lookup, help, info, linkText, ...more }: ControlData = control;
+  const { minDays, maxDays, minMonths, maxMonths, minYears, maxYears, minDateOffset, maxDateOffset, includeTime, maxWordLength, uploadTypes, ...rest } = more;
+  nothingElse(rest);
+  const parts: Part[] = [
+    ["Type in SchemeServe", type],
+    ["Required", yesNo(required)],
+    ["Read only", yesOnly(readOnly)],
+    ["Shows only for", quoteTypes && (quoteTypes.join(", ") || "no quote type")],
+    ["Options", options?.map(optionText).join("; ")],
+    ["Lookup", lookup],
+    ["Help text", help],
+    ["Information text", info],
+    ["Link text", linkText],
+    ["Limit in the past, in days", minDays],
+    ["Limit in the past, in months", minMonths],
+    ["Limit in the past, in years", minYears],
+    ["Limit in the future, in days", maxDays],
+    ["Limit in the future, in months", maxMonths],
+    ["Limit in the future, in years", maxYears],
+    ["Minimum date offset", minDateOffset],
+    ["Maximum date offset", maxDateOffset],
+    ["Includes the time", yesOnly(includeTime)],
+    ["Maximum length", maxWordLength],
+    ["File types", uploadTypes],
+  ];
+  return parts.filter(([, value]) => isThere(value));
+}
+
+function columnRow({ includeHour, ...control }: ColumnData): string[] {
+  const parts: Part[] = [...controlParts(control), ...(includeHour ? [["Includes the hour", "Yes"] as const] : [])];
+  return [control.text || control.name || "No name", control.name ?? "No system id", joined(parts.map(([label, value]) => `${label}: ${value}`))];
+}
+
 function questionBlocks({ data, source }: FactOf<"question">): MarkdownBlock[] {
-  const columns = (data.columns ?? []).map((column) => [
-    column.text || column.name || "No name",
-    column.name ?? "No system id",
-    joined([...controlParts(column).filter(([, value]) => isThere(value)).map(([label, value]) => `${label}: ${value}`), column.includeHour && "Includes the hour: Yes"]),
-  ]);
+  // The question stands below its page.
+  const { page: _page, riskGroup, columns = [], terms, maxPageLimit, maxQuestionsPerPage, text, ...control } = data;
   return [
-    heading(4, data.text || data.name || `Question ${source.id}`),
+    heading(4, text || control.name || `Question ${source.id}`),
     ...bullets([
-      ...line("System id", data.name ?? "None"),
-      ...controlParts(data).flatMap(([label, value]) => line(label, value)),
-      ...line("Policy terms", data.terms?.join(", ")),
-      ...line("Maximum number of pages", data.maxPageLimit),
-      ...line("Maximum number of questions on a page", data.maxQuestionsPerPage),
-      ...line("Risk group", data.riskGroup),
+      ...line("System id", control.name ?? "None"),
+      ...controlParts({ ...control, text: undefined }).flatMap(([label, value]) => line(label, value)),
+      ...line("Policy terms", terms?.join(", ")),
+      ...line("Maximum number of pages", maxPageLimit),
+      ...line("Maximum number of questions on a page", maxQuestionsPerPage),
+      ...line("Risk group", riskGroup),
     ]),
-    ...(columns.length === 0 ? [] : [{ kind: "table", head: ["Column", "System id", "Details"], rows: columns, widths: [3, 3, 5] } satisfies MarkdownBlock]),
+    ...(columns.length === 0 ? [] : [{ kind: "table", head: ["Column", "System id", "Details"], rows: columns.map(columnRow), widths: [3, 3, 5] } satisfies MarkdownBlock]),
   ];
 }
 
-function chargeText({ name, systemId, type, basis, riskGroup, coverColumn, insurer, value }: FactOf<"charge">["data"]): DocxText {
+function chargeText({ name, systemId, type, basis, riskGroup, coverColumn, insurer, value, ...rest }: FactOf<"charge">["data"]): DocxText {
+  nothingElse(rest);
   const label = value === undefined ? "Charge" : insurer === undefined ? "Charge with a default value" : `Charge for ${insurer}`;
   return [
     { text: `${label}: `, bold: true },
@@ -169,7 +188,8 @@ const named = (id: string | null, names: ReadonlyMap<string, string>): string =>
   return text ? `“${text}” (${id})` : id;
 };
 
-function conditionText({ question, comparison, value, valueType, parameter, column, withheld }: TriggerCondition, { questions }: Names): string {
+function conditionText({ question, comparison, value, valueType, parameter, column, withheld, ...rest }: TriggerCondition, { questions }: Names): string {
+  nothingElse(rest);
   const compared = value === null ? (withheld ? "a value that Assist held back" : "no value") : `“${value}”`;
   const more = joined([valueType !== "String" && `value type ${valueType}`, parameter && `parameter ${parameter}`, column !== undefined && `column ${column}`, withheld && value !== null && "Assist held back a part"]);
   return `${named(question, questions)} ${COMPARISON_TEXT[comparison as ComparisonType] ?? comparison} ${compared}${more === "" ? "" : ` (${more})`}`;
@@ -177,65 +197,90 @@ function conditionText({ question, comparison, value, valueType, parameter, colu
 
 // Core shows or hides the target when each condition of the trigger is true (domain/ingest/in-play.ts).
 function triggerText({ data }: FactOf<"trigger">, names: Names): DocxText {
-  const target = `the ${data.targetKind} ${named(data.target, data.targetKind === "page" ? names.pages : names.questions)}`;
-  if (data.hidden) return [{ text: "Hidden: ", bold: true }, `the editor of SchemeServe hides ${target} at all times`];
-  const when = data.conditions.length === 0 ? "with no condition" : `when ${data.conditions.map((condition) => conditionText(condition, names)).join(" and ")}`;
-  return [{ text: `${data.action}: `, bold: true }, `${target}, ${when}`];
+  // The heading above the trigger names its page.
+  const { action, targetKind, target: id, page: _page, conditions, hidden, ...rest } = data;
+  nothingElse(rest);
+  const target = `the ${targetKind} ${named(id, targetKind === "page" ? names.pages : names.questions)}`;
+  if (hidden) return [{ text: "Hidden: ", bold: true }, `the editor of SchemeServe hides ${target} at all times`];
+  const when = conditions.length === 0 ? "with no condition" : `when ${conditions.map((condition) => conditionText(condition, names)).join(" and ")}`;
+  return [{ text: `${action}: `, bold: true }, `${target}, ${when}`];
 }
 
 // The rules
 
 type RuleData = FactOf<"rule">["data"];
-type RulePart = RuleData["actions"][number] & Partial<Pick<RuleData["conditions"][number], "operator" | "testValue">>;
-
 const HELD_BACK = "Assist held back a part, because it can hold a password or a key, or because Assist does not know its type.";
+const NO_PART_WORDS = "Assist has no words for this part.";
+// Core stores no AND or OR between the conditions of a rule (../SchemeServe.Core at 8274e3ec7, RulesApi/Models/RuleCondition.cs:32-43).
+// The rule engine is not in Core. It is in the package admSchemeServeDBLib: RuleConditions.Evaluate stops at the first false condition
+// (docs/rule-engine.md, reading ALL_CONDITIONS of rules/readings.ts).
+const ALL_TRUE = "All its conditions must be true.";
 
 // The words, and then the parts as SchemeServe has them, so that the reader can check the words.
-function partText({ type, words, parameters = [], withheld, operator, testValue }: RulePart): string {
-  const raw = joined([`type ${type}`, ...parameters.map(({ name, value }) => `${name} = ${value}`), operator && `operator ${operator}`, testValue !== undefined && testValue !== "" && `test value ${testValue}`]);
-  return `${withheld ? HELD_BACK : (words ?? "Assist has no words for this part.")} (${raw})`;
+function partText({ type, words, noWords, parameters = [], withheld, ...rest }: RuleData["actions"][number], more: readonly (string | undefined)[] = []): string {
+  nothingElse(rest);
+  const raw = joined([`type ${type}`, ...parameters.map(({ name, value }) => `${name} = ${value}`), ...more]);
+  return `${withheld ? HELD_BACK : noWords || words === undefined ? NO_PART_WORDS : words} (${raw})`;
 }
+
+const conditionPart = ({ operator, testValue, ...part }: RuleData["conditions"][number]): string =>
+  partText(part, [operator ? `operator ${operator}` : undefined, testValue ? `test value ${testValue}` : undefined]);
 
 // Bullets, and no ordered list: Word permits 2,047 lists, and each ordered list is one of them (domain/office/docx.ts).
 function ruleBlocks({ data }: FactOf<"rule">): MarkdownBlock[] {
+  const { ruleId, words, insurer, recordType, status, priority, on, position, withheld, conditions, actions, ...rest } = data;
+  nothingElse(rest);
+  const noWords = [withheld ? HELD_BACK : "Assist has no words for the whole rule.", conditions.length > 0 && ALL_TRUE, "Read its parts."].filter(Boolean).join(" ");
   return [
-    heading(3, `Rule ${data.ruleId}`),
+    heading(3, `Rule ${ruleId}`),
     ...bullets([
-      ...line("In words", data.words ?? (data.withheld ? HELD_BACK : "Assist has no words for the whole rule. Read its parts.")),
-      ...line("Insurer", data.insurer),
-      ...line("Record type", data.recordType ?? "None"),
-      ...line("Status", data.status ?? "None"),
-      ...line("State", data.on ? "On" : "Off"),
-      ...line("Priority", data.priority),
-      ...line("Place in the run order of the status", data.position ?? "The rule does not run"),
-      ...data.conditions.flatMap((part) => line("Condition", partText(part))),
-      ...(data.conditions.length === 0 ? line("Condition", "None") : []),
-      ...data.actions.flatMap((part) => line("Action", partText(part))),
-      ...(data.actions.length === 0 ? line("Action", "None") : []),
+      ...line("In words", words ?? noWords),
+      ...line("Insurer", insurer),
+      ...line("Record type", recordType ?? "None"),
+      ...line("Status", status ?? "None"),
+      ...line("State", on ? "On" : "Off"),
+      ...line("Priority", priority),
+      ...line("Place in the run order of the status", position ?? "The rule does not run"),
+      ...conditions.flatMap((part) => line("Condition", conditionPart(part))),
+      ...(conditions.length === 0 ? line("Condition", "None") : []),
+      ...actions.flatMap((part) => line("Action", partText(part))),
+      ...(actions.length === 0 ? line("Action", "None") : []),
     ]),
   ];
 }
 
 // The ratings
 
-type RatingItem = FactOf<"rating-values">["data"]["rows"][number]["conditions"][number];
+type RatingRow = FactOf<"rating-values">["data"]["rows"][number];
 
-function ratingItemText(item: RatingItem): string {
-  const { name, parameter, value, rangeMin, rangeMax, withheld } = item as { name: string; parameter?: string; value?: unknown; rangeMin?: unknown; rangeMax?: unknown; withheld?: true };
-  const range = joined([isThere(rangeMin) && `from ${rangeMin}`, isThere(rangeMax) && `to ${rangeMax}`]).replace("; ", " ");
-  return [name, parameter, isThere(value) ? `= ${value}` : "", range, withheld ? "(Assist held back a part)" : ""].filter(Boolean).join(" ");
+function ratingItemText({ name, parameter, value, rangeMin, rangeMax, withheld, ...rest }: RatingRow["conditions"][number]): string {
+  nothingElse(rest);
+  return [name, parameter, isThere(value) && `= ${value}`, isThere(rangeMin) && `from ${rangeMin}`, isThere(rangeMax) && `to ${rangeMax}`, withheld && "(Assist held back a part)"].filter(Boolean).join(" ");
+}
+
+function ratingRow({ table, row, conditions, actions, ...rest }: RatingRow): string[] {
+  nothingElse(rest);
+  // Markdown has no line end in a cell, so the sign shows where the next item starts.
+  const items = (list: RatingRow["conditions"]) => list.map(ratingItemText).join(";\n");
+  return [String(table), String(row), items(conditions), items(actions)];
+}
+
+function factorText({ kind, name, questions, withheld, ...rest }: RatingFactor): DocxText[] {
+  nothingElse(rest);
+  return line(kind === "condition" ? "Condition" : "Action", `${name}${questions.length > 0 ? ` on ${questions.join(", ")}` : ""}${withheld ? ` (${HELD_BACK})` : ""}`);
 }
 
 function ratingBlocks({ data }: FactOf<"rating">): MarkdownBlock[] {
-  const factors = data.factors?.map(({ kind, name, questions, withheld }) => line(kind === "condition" ? "Condition" : "Action", `${name}${questions.length > 0 ? ` on ${questions.join(", ")}` : ""}${withheld ? ` (${HELD_BACK})` : ""}`));
+  const { ratingId, insurer, riskGroup, recordTypes, from, to, factors, ...rest } = data;
+  nothingElse(rest);
   return [
-    heading(3, `Rating ${data.ratingId}: ${data.riskGroup}`),
+    heading(3, `Rating ${ratingId}: ${riskGroup}`),
     ...bullets([
-      ...line("Insurer", data.insurer ?? "None"),
-      ...line("Record types", data.recordTypes.join(", ")),
-      ...line("From", data.from),
-      ...line("To", data.to),
-      ...(factors?.flat() ?? line("Factors", "Assist did not read this rating. See “Gaps”.")),
+      ...line("Insurer", insurer ?? "None"),
+      ...line("Record types", recordTypes.join(", ")),
+      ...line("From", from),
+      ...line("To", to),
+      ...(factors?.flatMap(factorText) ?? line("Factors", "Assist did not read this rating. See “Gaps”.")),
     ]),
   ];
 }
@@ -244,16 +289,22 @@ function ratingBlocks({ data }: FactOf<"rating">): MarkdownBlock[] {
 
 const orId = (value: string | null | undefined, id: number): string => value?.trim() || `No name (id ${id})`;
 
+const insurerRow = ({ insurerId, name, onScheme, ...rest }: FactOf<"insurer">["data"]): string[] => (nothingElse(rest), [String(insurerId), orId(name, insurerId), yesNo(onScheme)]);
+const documentRow = ({ id, name, insurer, ...rest }: FactOf<"document">["data"]): string[] => (nothingElse(rest), [String(id), orId(name, id), insurer]);
+const lookupRow = ({ id, name, ...rest }: FactOf<"lookup">["data"]): string[] => (nothingElse(rest), [String(id), orId(name, id)]);
+
 function schemeSection({ scheme, environment, readAt, counts, facts }: SchemeFacts, made: Date): SpecSection {
   const [first, next] = facts;
-  const setId = first?.kind === "scheme" ? first.data.questionSetId : undefined;
+  const own = first?.kind === "scheme" ? first.data : { ...scheme, questionSetId: undefined };
+  const { schemeId, name, version, questionSetId, ...rest } = own;
+  nothingElse(rest);
   const note = next?.kind === "note" && isNoteOf(next, first) ? noteBlocks(next.data) : [];
   const rows = [
-    ["Scheme", `${scheme.name || "No name"} (id ${scheme.schemeId})`],
+    ["Scheme", `${name || "No name"} (id ${schemeId})`],
     ["Environment", environment],
-    ["Version of the question set", `${VERSION_TEXT[scheme.version]}${setId ? ` (question set ${setId})` : ""}`],
-    ["Facts read", timeWords(readAt)],
-    ["Document made", timeWords(made.toISOString())],
+    ["Version of the question set", `${VERSION_TEXT[version]}${questionSetId ? ` (question set ${questionSetId})` : ""}`],
+    ["Read started", timeWords(readAt)],
+    ["Read ended", timeWords(made.toISOString())],
     ["Reader", INTERNAL_TEXT],
   ];
   const countRows = (Object.keys(counts) as PartName[]).map((part) => [PART_TEXT[part], counts[part] === null ? "Not read in full. See “Gaps”." : String(counts[part])]);
@@ -262,40 +313,49 @@ function schemeSection({ scheme, environment, readAt, counts, facts }: SchemeFac
     title: "The scheme",
     layer: "about",
     entries: [
-      ...(first ? [{ source: first.source, blocks: [{ kind: "table", head: ["Part", "Value"], rows, widths: [1, 2] } satisfies MarkdownBlock, ...note] }] : []),
-      { blocks: [heading(3, "Number of items"), { kind: "table", head: ["Part", "Number"], rows: countRows, widths: [1, 2] }] },
+      ...(first ? [{ source: first.source, items: 0, blocks: [{ kind: "table", head: ["Part", "Value"], rows, widths: [1, 2] } satisfies MarkdownBlock, ...note] }] : []),
+      { items: 0, blocks: [heading(3, "Number of items"), { kind: "table", head: ["Part", "Number"], rows: countRows, widths: [1, 2] }] },
     ],
   };
 }
 
+// The items that lost a part, such as "rule 5010, rule 5011". Each one shows, because the reader must find it.
+const itemsText = (items: readonly FactSource[] = []): string => (items.length === 0 ? "" : `Items: ${items.map(({ kind, id }) => `${kind} ${id}`).join(", ")}`);
+
 function gapsSection({ gaps, cautions, leftOut }: SchemeFacts): SpecSection {
-  const rows = leftOut.filter(({ count }) => count !== 0).map(({ part, what, count, reason }) => [PART_TEXT[part], what, count === null ? "Not counted" : String(count), reason]);
+  const rows = leftOut
+    .filter(({ count }) => count !== 0)
+    .map(({ part, what, count, reason, items }) => [PART_TEXT[part], what, count === null ? "Not counted" : String(count), [reason.replace(IN_SPEC, "").trim(), itemsText(items)].filter(Boolean).join(" ")]);
+  const missing = bullets(gaps.flatMap(({ part, text, details = [] }) => line(PART_TEXT[part], [text, ...details].join(" "))));
+  const entries: SpecEntry[] = [
+    ...(missing.length === 0 ? [] : [{ items: 0, blocks: missing }]),
+    { items: 0, blocks: [heading(3, "What to know about the facts"), ...bullets(cautions.flatMap(({ part, text }) => line(PART_TEXT[part], text)))] },
+    { items: 0, blocks: [heading(3, "What this document leaves out"), { kind: "table", head: ["Part", "Left out", "Number", "Details"], rows, widths: [2, 4, 2, 4] }] },
+  ];
   return {
     id: "gaps",
     title: "Gaps",
     layer: "about",
     lead: gaps.length === 0 ? "Assist read each part of the scheme that this document has." : `Assist did not read these parts, or did not read them in full: ${counted(gaps.length, "gap")}.`,
-    entries: [
-      { blocks: bullets(gaps.flatMap(({ part, text, details = [] }) => line(PART_TEXT[part], [text, ...details].join(" ")))) },
-      { blocks: [heading(3, "What to know about the facts"), ...bullets(cautions.flatMap(({ part, text }) => line(PART_TEXT[part], text)))] },
-      { blocks: [heading(3, "What this document leaves out"), { kind: "table", head: ["Part", "Left out", "Number", "Reason"], rows, widths: [2, 4, 2, 4] }] },
-    ].filter(({ blocks }) => blocks.length > 0) as SpecEntry[],
+    entries,
   };
 }
 
 // The facts put a note that matches directly after its item (domain/scheme-doc/facts.ts).
-const isNoteOf = (note: FactOf<"note">, item: Fact | undefined): boolean =>
+const isNoteOf = (note: FactOf<"note">, item: Fact | undefined): item is Fact =>
   note.data.state === "found" && item !== undefined && item.kind === item.source.kind && sourceKey(item.source) === sourceKey(note.source);
 
 // Only the made part of an entry changes, while the sections grow.
-type Growing = { source?: FactSource; blocks: MarkdownBlock[] };
+type Growing = { source?: FactSource; items: number; blocks: MarkdownBlock[] };
 
+const ofKind = <Kind extends Fact["kind"]>(facts: readonly Fact[], kind: Kind): Extract<Fact, { kind: Kind }>[] => facts.filter((fact): fact is Extract<Fact, { kind: Kind }> => fact.kind === kind);
+
+// made is the time when the read ended. The caller makes the document at once after the read.
 export function specification(facts: SchemeFacts, made: Date): Specification {
   const { scheme, counts } = facts;
-  const ofKind = <Kind extends Fact["kind"]>(kind: Kind) => facts.facts.filter((fact) => fact.kind === kind) as FactOf<Kind>[];
   const names: Names = {
-    questions: new Map(ofKind("question").flatMap(({ data }) => (data.name && data.text ? [[data.name, data.text] as const] : []))),
-    pages: new Map(ofKind("page").flatMap(({ data }) => (data.id && data.title ? [[data.id, data.title] as const] : []))),
+    questions: new Map(ofKind(facts.facts, "question").flatMap(({ data }) => (data.name && data.text ? [[data.name, data.text] as const] : []))),
+    pages: new Map(ofKind(facts.facts, "page").flatMap(({ data }) => (data.id && data.title ? [[data.id, data.title] as const] : []))),
   };
   const lists: Record<"pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "ratings" | "notes", Growing[]> = { pages: [], "page-triggers": [], "risk-groups": [], rules: [], endorsements: [], ratings: [], notes: [] };
 
@@ -308,37 +368,49 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
 
   // The entry of the last item, for the facts that follow it.
   let current: Growing | undefined;
-  const start = (list: Growing[], source: FactSource, blocks: MarkdownBlock[]) => list.push((current = { source, blocks }));
+  const start = (list: Growing[], source: FactSource, blocks: MarkdownBlock[], items = 1) => list.push((current = { source, items, blocks }));
+  // The page of the first place of each question that has a note. A question can be on two pages, and the note is at the first one.
+  const noted = new Map<string, string>();
   // The entry with the triggers of the last page.
   let triggers: Growing | undefined;
 
   facts.facts.forEach((fact, index) => {
     switch (fact.kind) {
       case "page": {
-        const { id, title, kind, isPostQuote, quoteTypes } = fact.data;
+        const { id, title, kind, isPostQuote, quoteTypes, ...rest } = fact.data;
+        nothingElse(rest);
         triggers = undefined;
         start(lists.pages, fact.source, [
           heading(3, `Page: ${title || "No title"}`),
           ...bullets([...line("Id", id ?? "None"), ...line("Kind", kind), ...line("After the quote", yesOnly(isPostQuote)), ...line("Shows only for", quoteTypes && (quoteTypes.join(", ") || "no quote type"))]),
-        ]);
+        ], 0);
         break;
       }
-      case "question":
+      case "question": {
         start(lists.pages, fact.source, questionBlocks(fact));
+        const first = noted.get(sourceKey(fact.source));
+        if (current && first !== undefined) current.blocks.push(paragraph(`The author's note on this question is at its first place, on the page ${named(first, names.pages)}.`));
         break;
+      }
       case "trigger":
-        if (fact.data.targetKind === "page") lists["page-triggers"].push({ source: fact.source, blocks: bullets([triggerText(fact, names)]) });
+        if (fact.data.targetKind === "page") lists["page-triggers"].push({ source: fact.source, items: 1, blocks: bullets([triggerText(fact, names)]) });
         else {
-          if (!triggers) lists.pages.push((triggers = { blocks: [heading(4, `Triggers of the page ${named(fact.data.page ?? null, names.pages)}`)] }));
+          if (!triggers) lists.pages.push((triggers = { items: 0, blocks: [heading(4, `Triggers of the page ${named(fact.data.page ?? null, names.pages)}`)] }));
           addTo(triggers, triggerText(fact, names));
         }
         break;
-      case "risk-group":
-        start(lists["risk-groups"], fact.source, [heading(3, fact.data.name?.trim() || "Risk group with no name"), ...bullets([...line("Name in reports", fact.data.reportName), ...line("Add-on", yesNo(fact.data.isAddOn))])]);
+      case "risk-group": {
+        const { name, reportName, isAddOn, ...rest } = fact.data;
+        nothingElse(rest);
+        start(lists["risk-groups"], fact.source, [heading(3, name?.trim() || "Risk group with no name"), ...bullets([...line("Name in reports", reportName), ...line("Add-on", yesNo(isAddOn))])]);
         break;
-      case "default-insurer":
-        if (current) addTo(current, line("Default insurer", fact.data.insurer)[0]!);
+      }
+      case "default-insurer": {
+        const { insurerId, insurer, ...rest } = fact.data;
+        nothingElse(rest);
+        if (current) addTo(current, [{ text: "Default insurer: ", bold: true }, `${insurer} (id ${insurerId})`]);
         break;
+      }
       case "charge":
         if (current) addTo(current, chargeText(fact.data), "Charges, discounts, and loads");
         break;
@@ -346,7 +418,8 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
         start(lists.rules, fact.source, ruleBlocks(fact));
         break;
       case "endorsement": {
-        const { code, title, id, type, insurer, body } = fact.data;
+        const { code, title, id, type, insurer, body, ...rest } = fact.data;
+        nothingElse(rest);
         start(lists.endorsements, fact.source, [heading(3, joined([code ?? "No code", title ?? "No title"]).replace("; ", ": ")), ...bullets([...line("Id", id), ...line("Type", type), ...line("Insurer", insurer ?? "Not known"), ...line("Wording", body || "None")])]);
         break;
       }
@@ -354,14 +427,21 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
         start(lists.ratings, fact.source, ratingBlocks(fact));
         break;
       case "rating-values": {
-        const rows = fact.data.rows.map(({ table, row, conditions, actions }) => [String(table), String(row), conditions.map(ratingItemText).join("\n"), actions.map(ratingItemText).join("\n")]);
-        lists.ratings.push(...tableEntries(["Table", "Row", "Conditions", "Actions"], rows, [1, 1, 4, 4], fact.source).map((entry) => ({ ...entry, blocks: [...entry.blocks] })));
+        const { ratingId: _ratingId, rows, ...rest } = fact.data;
+        nothingElse(rest);
+        if (rows.length === 0 && current) addTo(current, [{ text: "Rows: ", bold: true }, "None. SchemeServe gave this rating with no row."]);
+        lists.ratings.push(...tableEntries(["Table", "Row", "Conditions", "Actions"], rows.map(ratingRow), [1, 1, 4, 4], fact.source).map((entry) => ({ ...entry, blocks: [...entry.blocks] })));
         break;
       }
-      case "note":
-        if (!isNoteOf(fact, facts.facts[index - 1])) lists.notes.push({ source: fact.source, blocks: noteBlocks(fact.data, fact.source) });
-        else if (current && facts.facts[index - 1]!.kind !== "scheme") current.blocks.push(...noteBlocks(fact.data));
+      case "note": {
+        const item = facts.facts[index - 1];
+        if (!isNoteOf(fact, item)) lists.notes.push({ source: fact.source, items: 1, blocks: noteBlocks(fact.data, fact.source) });
+        else if (current && item.kind !== "scheme") {
+          current.blocks.push(...noteBlocks(fact.data));
+          if (item.kind === "question") noted.set(sourceKey(item.source), item.data.page);
+        }
         break;
+      }
       // The tables below have these, and the first section has the scheme.
       case "scheme":
       case "insurer":
@@ -371,24 +451,25 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
     }
   });
 
-  const part = (id: SectionId, title: string, name: PartName, entries: readonly SpecEntry[]): SpecSection => {
-    const count = counts[name];
-    const lead = count === null ? "Assist did not read this part in full. See “Gaps”." : entries.length === 0 ? "SchemeServe gave no item." : undefined;
-    return { id, title, layer: "fact", count, ...(lead === undefined ? {} : { lead }), entries };
+  const NOT_FULL = "Assist did not read this part in full. See “Gaps”.";
+  const part = (id: SectionId, title: string, name: PartName, entries: readonly SpecEntry[], unit?: string): SpecSection => {
+    const isWhole = counts[name] !== null;
+    const lead = !isWhole ? NOT_FULL : entries.length === 0 ? "SchemeServe gave no item." : undefined;
+    return { id, title, layer: "fact", count: isWhole ? entries.reduce((sum, { items }) => sum + items, 0) : null, ...(unit === undefined ? {} : { unit }), ...(lead === undefined ? {} : { lead }), entries };
   };
   const sections: SpecSection[] = [
     schemeSection(facts, made),
     gapsSection(facts),
-    part("insurers", "Insurers", "insurers", tableEntries(["Id", "Name", "On the scheme"], ofKind("insurer").map(({ data }) => [String(data.insurerId), orId(data.name, data.insurerId), yesNo(data.onScheme)]), [1, 4, 1])),
-    part("pages", "Pages and questions", "questions", lists.pages),
-    { id: "page-triggers", title: "Triggers of pages", layer: "fact", ...(counts.triggers === null ? { lead: "Assist did not read this part in full. See “Gaps”." } : lists["page-triggers"].length === 0 ? { lead: "SchemeServe gave no item." } : {}), entries: lists["page-triggers"] },
+    part("insurers", "Insurers", "insurers", tableEntries(["Id", "Name", "On the scheme"], ofKind(facts.facts, "insurer").map(({ data }) => insurerRow(data)), [1, 4, 1])),
+    part("pages", "Pages and questions", "questions", lists.pages, "questions"),
+    part("page-triggers", "Triggers of pages", "triggers", lists["page-triggers"]),
     part("risk-groups", "Risk groups", "riskGroups", lists["risk-groups"]),
     part("rules", "Rules", "rules", lists.rules),
     part("endorsements", "Endorsements", "endorsements", lists.endorsements),
-    part("documents", "Document templates", "documents", tableEntries(["Id", "Name", "Insurer"], ofKind("document").map(({ data }) => [String(data.id), orId(data.name, data.id), data.insurer]), [1, 4, 3])),
-    part("lookups", "Lookups", "lookups", tableEntries(["Id", "Name"], ofKind("lookup").map(({ data }) => [String(data.id), orId(data.name, data.id)]), [1, 5])),
+    part("documents", "Document templates", "documents", tableEntries(["Id", "Name", "Insurer"], ofKind(facts.facts, "document").map(({ data }) => documentRow(data)), [1, 4, 3])),
+    part("lookups", "Lookups", "lookups", tableEntries(["Id", "Name"], ofKind(facts.facts, "lookup").map(({ data }) => lookupRow(data)), [1, 5])),
     part("ratings", "Ratings", "ratings", lists.ratings),
-    ...(lists.notes.length === 0 ? [] : [{ id: "notes", title: "Notes on items that Assist did not find", layer: "note", count: lists.notes.length, entries: lists.notes } satisfies SpecSection]),
+    ...(lists.notes.length === 0 ? [] : [{ id: "notes", title: "Notes with no item in this document", layer: "note", count: lists.notes.length, entries: lists.notes } satisfies SpecSection]),
   ];
   return { facts, made, title: `Product specification: ${scheme.name || `scheme ${scheme.schemeId}`}`, sections };
 }
@@ -415,7 +496,7 @@ export function specificationDocx(document: Specification): Uint8Array<ArrayBuff
   return writeDocx({
     title: document.title,
     date: document.made,
-    header: `Internal. Scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, facts read ${timeWords(readAt)}`,
+    header: `Internal. Scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, read started ${timeWords(readAt)}`,
     blocks: documentBlocks(document).map((block) => (block.kind === "quote" ? quoteTable(block) : block)),
   });
 }

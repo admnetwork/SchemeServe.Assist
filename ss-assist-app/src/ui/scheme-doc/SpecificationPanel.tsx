@@ -4,13 +4,13 @@ import type { Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import type { DocxText } from "../../domain/office/docx";
 import { plainOf, type MarkdownBlock } from "../../domain/office/markdown";
-import { INTERNAL_TEXT, LAYER_TEXT, VERSION_TEXT, type Specification, type SpecSection } from "../../domain/scheme-doc/document";
+import { INTERNAL_TEXT, LAYER_TEXT, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
 import "./specification.css";
-import { useSpecification } from "./useSpecification";
+import { useSpecification, type SpecificationOff } from "./useSpecification";
 
 // The product specification of the open scheme, for the internal reader (slice 13 Task 32). The person reads the scheme, reads the
 // document on the page, and downloads it. The panel only reads, so it shows on each environment.
@@ -26,33 +26,55 @@ export const SPEC_TEXT = {
   reading: "Assist reads the scheme.",
   cancel: "Cancel",
   cancelled: "You cancelled the read. Assist made no document.",
-  off: "The read waits until the other work of the page ends.",
+  off: {
+    work: "Other work of the page runs now. You can read the scheme when it ends.",
+    note: "Assist saves a note now. You can read the scheme when the save ends.",
+    export: "The export reads the scheme now. You can read the scheme when the export ends its read.",
+  } satisfies Record<SpecificationOff, string>,
+  print: "To print, or to make a PDF, download the DOCX. This page shows only a part.",
   making: "Assist makes the file.",
   markdown: "Download Markdown",
   docx: "Download DOCX",
-  done: (name: string) => `Assist gave ${name}.`,
-  more: (next: number, left: number) => `Show ${next} more of ${left}`,
+  done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
+  count: (count: number, unit?: string) => (unit === undefined ? String(count) : `${count} ${unit}`),
+  // left is the number of the items of the section that do not show. The rows of the last item can also be left.
+  more: (left: number, total: number, unit?: string) => (left === 0 ? "Show more rows" : `Show more: ${left} of ${SPEC_TEXT.count(total, unit)} left`),
 } as const;
 
-// The entries that a section shows at first, and with each press of its button.
+// What a section shows at first, and with each press of its button: at most this number of entries, and about this number of lines.
 export const ENTRIES_AT_ONCE = 50;
+export const LINES_AT_ONCE = 1_000;
+
+const linesOf = ({ blocks }: SpecEntry): number => blocks.reduce((sum, block) => sum + (block.kind === "table" ? block.rows.length : block.kind === "list" ? block.items.length : 1), 0);
+
+// The place after the last entry of the next part.
+export function nextPart(entries: readonly SpecEntry[], from: number): number {
+  let lines = 0;
+  let to = from;
+  while (to < entries.length && to - from < ENTRIES_AT_ONCE) {
+    lines += linesOf(entries[to]);
+    if (to > from && lines > LINES_AT_ONCE) break;
+    to += 1;
+  }
+  return to;
+}
 
 export type SpecificationPanelProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
   scheme: OpenScheme;
-  // True while other work of the page runs. The read is then off.
-  off: boolean;
-  // Told while a read runs.
+  // Why the read is off now.
+  off?: SpecificationOff;
+  // Told while a read runs, and while the document waits for its first download.
   onUnsent?: ReportUnsent;
 };
 
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
-  const { state, file, read, cancel, save } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const { state, file, read, cancel, save, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const heading = useRef<HTMLHeadingElement>(null);
   const isReading = state.status === "reading";
-  useUnsent(isReading, onUnsent);
+  useUnsent(isUnsent, onUnsent);
   useEffect(() => heading.current?.focus(), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
@@ -60,7 +82,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     if (wasReading.current && !isReading && document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
     wasReading.current = isReading;
   }, [isReading]);
-  const readOff = off || isReading;
+  const readOff = off !== undefined || isReading;
   return (
     <article className="proposal export-panel" data-clarity-mask="true">
       <header className="proposal__header">
@@ -84,7 +106,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           </button>
         )}
       </div>
-      {off && <p className="compare__note">{SPEC_TEXT.off}</p>}
+      {off && <p className="compare__note">{SPEC_TEXT.off[off]}</p>}
       {isReading && <WorkingLine text={state.progress ? `${SPEC_TEXT.reading} ${state.progress.done} of ${state.progress.total} reads are done.` : SPEC_TEXT.reading} startedAt={state.startedAt} />}
       {isReading && state.wait !== undefined && <p className="compare__note">{state.wait}</p>}
       {state.status === "cancelled" && (
@@ -100,6 +122,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       {state.status === "ready" && (
         <>
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
+          <p className="compare__note">{SPEC_TEXT.print}</p>
           <div className="export-row">
             {(["md", "docx"] as const).map((extension) => (
               <button key={extension} type="button" className="small-button" disabled={file.kind === "making"} onClick={() => void save(extension)}>
@@ -135,17 +158,18 @@ function Document({ document: { sections } }: { document: Specification }) {
   );
 }
 
-function Section({ section: { id, title, layer, count, lead, entries } }: { section: SpecSection }) {
+function Section({ section: { id, title, layer, count, unit, lead, entries } }: { section: SpecSection }) {
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(OPEN_AT_START.has(id));
-  const [shown, setShown] = useState(ENTRIES_AT_ONCE);
-  const left = entries.length - shown;
+  // A section about the document always shows in full, so no gap is out of sight.
+  const [shown, setShown] = useState(() => (layer === "about" ? entries.length : nextPart(entries, 0)));
+  const itemsIn = (part: readonly SpecEntry[]) => part.reduce((sum, { items }) => sum + items, 0);
   return (
     <section className="export-card" aria-label={title}>
       <h2 className="export-card__title">
         <button type="button" className="spec__toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => setIsOpen(!isOpen)}>
           {title}
-          {count !== undefined && ` (${count ?? "not read in full"})`}
+          {count !== undefined && ` (${count === null ? "not read in full" : SPEC_TEXT.count(count, unit)})`}
         </button>
       </h2>
       <p className="spec__layer">
@@ -161,9 +185,9 @@ function Section({ section: { id, title, layer, count, lead, entries } }: { sect
               ))}
             </Fragment>
           ))}
-          {left > 0 && (
-            <button type="button" className="small-button" onClick={() => setShown(shown + ENTRIES_AT_ONCE)}>
-              {SPEC_TEXT.more(Math.min(left, ENTRIES_AT_ONCE), left)}
+          {shown < entries.length && (
+            <button type="button" className="small-button" onClick={() => setShown(nextPart(entries, shown))}>
+              {SPEC_TEXT.more(itemsIn(entries.slice(shown)), itemsIn(entries), unit)}
             </button>
           )}
         </div>

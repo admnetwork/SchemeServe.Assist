@@ -186,7 +186,7 @@ const CHAT_OPEN_TEXT = {
 const CHAT_UNSENT_TEXT = {
   submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it. If the text does not show, the person can select \"Paste text\" again.",
   exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
-  specification: "The panel \"Product specification\" reads the scheme now. The chat does not change the view, because the read then stops. The person can wait, or press \"Cancel\".",
+  specification: "The panel \"Product specification\" reads the scheme, or has a document that the person did not download. The chat does not change the view, because that work is then lost. The person can wait for the read, download the document, or leave the panel.",
   personal: "The panel for personal data has a document. The chat does not change the view, because the document and its list are then lost. The person can remove the document, or leave the panel.",
   synthetic: "The panel for answer sets has choices that the person did not use. The chat does not change the view, because the choices are then lost. The person can press \"Make\", or leave the panel.",
 } as const;
@@ -1510,7 +1510,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing} onUnsent={reportUnsent.specification} />;
+    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.specification} />;
   } else if (view.kind === "personal") {
     // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
