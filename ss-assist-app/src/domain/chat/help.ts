@@ -102,6 +102,14 @@ const TEXTS = {
     tools: ["open_specification"],
     views: ["specification"],
   },
+  tables: {
+    what: "One Excel file with the tables of the scheme, to filter: the questions, the triggers, the rules and their parts, the endorsements, and the notes. It is for all insurers, or for one insurer.",
+    // LoopWorkspace.tsx: onTables. scheme-doc/TablesPanel.tsx: TABLES_TEXT. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
+    where: '"Export tables" at the top, with a scheme open.',
+    person: 'The person presses "Read the scheme", picks the sheets, and presses "Download Excel file". The sheet "About" has the counts, the gaps, and the time of the read. The person chooses "All insurers" or "One insurer". The file for all insurers has commercial data, so it is not for an insurer or a broker. For one insurer, the person answers "Include rating values?" and decides on each text that can show another insurer. That file leaves out what belongs to other insurers. No model reads the scheme for the tables. Assist writes nothing to SchemeServe, and it keeps no copy.',
+    tools: ["open_export_tables"],
+    views: ["tables"],
+  },
   import: {
     what: "A new scheme from the files of an export, or an addition to an existing scheme.",
     // bundle/ImportPanel.tsx: IMPORT_TEXT. build/HandOverStep.tsx: importNote.

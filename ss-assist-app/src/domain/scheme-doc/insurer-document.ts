@@ -37,15 +37,16 @@ const CONDITIONS = "A question or a page can have a condition that this document
 const NO_VALUES = "This document does not have the values of this rating.";
 const EMPTY = "This document has no item here.";
 // The line on the rules that the document does not have. Nic decides on its words, so they stand in one place.
-const RULES_LEFT = (count: number): string => (count === 0 ? "This document leaves out no rule of the scheme that Assist read." : `This document leaves out ${counted(count, "rule")} of the scheme.`);
+const RULES_LEFT = (count: number, what: string): string => (count === 0 ? `This ${what} leaves out no rule of the scheme that Assist read.` : `This ${what} leaves out ${counted(count, "rule")} of the scheme.`);
 
-function rulesLeftText({ rulesLeft, gapParts }: InsurerVersion): string {
+// what is the word for the output: the document, or the file of the scheme tables (tables.ts).
+export function rulesLeftText({ rulesLeft, gapParts }: InsurerVersion, what = "document"): string {
   const all = gapParts.includes("rules") ? " Assist did not read all the rules, so the number can be higher." : "";
-  return `${RULES_LEFT(rulesLeft)}${all}`;
+  return `${RULES_LEFT(rulesLeft, what)}${all}`;
 }
 
 // This document has no type name of SchemeServe.
-const controlLines = (control: Parameters<typeof controlParts>[0]) => controlParts(control).filter(([label]) => label !== "Type in SchemeServe").map(([label, value]) => [label, label === "Shows only for" ? String(value).split(", ").map(typeWords).join(", ") : value] as const);
+export const controlLines = (control: Parameters<typeof controlParts>[0]) => controlParts(control).filter(([label]) => label !== "Type in SchemeServe").map(([label, value]) => [label, label === "Shows only for" ? String(value).split(", ").map(typeWords).join(", ") : value] as const);
 
 function columnRow({ includeHour, ...column }: ColumnData): string[] {
   const parts = [...controlLines(column), ...(includeHour ? [["Includes the hour", "Yes"] as const] : [])];
@@ -102,9 +103,9 @@ function addTo({ blocks }: Growing, item: DocxText, title?: string) {
 }
 
 // The name of the file: no name and no id of the scheme.
-const fileNameOf = (name: string, readAt: string): string => {
+export const insurerFileName = (what: string, name: string, readAt: string): string => {
   const slug = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-  return `product-specification-for-${slug || "insurer"}-${readAt.slice(0, 10)}`;
+  return `${what}-for-${slug || "insurer"}-${readAt.slice(0, 10)}`;
 };
 
 // hasValues is the answer of the person to "Include rating values".
@@ -249,7 +250,7 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
     ...(gapLine === undefined ? {} : { gapLine }),
     notes,
     sections: [withNotes(first), ...(notes.length === 0 ? [] : [noteList]), gaps, ...body.map(withNotes)],
-    forInsurer: { name: insurer.name, plainTitle, header: `For ${insurer.name}. Read started ${timeWords(readAt)}`, fileName: fileNameOf(insurer.name, readAt), layers: LAYERS },
+    forInsurer: { name: insurer.name, plainTitle, header: `For ${insurer.name}. Read started ${timeWords(readAt)}`, fileName: insurerFileName("product-specification", insurer.name, readAt), layers: LAYERS },
   };
 }
 
@@ -262,10 +263,14 @@ const masked = (value: unknown, key = ""): unknown => {
   if (Array.isArray(value)) return value.map((one) => masked(one));
   return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, masked(one, name)])) : value;
 };
-export function fixedTexts(version: InsurerVersion, made: Date, hasValues: boolean): string[] {
+// The version with no text of the scheme.
+export function maskedVersion(version: InsurerVersion): InsurerVersion {
   const { facts } = version;
-  const plain = facts.facts.map((fact) => ({ ...fact, data: masked(fact.data) }) as Fact);
-  const document = insurerSpecification({ ...version, facts: { ...facts, scheme: { ...facts.scheme, name: NO_TEXT }, facts: plain } }, made, hasValues);
-  const whole = withSummary(document, buildSummary(summaryInput(plain), []));
+  return { ...version, facts: { ...facts, scheme: { ...facts.scheme, name: NO_TEXT }, facts: facts.facts.map((fact) => ({ ...fact, data: masked(fact.data) }) as Fact) } };
+}
+export function fixedTexts(version: InsurerVersion, made: Date, hasValues: boolean): string[] {
+  const plain = maskedVersion(version);
+  const document = insurerSpecification(plain, made, hasValues);
+  const whole = withSummary(document, buildSummary(summaryInput(plain.facts.facts), []));
   return [...new Set([...markdownTexts(specificationMarkdown(whole)), whole.forInsurer!.header, whole.forInsurer!.fileName])];
 }

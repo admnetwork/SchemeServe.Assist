@@ -118,7 +118,8 @@ describe("the file for all insurers", () => {
 
   it("shows the About sheet and the gaps on the page before the download", async () => {
     await open(server(undefined, { "/rules/": () => json(403, {}) }));
-    expect(screen.getByText("1 part was not read in full: Rules.")).toBeTruthy();
+    // The line stands above the button, and in the sheet About.
+    expect(screen.getAllByText("1 part was not read in full: Rules.")).toHaveLength(2);
     const about = screen.getByRole("region", { name: TABLES_TEXT.about });
     expect(about.textContent).toContain("Assist could not read the rules.");
     expect((await download()).text).toContain("Assist could not read the rules.");

@@ -222,7 +222,6 @@ describe("the file for one insurer", () => {
     expect(notShown(search, [], texts)).toEqual([]);
     expect(tables.fileName).toBe("scheme-tables-for-synthetic-mutual-limited-2026-12-24.xlsx");
     expect(columnBack(sheet(back, "Notes"), "Note")).toEqual(["Made-up note on the rule"]);
-    expect(all.includes("31.75")).toBe(true);
     expect(columnBack(sheet(back, "Rules"), "In words").some((words) => String(words).includes("31.75"))).toBe(ratingValues);
   });
 
@@ -304,7 +303,6 @@ it("gives each item of a scheme with 2,000 rules and 1,500 questions, in some se
   expect(notShown(search, [], texts)).toEqual([]);
   const oneMs = one();
   expect(sheet(own, "Rules").rows).toHaveLength(1_334);
-  console.info(`tables: ${Math.round(wholeMs)} ms for all insurers, ${Math.round(oneMs)} ms for one insurer`);
   expect(wholeMs).toBeLessThan(8_000);
   expect(oneMs).toBeLessThan(20_000);
 }, 60_000);

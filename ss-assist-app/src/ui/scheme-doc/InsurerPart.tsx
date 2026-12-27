@@ -150,17 +150,20 @@ function RatingLines({ ratings: { all, without }, insurers }: { ratings: NonNull
   );
 }
 
+// The words that are not the same for the document and for the Excel file (TablesPanel.tsx).
+export type ChoiceTexts = Readonly<{ who: string; readers: Record<Reader, string>; before: string; lead: string; drops: string; valuesNote: string }>;
+
 // guard asks the person first when the change drops a summary with edits. alters is false for a change that keeps the facts.
-export function InsurerChoices({ state: { choices, change, insurers, isInsurer, own }, guard }: { state: InsurerState; guard: Guard }) {
+export function InsurerChoices({ state: { choices, change, insurers, isInsurer, own }, guard, texts = INSURER_TEXT }: { state: InsurerState; guard: Guard; texts?: ChoiceTexts }) {
   const id = useId();
   const { reader, insurerId, ratingValues, notes } = choices;
   const list = own?.version.notes ?? [];
   return (
-    <section className="export-card" aria-label={INSURER_TEXT.who}>
+    <section className="export-card" aria-label={texts.who}>
       <fieldset className="spec__choices">
-        <legend>{INSURER_TEXT.who}</legend>
+        <legend>{texts.who}</legend>
         {(["internal", "insurer", "build"] as const).map((one) => (
-          <Choice key={one} name={`${id}-reader`} label={INSURER_TEXT.readers[one]} checked={reader === one} control={`reader ${one}`} onPick={() => guard(true, () => change({ reader: one }), { slot: "reader", control: `reader ${one}` })} />
+          <Choice key={one} name={`${id}-reader`} label={texts.readers[one]} checked={reader === one} control={`reader ${one}`} onPick={() => guard(true, () => change({ reader: one }), { slot: "reader", control: `reader ${one}` })} />
         ))}
         <AskSlot slot="reader" />
       </fieldset>
@@ -190,11 +193,11 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
           <AskSlot slot="insurer" />
         </div>
       )}
-      {isInsurer && insurers.length > 0 && own === undefined && <p>{INSURER_TEXT.before}</p>}
+      {isInsurer && insurers.length > 0 && own === undefined && <p>{texts.before}</p>}
       {own !== undefined && (
         <>
-          <p>{INSURER_TEXT.lead}</p>
-          <p className="compare__note">{INSURER_TEXT.drops}</p>
+          <p>{texts.lead}</p>
+          <p className="compare__note">{texts.drops}</p>
           <fieldset className="spec__choices" aria-describedby={`${id}-values`} data-open={ratingValues === undefined ? "values" : undefined}>
             <legend>
               {INSURER_TEXT.hasValues} {ratingValues === undefined && <OpenMark />}
@@ -204,7 +207,7 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
             ))}
             <AskSlot slot="values" />
             {own.ratings !== undefined && <RatingLines ratings={own.ratings} insurers={insurers} />}
-            <p id={`${id}-values`} className="compare__note">{INSURER_TEXT.valuesNote}</p>
+            <p id={`${id}-values`} className="compare__note">{texts.valuesNote}</p>
           </fieldset>
           <fieldset className="spec__choices">
             <legend>{INSURER_TEXT.notes}</legend>

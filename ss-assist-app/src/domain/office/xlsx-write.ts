@@ -76,6 +76,11 @@ function lineFeedEnd(text: string, start: number, count: number): number {
   return end;
 }
 
+const PART_START = /^\[Part \d+ of \d+\]\n/;
+const PART_END = /\n\[Part \d+ of \d+\. The text continues in the next row\.\]$/;
+// A cell of a finished file with no marks. The two flags say if the text comes from the row before, and if it goes on in the next one.
+export const withoutMarks = (cell: string) => ({ text: cell.replace(PART_START, "").replace(PART_END, ""), isNext: PART_START.test(cell), goesOn: PART_END.test(cell) });
+
 // The cells for one text. A text that Excel cannot hold in one cell gets more than one, and each has a mark. With the marks
 // removed, the parts give the same text. A cut is never inside a surrogate pair or inside a CR LF pair.
 function textParts(text: string): string[] {
@@ -104,6 +109,9 @@ function continuedRows(row: readonly XlsxCell[]): (readonly XlsxCell[])[] {
   if (count === 1) return [row];
   return Array.from({ length: count }, (_, index) => cells.map((parts) => (parts.length === 1 ? parts[0] : (parts[index] ?? ""))));
 }
+
+// The number of the rows that the sheet gets below its head. It is more than the rows of the caller when a text continues.
+export const xlsxRowCount = ({ rows }: Pick<XlsxSheet, "rows">): number => rows.reduce((sum, row) => sum + continuedRows(row).length, 0);
 
 // A cell of the type inlineStr is always text, and never a formula. But when a person edits the cell, Excel reads the text
 // again. Then "=1+1" becomes a formula, "007" becomes 7, and "1/2" becomes a date. So each text of the body has quotePrefix,

@@ -74,7 +74,7 @@ const fold = (text: string): string => text.trim().toLowerCase();
 
 // The public names of the questions and their columns. number is the new id. shown is for a reader.
 type PublicName = Readonly<{ number: string; shown: string }>;
-const ROW = /_Row#?\d+(?=_|$)/i;
+export const ROW = /_Row#?\d+(?=_|$)/i;
 
 class PublicNames {
   private readonly exact = new Map<string, PublicName>();
@@ -112,7 +112,7 @@ const REFERENCES = /\[([^\]]+)\]/g;
 const referencesOf = (parts: readonly AnyPart[]): string[] => parts.flatMap(({ parameters = [], testValue }) => [...parameters.map(({ value }) => value), testValue]).flatMap((text) => [...(text ?? "").matchAll(REFERENCES)].map(([, name]) => name!));
 
 // The endorsement codes that a rule names. EndorsementValue splits on "," and "/", as in chat/tools/rules.ts.
-const codesOf = (parts: readonly AnyPart[]): string[] => [
+export const codesOf = (parts: readonly AnyPart[]): string[] => [
   ...valuesOf(parts, (name) => name === "EndorsementValue").flatMap((value) => value.split(/[,/]/)).filter((code) => code.trim() !== ""),
   ...parts.flatMap(({ parameters = [] }) => parameters).flatMap(({ value }) => [...(value ?? "").matchAll(/HasEndorsement\s*\(\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, one, two]) => (one ?? two)!)),
 ];
@@ -143,7 +143,7 @@ const insurerQuestions = (names: readonly string[], { aboutInsurer }: Inside): s
     }),
   ),
 ];
-const testedQuestions = (parts: readonly AnyPart[]): string[] => [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...referencesOf(parts).map(questionOf)];
+export const testedQuestions = (parts: readonly AnyPart[]): string[] => [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...referencesOf(parts).map(questionOf)];
 
 function ruleLeft(data: RuleData, names: PublicNames, inside: Inside): LeftReason | undefined {
   const parts = partsOf(data);

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
-import { insurersOf, insurerVersion, ratingsWithout } from "../../domain/scheme-doc/insurer";
+import { insurersOf, insurerVersion, ratingsWithout, type InsurerChoice, type InsurerVersion } from "../../domain/scheme-doc/insurer";
 import { fixedTexts, insurerSpecification } from "../../domain/scheme-doc/insurer-document";
 import { countedPlaces, amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, insurerWordPlaces, othersIn, othersInSummary, othersNow, otherInsurerSearch, placesOf, fieldsOf, placesToSee, warningsIn, writtenField, withoutSentences, type Decisions, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
@@ -46,8 +46,24 @@ function wordToSee(places: WordPlaces, looked: ReadonlySet<string> | undefined):
   return { word, of, see: [...see.filter(({ isNew }) => isNew), ...see.filter(({ isNew }) => !isNew)], normal: countedPlaces(places.places.filter((place) => !must.has(place))).map((line) => ({ ...line, isNew: false })), isOpen: see.some(({ text }) => !isSeen(text)) };
 }
 
-// document is the internal document of the last read.
-export function useInsurerVersion(document: Specification | undefined) {
+// What the panel makes of a version: the product specification, or the scheme tables (slice 13 Task 46). all has the facts of all insurers.
+// - fixed: the texts that Assist itself writes in it.
+// - texts: each text of it.
+// - only: the version with no fact that the output cannot show. The search still knows each item that stays out.
+// - hasRatings: the output has the values of the ratings.
+export type InsurerOutput<Made> = Readonly<{
+  make: (version: InsurerVersion, made: Date, hasValues: boolean, all: SchemeFacts) => Made;
+  fixed: (version: InsurerVersion, made: Date, hasValues: boolean, all: SchemeFacts) => string[];
+  texts: (document: Made) => string[];
+  only: (version: InsurerVersion) => InsurerVersion;
+  hasRatings: boolean;
+}>;
+const SPECIFICATION: InsurerOutput<Specification> = { make: insurerSpecification, fixed: fixedTexts, texts: (document) => markdownTexts(specificationMarkdown(document)), only: (version) => version, hasRatings: true };
+
+export const useInsurerVersion = (document: Specification | undefined) => useInsurerOutput(document, SPECIFICATION);
+
+// document has the facts of the last read. output must be the same object in each render.
+export function useInsurerOutput<Made>(document: Pick<Specification, "facts" | "made"> | undefined, output: InsurerOutput<Made>) {
   const [last, setChoices] = useState<Choices>(START);
   const facts = document?.facts;
   const made = document?.made;
@@ -75,23 +91,25 @@ export function useInsurerVersion(document: Specification | undefined) {
   const leaves = JSON.stringify(leavesOf(decisions, hasValues));
   const whole = useMemo(() => {
     if (before === undefined || facts === undefined || made === undefined) return undefined;
-    const version = leaves === NO_LEAVES ? before : insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave: JSON.parse(leaves) as string[] });
-    const fixed = fixedTexts(version, made, hasValues);
-    const search = otherInsurerSearch(facts, version, fixed);
-    const document = insurerSpecification(version, made, hasValues);
+    const versionOf = (leave: InsurerChoice["leave"]) => insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave });
+    const all = JSON.parse(leaves) as string[];
+    const full = leaves === NO_LEAVES ? before : versionOf(all);
+    const [first, version] = [output.only(before), output.only(full)];
+    const fixed = output.fixed(version, made, hasValues, facts);
+    const search = otherInsurerSearch(facts, full, fixed);
+    const document = output.make(version, made, hasValues, facts);
     // The texts for the places of the normal words, with no text that Assist wrote.
     const own = new Set(fixed);
-    const texts = markdownTexts(specificationMarkdown(document)).filter((text) => !own.has(text));
+    const texts = output.texts(document).filter((text) => !own.has(text));
     const fields = fieldsOf(version);
-    const matches = [...asksIn(before, facts), ...othersNow(before, version, facts, search)];
-    const amounts = hasValues ? [] : amountsIn(before, facts);
+    const matches = [...asksIn(first, facts), ...othersNow(first, version, facts, search)];
+    const amounts = hasValues ? [] : amountsIn(first, facts);
     // An item that had a match only after another decision, and that the person then left out. It stays in view, so the person can take it back.
     const known = new Set([...matches, ...amounts].map(({ removes }) => removes));
-    const all = JSON.parse(leaves) as string[];
     const lost = new Set(all.filter((one) => !known.has(one)));
-    if (lost.size > 0) matches.push(...othersIn(insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave: all.filter((one) => !lost.has(one)) }), facts, search).filter(({ removes }) => lost.has(removes!)));
-    return { version, search, document, fields, places: placesOf(search, version.insurer, texts, fields), matches, amounts, ratings: hasValues ? ratingsWithout(facts, version) : undefined };
-  }, [before, facts, made, hasValues, notes, leaves]);
+    if (lost.size > 0) matches.push(...othersIn(output.only(versionOf(all.filter((one) => !lost.has(one)))), facts, search).filter(({ removes }) => lost.has(removes!)));
+    return { version, search, document, fields, places: placesOf(search, version.insurer, texts, fields), matches, amounts, ratings: hasValues && output.hasRatings ? ratingsWithout(facts, version) : undefined };
+  }, [before, facts, made, hasValues, notes, leaves, output]);
   const own = useMemo(() => {
     if (whole === undefined) return undefined;
     const inside = new Set(whole.version.origins);
@@ -110,12 +128,15 @@ export function useInsurerVersion(document: Specification | undefined) {
   const alters = (next: Decisions): boolean => JSON.stringify(leavesOf(next, hasValues)) !== leaves;
   return { choices, change, insurers, isInsurer, own, open, alters };
 }
-export type InsurerState = ReturnType<typeof useInsurerVersion>;
+export type InsurerState<Made = unknown> = ReturnType<typeof useInsurerOutput<Made>>;
 
 // The document for the file, with the summary and the decisions of the person. waits is empty when the person can download it.
 export type Wait = "values" | "matches" | "warnings" | "looked";
 
-export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, given: SchemeSummary | undefined) {
+export const useInsurerFile = (state: InsurerState<Specification>, given: SchemeSummary | undefined) => useOutputFile(state, given, withSummary);
+
+// add puts the summary in the output.
+export function useOutputFile<Made>({ choices, own, open: openFacts }: InsurerState<Made>, given: SchemeSummary | undefined, add: (document: Made, summary: SchemeSummary) => Made) {
   const { decisions, ratingValues, looked } = choices;
   const inSummary = useMemo(() => (own === undefined || given === undefined ? { matches: [], amounts: [], warnings: [] } : { matches: othersInSummary(given, own.search), warnings: warningsIn(given), amounts: ratingValues === true ? [] : amountsInSummary(given) }), [own, given, ratingValues]);
   const made = useMemo(() => {
@@ -126,8 +147,8 @@ export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, 
     const outs: Outs = new Map([...own.outs, ...outsOf([{ block: "matches", items: inSummary.matches }, { block: "amounts", items: inSummary.amounts }, { block: "summary", items: inSummary.warnings }], decisions)]);
     // The keys of the sentences that a decision takes out of the document.
     const leftSentences = new Set(summary?.sentences.flatMap(({ key, text }, index) => (text === "" && given!.sentences[index]!.text !== "" ? [key] : [])));
-    return { matches, amounts, warnings: inSummary.warnings, leftSentences, outs, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
-  }, [own, given, inSummary, decisions]);
+    return { matches, amounts, warnings: inSummary.warnings, leftSentences, outs, document: summary === undefined ? own.document : add(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
+  }, [own, given, inSummary, decisions, add]);
   const words = useMemo(() => {
     if (own === undefined) return [];
     const sentences = given?.sentences.map(({ text }) => text) ?? [];
@@ -150,4 +171,4 @@ export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, 
   const look = () => new Set([...(looked ?? []), ...sight]);
   return { ...made, shown: own.document, search: own.search, open, openWarnings, toLook, unknown, sight, openWords, newPlaces, look, notThere: words.filter(({ places }) => places.length === 0).map(({ word }) => word), hasLooked, waits };
 }
-export type InsurerFile = NonNullable<ReturnType<typeof useInsurerFile>>;
+export type InsurerFile<Made = unknown> = NonNullable<ReturnType<typeof useOutputFile<Made>>>;

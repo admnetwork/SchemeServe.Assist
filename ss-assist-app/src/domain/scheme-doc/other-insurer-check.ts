@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from "fflate";
+import { withoutMarks } from "../office/xlsx-write";
 import type { InsurerName, InsurerVersion } from "./insurer";
 import type { SchemeSummary } from "./summary";
 import { PART_TITLE, warningLine } from "./summary-section";
@@ -573,6 +574,29 @@ export function docxTexts(bytes: Uint8Array): string[] {
       .map((xml) => xml.replace(/<w:br\/>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<[^>]*>/g, "").replace(/&(#?\w+);/g, (all, name: string) => SIGNS[name] ?? signOf(name) ?? all).trim())
       .filter((text) => text !== ""),
   );
+}
+
+// The texts of each part of an Excel file: the names of the sheets, and each cell with its number or its text. A text that continues in the next
+// row is one text again, because the cut can be inside a name.
+export function xlsxTexts(bytes: Uint8Array): string[] {
+  const plain = (xml: string) => xml.replace(/&(#?\w+);/g, (all, name: string) => SIGNS[name] ?? signOf(name) ?? all).replace(/_x005F_/g, "_");
+  return Object.values(unzipSync(bytes)).flatMap((part) => {
+    const xml = strFromU8(part);
+    const texts = [...xml.matchAll(/<(?:sheet|definedName)[ ][^>]*?name="([^"]*)"/g)].map(([, name]) => plain(name!));
+    // The text of a column that goes on in the next row.
+    const started = new Map<string, string>();
+    for (const [, column, inside] of xml.matchAll(/<c r="([A-Z]+)\d+"[^>]*>(.*?)<\/c>/gs)) {
+      const { text, isNext, goesOn } = withoutMarks(plain(inside!.replace(/<[^>]*>/g, "")));
+      const whole = `${isNext ? (started.get(column!) ?? "") : ""}${text}`;
+      if (goesOn) started.set(column!, whole);
+      else {
+        started.delete(column!);
+        texts.push(whole);
+      }
+    }
+    // A mark in a text of the source can start a text that never ends.
+    return [...texts, ...started.values()].map((text) => text.trim()).filter((text) => text !== "");
+  });
 }
 
 // The signs and labels of the document that stand before and after a text.

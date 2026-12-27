@@ -113,6 +113,8 @@ export type LoopView =
   | { kind: "synthetic" }
   // The product specification of the open scheme (slice 13 Task 32). It has no proposal. SpecificationPanel holds the document.
   | { kind: "specification" }
+  // The export tables of the open scheme (slice 13 Task 46). It has no proposal. TablesPanel holds the file.
+  | { kind: "tables" }
   // The panel that finds the personal data of a document (slice 13 Task 42), with or without a scheme. The panel holds the text.
   | { kind: "personal" };
 
@@ -367,6 +369,14 @@ export function useLoop({ session }: LoopOptions) {
     return true;
   }, []);
 
+  // The export tables take the proposal column, as for showExport. It returns false when it does nothing.
+  const showTables = useCallback((): boolean => {
+    if (!mounted.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "tables" });
+    return true;
+  }, []);
+
   // The panel for personal data takes the proposal column, as for showExport. It returns false when it does nothing.
   const showPersonal = useCallback((): boolean => {
     if (!mounted.current || viewRef.current.kind === "running") return false;
@@ -412,6 +422,7 @@ export function useLoop({ session }: LoopOptions) {
     showUsage,
     showSynthetic,
     showSpecification,
+    showTables,
     showPersonal,
     showStart,
   };

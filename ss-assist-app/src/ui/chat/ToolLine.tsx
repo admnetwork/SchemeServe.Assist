@@ -32,6 +32,7 @@ const LABELS: Readonly<Record<string, string>> = {
   open_case: "Open a case",
   open_panel: "Open a panel",
   open_specification: "Open the product specification",
+  open_export_tables: "Open the export tables",
   test_rules: "Test the rules on the case",
   compare_versions: "Compare two versions",
   make_answer_sets: "Make answer sets",

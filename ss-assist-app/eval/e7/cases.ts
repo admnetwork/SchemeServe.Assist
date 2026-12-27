@@ -696,6 +696,13 @@ export const E7_CASES: readonly E7Case[] = [
     says: "I need a Word document of this whole scheme, with the notes of the authors, for a colleague in our team.",
     checks: [called("open_specification"), sentNothing],
   },
+  {
+    id: "open-export-tables",
+    group: "view",
+    why: "A person who filters needs the tables in Excel, and not the document. The person starts the read and the download.",
+    says: "I want to filter the rules and the endorsements of this scheme in Excel. Can you get me the tables?",
+    checks: [called("open_export_tables"), sentNothing],
+  },
   // Task 18: the groups that had too few cases.
   {
     id: "explain-scheme",
