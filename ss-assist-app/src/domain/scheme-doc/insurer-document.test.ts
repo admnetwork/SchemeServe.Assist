@@ -197,6 +197,29 @@ describe("the last look at the file", () => {
   });
 });
 
+describe("a text that the person kept", () => {
+  it("does not stop the file, in each kind of place and with each sign of Markdown", () => {
+    const NAME = "Quillon | *Assurance*\n\n- line & <b>two</b>\n> [Quillon](x) 7063";
+    const change = (made: ReturnType<typeof threeSet>) => {
+      made.questionPages[0]!.pageTitle = NAME;
+      const [first, , table] = made.questionPages[0]!.questions;
+      Object.assign(first!, { text: NAME, helpText: NAME, infoText: NAME });
+      table!.columns[0]!.helpText = NAME;
+      made.riskGroups[1]!.name = NAME;
+    };
+    const base = threeFacts({ ...withReason(NAME), scheme: { schemeId: 40001, name: NAME, version: "saved" }, questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)), documents: ok({ items: [...threeDocuments(), { ...template(8205), name: NAME }], reported: 5 }) });
+    const all = { ...base, facts: base.facts.map((fact) => (fact.kind === "note" ? { ...fact, data: { ...fact.data, text: NAME } } : fact)) };
+    const version = insurerVersion(all, { insurerId: MUTUAL.insurerId, notes: ALL_NOTES, ratingValues: true });
+    const document = insurerSpecification(version, MADE, true);
+    const search = otherInsurerSearch(all, version);
+    expect(othersIn(document, search).length).toBeGreaterThan(5);
+    expect(notShown(document, search, markdownTexts(specificationMarkdown(document)))).toEqual([]);
+    expect(notShown(document, search, docxTexts(specificationDocx(document)))).toEqual([]);
+    const clean = withDecisions(document, search, new Map(othersIn(document, search).map(({ key }): [string, Decision] => [key, "leave"])));
+    expect(bothFiles(clean)).not.toMatch(/quillon/i);
+  });
+});
+
 describe("the amounts", () => {
   it.each([["£250", true], ["250 GBP", true], ["€ 40", true], ["7.5%", true], ["5 per cent", true], ["250 days", false], ["Rule 5", false]])("finds %s: %s", (amount, isFound) => {
     const { document } = make({}, withReason(`Made-up ${amount} here`));
