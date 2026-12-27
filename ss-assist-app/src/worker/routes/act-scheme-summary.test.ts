@@ -44,7 +44,7 @@ describe("POST /apps/assist/api/act, task scheme-summary", () => {
     expect((await post([reply({ sentences: [], groups: [] })])).body).toMatchObject({ summary: { sentences: [], groups: [] }, issues: [] });
   });
 
-  it.each([[{}], [{ sentences: [] }], [{ sentences: [{ part: "refers", text: "Shops.", ids: [] }], groups: [] }], [{ sentences: [], groups: [{ subject: "Roof" }] }]])("gives a blocking issue for a reply that it cannot read: %j", async (value) => {
+  it.each([[{}], [{ sentences: [] }], [{ sentences: [{ part: "refers", text: "Shops.", ids: [] }], groups: [] }], [{ sentences: [], groups: [{ subject: "Roof", ids: [] }] }]])("gives a blocking issue for a reply that it cannot read: %j", async (value) => {
     const { status, body } = await post([reply(value)]);
     expect(status).toBe(200);
     expect(body).toMatchObject({ summary: null, issues: [{ id: "act:unreadable-summary", blocking: true }] });

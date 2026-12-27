@@ -43,7 +43,10 @@ describe("the scheme-summary prompt", () => {
     expect(fixed).toMatch(/Never state the content of a note as a fact/);
     expect(fixed).toMatch(/Never write a sentence about a referral or a decline/);
     expect(fixed).toMatch(/Put each decision-rule in exactly one group/);
-    expect(fixed).toMatch(/at most 8 words/);
+    // The schema has the list of the subjects.
+    expect(fixed).toContain('"enum":["Trade or occupation","Claims",');
+    expect(fixed).toMatch(/An option of a list does not prove that the product is for that trade/);
+    expect(fixed).toMatch(/Right: "The product asks about the trade of the shop\."/);
     expect(fixed).toMatch(/give an empty list/);
   });
 });

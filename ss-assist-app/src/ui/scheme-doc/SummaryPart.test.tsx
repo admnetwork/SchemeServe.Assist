@@ -8,7 +8,7 @@ import { fakeLookups } from "../../../test/fake-lookups";
 import { endorsement, noteFor, notesLookup, ratingEntry, rawRating, refer, template } from "../../../test/scheme-facts";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
 import type { ModelGroup, ModelSentence, SentItem } from "../../domain/scheme-doc/summary";
-import { NO_SENTENCE, NOT_SENT } from "../../domain/scheme-doc/summary-section";
+import { EXCLUSIONS_LEAD, GROUPS_LEAD, NO_EXCLUSIONS, NO_SENTENCE, NOT_SENT } from "../../domain/scheme-doc/summary-section";
 import { SPEC_TEXT, SpecificationPanel } from "./SpecificationPanel";
 import { SUMMARY_TEXT } from "./SummaryPart";
 
@@ -32,9 +32,9 @@ const usual: Answer = (items) =>
     { part: "covers", text: "Refused: no item.", ids: [] },
     { part: "covers", text: "Refused: unknown item.", ids: ["F999"] },
     { part: "covers", text: "Refused: it has 77 shops.", ids: [idOf(items, "scheme")] },
-  ], [{ subject: "Type of shop", ids: [idOf(items, "decision-rule", "Retail")] }]);
+  ], [{ subject: "Trade or occupation", ids: [idOf(items, "decision-rule", "Retail")] }]);
 
-function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule(5002, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Wholesale" }], [{ type: "Decline", values: {} }])]) {
+function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule(5002, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: "Wholesale" }], [{ type: "Decline", values: {} }])], endorsements: unknown[] = [endorsement(1)]) {
   const { rows } = notesLookup(noteFor("rule", "5001", "Made-up reason of the author.")).data.lookup;
   const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
   const list = (items: unknown[]) => json(200, { totalItemCount: items.length, items });
@@ -45,7 +45,7 @@ function server(answer: Answer = usual, rules: unknown[] = [refer(5001), rawRule
     if (pathname.startsWith("/questionsets/")) return json(200, validSet());
     if (pathname === "/rules/") return json(200, rules);
     if (pathname === "/insurers/") return list([{ insurerId: 5, name: "Synthetic Fire" }, { insurerId: 41, name: "Synthetic Mutual" }]);
-    if (pathname === "/endorsements/") return list([endorsement(1)]);
+    if (pathname === "/endorsements/") return list(endorsements);
     if (pathname === "/documenttemplates/") return list([template(7)]);
     if (pathname === "/ratings/") return list([{ schemeId: 40001, recordTypes: { FirstPremium: { main: [ratingEntry(901)], riskGroups: {} } } }]);
     if (pathname === "/ratings/901") return json(200, rawRating(901, [], []));
@@ -139,26 +139,50 @@ describe("the result", () => {
   it("shows each rule that refers or declines in a closed group, with the words of code", async () => {
     await openWritten(server());
     expect(partText()).toContain("2 rules that Assist read, and that run, refer or decline. Each one is in exactly one group.");
-    const group = part().getByRole("button", { name: "Refers: Type of shop (1 rule)" });
+    const group = part().getByRole("button", { name: "Refers: Trade or occupation (1 rule)" });
     expect(group.getAttribute("aria-expanded")).toBe("false");
     expect(part().queryByRole("button", { name: "rule 5001" })).toBeNull();
     fireEvent.click(group);
-    expect(part().getByRole("button", { name: "rule 5001" }).closest("li")!.textContent).toMatch(/^rule 5001: Refers when .*Retail.*\. Insurer: .*\. Record type: All\.$/);
+    expect(part().getByRole("button", { name: "rule 5001" }).closest("li")!.textContent).toMatch(/^rule 5001: Refers when .*Retail.*\. Insurer: .*\. Record type: All\. Status of the case: Quotation\.$/);
     fireEvent.click(part().getByRole("button", { name: "Declines: Other rules (1 rule)" }));
     expect(part().getByRole("button", { name: "rule 5002" })).toBeTruthy();
   });
 
+  it("shows a warning with a link beside a sentence that has a value of a rule, also after an edit", async () => {
+    await openWritten(server((items) => reply([{ part: "audience", text: "The product is for wholesalers.", ids: [idOf(items, "scheme")] }])));
+    const warning = () => part().queryByText(SUMMARY_TEXT.warning)?.closest("p")?.textContent;
+    expect(warning()).toBe("Warning: rule 5002 declines on Wholesale. Check this sentence.");
+    fireEvent.click(part().getByText(SUMMARY_TEXT.warning).closest("p")!.querySelector("button")!);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Rule 5002" }));
+    change("The product is for shops.");
+    expect(warning()).toBeUndefined();
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "It is for retail." } });
+    expect(warning()).toBe("Warning: rule 5001 refers on Retail. Check this sentence.");
+    expect(await markdown()).toContain("Rule 5001 refers on Retail. Check this sentence.");
+  });
+
+  it("lists the endorsements with an exclusion, and says how Assist found them", async () => {
+    await openWritten(server());
+    expect(partText()).toContain(NO_EXCLUSIONS);
+    expect(partText()).toContain(GROUPS_LEAD);
+    cleanup();
+    await openWritten(server(usual, undefined, [endorsement(1), endorsement(2, 0, { title: "Flood exclusion" })]));
+    expect(partText()).toContain(EXCLUSIONS_LEAD);
+    expect(part().getByRole("button", { name: "endorsement 2" }).closest("li")!.textContent).toMatch(/^endorsement 2: SYN2: Flood exclusion\. Insurer: .*\.$/);
+    expect(part().queryByRole("button", { name: "endorsement 1" })).toBeNull();
+  });
+
   it("goes from a sentence to its note, and from a group to its rule", async () => {
     await openWritten(server());
-    fireEvent.click(part().getByRole("button", { name: "Refers: Type of shop (1 rule)" }));
+    fireEvent.click(part().getByRole("button", { name: "Refers: Trade or occupation (1 rule)" }));
     fireEvent.click(part().getByRole("button", { name: "rule 5001" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Rule 5001" }));
     fireEvent.click(part().getByRole("button", { name: "author's note on rule 5001" }));
     expect(document.activeElement).toBe(screen.getByRole("figure", { name: /^Author's note on rule 5001 by / }));
   });
 
-  it("names a part with no sentence when the model gives an empty list, and sends it again", async () => {
-    const api = server((items, call) => (call === 1 ? reply([]) : usual(items, call)));
+  it("names a part with no sentence when the model gives none, and sends it again with its groups kept", async () => {
+    const api = server((items, call) => (call === 1 ? reply([], [{ subject: "Claims", ids: [idOf(items, "decision-rule", "Retail")] }]) : usual(items, call)));
     await openWritten(api);
     expect(partText()).toMatch(/The model answered, but no sentence shows for 1 part of the scheme, of 1: part 1 \(the scheme to endorsement 1, \d+ items\)\. Read these items yourself\./);
     expect(part().getAllByText(NO_SENTENCE)).toHaveLength(2);
@@ -166,6 +190,7 @@ describe("the result", () => {
     await part().findByText("The product covers synthetic shops.");
     expect(acts(api)).toHaveLength(2);
     expect(part().queryByRole("button", { name: SUMMARY_TEXT.silent })).toBeNull();
+    expect(part().getByRole("button", { name: "Refers: Claims (1 rule)" })).toBeTruthy();
   });
 
   it("sends a large scheme in parts, names the part that failed, and still shows its rules", async () => {
@@ -282,16 +307,6 @@ describe("the edits and the files", () => {
     await openWritten(server());
     change("Not done yet.");
     expect(await markdown()).toContain("Not done yet.");
-  });
-
-  it("lets the person edit the subject of a group", async () => {
-    await openWritten(server());
-    press("Refers: Type of shop (1 rule)");
-    press(`${SUMMARY_TEXT.edit}: the subject “Type of shop”`);
-    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.subject), { target: { value: "Retail shops" } });
-    expect(part().getByRole("button", { name: "Refers: Retail shops (1 rule)" })).toBeTruthy();
-    expect(partText()).toContain("A person edited this subject, and nothing checked it.");
-    expect(await markdown()).toContain("#### Refers: Retail shops (1 rule)");
   });
 
   it("asks before a read that stops a run", async () => {
