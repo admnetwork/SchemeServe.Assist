@@ -147,7 +147,8 @@ function outcomeOf(line: E1Line): SectionOutcome {
   // The code of a 400 of the act route, which the product records for the section.
   if (line.refusal !== undefined) return { failure: { kind: "call-failed", error: "bad_request" } };
   if (line.error !== undefined) return { failure: { kind: "call-failed", error: line.error } };
-  const parsed = parseSectionReply(line.value);
+  // The second call of a section can name no section.
+  const parsed = parseSectionReply(line.value, isAgainLine(line) ? { unseen: [] } : {});
   return parsed.ok ? { reply: parsed.reply } : { failure: { kind: "unreadable" } };
 }
 

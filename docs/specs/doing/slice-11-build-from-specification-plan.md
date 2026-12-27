@@ -1112,6 +1112,7 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Its call then runs one more time, after these sections, and Assist uses the second reply. The first reply stays when the second call cannot start or fails.
 - When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
 - The second call can name no section. A plan with no usable needs has no second calls.
+- The strict schema of the section call always has `needs`, because the prompt shows it. With no unseen section, the model gives an empty list, and code ignores each id.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
 - When the second call fails or cannot start, the row names the sections that the result did not see.
