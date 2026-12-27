@@ -43,7 +43,7 @@ const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
   decision: "spoke of a decision or a rule that refers or declines, which only code writes",
   insurer: "named an insurer that its items do not name",
   figure: "had a number, an amount, a percentage, or a date that its items do not have",
-  question: "rested on questions only, and did not say that the product asks",
+  question: "rested on questions only, and did not only say what the product asks",
   note: "did not keep the words of an author apart from the facts",
 };
 
@@ -62,7 +62,10 @@ export const summaryItemDetails = ({ kind, rule, endorsement }: SummaryItem): st
   const [words, insurer] = rule ? [rule.words, rule.insurer] : endorsement ? [endorsement.title, endorsement.insurer] : [];
   return words === undefined ? "" : ` (${words}. Insurer: ${insurer})`;
 };
-const itemList = (items: readonly SummaryItem[]): string => items.map((item) => `${summaryItemWords(item)}${summaryItemDetails(item)}`).join(", ");
+// The files have no button that shows all, so they name the first items and the number of the others.
+const ITEMS_IN_FILE = 10;
+const firstOf = (texts: readonly string[]): string => `${texts.slice(0, ITEMS_IN_FILE).join(", ")}${texts.length > ITEMS_IN_FILE ? `, and ${texts.length - ITEMS_IN_FILE} more` : ""}`;
+const itemList = (items: readonly SummaryItem[]): string => firstOf(items.map((item) => `${summaryItemWords(item)}${summaryItemDetails(item)}`));
 
 // The mark of a sentence, before its items.
 export const markText = ({ isEdited }: Pick<SummarySentence, "isEdited">): string =>
@@ -124,6 +127,22 @@ const heading = (level: 3 | 4, text: string): MarkdownBlock => ({ kind: "heading
 const paragraph = (text: string): MarkdownBlock => ({ kind: "paragraph", text });
 const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
+// The files have no closed group. So each rule has one line, and "Rules" has its parts. With more rules than this, the lines have a section
+// of their own at the end, and the summary near the top has the groups only.
+const RULES_AT_TOP = 50;
+const isLong = ({ deciding }: SchemeSummary): boolean => deciding > RULES_AT_TOP;
+export const SUMMARY_RULES_TITLE = "Rules that refer or decline, by subject";
+const RULES_PLACE = `The full list is in the section “${SUMMARY_RULES_TITLE}”, at the end of this document.`;
+const groupBlocks = (group: SummaryGroup): MarkdownBlock[] => [heading(4, groupTitle(group)), bullets(group.rules.map((item) => `${upperFirst(summaryItemWords(item))}${ruleDetails(item)}`))];
+
+function rulesSection({ groups, deciding }: SchemeSummary): SpecSection {
+  const entries = DECISIONS.flatMap((decision) => {
+    const own = groups.filter((group) => group.decision === decision);
+    return own.map((group, index) => ({ items: group.rules.length, blocks: [...(index === 0 ? [heading(3, DECISION_TEXT[decision].title)] : []), ...groupBlocks(group)] }));
+  });
+  return { id: "summary-rules", title: SUMMARY_RULES_TITLE, layer: "fact", count: deciding, lead: GROUPS_LEAD, entries };
+}
+
 function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection {
   const { sentences, groups } = summary;
   const endorsements = (lead: string, items: readonly SummaryItem[]) => [paragraph(lead), bullets(items.map((item) => `${upperFirst(summaryItemWords(item))}${endorsementDetails(item)}`))];
@@ -136,29 +155,24 @@ function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection 
     const own = sentences.filter((sentence) => sentence.part === part && sentence.text.trim() !== "");
     const lines = own.flatMap((sentence): DocxText[] => [
       [sentence.text.trim(), ` (${markText(sentence)}${itemList(sentence.items)}.)`],
-      ...sentence.warnings.map((warning): DocxText => [{ text: "Warning on the sentence above: ", bold: true }, `${upperFirst(warning.rules.map(summaryItemWords).join(", "))}${warningText(warning)}`]),
+      ...sentence.warnings.map((warning): DocxText => [{ text: "Warning on the sentence above: ", bold: true }, `${upperFirst(firstOf(warning.rules.map(summaryItemWords)))}${warningText(warning)}`]),
     ]);
     return [heading(3, PART_TITLE[part]), lines.length === 0 ? paragraph(NO_SENTENCE) : bullets(lines), ...(part === "covers" ? exclusions : [])];
   });
-  // The files have no closed group. So each rule has one line here, and "Rules" has its parts.
   const decisions = DECISIONS.map((decision): MarkdownBlock[] => {
     const own = groups.filter((group) => group.decision === decision);
     const { title, none } = DECISION_TEXT[decision];
     if (own.length === 0) return none === undefined ? [] : [heading(3, title), paragraph(none)];
-    return [
-      heading(3, title),
-      paragraph(GROUPS_LEAD),
-      ...own.flatMap((group) => [heading(4, groupTitle(group)), bullets(group.rules.map((item) => `${upperFirst(summaryItemWords(item))}${ruleDetails(item)}`))]),
-    ];
+    return [heading(3, title), paragraph(GROUPS_LEAD), ...(isLong(summary) ? [paragraph(RULES_PLACE), bullets(own.map(groupTitle))] : own.flatMap(groupBlocks))];
   });
   const missing = [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules))];
   return { id: "summary", title: "Summary", layer: "summary", entries: [...parts, ...decisions, missing].map((blocks) => ({ items: 0, blocks })) };
 }
 
-// The document with the summary directly after the scheme. Without a summary, the caller uses the document as it is.
+// The document with the summary directly after the scheme, and a long list of its rules at the end. Without a summary, the caller uses the document as it is.
 export function withSummary(document: Specification, summary: SchemeSummary): Specification {
   const [first, ...rest] = document.sections;
   const section = summarySection(summary, document.facts.counts.rules !== null);
   const own = document.gapLine === undefined ? section : { ...section, lead: `${document.gapLine} The summary can miss what stands there.` };
-  return { ...document, sections: [first!, own, ...rest] };
+  return { ...document, sections: [first!, own, ...rest, ...(isLong(summary) ? [rulesSection(summary)] : [])] };
 }

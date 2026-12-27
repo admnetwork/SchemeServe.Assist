@@ -123,14 +123,17 @@ function testsOf({ conditions }: FactOf<"rule">["data"]): Pick<RuleShown, "tests
   const tests = conditions.flatMap(({ testValue, operator = "Equal_To", parameters = [], withheld }): TestValue[] => {
     if (withheld) return [];
     const formulas = parameters.filter(({ name }) => name?.startsWith("Formula"));
-    if (formulas.length > 0) {
+    const isText = testValue !== undefined && isInWords(testValue);
+    // A formula can also give a text, and then the test value is that text.
+    if (isText && formulas.some(({ value }) => formulaValues(value ?? "", true).all > 0)) isPart = true;
+    if (formulas.length > 0 && !isText) {
       return formulas.flatMap(({ value }) => {
         const read = formulaValues(value ?? "", operator === "Equal_To" && !/^(?:false|no|0)$/i.test(testValue ?? ""));
         if (read.tests.length < read.all) isPart = true;
         return read.tests;
       });
     }
-    if (testValue === undefined || !isInWords(testValue)) return [];
+    if (!isText) return [];
     const values = (VALUES_OF[operator]?.(testValue) ?? []).map((one) => ({ ...one, value: one.value.trim() })).filter(({ value }) => isInWords(value));
     if (values.length === 0) isPart = true;
     return values;
@@ -330,7 +333,7 @@ export function parseSummary(value: unknown): ModelSummary | null {
 // - decision: it names a rule that refers or declines, or a note about one, or it has a word of a decision. Code writes the decisions.
 // - insurer: it names an insurer that its items do not name.
 // - figure: it has a number, an amount, a percentage, or a date that its items do not have.
-// - question: it rests on questions and pages only, and it does not say that the product asks. A question proves no cover, and an option
+// - question: it rests on questions and pages only, and it does not only say what the product asks. A question proves no cover, and an option
 //   of a list proves no audience.
 // - note: it names a note and does not say that an author wrote it, or it says so and names no note.
 export const REFUSALS = ["no-item", "unknown-item", "decision", "insurer", "figure", "question", "note"] as const;
@@ -339,7 +342,14 @@ export type Refusal = (typeof REFUSALS)[number];
 // The words that a sentence from a note must have. The prompt gives them.
 export const AUTHOR_WORDS = "An author wrote";
 const SAYS_AUTHOR = /(?<!\p{L})authors? wrote(?!\p{L})/iu;
-const SAYS_ASKS = /(?<!\p{L})asks? (?:about|for|if|whether|what|which|how|when|where|who)(?!\p{L})/iu;
+// A sentence from questions and pages only must say what the product asks, and nothing more. A name of an insurer is "|" here. A second
+// statement, such as "and is for jewellers", can say the reverse of a rule. Code finds the usual forms only.
+const STARTS_ASKS = /^(?:for \|(?: (?:limited|ltd|plc|llp)\.?)?(?: only)?, )?the product asks (?:about|for|if|whether|what|which|how|when|where|who)(?!\p{L})/iu;
+const SECOND_STATEMENT = /(?<!\p{L})(?:is|are) (?:(?:also|only) )?for(?!\p{L})|(?<!\p{L})(?:it|and|which) (?:(?:also|only) )?(?:covers|insures|includes|provides)(?!\p{L})|[.!?]\s+\S/iu;
+const onlyAsks = (text: string, insurers: readonly string[]): boolean => {
+  const { rest } = readInsurers(text, insurers);
+  return STARTS_ASKS.test(rest) && !SECOND_STATEMENT.test(rest);
+};
 // The words of a decision, by kind. "Reference" and "referee" are not forms of refer. Other words can state a decision too, so this
 // finds the usual ones only.
 const DECISION_WORDS: Readonly<Record<string, RegExp>> = {
@@ -394,10 +404,16 @@ const numberWords = (text: string): string[] => [...text.matchAll(NUMBER_WORD)].
 const RANGE = /(?<![\p{L}\p{N}/.,:-])(0|[1-9]\d{0,6})\s?[-–]\s?([1-9]\d{0,6})(?![\p{L}\p{N}/:%-]|[.,]\d)/gu;
 const withRanges = (text: string): string => text.replace(RANGE, "$1 to $2");
 // said-values.ts reads the words "two" to "twenty". These words are numbers here too, in the sentence and in the items. "One" in "each
-// one" is no number, and a word of a longer number, such as "thirty-five", stays as it is.
-const MORE_NUMBERS: Readonly<Record<string, string>> = { one: "1", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90" };
-const MORE_NUMBER = /(?<![\p{L}\p{N}-])(?<!(?<!\p{L})(?:no|each|every|any|this|that|which|the|another)\s)(one|(?:thir|for|fif|six|seven|eigh|nine)ty)(?!\p{L}|-(?:off|one|two|three|four|five|six|seven|eight|nine)(?!\p{L}))/giu;
-const withDigits = (text: string): string => text.replace(MORE_NUMBER, (word) => MORE_NUMBERS[word.toLowerCase()]!);
+// one" and "one of" is no number. "Twenty-eight" is one number, and never 20 or 8. "One hundred" stays as it is, because code does not read
+// a hundred.
+const TENS: Readonly<Record<string, number>> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const UNITS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const TENS_AND_UNIT = new RegExp(`(?<![\\p{L}\\p{N}-])(${Object.keys(TENS).join("|")})[\\s-]+(${UNITS.join("|")})(?!\\p{L})`, "giu");
+const MORE_NUMBER = /(?<![\p{L}\p{N}-])(?<!(?<!\p{L})(?:no|each|every|any|this|that|which|the|another)\s)(one|(?:thir|for|fif|six|seven|eigh|nine)ty)(?!\p{L}|-off(?!\p{L})|\s+(?:of|hundred|dozen|billion)(?!\p{L}))/giu;
+const withDigits = (text: string): string =>
+  text
+    .replace(TENS_AND_UNIT, (_all, ten: string, unit: string) => String(TENS[ten.toLowerCase()]! + UNITS.indexOf(unit.toLowerCase()) + 1))
+    .replace(MORE_NUMBER, (word) => String(TENS[word.toLowerCase()] ?? 1));
 
 // True when each number, amount, percentage, and date of the sentence is in the texts. "30%" is not "£30". A number word that code
 // cannot read, such as "dozen", must be there as the same word. The check does not read the words beside a number, such as "over" and "under".
@@ -432,7 +448,7 @@ function refusalOf({ text, ids }: ModelSentence, byId: ReadonlyMap<string, Summa
   const named = new Set(items.flatMap((item) => [...readInsurers(item.text, insurers).named]));
   if ([...own.named].some((name) => !named.has(name))) return "insurer";
   if (!hasFigures(text, items.map((item) => item.text))) return "figure";
-  if (areQuestions(items) && !SAYS_ASKS.test(text)) return "question";
+  if (areQuestions(items) && !onlyAsks(text, insurers)) return "question";
   return SAYS_AUTHOR.test(text) === items.some(({ kind }) => kind === "note") ? undefined : "note";
 }
 
@@ -462,15 +478,18 @@ const contentWords = (text: string): string[] => plain(text.normalize("NFD").rep
 const joined = (text: string): string => text.replace(/(?<=\p{L})-(?=\p{L})/gu, "");
 
 // The endings of two forms of a word, such as "jeweller" and "jewellers", "thatch" and "thatched", or "bakery" and "bakers".
-const ENDINGS: ReadonlySet<string> = new Set(["", "s", "e", "es", "d", "ed", "r", "rs", "er", "ers", "ery", "eries", "y", "ies", "ing", "ings"]);
+const ENDINGS: ReadonlySet<string> = new Set(["", "s", "e", "es", "d", "ed", "r", "rs", "er", "ers", "ery", "eries", "y", "ies", "ing", "ings", "ry", "en"]);
+// "Decorator" and "decorating", but not "contractor" and "contract".
+const OR_ENDINGS: ReadonlySet<string> = new Set(["or", "ors", "ing", "ed"]);
+const isPlural = (many: string, one: string): boolean => many === `${one}s` || (one.endsWith("y") && many === `${one.slice(0, -1)}ies`);
 // These words are common, and they are no form of "builder" and "store".
 const OWN_WORDS: ReadonlySet<string> = new Set(["building", "buildings", "storey", "storeys"]);
 function isSameWord(a: string, b: string): boolean {
-  if (a === b || a === `${b}s` || b === `${a}s`) return true;
+  if (a === b || isPlural(a, b) || isPlural(b, a)) return true;
   if (VAGUE_WORDS.has(a) || VAGUE_WORDS.has(b) || OWN_WORDS.has(a) || OWN_WORDS.has(b)) return false;
   let same = 0;
   while (same < a.length && a[same] === b[same]) same += 1;
-  return same >= 4 && ENDINGS.has(a.slice(same)) && ENDINGS.has(b.slice(same));
+  return same >= 4 && [ENDINGS, OR_ENDINGS].some((endings) => endings.has(a.slice(same)) && endings.has(b.slice(same)));
 }
 
 type Tested = Readonly<{ value: string; isStart: boolean; forms: readonly (readonly string[])[]; item: SummaryItem }>;
@@ -547,9 +566,6 @@ function needsSentence({ items }: SummaryUnit): boolean {
   return items.some(({ id, about }) => !rules.has(id) && !(about !== undefined && rules.has(about)));
 }
 
-// True for a sentence of the model that only says what the product asks. It says nothing on who the product takes, so it needs no warning.
-const onlyAsks = ({ text, items, isEdited }: Omit<SummarySentence, "warnings">): boolean => !isEdited && /^The product asks(?!\p{L})/iu.test(text) && areQuestions(items);
-
 const countsOf = <Key extends string>(keys: readonly Key[]) => Object.fromEntries(keys.map((key) => [key, 0])) as Record<Key, number>;
 
 // edits has the text of the person for the key of a sentence.
@@ -588,9 +604,13 @@ export function buildSummary({ insurers, items, ...counts }: SummaryInput, answe
     return { unit, state: shown === 0 && needsSentence(unit) ? "no-sentence" : "answered" };
   });
   const tested = testedValues(items);
-  const named = new Set([...sentences.values()].flatMap((sentence) => (sentence.text.trim() === "" ? [] : sentence.items)));
+  // A person can write another text, so an edited sentence names nothing for sure.
+  const named = new Set([...sentences.values()].flatMap((sentence) => (sentence.isEdited ? [] : sentence.items)));
+  // The check of the model's sentence already proved that a sentence from questions only says what the product asks. It says nothing on who
+  // the product takes, so it needs no warning.
+  const needsWarning = ({ items: own, isEdited }: Omit<SummarySentence, "warnings">) => isEdited || !areQuestions(own);
   return {
-    sentences: [...sentences.values()].map((sentence) => ({ ...sentence, warnings: onlyAsks(sentence) ? [] : warningsFor(sentence.text, tested) })),
+    sentences: [...sentences.values()].map((sentence) => ({ ...sentence, warnings: needsWarning(sentence) ? warningsFor(sentence.text, tested) : [] })),
     groups: DECISIONS.flatMap((decision) => SUBJECTS.flatMap((subject) => groups.get(`${decision}\n${subject}`) ?? [])),
     units,
     refused,

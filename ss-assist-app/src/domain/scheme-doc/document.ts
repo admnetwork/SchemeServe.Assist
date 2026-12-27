@@ -31,7 +31,7 @@ export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>>
 // the entry has, such as 1 for a question and 0 for the head of its page.
 export type SpecEntry = Readonly<{ source?: FactSource; items: number; blocks: readonly MarkdownBlock[] }>;
 
-export type SectionId = "scheme" | "summary" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes";
+export type SectionId = "scheme" | "summary" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes" | "summary-rules";
 
 // count is the sum of the items of the entries, or null when Assist did not read them in full. Undefined for a section with no items.
 // In "gaps" it is the number of the parts with a gap. unit names one item, when the title has more than one kind.
