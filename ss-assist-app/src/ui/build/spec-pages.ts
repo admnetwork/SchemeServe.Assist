@@ -36,6 +36,21 @@ export function submissionOf({ file, text, unread }: PagesToRead): Submission {
   return { name: file.name, kind: "pdf", text, characters: characterCount(text), original: file, unreadPages: unread };
 }
 
+const ROW = /^\s*\|.*(?<!\\)\|\s*$/;
+const DIVIDER = /^[\s|:-]+$/;
+const cellCount = (line: string) => line.trim().split(/(?<!\\)\|/).length - 2;
+
+// The page reader writes a table as rows with "|" and no line under the header, and code needs that line to know a table (partsOf in
+// spec-checklist.ts). Two or more rows with the same number of cells, one after the other, are a table.
+export function withDividers(lines: readonly string[]): string[] {
+  const isRow = (line: string | undefined): line is string => line !== undefined && ROW.test(line) && cellCount(line) > 1;
+  return lines.flatMap((line, index) => {
+    const [before, next] = [lines[index - 1], lines[index + 1]];
+    const isFirst = isRow(line) && !isRow(before) && isRow(next) && cellCount(next) === cellCount(line) && !DIVIDER.test(next) && !DIVIDER.test(line);
+    return isFirst ? [line, `|${" --- |".repeat(cellCount(line))}`] : [line];
+  });
+}
+
 // The pages after a read. Each new page gets the line "Page N" of a PDF transcript in the place of the header of slice 5, because the build
 // knows that line, and the header is not a statement of the specification.
 export function joinPages(before: PagesToRead, { submission, reads }: VisionResult): { pages: PagesToRead; reads: PageRead[] } {
@@ -47,7 +62,7 @@ export function joinPages(before: PagesToRead, { submission, reads }: VisionResu
     const [, ...lines] = submission.text.slice(picture.start, picture.end).split("\n");
     const old = unreadBlock(before.unread.find(({ page }) => page === picture.page)!);
     const isEmpty = !hasLetters(lines.join("\n"));
-    const block = isEmpty ? old : [`Page ${picture.page}`, ...lines].join("\n");
+    const block = isEmpty ? old : [`Page ${picture.page}`, ...withDividers(lines)].join("\n");
     text += submission.text.slice(from, picture.start);
     if (isEmpty) empty.add(picture.page);
     else added.push({ page: { ...picture, start: text.length, end: text.length + block.length }, growth: block.length - old.length });

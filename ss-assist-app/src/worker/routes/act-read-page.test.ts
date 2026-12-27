@@ -105,16 +105,10 @@ describe("POST /apps/assist/api/act, task read-page", () => {
     expect(hash).toBe("4dff6900542dbef00ccb015478aae5ec1300bba7ca012592baf8bd8aa45bdd38");
   });
 
-  it("asks for the cells of a table for a page of a specification, and takes no other document", async () => {
+  it("sends the same prompt for a page of a specification, and takes no other document", async () => {
     const { env, ai } = makeEnv([reply({ lines: LINES })]);
     expect((await worker.fetch(post(DEV, body({ document: "specification" })), env)).status).toBe(200);
-    const messages = ai.calls[0]!.inputs.messages;
-    expect(messages).toEqual(readPageMessages(PNG, OPTIONS, "specification"));
-    const [system, user] = readPageMessages(PNG, OPTIONS, "specification");
-    expect(system.content).toMatch(/one page of the specification of an insurance question set/);
-    expect(system.content).toMatch(/\| --- \| --- \|/);
-    expect(system.content).not.toMatch(/broker submission/);
-    expect(user).toEqual(readPageMessages(PNG, OPTIONS)[1]);
+    expect(ai.calls[0]!.inputs.messages).toEqual(readPageMessages(PNG, OPTIONS));
     for (const document of ["submission", "", 1]) expect((await worker.fetch(post(DEV, body({ document })), env)).status).toBe(400);
     expect(ai.calls).toHaveLength(1);
   });

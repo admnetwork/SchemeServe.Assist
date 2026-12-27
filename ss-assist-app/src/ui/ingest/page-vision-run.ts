@@ -73,7 +73,7 @@ export type VisionInput = {
   // A PDF submission with its original file and its pages not read.
   submission: Submission;
   open: OpenPageImages;
-  // Present for the pages of a specification. They have a prompt and a workflow of their own (src/worker/prompts/read-page.ts).
+  // Present for the pages of a specification. Their usage counts for the workflow of the build (readPage in src/worker/routes/act.ts).
   document?: "specification";
   signal: AbortSignal;
   // Aborted when the person goes on without the pages that have no result yet.

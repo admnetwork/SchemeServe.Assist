@@ -850,19 +850,18 @@ function imageSize(uri: string): { fileKind: FileKind; fileBytes: number } {
   return { fileKind: uri.startsWith("data:image/png") ? "png" : "jpeg", fileBytes: (data.length / 4) * 3 - padding };
 }
 
-// The read-page task. The body holds task, image, and options. For a page of a specification it also holds document, which chooses the prompt and
-// the workflow of the usage event. The image goes to the model for this one call.
+// The read-page task. The body holds task, image, and options. For a page of a specification it also holds document, which gives the workflow of
+// the usage event. The prompt is the same. The image goes to the model for this one call.
 // The route keeps no copy and logs no field. max_tokens is the room left in the window of the vision model, because its
 // default is 256 tokens: a high estimate of the text tokens and the image reserve are taken from the window.
 async function readPage(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   const input = readPageInput(body, ["task", "document"]);
   if (typeof input === "string") return bad(input);
   if (body.document !== undefined && body.document !== "specification") return bad("document can only be specification.");
-  const isSpecification = body.document === "specification";
-  if (isSpecification) observer?.measure({ workflow: "build" });
+  if (body.document === "specification") observer?.measure({ workflow: "build" });
   observer?.measure(imageSize(input.image));
   // The same request as the read-page method of the eval Worker (eval/worker.ts).
-  const request = readPageRequest(input.image, input.options, isSpecification ? "specification" : "submission");
+  const request = readPageRequest(input.image, input.options);
   if (request.maxTokens <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
   const reply = await runModel(model, request);
   if ("status" in reply) return reply;
