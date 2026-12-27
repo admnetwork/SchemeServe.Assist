@@ -5,13 +5,12 @@ import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import { NO_DATA, UNKNOWN_LABEL, withoutUnfinished, type ChatPrivacy } from "../../domain/chat/hide-request";
+import { NO_DATA, readyToSend, UNKNOWN_LABEL, withoutUnfinished, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
-import { withoutRepeat } from "../../domain/chat/without-repeat";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
 import { proposeStatus } from "../../domain/chat/tools/propose-case";
@@ -109,6 +108,8 @@ export const CHAT_TEXT = {
   schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
   wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
     `Assist made no proposal, and sent nothing to the scheme edit. ${inQuestion ? "The question that you answered holds" : "The words for the change hold"} personal data: ${kinds.join(", ")}. Write the ${inQuestion ? "whole request in one message" : "request again"} without it, or choose "Use real data" and send the request again.`,
+  // The person selected "Hide personal data" after the scheme edit started.
+  dataChanged: "You changed the use of personal data, so Assist made no proposal, and sent nothing to the scheme edit. Send the request again.",
   // A new proposal needs the messages of the open one, so the same request without the value does not help.
   openHoldsData: (kinds: readonly string[], draft: number) =>
     `Assist made no proposal, and sent nothing to the scheme edit. Your earlier messages for proposal ${draft} hold personal data: ${kinds.join(", ")}. A new proposal takes the place of proposal ${draft}, so it needs these messages. Choose "Use real data" and send the request again, or select "New conversation" and write the whole request without it.`,
@@ -451,17 +452,21 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const shared = guardViews(ports.views, isShared);
       // The history has the texts with their real values, as the page showed them. With "Hide personal data", the unfinished end of a
       // stopped reply does not go to the scheme edit.
-      const { said, replied } = conversationOf(hides() ? history.current.map((message) => withoutUnfinished(message, labels)) : history.current);
+      const isHidden = hides();
+      const texts = isHidden ? history.current.map((message) => withoutUnfinished(message, labels)) : history.current;
+      const { said, replied } = conversationOf(texts);
       const views: ChatPorts["views"] = {
         ...shared,
         // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
         // personal data" words with a hidden value do not go to it.
         proposeScheme: async (words, answered) => {
           // The page shows the same text as the scheme edit gets. The check reads the whole text, because a cut can leave half of a value.
-          const asked = answered === undefined ? undefined : withoutRepeat(answered);
+          const asked = answered === undefined ? undefined : conversationOf(texts.map(readyToSend)).replied;
           const check: SentCheck = (given) => {
             const sent = answered === undefined ? given : { ...given, answered };
             if (!hides()) return undefined;
+            // The question was taken with real data, so it can end in half of a value, and the check cannot see a half.
+            if (!isHidden) return CHAT_TEXT.dataChanged;
             const reason = whyNot();
             if (reason !== undefined) return reason;
             const text = JSON.stringify(sent);

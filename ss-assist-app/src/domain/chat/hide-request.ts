@@ -46,7 +46,7 @@ const BODY: Rules<ChatRequestBody> = {
   caseOpen: fixed,
   caseShared: fixed,
   hasLabels: fixed,
-  messages: (messages, labels, body) => 
+  messages: (messages, labels, body) =>
     messages.flatMap((message) => {
       const hidden = hideMessage(message, labels, body);
       // Nothing of the reply was finished. The Worker refuses an empty message, and it takes two messages of the person in sequence.
@@ -78,7 +78,7 @@ export function withoutUnfinished(message: ChatTurnMessage, labels: Labels): Cha
 }
 
 // The message as it goes out, with no mark of the page. It runs after the labels are in the text, so that a cut takes no part of a value.
-function readyToSend(message: ChatTurnMessage): ChatTurnMessage {
+export function readyToSend(message: ChatTurnMessage): ChatTurnMessage {
   if (message.role !== "assistant" || message.endedEarly === undefined) return message;
   const { endedEarly: _mark, ...rest } = message;
   return { ...rest, content: withoutRepeat(rest.content) };
