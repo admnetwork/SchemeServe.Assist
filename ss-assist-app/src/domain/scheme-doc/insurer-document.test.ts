@@ -77,6 +77,16 @@ describe("the files for one insurer", () => {
     expect(bothFiles(make({ ratingValues: true }).document)).toContain("0.0375");
   });
 
+  it("say in each version that a question or a page can have a condition that is not there", () => {
+    const text = "A question or a page can have a condition that this document does not show.";
+    const noTriggers = ok(threeSet(({ questionPages }) => questionPages.forEach((page) => void (page.questionTriggers = []))));
+    for (const over of [{}, { questionSet: noTriggers, publishedSet: noTriggers }]) {
+      const { document } = make({}, over);
+      expect(JSON.stringify(document.sections.find(({ id }) => id === "gaps"))).toContain(text);
+      expect(bothFiles(document).split(text)).toHaveLength(3);
+    }
+  });
+
   it("say that a rating has no values, when a row needs an item that the document does not have", () => {
     const record = rawRating(9001, [{ name: "Answer", parameter: "GoneQuestion", value: "Yes" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 });
     const files = (ratingValues: boolean, over = {}) => bothFiles(make({ ratingValues }, over).document).match(/This document does not have the values of this rating\./g)?.length ?? 0;
