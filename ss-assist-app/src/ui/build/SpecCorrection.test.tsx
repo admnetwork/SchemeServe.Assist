@@ -268,7 +268,7 @@ it("names the questions that stay behind in one line", () => {
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
   const stay = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats" });
   showState({ ...state, stayed: [stay("Hull survey"), stay("Crew")] }, body);
-  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist moved other questions of the same section to each item of "Boats". These questions stay, and Assist asks each one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
+  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist asks other questions of the same section for each item of "Boats". But it asks these questions one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
 });
 
 it("names the covers without an amount in one closed line, and never in the open list", () => {

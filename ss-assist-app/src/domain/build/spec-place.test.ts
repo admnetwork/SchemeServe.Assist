@@ -92,6 +92,39 @@ describe("the questions that stay behind when code moves others of the section",
   });
 });
 
+// The model can put some questions of a section in the table by itself. Then code has nothing to move, and the others must not stay in silence.
+describe("the questions that stay behind when the model put others of the section in the table", () => {
+  const SURVEY = "Hull survey in the last 5 years?";
+  const ask = (text: string, notes = "", type = "Yes/No") => `| ${text} | ${type} | Yes | ${notes}`;
+  const listOf = (...asked: string[]) => checklistOf(BOATS, rows("C1 | Mast height | Number | Yes | ", ...asked.map((row, index) => `C${index + 2} ${row}`)));
+  const inTable = { op: "add-columns", formName: "Boats", columns: [column("Mast", "Mast height", "Number")] };
+  const built = (...more: object[]) => marina([], [addPage("PageCovers", "Covers"), inTable, ...more]);
+
+  it("are named, with the table, and nothing moves", () => {
+    const build = built(onCovers("SurveyYN", SURVEY));
+    const { build: after, moves, doubts, stayed } = moveCovers(build, listOf(ask(SURVEY)));
+    expect({ moves, doubts }).toEqual({ moves: [], doubts: [] });
+    expect(after).toBe(build);
+    expect(stayed).toEqual([{ sectionId: "section-2", name: "SurveyYN", text: SURVEY, tableText: "Boats" }]);
+  });
+
+  it("are a cover of the policy when they are a cover without an amount", () => {
+    const text = "Legal costs cover required?";
+    expect(moveCovers(built(onCovers("LegalYN", text)), listOf(ask(text))).stayed).toEqual([{ sectionId: "section-2", name: "LegalYN", text, tableText: "Boats", isPolicyCover: true }]);
+  });
+
+  it("are not named when the specification gives them to the policy", () => {
+    expect(moveCovers(built(onCovers("SurveyYN", SURVEY)), listOf(ask(SURVEY, "Applies to the whole policy"))).stayed).toEqual([]);
+  });
+
+  it("are not named when the section built the table itself, or when the table is a grid", () => {
+    const own = kennel({ operations: [boats(), q("HarbourName", "Harbour name")] });
+    expect(moveCovers(own, checklistOf(`${BOATS}${rows("B4 | Harbour name | Text | Yes | ")}`)).stayed).toEqual([]);
+    const grid = addTable("PageKennel", "Boats", [], { text: "Boats", controlType: "TableControl", columns: [column("BoatName", "Boat name")] });
+    expect(moveCovers(marina([], [addPage("PageCovers", "Covers"), inTable, onCovers("SurveyYN", SURVEY)], [grid]), listOf(ask(SURVEY))).stayed).toEqual([]);
+  });
+});
+
 describe("a cover with its sum insured in each item", () => {
   it("goes in the table, before the first column that depends on it, and the other covers stay", () => {
     const { build, moves, doubts } = moveCovers(marina(), checklist);

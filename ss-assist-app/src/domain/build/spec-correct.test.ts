@@ -67,6 +67,13 @@ describe("a new version of a question", () => {
     expect(fieldOf(result.build, "Dogs")?.controlType).toBe("Number");
   });
 
+  it("adds a yes/no question whose options say only Yes and No", () => {
+    const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Has a run? | Yes/No | Yes | "));
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name")] }), { operations: [q("RunYN", "Has a run?", "YesNo", list("No", "Yes"))] });
+    expect(result.refused).toEqual([]);
+    expect(fieldOf(result.build, "RunYN")).toMatchObject({ controlType: "YesNo" });
+  });
+
   it("does not change a question into a table", () => {
     const checklist = checklistOf(rows("K1 | List of dogs | Table | Yes | "));
     const result = correct(checklist, kennel({ operations: [q("Dogs", "List of dogs", "Number")] }), { questions: [version("Dogs", "List of dogs", "MultiPage")] });
