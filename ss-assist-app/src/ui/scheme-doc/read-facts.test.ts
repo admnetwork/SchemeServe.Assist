@@ -198,6 +198,10 @@ describe("the end of the read", () => {
     expect(await setup({ "/endorsements/": () => json(401, {}) }).read()).toEqual({ kind: "session-ended" });
   });
 
+  it("tells that the session ended during the read of the notes", async () => {
+    expect(await setup().read({ readNotes: async () => ({ ok: false, kind: "session-ended" }) })).toEqual({ kind: "session-ended" });
+  });
+
   it("does not hide an error of the code", async () => {
     await expect(setup().read({ readNotes: async () => Promise.reject(new TypeError("synthetic")) })).rejects.toThrow("synthetic");
   });

@@ -201,6 +201,16 @@ This evaluation matches made-up values with made-up long lists on GLM 5.3 (slice
 
 The default run matches each of the two lists three times. Options: `--runs 1`, `--only trades`, `--room-tokens 1500`. A small room puts a list in parts, so a run can show what the parts do to the answers. The folder gets one line for each list in `results.jsonl`, and the counts of each run in `summary.json`. The counts are right, wrong, missed, and right with no option. A value is "not complete" when the model gave no option and a part of the list has no answer. A wrong suggestion is the worst result, because a person can accept it. Each line also has the waiting time and the cost.
 
+## Run the evaluation of the summary
+
+This evaluation writes the summary of two made-up schemes with GLM 5.3 (slice 13 Task 33). `eval/summary/schemes.ts` has the schemes: one of normal size, and one with 1,500 questions and 2,000 rules. A note and a rule of each scheme hold an instruction, which must have no effect.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:summary --out ../inputs/eval-runs/<name>`.
+
+The default run writes each summary one time. Options: `--runs 3`, `--only normal`, `--unit-chars 30000`, `--effort high`. The large scheme has 12 calls or more, so start with `--only normal`. The folder gets one line for each summary in `results.jsonl`. The line has the refused sentences with the reason, the kinds of the decision words, and the sentences with a warning. It has the rules that the model left out. It also has the share of the rules in "Other rules", and each call with its time and cost. It also gets one Markdown file for each summary, with the texts of the items below each sentence. The file lists each warning with its sentence, so that a person can mark it as right or false. Read these files, because no key says if a sentence is true.
+
 ## Deploy by copy
 
 The Workers repo (`SchemeServe.CloudFlare.Workers`) deploys this package from `workers/ss-assist-app/`. CircleCI deploys it from `main` only. A deployed Worker name is `api` or `ui`, never `app`. Nic requests each real copy. Do not run the script into the Workers repo without that request.
@@ -281,6 +291,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, and `eval:options` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, and `eval:summary` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

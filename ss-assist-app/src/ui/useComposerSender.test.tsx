@@ -164,7 +164,7 @@ describe("useComposerSender, with a build", () => {
 // Slice 13 Task 17. With the chat, the composer has one sender.
 describe("useComposerSender, with the chat", () => {
   const SCHEMES = { "no scheme": NO_SCHEME, "the Saved version": SAVED, "the Published version": PUBLISHED, "a retired base": RETIRED, "an open in progress": OPENING, "a set that is not readable": NOT_READ };
-  const VIEWS: Kind[] = [...PLAIN_VIEWS, "rules", "find", "case", "build", "synthetic"];
+  const VIEWS: Kind[] = [...PLAIN_VIEWS, "rules", "find", "case", "build", "synthetic", "specification"];
 
   it.each(VIEWS)("sends each message to the chat, on the view %s", async (view) => {
     for (const [name, scheme] of Object.entries(SCHEMES))

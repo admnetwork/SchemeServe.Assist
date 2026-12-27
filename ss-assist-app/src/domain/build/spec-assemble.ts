@@ -1,9 +1,10 @@
 import { RESERVED_PAGE_IDS, type NewQuestion, type NewTableColumn } from "../change/one-change";
-import { isMultiRow } from "../question-set/control-types";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SkippedPart, type SpecBuild, type SpecNameIndex } from "./spec-build";
+import { NO_QUESTION } from "./spec-compare";
 import { freeName, takenIn, withFreeNames } from "./spec-free-names";
 import { canMisread, readNames } from "./spec-names";
 import { pageKey } from "./spec-plan";
@@ -134,6 +135,21 @@ export function draftBuild(draft: SpecDraft): SpecBuild {
     if (state.state !== "built" && state.state !== "not-built") return build;
     return withState(build, { ...state, joined: [...(state.joined ?? []), { kind: "need-not-seen", sectionIds: needs }] });
   }, assembled(used, used.order).build);
+}
+
+// The questions of a section that stay on the page, when the call that sees the sections of its needs failed, and the lists of those sections. The
+// questions can belong to each item of such a list. tables is empty when the needs have no list, and questions is empty when none is on the page.
+export function questionsBesideList(build: SpecBuild, sectionId: string, needs: readonly string[]): { questions: string[]; tables: string[] } {
+  const byName = new Map(build.set.questionPages.flatMap((page) => page.questions).map((question) => [question.formName, question]));
+  const ownOf = (id: string) => {
+    const { state } = findSection(build, id);
+    return state.state === "built" ? state.items.flatMap((item) => (item.kind === "question" || item.kind === "table" ? (byName.get(item.formName) ?? []) : [])) : [];
+  };
+  const isList = ({ controlType }: Question) => parseControlType(controlType) === "MultiPage";
+  return {
+    questions: ownOf(sectionId).flatMap((question) => (isList(question) || NO_QUESTION.includes(parseControlType(question.controlType)) ? [] : [question.text ?? ""])),
+    tables: needs.flatMap(ownOf).flatMap((question) => (isList(question) ? [question.text ?? ""] : [])),
+  };
 }
 
 // True when the start holds the result of the section, and no call replaces it. A section that is not built can have a new call.

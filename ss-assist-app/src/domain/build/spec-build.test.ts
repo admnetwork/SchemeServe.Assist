@@ -130,6 +130,36 @@ describe("parseSectionReply", () => {
     expect(read.ok && read.reply.conditions?.map(({ answers }) => answers)).toEqual([["Block of flats", "Flat"], ["Block of flats"], ["Block of flats"], ["BlockOfFlats"]]);
   });
 
+  it.each([["YesNo", "Yes", "No"], ["YesNoDropDown", "no", "YES"], ["CheckBox", " Yes ", "No"]])("drops the options of a %s that say only %s and %s, for a question, a column, and a new column", (type, ...answers) => {
+    const options = answers.map((value, index) => ({ key: String(index + 1), value }));
+    const replyWith = (given: typeof options) => {
+      const [question, column] = [addQuestion("LiftYN", type), { ...newColumn("HeatYN", type), options: given }];
+      return reply({ ...question, question: { ...question.question, options: given } }, addTable([newColumn("Name"), column]), addColumns("Tenants", { ...column, formName: "LetYN" }));
+    };
+    expect(parseSectionReply(replyWith(options))).toEqual({ ok: true, reply: replyWith([]) });
+    // A condition can still name the answer by the key of the option.
+    const read = parseSectionReply({ ...replyWith(options), conditions: [{ show: ["Notes"], question: "LiftYN", test: "is", answers: ["1"] }] });
+    expect(read.ok && read.reply.conditions?.[0]?.answers).toEqual([answers[0]]);
+  });
+
+  it.each([
+    ["other answers", "YesNo", ["Yes", "No", "Not known"]],
+    ["one of the two answers", "YesNo", ["Yes"]],
+    ["Yes and No on a text", "Text", ["Yes", "No"]],
+    ["Yes and No on a list", "Radio", ["Yes", "No"]],
+  ])("keeps the options for %s", (_name, type, answers) => {
+    const question = addQuestion("LiftYN", type);
+    const value = reply({ ...question, question: { ...question.question, options: answers.map((answer) => ({ key: answer, value: answer })) } });
+    expect(parseSectionReply(structuredClone(value))).toEqual({ ok: true, reply: value });
+  });
+
+  it("loses only the question with other options, and the section keeps the rest", () => {
+    const question = addQuestion("LiftYN", "YesNo");
+    const wrong = { ...question, question: { ...question.question, options: [{ key: "Not known", value: "Not known" }] } };
+    const state = outcomeOf(reply(addPage(), wrong, addQuestion("YearBuilt")));
+    expect(state).toMatchObject({ state: "built", items: [{ kind: "page" }, { formName: "YearBuilt" }], skipped: [{ what: "question", text: "Synthetic LiftYN", problems: [{ kind: "field-not-allowed", field: "options" }] }] });
+  });
+
   it("reads the reason for the part that the section does not build, also beside operations", () => {
     expect(parseSectionReply({ operations: [], notBuilt: " The section is a cover note. " })).toEqual({ ok: true, reply: { operations: [], notBuilt: "The section is a cover note." } });
     const value = { operations: [LABELLED_OPTION], notBuilt: "A trigger." };

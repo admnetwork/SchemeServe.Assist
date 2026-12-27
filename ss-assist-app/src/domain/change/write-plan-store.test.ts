@@ -4,7 +4,10 @@ import { contentHash } from "./content-hash";
 import { parseRatingRead, type RatingBody, type RatingChange } from "./rating-names";
 import type { TextRecordEdit } from "./text-tokens";
 import {
+  canLeaveNotes,
   continueKind,
+  leaveNotes,
+  notesWait,
   forgetWritePlan,
   loadWritePlan,
   MAX_STORED_LENGTH,
@@ -16,6 +19,7 @@ import {
   withStepResult,
   writeFinished,
   writePlanStorageKey,
+  type StoredStepState,
   type StoredWritePlan,
 } from "./write-plan-store";
 import { applyTokenEdits, buildWritePlan, storedWriteRecord } from "./write-steps";
@@ -272,5 +276,59 @@ describe("the stored format and the place of Publish", () => {
     const parsed = parseStoredWritePlan(plan([step(1, "question-set.save", [], "done", SAVE), step(2, "rules.update", [1], "failed", RULE), step(3, "question-set.publish", [1, 2], "not run", PUBLISH)]));
     expect(parsed?.steps.map((item) => item.operation)).toEqual(["question-set.save", "rules.update", "question-set.publish"]);
     expect(parsed && continueKind(parsed)).toBe("continue");
+  });
+});
+
+// Slice 13 Task 29.
+describe("the stored step of the notes", () => {
+  const move = { kind: "note", n: 1, from: "question:Shop", to: "question:Trading", hash: "h-1" } as const;
+  const plan = () => storedWritePlan(buildWritePlan({ schemeId: SCHEME, renames: [], ruleEdits: [], noteMoves: [move] }), "dev", USER, () => true);
+
+  it("comes back from the storage", () => {
+    const storage = fakeStorage();
+    expect(saveWritePlan(storage, plan())).toBe(true);
+    expect(loadWritePlan(storage, "dev", USER, SCHEME)?.steps[1]).toMatchObject({ operation: "notes.move", records: [move] });
+  });
+
+  it("is refused with the text of a note in it", () => {
+    const stored = plan();
+    Object.assign(stored.steps[1].records[0], { text: "Why." });
+    expect(parseStoredWritePlan(JSON.stringify(stored))).toBeUndefined();
+    expect(saveWritePlan(fakeStorage(), stored)).toBe(false);
+  });
+});
+
+describe("the notes step (slice 13 Task 29)", () => {
+  const planOf = (...states: StoredStepState[]): StoredWritePlan => {
+    const plan = buildWritePlan({ schemeId: SCHEME, renames: [{ from: "Shop", to: "Trading" }], ruleEdits: [], ratingEdits: [], textEdits: [], noteMoves: [{ kind: "note", n: 1, from: "question:Shop", to: "question:Trading", hash: "h" }], publish: "separate" });
+    return states.reduce((now, state, index) => withStepResult(now, index + 1, state), storedWritePlan(plan, "dev", USER, () => true));
+  };
+
+  it.each<[StoredStepState[], boolean, boolean]>([
+    [["done", "failed"], true, true],
+    [["done", "not run"], true, true],
+    [["done", "outcome unknown"], true, false],
+    [["done", "running"], true, false],
+    [["done", "pending"], true, false],
+    [["outcome unknown", "not run"], true, false],
+    [["done", "done", "failed"], false, false],
+  ])("with the states %j, waits: %s, and the person can leave it: %s", (states, waits, canLeave) => {
+    const plan = planOf(...states);
+    expect([notesWait(plan), canLeaveNotes(plan)]).toEqual([waits, canLeave]);
+  });
+
+  it.each(["unknown", "differs"] as const)("does not offer it while the result of a note is %s", (write) => {
+    const plan = withStepResult(planOf("done"), 2, "outcome unknown", [{ id: 1, write }]);
+    expect(canLeaveNotes(withStepResult(plan, 2, "not run"))).toBe(false);
+    expect(canLeaveNotes(withStepResult(plan, 2, "not run", [{ id: 1, write: "not written" }]))).toBe(true);
+  });
+
+  it("marks the step as left out and not as done, also after a reload", () => {
+    const left = leaveNotes(planOf("done", "failed"));
+    expect(left.steps[1]).toMatchObject({ operation: "notes.move", included: false, state: "failed" });
+    expect([notesWait(left), writeFinished(left), continueKind(left)]).toEqual([false, false, "continue"]);
+    const storage = fakeStorage();
+    saveWritePlan(storage, left);
+    expect(loadWritePlan(storage, "dev", USER, SCHEME)).toEqual(left);
   });
 });

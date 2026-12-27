@@ -76,7 +76,7 @@ export function faultWords(fault: Fault, item: ChecklistItem | undefined, { text
     case "required":
       if (fault.by === "model") {
         const { sentence, setting } = item?.from ?? {};
-        const words = [...new Set([sentence, setting, item?.neededBy].flatMap((one) => one ?? []))];
+        const words = [...new Set([sentence, setting, item?.requiredWords, item?.neededBy].flatMap((one) => one ?? []))];
         return `${quoted(text)} is ${fault.built ? "required" : "optional"}. The words of the specification can make it ${fault.expected ? "required" : "optional"}: ${words.map(quoted).join(" and ")}.${fault.because === undefined ? "" : ` ${fault.because}`}`;
       }
       return `${quoted(text)} is ${fault.built ? "required" : "optional"}. It must be ${fault.expected ? "required" : "optional"}.`;
@@ -96,6 +96,8 @@ function conditionFaultWords({ why, asked, reasons }: Extract<Fault, { kind: "co
       return `The condition of ${quoted(text)} is not built, so it always shows. ${reasons.join(" ")} ${wish}`;
     case "different":
       return `${quoted(text)} shows for another question or for other answers. ${wish}`;
+    case "too-early":
+      return `${quoted(text)} has two conditions, and it shows when one of them is true. ${reasons.join(" ")} Keep only the conditions that the specification asks for.${asked === null ? "" : ` ${wish}`}`;
     case "not-asked":
       return `${quoted(text)} shows only for some answers. The specification asks it in every case.`;
   }

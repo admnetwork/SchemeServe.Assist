@@ -74,6 +74,8 @@ type ProposalViewProps = {
   fieldLabel?: (field: string) => string;
   // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
   confirmText?: ReactNode;
+  // A line below the title that says what the person must decide, with a link to it.
+  needed?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
   // Present when the chat made the proposal (slice 13 Task 16). Its words show directly above Confirm.
@@ -201,6 +203,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "ratings.replace": "Change the system ids in the ratings",
   "endorsements.update": "Change the endorsement tokens",
   "email-templates.update": "Change the email template tokens",
+  "notes.move": "Move the notes to the new system ids",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
@@ -327,10 +330,11 @@ const LANDS_ON: Partial<Record<Operation, string>> = {
   "ratings.replace": "Scheme ratings",
   "endorsements.update": "Scheme endorsements",
   "email-templates.update": "Scheme email templates",
+  "notes.move": "Notes of the scheme",
 };
 
 // The steps that show their values before and after as lines (RuleValues), not as a change of the set.
-const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update"]);
+const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update", "notes.move"]);
 
 // The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
 // record and the value after. Code made both from the record, never from model text. The ratings step (slice 15 Task 8)
@@ -437,6 +441,7 @@ export function ProposalView({
   planned,
   fieldLabel,
   confirmText,
+  needed,
   consequences,
   fromChat,
   resultDetail,
@@ -546,6 +551,7 @@ export function ProposalView({
         </h1>
         <SessionStrip items={session} current={proposal.id} onSelect={onSelect} />
         <LoopStrip stages={stages} />
+        {needed}
       </header>
 
       {readOnly && <Banner kind="read-only" />}
@@ -624,6 +630,7 @@ export function ProposalView({
               unit={plain ? "step" : "change"}
               save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
               publish={publishBox}
+              others={plain && publishStep ? steps.filter((step) => step !== publishStep && step.n !== 1).map(({ n, operation }) => ({ n, name: OPERATION_LABEL[operation] ?? operation })) : undefined}
               text={confirmText}
               emails={steps.some((step) => EMAIL_OPERATIONS.has(step.operation))}
             />

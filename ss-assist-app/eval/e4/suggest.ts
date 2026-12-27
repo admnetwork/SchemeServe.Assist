@@ -10,7 +10,7 @@ import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { runParts, specParts, type SuggestPart } from "../../src/domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import type { ReasoningEffort } from "../../src/worker/model";
-import { e4SuggestInputHash, e4SuggestPromptHash } from "../prompt";
+import { e4SuggestInputHash, e4SuggestWorkerHash } from "../prompt";
 import { readLines, type E1Line } from "../runner";
 import { MISSING_QUESTIONS, type Words } from "./answer-key";
 import { correctionsOf, planOf, timeOf, waitOf, type E4Input, type TimedLine } from "./build";
@@ -123,8 +123,8 @@ async function finished(lines: readonly E1Line[], input: E4Input, effort: Reason
   const read = planOf(lines, input);
   if (!read.ok) return null;
   const { set } = correctionsOf(read.plan, lines, input).build;
-  const inputs = specParts(input.sections).map((part) => suggestInput(set, input.sections, part));
-  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [] }, effort) };
+  const inputs = specParts(input.sections).map((part) => suggestInput(set, input.sections, part, input.changes));
+  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [], changes: input.changes?.map(({ text }) => text) }, effort) };
 }
 
 // Makes one call, writes its line, and gives it. hash is for the line, and promptHash is the one that the eval Worker gives.
@@ -141,11 +141,11 @@ export async function runSuggestions(isComplete: boolean, lines: readonly E1Line
   try {
     all.push(...readLines(saved ?? ""));
     if (all.some(({ promptHash }) => promptHash !== hash)) return report(all, hash, set, input);
-    const promptHash = await e4SuggestPromptHash();
+    const promptHash = await e4SuggestWorkerHash();
     const runAt = now();
     await runParts(specParts(input.sections).filter((part) => goodLine(all, part) === undefined), async (part) => {
       try {
-        const line = await call(suggestIdOf(part), { ...suggestInput(set, input.sections, part), ...(effort === undefined ? {} : { effort }) }, hash, promptHash, runAt);
+        const line = await call(suggestIdOf(part), { ...suggestInput(set, input.sections, part, input.changes), ...(effort === undefined ? {} : { effort }) }, hash, promptHash, runAt);
         all.push(line);
         return line.error !== undefined || line.refusal !== undefined ? "failed" : "next";
       } catch (error) {

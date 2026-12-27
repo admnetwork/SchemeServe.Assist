@@ -22,18 +22,28 @@ export type NotesView = {
   load: NotesLoad;
   index: ReadonlyMap<string, Note>;
   gone: readonly Note[];
-  open: (item: NoteItem, name: string) => void;
+  // draft is a text of the chat (slice 13 Task 29). It never replaces a text that the person did not save: the page asks first.
+  open: (item: NoteItem, name: string, draft?: string) => NoteOpening;
   reload: () => void;
 };
 
+// "asks": the editor has a text that is not saved, and the page asks the person. "waits": the page asks already, about something else.
+// "busy": a save runs. "not-ready": the notes are not there.
+export type NoteOpening = "opened" | "asks" | "waits" | "busy" | "not-ready";
+
 export type Editing = {
+  // A new value mounts the editor again.
   key: string;
+  // The scheme and the item.
+  place: string;
   item: NoteItem;
   name: string;
   schemeId: number;
   schemeName: string;
   // The note that a save replaces, as noteOf gives it.
   opened: Note | null;
+  // The draft of the chat. It goes below the text of opened.
+  draft?: string;
   opener: HTMLElement | null;
 };
 
@@ -48,7 +58,12 @@ export type Notes = {
   editing: Editing | null;
   // True while the editor asks if the person wants to leave the text.
   asks: boolean;
+  // The question is about a draft of the chat, and not about something that the person pressed.
+  asksForDraft: boolean;
   hold: MutableRefObject<EditorHold | null>;
+  // True while the editor saves. Another write of the notes waits for it.
+  isSaving: boolean;
+  setSaving: (isSaving: boolean) => void;
   close: () => void;
   leave: () => void;
   // Asks as close does, and then runs go, such as a sign-out.
@@ -72,7 +87,9 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
   // a save.
   const [wanted, setWanted] = useState<{ next: Editing | null; go?: () => void; inSave?: boolean } | null>(null);
   const hold = useRef<EditorHold | null>(null);
+  const [isSaving, setSaving] = useState(false);
   const latest = useRef(0);
+  const drafts = useRef(0);
 
   const schemeId = scheme?.items.schemeId;
   const load = store !== null && store.schemeId === schemeId ? store.load : LOADING;
@@ -127,17 +144,22 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
   );
 
   const open = useCallback(
-    (item: NoteItem, name: string) => {
-      const { scheme: current, load: loaded, editing: shown } = now.current;
-      if (current === undefined || loaded.kind !== "ready") return;
+    (item: NoteItem, name: string, draft?: string): NoteOpening => {
+      const { scheme: current, load: loaded, editing: shown, wanted: asked } = now.current;
+      if (current === undefined || loaded.kind !== "ready") return "not-ready";
       const { items } = current;
-      const key = `${items.schemeId} ${itemKey(item)}`;
-      if (shown?.key === key) {
+      const place = `${items.schemeId} ${itemKey(item)}`;
+      if (draft === undefined && shown?.place === place) {
         hold.current?.focus();
-        return;
+        return "opened";
       }
+      // The answer to the open question belongs to what the person did, such as a sign-out.
+      if (draft !== undefined && asked !== null) return "waits";
+      const state = hold.current?.state() ?? "free";
       const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      change({ key, item, name, schemeId: items.schemeId, schemeName: current.name, opened: noteOf(loaded.notes, item, items) ?? null, opener });
+      const key = draft === undefined ? place : `${place} draft ${++drafts.current}`;
+      change({ key, place, item, name, schemeId: items.schemeId, schemeName: current.name, opened: noteOf(loaded.notes, item, items) ?? null, ...(draft === undefined ? {} : { draft }), opener });
+      return state === "free" ? "opened" : state === "ask" ? "asks" : "busy";
     },
     [change],
   );
@@ -172,7 +194,10 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     view,
     editing,
     asks: wanted !== null,
+    asksForDraft: wanted?.next?.draft !== undefined,
     hold,
+    isSaving,
+    setSaving,
     close: useCallback(() => change(null), [change]),
     leave: useCallback(() => {
       const { next = null, go, inSave = false } = now.current.wanted ?? {};

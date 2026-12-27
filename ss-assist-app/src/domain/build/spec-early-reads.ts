@@ -1,3 +1,4 @@
+import { canAskIn } from "./spec-asks";
 import type { Change } from "./spec-changes";
 import { asksNothing, type Checklist, type ChecklistItem, type ChecklistSection } from "./spec-checklist";
 import { hasChangedRow, needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
@@ -11,8 +12,8 @@ import type { SpecSection } from "./spec-sections";
 
 const CONTROLS = /[\u0000-\u001f\u007f]/g;
 
-// The model says that a section asks nothing only with asks: false. A question mark in the text shows that it can be wrong.
-const canAsk = ({ asks, text }: SpecSection) => asks !== false || text.includes("?");
+// The model says that a section asks nothing only with asks: false. The words of its text show that it can be wrong.
+const canAsk = ({ asks, text }: SpecSection) => asks !== false || canAskIn(text);
 
 // The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
 export function earlySections(checklist: Checklist, sections: readonly SpecSection[], changes: readonly Change[] = []): string[] {
@@ -37,7 +38,9 @@ const conditionOf = ({ condition, doubt }: ChecklistItem) => condition ?? (doubt
 // call gave them. onlyWhen has the words that say when a question applies, so that the plan can give the needs.
 export function planQuestions(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): PlanSection[] {
   const read = readOf(checklist, sections, reads, changes);
-  return sections.map(({ id, title, asks }): PlanSection => {
+  return sections.map((section): PlanSection => {
+    const { id, title } = section;
+    const asks = section.asks === false && canAsk(section) ? true : section.asks;
     const own = read.get(id);
     if (own === undefined || !isKnown(own)) return { id, title, ...(asks === undefined ? {} : { asks }) };
     return {
@@ -97,6 +100,27 @@ function withAsked(plan: SpecPlan, checklist: Checklist, sections: readonly Spec
   });
   const isPlaced = new Set(placed.map(({ sectionId }) => sectionId));
   return { plan: { pages, notUsed: plan.notUsed.filter(({ sectionId }) => !isPlaced.has(sectionId)), ...(plan.needs === undefined ? {} : { needs }) }, placed };
+}
+
+// A section that asks nothing for the call that finds the sections, but whose list call gave questions. One of the two calls is wrong, and a rule such
+// as "The certificate must state the name" can look like a question. So the person sees the questions.
+export type AskedAgainst = { sectionId: string; questions: string[] };
+export function askedAgainst(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): AskedAgainst[] {
+  const read = readOf(checklist, sections, reads, changes);
+  return sections.flatMap(({ id, asks }) => {
+    const questions = asks === false ? (read.get(id)?.items ?? []).flatMap(({ from, text }) => (from === undefined ? [] : [text])) : [];
+    return questions.length === 0 ? [] : [{ sectionId: id, questions }];
+  });
+}
+
+// The questions of the list calls that code did not take, because their sentence asks a person for nothing: it is about a document, a message, or a
+// rule. The person sees them in a closed list, with the sentence.
+export type NoAsk = { sectionId: string; questions: { text: string; sentence: string }[] };
+export function noAsks(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): NoAsk[] {
+  return [...readOf(checklist, sections, reads, changes).values()].flatMap(({ sectionId, model }) => {
+    const questions = model?.state === "read" ? model.refused.flatMap(({ text, why, sentence = "" }) => (why === "no-ask" ? [{ text, sentence }] : [])) : [];
+    return questions.length === 0 ? [] : [{ sectionId, questions }];
+  });
 }
 
 // A section on no page that asks the client for something. questions is null when no call gave its questions, or when code refused them.

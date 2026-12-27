@@ -860,21 +860,30 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** The chat reads the notes, drafts a note from the conversation, and offers "Why this change?" after a write. A system id change moves the note.
 
 **Acceptance criteria:**
-- [ ] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
-- [ ] A draft opens the note editor. The chat cannot save it.
-- [ ] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
-- [ ] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
-- [ ] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
+- [x] "Why does this scheme refer X?" gives the rule as a fact. The note shows as the words of its author, with the name and the date.
+- [x] A draft opens the note editor. The chat cannot save it.
+- [x] With no note, the chat says that no reason is recorded. It marks any reason of its own as a reading by the model.
+- [x] When `renameNotes` gives problems, Assist waits for the decision of the person. Until then, it saves no question set and no notes.
+- [x] After an unknown outcome of a rename, Assist reads the notes before it tries again. A second run of a swap changes the names back.
+
+**Known limits:**
+- After `read_notes` with "Hide personal data", a draft with the full name of an author does not open. With "Use real data", it opens. The person can always write that name by hand.
+- With "Hide personal data", an author with one common word as the name, such as "Mark", gets a label in the author field only. The same word in the text of a note goes to the model.
+- Assist cannot remove a note or put two notes together. After "Leave the notes as they are", the old note stays.
+- "Why this change?" is only in the result of a change of the question set.
+- `search_scheme` does not search the notes.
+- When one note moved and one note did not, Assist does not move the second one. The person can leave the notes as they are.
+- With more than one change in a request, the panel goes to the next change after a save. "Why this change?" of the change before it is then out of view.
 
 **Verification:**
-- [ ] The tool tests pass.
-- [ ] The agent adds cases to E7 and runs only those cases.
+- [x] The tool tests pass.
+- [x] The agent adds cases to E7 and runs only those cases.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 28, Task 20
 
 **Files likely touched:**
-- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.json`
+- `src/domain/chat/tools/notes.ts`, `src/ui/chat/tool-handlers.ts`, `src/ui/useSchemeEdit.ts`, `eval/e7/cases.ts`
 
 **Estimated scope:** Medium
 
@@ -931,15 +940,22 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the panel "Product specification" with the internal reader. It shows the facts and the notes, with a mark for each kind. The person downloads Markdown or DOCX. The chat gets a tool that opens it.
 
 **Acceptance criteria:**
-- [ ] Each note shows beside its item, with its author and date.
-- [ ] The document gives the scheme, the environment, the version, the time, and each gap.
-- [ ] The panel only reads, and it works on each environment.
-- [ ] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
-- [ ] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
-- [ ] The panel shows a cancel at once. A GET has no time limit, so the read can end much later.
+- [x] Each note shows beside its item, with its author and date.
+- [x] The document gives the scheme, the environment, the version, the time, and each gap.
+- [x] The panel only reads, and it works on each environment.
+- [x] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
+- [x] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
+- [x] The panel shows a cancel at once. A GET has no time limit, so the read can end much later.
+
+**Built (2026-12-27):** the panel, the two files, and the tool `open_specification`. The rules are in the spec, "The product specification". Known limits:
+- The document says that all the conditions of a rule must be true. The source is a decompiled copy of the rule engine ([rule engine](../../rule-engine.md)). No test on dev shows it yet.
+- The DOCX did not open in Word yet. The tests read it with code, and LibreOffice shows it.
+- The wait after a 429 has two holes. A 429 that comes after a cancel does not make the next read wait. A panel that closes and opens again starts with a new pace. The export has its own queue, so it does not know the wait of this panel.
+- A very long system id can still break in a narrow column of the Word file.
+- A line of "Authors' notes" shows all the entries of the section before the note. For a note near the end of 2,000 rules, the page shows almost all of them.
 
 **Verification:**
-- [ ] The panel tests and the text tests pass.
+- [x] The panel tests and the text tests pass.
 - [ ] Manual check: Nic downloads the document of one scheme on dev.
 - [ ] `pnpm test` and `pnpm build` pass.
 
@@ -955,12 +971,30 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the act task that writes the summary from the facts and the notes. Code checks the item that each sentence names.
 
 **Acceptance criteria:**
-- [ ] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
-- [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
-- [ ] A large scheme goes in units, and each unit has a coverage check.
+- [x] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
+- [x] The person can edit the summary, and an edited sentence loses the mark of the model.
+- [x] A large scheme goes in units, and each unit has a coverage check.
+
+**Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now must write no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only picks a subject for each one. A second review added the warnings, the list of the exclusions, and the check of a sentence that rests on questions only. Known limits:
+- The first runs on the real model were on 2026-12-27, with two summaries of the made-up normal scheme. The text was a list of questions, so the prompt changed. Two runs of the new prompt gave 8 and 7 sentences, and none was false. The results are in `docs/model-results.md`.
+- The large made-up scheme gives 12 units, so 12 calls. One run took 348 s and cost 1.32 USD. The size of a unit stays.
+- Sentences of different parts of a large scheme can repeat a subject, because no call joins the parts. In the large run, the value of the stock came 3 times.
+- Code finds the usual forms of a second statement in a sentence from questions. It does not find "and takes jewellers", and such a sentence gets no warning. It also refuses a true sentence such as "The product asks who the building is for".
+- The checks do not read the meaning of a sentence. "Under" in place of "over" passes, and so does a wrong subject with the right figure.
+- The warning compares words. It does not find another word for the same thing, such as "goldsmith" for "Jeweller". It also does not find a rule on a number, or on Yes or No.
+- All the words of a value must be in the sentence. So "for plumbers" gives no warning for the value "Plumbing & heating engineer".
+- Code knows a short list of endings. It does not find "electrical" for "Electrician". It does not find "building" for "Builder", because "building" is too common. The same applies to "contract" for "Contractor".
+- The split of `Contained_In_List` at each sign and line is an assumption. No source gives the form of that list.
+- Code reads the number words from "one" to "ninety-nine". It does not read "one hundred" or "two million" in an item, so it refuses a true sentence with that number in digits.
+- Code refuses the usual words of a decision only. The list of the exclusions also comes from a word only.
+- Code refuses some true sentences. An example is "2 or more claims" for "over 1", because an answer can be 1.5. A sentence with the word "exclusion" also fails.
+- Code finds an insurer only by its full name, or by its name with no "Limited", "Ltd", "plc", or "LLP".
+- Nothing checks that the subject of a rule fits.
+- A name in the text of a note goes to the model. Only the name of its author stays out.
+- The list of the rules makes the files longer, with one line for each rule that refers or declines. For a large scheme, the list is at the end.
 
 **Verification:**
-- [ ] The prompt, parser, and coverage tests pass with the fake AI.
+- [x] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
 - [ ] `pnpm test` and `pnpm build` pass.
 

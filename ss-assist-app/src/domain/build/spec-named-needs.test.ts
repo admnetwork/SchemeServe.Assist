@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addColumns, addQuestion, addTable } from "../../../test/spec-build";
 import { newSchemeSet } from "./new-scheme-set";
-import { findSection, parseSectionReply, sectionReplySchema, startBuild, type SectionOutcome, type SpecBuild } from "./spec-build";
-import { canCall, draftBuild, pendingAgain, placeOf, startDraft, startRun, withOutcome, type SpecDraft } from "./spec-assemble";
+import { findSection, isEmptyReply, parseSectionReply, sectionReplySchema, startBuild, type SectionOutcome, type SpecBuild } from "./spec-build";
+import { canCall, draftBuild, pendingAgain, placeOf, questionsBesideList, startDraft, startRun, withOutcome, type SpecDraft } from "./spec-assemble";
 import { planNeeds } from "./spec-schedule";
 import type { SpecPlan } from "./spec-plan";
 
@@ -235,10 +235,31 @@ describe("a new run of the sections", () => {
   });
 });
 
+it("gives the questions that stay on the page after a second call that failed, and the list of the need", () => {
+  const { build } = same(planOf({ 1: [], 2: [], 3: [] }), { 1: { first: reply([2], q(1, "Repair")), again: lost }, 2: { first: pens }, 3: { first: reply([], q(3, "A")) } });
+  const textOf = (name: string) => build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === name)!.text;
+  expect(questionsBesideList(build, id(1), [id(2)])).toEqual({ questions: [textOf("Repair")], tables: [textOf("Pens")] });
+  // The need has no list.
+  expect(questionsBesideList(build, id(1), [id(3)]).tables).toEqual([]);
+  expect(questionsBesideList(build, id(2), [id(2)]).questions).toEqual([]);
+});
+
 describe("the schema and the reader of the needs", () => {
-  it("permits only the sections that the call does not see, and has no such field when it sees all", () => {
+  it("permits only the sections that the call does not see, and always has the field", () => {
     expect(JSON.stringify(sectionReplySchema(null, [id(4)]))).toContain('"enum":["section-4"]');
-    expect(Object.keys((sectionReplySchema("Page1", []) as { properties: object }).properties)).not.toContain("needs");
+    // An empty enum is not a schema that a reply can satisfy, so the field is then a list of texts.
+    const { needs } = (sectionReplySchema("Page1", []) as { properties: { needs: object } }).properties;
+    expect(needs).toMatchObject({ type: "array", items: { type: "string" } });
+    expect(JSON.stringify(needs)).not.toContain("enum");
+  });
+
+  it("ignores each id that the call could not name", () => {
+    const value = { operations: [], conditions: [], notBuilt: null, needs: [id(2), id(9)] };
+    expect(parseSectionReply(value, { unseen: [id(2)] })).toMatchObject({ ok: true, reply: { needs: [id(2)] } });
+    const parsed = parseSectionReply(value, { unseen: [] });
+    expect(parsed).toEqual({ ok: true, reply: { operations: [], notBuilt: null } });
+    // The reply builds nothing and gives no reason, so it is empty.
+    expect(parsed.ok && isEmptyReply(parsed.reply)).toBe(true);
   });
 
   it("reads a reply with no needs, as each saved run has it, and refuses needs that are not a list of texts", () => {

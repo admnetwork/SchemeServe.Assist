@@ -7,6 +7,7 @@ import type { ParseIssue } from "../question-set/parse";
 import type { ClientDetail } from "../case/clients";
 import type { ParsedHistory } from "../case/history";
 import type { ParsedReferrals, ReferralReasons } from "../case/referrals";
+import type { Note, NoteItem } from "../notes/note";
 import type { Mapping } from "../ingest/facts";
 import type { Decision } from "../ingest/resolve";
 import type { ReviewModel } from "../ingest/review";
@@ -68,6 +69,9 @@ export const NOTES_LOOKUP = "notes-lookup";
 // Some rows of a lookup, in the order of the read. rowCount is the count of all its rows.
 export type LookupRows = Readonly<{ dataLookupId: number; displayName: string; columns: readonly string[]; rows: readonly (readonly (string | null)[])[]; rowCount: number }>;
 
+// The notes of a scheme. warning is the text of the page on their lookup, such as a second lookup of the same name.
+export type SchemeNotes = Readonly<{ notes: readonly Note[]; warning: string | null }>;
+
 // The reads that a tool can use. src/client/read-client.ts and src/ui/chat/chat-ports.ts make them from a client that has
 // get only.
 export type ChatReads = Readonly<{
@@ -85,6 +89,7 @@ export type ChatReads = Readonly<{
   getRating(ratingId: number): Promise<ReadResult<unknown>>;
   listInsurers(schemeId: number): Promise<ReadResult<readonly SchemeInsurer[]>>;
   listRiskGroups(schemeId: number): Promise<ReadResult<readonly RiskGroupRecord[]>>;
+  loadNotes(schemeId: number): Promise<ReadResult<SchemeNotes>>;
 }>;
 
 // What a view action gave. refused: the page did not do it, and the text is a fixed text of code. The model gets it. line is the text
@@ -154,6 +159,8 @@ export type ListShown = Readonly<{ shown: number; total: number; notReadable: nu
 // The panels that a tool can open. Each one is a control of the page.
 export const PANELS = ["export", "import", "build", "submission", "endorsements", "case", "answer-sets"] as const;
 export type Panel = (typeof PANELS)[number];
+// The panels of the page that a tool opens. open_specification has a tool of its own, so open_panel does not offer it.
+export type PagePanel = Panel | "specification";
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
 // open: it waits for the person. saved: its save is done. held: SchemeServe accepted the write, and the record then had another status. not-saved: the save failed, or its end is not known. closed: another
@@ -173,7 +180,7 @@ export type ChatViews = Readonly<{
   searchClients(text: string): Promise<Shown<ListShown>>;
   // The case and its scheme open in the page. The person must still share the case.
   openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
-  openPanel(panel: Panel): Promise<Shown<{ panel: Panel }>>;
+  openPanel(panel: PagePanel): Promise<Shown<{ panel: PagePanel }>>;
   // Start the scheme edit with these messages of the person, and open its proposal. It writes nothing to SchemeServe.
   // answered is the question of the chat that the last message answers.
   // check reads the finished request of the scheme edit, without the context of the scheme. A text says why it must not go out.
@@ -189,7 +196,15 @@ export type ChatViews = Readonly<{
   // Show the quote of the page, or open the form for a new one. It writes nothing to SchemeServe.
   // asked is false when the person did not ask for a quote. The page then opens no new form.
   proposeQuote(asked: boolean): Promise<Shown<QuoteShown>>;
+  // Open the note editor of an item with a draft. It saves nothing.
+  openNote(draft: NoteDraft): Promise<Shown<NoteOpened>>;
 }>;
+
+// item is an item of the record, and name is its name. text is the draft of the model.
+export type NoteDraft = Readonly<{ schemeId: number; item: NoteItem; name: string; text: string }>;
+// waits: the editor has a text of the person that is not saved, so the page asks the person first. extends: the item has a note, and
+// the draft goes below its text. canSave is false in a session that cannot write.
+export type NoteOpened = Readonly<{ waits: boolean; extends: boolean; canSave: boolean }>;
 
 // The quote of the page, with counts only. opened: this call opened the form. form: no submission is there. held: the chat started the load, and no check runs before the person presses a button for it. waits: a proposal waits
 // for Confirm. confirmed: the person confirmed it.
@@ -217,7 +232,8 @@ export type StatusProposed = Readonly<{ proposal: number; warnings: number; bloc
 // holds this one only. blocked is true when an issue blocks its
 // Confirm. canConfirm is false in a session that cannot write. notNamed has the title of each page that gets a new question, and that
 // the words of the person do not name.
-export type SchemeProposed = Readonly<{ proposal: number; n: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[] }>;
+// decidesNotes: a note of the scheme cannot move with a new system id, so Confirm waits for a decision of the person.
+export type SchemeProposed = Readonly<{ proposal: number; n: number; changes: readonly string[]; blocked: boolean; canConfirm: boolean; notNamed?: readonly string[]; decidesNotes?: true }>;
 
 // plainText gives the text of an HTML text. The browser gives it, because this folder has no DOM.
 // work is for a tool that takes some time: a clock, a pause that gives the control back to the page, and stopped, which is

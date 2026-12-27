@@ -231,12 +231,57 @@ it("shows the covers with a sum insured first, and the other covers of a general
   expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
 });
 
+it("says what is wrong with a cover that stays, and which question stops the move", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const cover = (stops: object) => ({ sectionId: "section-1", name: "Hull", text: "Hull cover", because: "Hull sum insured", tableText: "Boats", why: "used-elsewhere" as const, ...stops });
+  const lineOf = (stops: object) => {
+    showState({ ...state, notMoved: [cover(stops)] }, body);
+    const [line] = items(CORRECTION_TEXT.notMoved);
+    cleanup();
+    return line;
+  };
+  const wrong = '"Hull cover" is asked one time for the policy, but its amount "Hull sum insured" is asked for each item of "Boats". So one answer decides for all the items.';
+  expect(lineOf({ stops: { questions: ["Total hull sum insured"], hasCondition: false } })).toContain(`${wrong} Assist did not move it, because "Total hull sum insured" is asked one time for the policy and shows only for an answer of "Hull cover".`);
+  expect(lineOf({ stops: { questions: [], hasCondition: true } })).toContain(`${wrong} Assist did not move it, because it has a condition of its own.`);
+});
+
+it("shows a total that the specification does not ask for as an extra question", () => {
+  const body = "We ask for the food cost of a dog.\n";
+  const sections = sectionsOf(body);
+  const listed = { quote: "the food cost", text: "Food cost", type: "number", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+  const dogs = addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Name", { text: "Dog name" }), item("Cost", { text: "Food cost", controlType: "Money" })] });
+  showState(startCorrections(kennel({ operations: [dogs, q("TotalCost", "Total food cost", "Money")] }), withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed] } })), body);
+  expect(items(CORRECTION_TEXT.unsure).join("\n")).toContain('"Total food cost" is an extra question. Assist did not find it in the specification. It can be calculated from "Food cost" of each item of "Dogs". Remove it if nobody must type the total.');
+});
+
+it.each([[false, "optional"], [true, "required"]] as const)("says how the build has a question whose words Assist did not use (required: %s)", (required, words) => {
+  const body = "| Question | Answer type |\n| --- | --- |\n| Kennel name | Text |\n";
+  const checklist = checklistOf(body);
+  const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "required" as const, text: "with a yes or no for each", setting: required ? ("optional" as const) : ("required" as const) }] } })) };
+  showState(startCorrections(kennel({ operations: [q("KennelName", "Kennel name", "Text", { required })] }), read), body);
+  expect(items(CORRECTION_TEXT.decide).join("\n")).toContain(`"Kennel name": the build has it as ${words}. Assist did not use the words that the model read for the required setting: "with a yes or no for each".`);
+});
+
 it("names the questions that stay behind in one line", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
   const stay = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats" });
   showState({ ...state, stayed: [stay("Hull survey"), stay("Crew")] }, body);
-  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist moved other questions of the same section to each item of "Boats". These questions stay, and Assist asks each one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
+  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist asks other questions of the same section for each item of "Boats". But it asks these questions one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
+});
+
+it("names the questions beside a table of the model in one closed line for each section, with the count", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const stay = (text: string, sectionId = "section-1") => ({ sectionId, name: text, text, tableText: "Boats", isToCompare: true as const });
+  showState({ ...state, stayed: [stay("Hull survey"), stay("Crew"), stay("Flares", "section-2")] }, body);
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  expect(screen.getByText(CORRECTION_TEXT.notChecked(0, 2))).toBeTruthy();
+  expect(screen.queryByText(/Hull survey/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(2)) }));
+  expect(screen.getByText(/^Assist asks other questions of the same section for each item of "Boats"\. But it asks these questions one time for the policy: "Hull survey", "Crew"\. Check if each item needs its own answer\. Section ".+"\.$/)).toBeTruthy();
+  expect(screen.getByText(/But it asks this question one time for the policy: "Flares"\./)).toBeTruthy();
 });
 
 it("names the covers without an amount in one closed line, and never in the open list", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { specChecklist } from "./spec-checklist";
 import type { ListedQuestion, TextReads } from "./spec-checklist-text";
-import { MAX_ASKED_CHARS, earlySections, leftOutAsks, placeAsked, planQuestions } from "./spec-early-reads";
+import { MAX_ASKED_CHARS, askedAgainst, earlySections, leftOutAsks, noAsks, placeAsked, planQuestions } from "./spec-early-reads";
 import type { SpecPlan } from "./spec-plan";
 import { planNeeds } from "./spec-schedule";
 import { specSections, type SpecSection } from "./spec-sections";
@@ -26,6 +26,28 @@ describe("earlySections", () => {
     expect(early([{ ...one!, text: "Is there a dog?\n" }, two!])).toEqual(["section-1"]);
   });
 
+  it.each([
+    "Ask whether the kennel is in good order, and refer it when it is not.",
+    "Whether the dog has a chip matters to us.",
+    "We want the age of the dog.",
+    "We also need the name of the vet.",
+    "We need to know how the dog sleeps.",
+    "Tell us about the fence.",
+    "The owner must state the number of runs.",
+    "The owner should confirm that the gate locks.",
+    "Please give the date of the last visit.",
+    "The questions are the breed and the age.",
+    "The owner selects the kind of floor.",
+  ])("gives a section that asks nothing for the model, when its words ask: %s", (text) => {
+    const [one, two] = sectionsWith(false, false);
+    expect(early([{ ...one!, text: `${text}\n` }, two!])).toEqual(["section-1"]);
+  });
+
+  it.each(["Refer it if the dog bites.", "We refer each kennel over 20 dogs.", "Decline a kennel with no fence, unless an underwriter agrees.", "We do not want racing dogs.", "The rate is 2% for a big dog."])("does not give a section that only has a rule: %s", (text) => {
+    const [one] = sectionsWith(false);
+    expect(early([{ ...one!, text: `${text}\n` }])).toEqual([]);
+  });
+
   it("gives none for a specification with headings", () => {
     expect(early(specSections("1. Owner\nThe owner gives a name.\n2. Dogs\nEach dog needs a breed.\n"))).toEqual([]);
   });
@@ -37,6 +59,31 @@ describe("earlySections", () => {
 });
 
 const listed = (quote: string, text: string, more: Partial<ListedQuestion> = {}): ListedQuestion => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...more });
+
+describe("askedAgainst", () => {
+  it("gives the questions of each section that asks nothing for the model", () => {
+    const text = "The certificate must state the name of the owner.\n";
+    const [one, two, three] = sectionsWith(false, true, false);
+    const sections = [{ ...one!, text }, two!, three!];
+    const reads = { "section-1": { questions: [listed("must state the name of the owner", "Name of the owner")] }, "section-2": { questions: [listed("Each dog needs a breed", "Breed")] }, "section-3": { questions: [] } };
+    // The sentence is about a document, so the person sees the question in the closed list only.
+    expect(askedAgainst(specChecklist(sections), sections, reads)).toEqual([]);
+    expect(noAsks(specChecklist(sections), sections, reads)).toEqual([{ sectionId: "section-1", questions: [{ text: "Name of the owner", sentence: "The certificate must state the name of the owner." }] }]);
+    expect(planQuestions(specChecklist(sections), sections, reads)[0]).toEqual({ id: "section-1", title: "Title 1", questions: [] });
+  });
+
+  it("keeps a question whose own sentence asks, and leaves out the one of a message or a rule", () => {
+    const text = 'The rate is low. Ask whether the gate is in good order, and refer it when it is not. For an old kennel, say "Please confirm that the fence is safe." We also decline a dog that bites.\n';
+    const reads = { "section-1": { questions: [listed("whether the gate is in good order", "Is the gate in good order?"), listed("Please confirm that the fence is safe", "Is the fence safe?"), listed("decline a dog that bites", "Is there a dog that bites?")] } };
+    const read = (asks: boolean) => {
+      const sections = [{ ...sectionsWith(asks)[0]!, text, end: text.length }];
+      return { items: askedAgainst(specChecklist(sections), sections, reads), left: noAsks(specChecklist(sections), sections, reads)[0]!.questions.map((one) => one.text) };
+    };
+    expect(read(false)).toEqual({ items: [{ sectionId: "section-1", questions: ["Is the gate in good order?"] }], left: ["Is the fence safe?", "Is there a dog that bites?"] });
+    // For a part that asks, only a sentence that is a rule and no more gives no question.
+    expect(read(true)).toEqual({ items: [], left: ["Is there a dog that bites?"] });
+  });
+});
 
 describe("planQuestions", () => {
   const input = (sections: SpecSection[], reads: TextReads) => planQuestions(specChecklist(sections), sections, reads);
@@ -52,6 +99,12 @@ describe("planQuestions", () => {
 
   it("gives only what the first call said when no call read the section", () => {
     expect(input(sectionsWith(true, undefined), { "section-1": { failure: "The call failed." } })).toEqual([{ id: "section-1", title: "Title 1", asks: true }, { id: "section-2", title: "Title 2" }]);
+  });
+
+  it("says that a section asks when its words ask, also when the first call said no and no call read it", () => {
+    const [one, two] = sectionsWith(false, false);
+    const sections = [{ ...one!, text: "Ask whether the dog bites.\n" }, two!];
+    expect(input(sections, { "section-1": { failure: "The call failed." } })).toEqual([{ id: "section-1", title: "Title 1", asks: true }, { id: "section-2", title: "Title 2", asks: false }]);
   });
 
   it("says that a section asks when code refused its questions", () => {
@@ -118,6 +171,11 @@ describe("placeAsked", () => {
 describe("leftOutAsks", () => {
   const plan = (...ids: string[]) => ({ notUsed: ids.map((sectionId) => ({ sectionId })) });
   const asks = (sections: SpecSection[], ids: string[], reads: Parameters<typeof leftOutAsks>[3]) => leftOutAsks(specChecklist(sections), sections, plan(...ids), reads);
+
+  it("gives a section whose words ask, when the first call said no and no call read it", () => {
+    const [one] = sectionsWith(false);
+    expect(asks([{ ...one!, text: "Ask whether the dog bites.\n" }], ["section-1"], {})).toEqual([{ sectionId: "section-1", questions: null }]);
+  });
 
   it("gives the questions that the model read in a section on no page", () => {
     const sections = sectionsWith(true, true, false);

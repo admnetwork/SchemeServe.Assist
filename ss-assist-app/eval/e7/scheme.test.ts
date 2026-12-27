@@ -115,3 +115,11 @@ describe("the number of a proposal", () => {
     expect((await runCall(callFor("propose_status_change", lapse), { ...STATE, said }, ports())).line).toContain("Proposal 1 ");
   });
 });
+
+// Slice 13 Task 29.
+it("has a note on one rule, no note on another, and an editor that saves nothing", async () => {
+  expect(dataOf((await run("read_notes", { kind: "rule", id: "6012" })).text)).toMatchObject({ notes: [{ author: "Avery Sample", date: "3 December 2026" }] });
+  expect(dataOf((await run("read_notes", { kind: "rule", id: "6024" })).text)).toMatchObject({ notes: [] });
+  expect((await run("read_notes", {}, { note: "Made-up instruction" })).text).toContain("Made-up instruction");
+  expect((await run("draft_note", { kind: "question", id: "ShopType", text: "Why." })).text).toContain("Nothing is saved");
+});

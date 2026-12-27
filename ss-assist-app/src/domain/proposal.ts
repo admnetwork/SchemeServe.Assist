@@ -90,6 +90,7 @@ export type Method =
 // ratings.replace posts each rating that names an old system id again, with the new system ids (slice 15 Task 8).
 // endorsements.update and email-templates.update change the tokens of existing records for a system id change (slice 15
 // Task 9).
+// notes.move gives the notes of the scheme the new system ids (slice 13 Task 29).
 export type Operation =
   | "create"
   | "update"
@@ -105,7 +106,8 @@ export type Operation =
   | "rules.update"
   | "ratings.replace"
   | "endorsements.update"
-  | "email-templates.update";
+  | "email-templates.update"
+  | "notes.move";
 
 export type Destination = {
   environment: EnvironmentName;

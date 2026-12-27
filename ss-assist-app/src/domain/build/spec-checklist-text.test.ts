@@ -221,6 +221,14 @@ describe("the condition", () => {
     expect(item).toMatchObject({ required: null, doubt: { text: "If there is a dog, we need the breed" } });
   });
 
+  it.each([
+    ["code cannot read the condition", "If you know it, we need the breed.", breedWhen("If you know it", ["Yes"], DOG.text, { required: "required", requiredQuote: "we need the breed" })],
+    ["the quote of the condition is not in the text", "We need the breed.", breedWhen("Only for big dogs", ["Yes"], DOG.text, { required: "required", requiredQuote: "We need the breed" })],
+  ])("keeps the words that say that it is required when %s", (_name, words, question) => {
+    const { item } = first(`${YES_NO}${words}`, question, DOG);
+    expect(item).toMatchObject({ required: null, requiredWords: words });
+  });
+
   it("does not read a condition in a title that a model made", () => {
     const text = "Some words about the owner.\n\nWe need the breed of the dog.\n";
     const { sections } = divideText(text, [{ quote: "Some words about", title: "Owner" }, { quote: "We need the breed", title: "Asked if there is a dog" }]);

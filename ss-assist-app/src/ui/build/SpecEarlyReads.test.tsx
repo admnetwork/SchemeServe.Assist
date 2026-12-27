@@ -54,7 +54,8 @@ describe("the calls that list questions before the plan", () => {
       section,
       list: ({ section: { title } }) => (title === "Dogs" ? list.promise : questionsReply([])),
     });
-    await make(api);
+    // The rule has the word "ask", so the section would get its call before the plan.
+    await make(api, TEXT.replace(` ${RULE}`, ""));
     await waitFor(() => expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs"]));
     await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.listing(1, 2)));
     expect(api.bodies("build-plan")).toEqual([]);
@@ -69,6 +70,49 @@ describe("the calls that list questions before the plan", () => {
     await finished();
     // The plan put a section on a page that said that it asks nothing, so it gets its call now. No other call is made again.
     expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team"]);
+  });
+
+  it("run for a section that asks nothing for the model, when its words ask", async () => {
+    const text = TEXT.replace(RULE, "Ask what the team knows this year.");
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("Ask what the team knows this year", "What the team knows this year")] : []) });
+    await make(api, text);
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team"]);
+    expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [{ text: "What the team knows this year" }] });
+    expect(screen.getByRole("list", { name: SPEC_PLAN_TEXT.placedTitle }).textContent).toContain("Team");
+    const against = within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(against).toEqual(['"Team": The first reading said that this part asks nothing, but Assist found these questions: "What the team knows this year".']);
+    expect(screen.queryByRole("button", { name: /words ask for nothing/ })).toBeNull();
+  });
+
+  it("leave out a question whose own sentence asks for nothing, and show it", async () => {
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("whether the team knows this year", "What the team knows this year")] : []) });
+    await make(api, TEXT.replace(RULE, "The certificate states whether the team knows this year."));
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [] });
+    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).toBeNull();
+    // Nothing of the part is built, so the list is open.
+    const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(items()).toEqual(['"Team": "What the team knows this year", from "The certificate states whether the team knows this year."']);
+    await confirm();
+    await finished();
+    expect(items()).toHaveLength(1);
+  });
+
+  it("show a question that code left out in a closed list, when the part builds something", async () => {
+    const rule = "We decline a dog that bites.";
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Dogs" ? [listed("Each dog needs a breed", "Breed of each dog"), listed("a dog that bites", "Is there a dog that bites?")] : []) });
+    await make(api, TEXT.replace("Each dog needs a breed.", `Each dog needs a breed. ${rule}`));
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    const isClosed = () => {
+      expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).toBeNull();
+      return screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` });
+    };
+    isClosed();
+    await confirm();
+    await finished();
+    fireEvent.click(isClosed());
+    expect(within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent)).toEqual([`"Dogs": "Is there a dog that bites?", from "${rule}"`]);
   });
 
   it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {
@@ -96,25 +140,25 @@ describe("the calls that list questions before the plan", () => {
     let isHeld = true;
     const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => (isHeld && body.section.title === "Dogs" ? deferred<Response>().promise : questionsReply([])) });
     await make(api);
-    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.listing(1, 2)));
+    await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.listing(2, 3)));
     fireEvent.click(button(SPEC_BUILD_TEXT.stop));
     expect(api.calls.at(-1)!.init.signal!.aborted).toBe(true);
     isHeld = false;
     fireEvent.click(button(SPEC_PLAN_TEXT.make));
     await confirm();
     await finished();
-    expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Dogs"]);
+    expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team", "Dogs"]);
     expect(api.bodies("build-sections")).toHaveLength(1);
   });
 
   it("stop when the person loads another file", async () => {
     const api = specAct({ divide: () => divided(), section, list: () => deferred<Response>().promise });
     await make(api);
-    await waitFor(() => expect(titlesOf(api, "build-checklist")).toHaveLength(2));
+    await waitFor(() => expect(titlesOf(api, "build-checklist")).toHaveLength(3));
     load(SPEC);
     await screen.findByText(/^4 sections,/);
     const lists = api.calls.filter(({ init }) => String(init.body).includes('"build-checklist"'));
-    expect(lists.map(({ init }) => init.signal!.aborted)).toEqual([true, true]);
+    expect(lists.map(({ init }) => init.signal!.aborted)).toEqual([true, true, true]);
     expect(api.bodies("build-plan")).toEqual([]);
   });
 
@@ -194,6 +238,8 @@ describe("the later changes", () => {
       expect(api.bodies(task).every(({ changes }) => JSON.stringify(changes) === JSON.stringify([CHANGE]))).toBe(true);
     }
     expect(api.bodies("build-plan")[0]).not.toHaveProperty("changes");
+    await waitFor(() => expect(api.bodies("build-suggest").length).toBeGreaterThan(0));
+    expect(api.bodies("build-suggest").every(({ changes }) => JSON.stringify(changes) === JSON.stringify([CHANGE]))).toBe(true);
     const list = screen.getByRole("list", { name: SPEC_PLAN_TEXT.changes });
     expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([CHANGE]);
     expect(screen.getByText(SPEC_PLAN_TEXT.changesNotUsed(1))).toBeTruthy();

@@ -77,19 +77,19 @@ describe("the calls of a long text", () => {
     expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4("plain"), PRODUCT_EFFORTS)]));
   });
 
-  it("list the questions before the plan call, only for a section that asks, and never two times", async () => {
+  it("list the questions before the plan call, also for a section that asks nothing for the model but has words that ask, and never two times", async () => {
     const first = harness({ list: ({ section }) => ({ questions: (section as { title: string }).title === "Title 3" ? [listed("Subject 3 asks for fact 3", "Fact 3")] : [] }) });
     await first.run();
     const ids = first.bodies.map(({ caseId }) => caseId);
     const [before, after] = [ids.slice(0, ids.indexOf("plan")), ids.slice(ids.indexOf("plan"))].map((some) => some.filter((id) => id.startsWith("list~")));
-    // The section that explains is on a page, so it gets its call after the plan.
-    expect(before).toHaveLength(15);
-    expect(before).not.toContain("list~section-2");
-    expect(after).toEqual(["list~section-2"]);
+    // The section that explains has the words "we ask", so it gets its call before the plan too.
+    expect(before).toHaveLength(16);
+    expect(before).toContain("list~section-2");
+    expect(after).toEqual([]);
     const { sections } = first.bodies.find(({ caseId }) => caseId === "plan")! as unknown as { sections: object[] };
     expect(sections.slice(0, 4)).toEqual([
       { id: "section-1", title: "Title 0", questions: [] },
-      { id: "section-2", title: "Title 1", asks: false },
+      { id: "section-2", title: "Title 1", questions: [] },
       { id: "section-3", title: "Title 2", questions: [] },
       { id: "section-4", title: "Title 3", questions: [{ text: "Fact 3" }] },
     ]);
@@ -138,14 +138,14 @@ describe("the calls of a long text", () => {
     expect(summary()).not.toHaveProperty("placed");
   });
 
-  it("stay in the file when the plan call fails, and a resume makes only the plan call and the ones after it", async () => {
+  it("stay in the file when the plan call fails, and a resume makes only the plan call and the ones after it, with no list call again", async () => {
     const first = harness({ plan: () => null });
     await first.run().catch(() => undefined);
-    expect(first.lines().filter(({ caseId }) => caseId.startsWith("list~"))).toHaveLength(15);
+    expect(first.lines().filter(({ caseId }) => caseId.startsWith("list~"))).toHaveLength(16);
     const second = harness({}, first.files);
     await second.run();
     expect(second.ids("sections")).toEqual([]);
-    expect(second.ids("list~")).toEqual(["list~section-2"]);
+    expect(second.ids("list~")).toEqual([]);
     expect(second.summary().complete).toBe(true);
   });
 

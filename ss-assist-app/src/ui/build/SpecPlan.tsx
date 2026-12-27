@@ -2,7 +2,7 @@ import { useId, useMemo } from "react";
 import { notBuilt, type NotBuiltPart, type PartKind } from "../../domain/build/rules/not-built";
 import { pageKey, type SpecPlan } from "../../domain/build/spec-plan";
 import { specNameIndex } from "../../domain/build/spec-build";
-import type { LeftOutAsks, PlacedSection } from "../../domain/build/spec-early-reads";
+import type { AskedAgainst, LeftOutAsks, NoAsk, PlacedSection } from "../../domain/build/spec-early-reads";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { UnclearItems } from "../../domain/build/spec-item-needs";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -52,12 +52,19 @@ export const SPEC_PLAN_TEXT = {
   general: "Sentences about more than one subject",
   generalLead: "The model found these sentences. They can say how to ask the questions of another section. So Assist gives them to the calls that plan the pages, and that read, build, or correct a section. The calls that suggest questions do not get them. Check that none is missing.",
   changes: "Sentences that change an earlier statement",
-  changesLead: "The model found these sentences. Assist gives them to the calls that read, build, or correct an earlier section, and the later sentence wins. Check that each one is there.",
+  changesLead: "The model found these sentences. Assist gives them to the calls that read, build, or correct an earlier section, and to the calls that suggest questions. The later sentence wins. Check that each one is there.",
   changesNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} about a change, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
   generalNotUsed: (count: number) => `Assist did not use ${plural(count, "more sentence", "more sentences")} of the model, because ${count === 1 ? "it is" : "they are"} not one clear sentence in the text.`,
   placedTitle: "Sections that Assist put on a page",
   placed: (count: number) => `The model left out ${plural(count, "section", "sections")} that ${count === 1 ? "has" : "have"} questions. Assist put ${count === 1 ? "it" : "each one"} on the page of the section beside it. Check the page.`,
   placedItem: (title: string, page: string, reason: string) => `"${title}" is on "${page}". The model left it out with this reason: ${reason}`,
+  againstTitle: "Parts with questions that the first reading did not find",
+  against: (title: string, questions: readonly string[]) => `"${title}": The first reading said that this part asks nothing, but Assist found these questions: ${questions.map((question) => `"${question}"`).join(", ")}.`,
+  againstLead: "Check that each one is a question to the client or the broker, and not a rule for a document or for the build.",
+  noAskTitle: "Questions that Assist left out, because their words ask for nothing",
+  noAskLead: "Assist left out these questions, because their words ask for nothing. The build has nothing from these parts, so check each sentence.",
+  noAskLabel: (count: number) => `the ${count === 1 ? "question" : `${count} questions`} that Assist left out, because the words ask for nothing`,
+  noAsk: (title: string, sentence: string, questions: readonly string[]) => `"${title}": ${questions.map((question) => `"${question}"`).join(", ")}, from "${sentence}"`,
   unclearItemsTitle: "Tables that Assist cannot find for certain",
   unclearItemsLead: "The specification says in general how it asks for these items. A section about them must run after the section that makes their table, but Assist cannot say which section that is. Check the questions of these items in the build.",
   unclearItem: (noun: string, titles: readonly string[]) => `"${noun}": ${titles.length === 0 ? "no section clearly makes the table." : `one of these sections can make the table: ${titles.map((title) => `"${title}"`).join(", ")}.`}`,
@@ -142,9 +149,9 @@ export function SectionText({ section }: { section: SpecSection }) {
 }
 
 // readsLeft counts the calls that read a text after the Confirm.
-type PlanStepProps = { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; asks: readonly LeftOutAsks[]; readsLeft: number; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; off: boolean; onConfirm: () => void };
+type PlanStepProps = { plan: SpecPlan; sections: readonly SpecSection[]; base: QuestionSet; asks: readonly LeftOutAsks[]; against?: readonly AskedAgainst[]; noAsk?: readonly NoAsk[]; readsLeft: number; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; off: boolean; onConfirm: () => void };
 
-export function PlanStep({ plan, sections, base, asks, readsLeft, placed, unclearItems, off, onConfirm }: PlanStepProps) {
+export function PlanStep({ plan, sections, base, asks, against, noAsk, readsLeft, placed, unclearItems, off, onConfirm }: PlanStepProps) {
   const id = useId();
   const byId = new Map(sections.map((section) => [section.id, section]));
   // The build adds the sections to the page with the same title (sectionPlace in spec-build.ts).
@@ -176,7 +183,7 @@ export function PlanStep({ plan, sections, base, asks, readsLeft, placed, unclea
           </li>
         ))}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={asks} placed={placed} unclearItems={unclearItems} />
+      <NotUsed plan={plan} sections={sections} asks={asks} against={against} noAsk={noAsk} placed={placed} unclearItems={unclearItems} />
       <div className="confirm-box">
         <div className="confirm-box__row">
           <div className="confirm-box__step">
@@ -196,10 +203,13 @@ export function PlanStep({ plan, sections, base, asks, readsLeft, placed, unclea
 
 // The parts that Assist does not build yet, and then the sections that no page reads. The plan shows the sections open, because
 // the person confirms that the build leaves them out. The build shows their count, with the list closed: a specification can
-// have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan.
-export function NotUsed({ plan, sections, asks, placed = [], unclearItems = [], closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; closed?: boolean }) {
+// have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan. built has the sections that built
+// something. The questions that code left out are open for each other section, because a lost question then has no other sign.
+export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed = [], unclearItems = [], built, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; against?: readonly AskedAgainst[]; noAsk?: readonly NoAsk[]; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; built?: ReadonlySet<string>; closed?: boolean }) {
   const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
+  // Before the build, a part on a page can still build something.
+  const hasBuilt = (sectionId: string) => (built === undefined ? !plan.notUsed.some((one) => one.sectionId === sectionId) : built.has(sectionId));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
   const reasons = new Map(plan.notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
@@ -222,6 +232,16 @@ export function NotUsed({ plan, sections, asks, placed = [], unclearItems = [], 
       })}
     </ul>
   );
+  const [noAskOpen, noAskClosed] = [noAsk.filter(({ sectionId }) => !hasBuilt(sectionId)), noAsk.filter(({ sectionId }) => hasBuilt(sectionId))];
+  const noAskList = (parts: readonly NoAsk[]) => (
+    <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.noAskTitle}>
+      {parts.flatMap(({ sectionId, questions }) =>
+        [...new Set(questions.map(({ sentence }) => sentence))].map((sentence) => (
+          <li key={`${sectionId}/${sentence}`}>{SPEC_PLAN_TEXT.noAsk(byId.get(sectionId)?.title ?? sectionId, sentence, questions.filter((one) => one.sentence === sentence).map(({ text }) => text))}</li>
+        )),
+      )}
+    </ul>
+  );
   const list = open.length > 0 && listOf(SPEC_PLAN_TEXT.notUsed, open);
   return (
     <>
@@ -231,6 +251,16 @@ export function NotUsed({ plan, sections, asks, placed = [], unclearItems = [], 
           <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.placedTitle}>
             {placed.map(({ sectionId, page, reason }) => (
               <li key={sectionId}>{SPEC_PLAN_TEXT.placedItem(byId.get(sectionId)?.title ?? sectionId, page, reason)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {against.length > 0 && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{SPEC_PLAN_TEXT.againstLead}</p>
+          <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.againstTitle}>
+            {against.map(({ sectionId, questions }) => (
+              <li key={sectionId}>{SPEC_PLAN_TEXT.against(byId.get(sectionId)?.title ?? sectionId, questions)}</li>
             ))}
           </ul>
         </div>
@@ -274,6 +304,13 @@ export function NotUsed({ plan, sections, asks, placed = [], unclearItems = [], 
       {plan.notUsed.length > others.length && <p className="compare__note">{SPEC_PLAN_TEXT.notUsedAbove(plan.notUsed.length - others.length)}</p>}
       {open.length > 0 && <p className="compare__note">{closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead}</p>}
       {closed && list ? <Disclosure label="the sections on no page">{() => list}</Disclosure> : list}
+      {noAskOpen.length > 0 && (
+        <div className="banner banner--unknown-outcome">
+          <p className="build-limits__lead">{SPEC_PLAN_TEXT.noAskLead}</p>
+          {noAskList(noAskOpen)}
+        </div>
+      )}
+      {noAskClosed.length > 0 && <Disclosure label={SPEC_PLAN_TEXT.noAskLabel(noAskClosed.reduce((sum, { questions }) => sum + questions.length, 0))}>{() => noAskList(noAskClosed)}</Disclosure>}
       {apart.length > 0 && <Disclosure label={SPEC_PLAN_TEXT.noBuildLabel(apart.length)}>{() => listOf(SPEC_PLAN_TEXT.noBuild, apart)}</Disclosure>}
     </>
   );

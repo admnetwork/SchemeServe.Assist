@@ -197,18 +197,19 @@ export function operationVariants(): Schema[] {
   return [...variants, ...addTableVariants(), addColumnsVariant()].map((variant) => withoutAfter(opOf(variant) === "add-question" ? narrowedQuestion(variant) : variant));
 }
 
-// unseen has the ids that the needs can name. The prompt has no ids, because it is the same for each section.
-function needsSchema(unseen?: readonly string[]): Schema {
-  return { type: "array", description: "The ids of the sections that you do not see and that this section needs.", items: unseen === undefined ? { type: "string" } : { type: "string", enum: [...unseen] } };
+// unseen has the ids that the needs can name. The prompt has no ids, because it is the same for each section. With no such section, an id is free
+// text, because no reply can satisfy an empty enum.
+function needsSchema(unseen: readonly string[] = []): Schema {
+  return { type: "array", description: "The ids of the sections that you do not see and that this section needs.", items: unseen.length === 0 ? { type: "string" } : { type: "string", enum: [...unseen] } };
 }
 
-function replyShape(variants: Schema[], needs?: Schema): Schema {
+function replyShape(variants: Schema[], needs: Schema): Schema {
   return object(
     {
       operations: { type: "array", description: "The changes that build the section, in the order that they must apply.", items: { type: "object", anyOf: variants } },
       conditions: conditionsSchema(),
       notBuilt: { anyOf: [text, { type: "null" }], description: "Each part of the section that gives no change, with the reason, or null when the changes build all of it." },
-      ...(needs === undefined ? {} : { needs }),
+      needs,
     },
     "The changes that build one section of a page.",
   );
@@ -218,9 +219,10 @@ function replyShape(variants: Schema[], needs?: Schema): Schema {
 export const SECTION_REPLY_SCHEMA = replyShape(operationVariants(), needsSchema());
 
 // The response_format schema of one section call. When the page exists, a strict reply cannot add a second page.
-// unseen has the ids of the sections that the call does not see. With none, the reply has no needs.
+// unseen has the ids of the sections that the call does not see. The reply always has "needs", because the prompt shows it. When the strict schema
+// did not have it, the model could not write the field and could not stop, and it repeated its last text (9 of 19 second calls, 2026-12-27).
 export function sectionReplySchema(pageId: string | null, unseen: readonly string[] = []): Schema {
-  return replyShape(operationVariants().filter((variant) => pageId === null || opOf(variant) !== "add-page"), unseen.length === 0 ? undefined : needsSchema(unseen));
+  return replyShape(operationVariants().filter((variant) => pageId === null || opOf(variant) !== "add-page"), needsSchema(unseen));
 }
 
 const REPLY_KEYS = ["operations", "conditions", "notBuilt", "needs"];
@@ -254,12 +256,21 @@ export function readOperation(value: unknown, path: string): Parsed<BuildChange>
 
 type HasOptions = { options?: readonly { key: string; value: string }[] };
 
+const YES_NO_TYPES: readonly (string | null)[] = ["YesNo", "YesNoDropDown", "CheckBox"];
+
+// True for the options Yes and No, in any order or case, on a type that already has these two answers.
+function saysOnlyYesNo(controlType: string, options: readonly { value: string }[]): boolean {
+  return YES_NO_TYPES.includes(parseControlType(controlType)) && options.map(({ value }) => value.trim().toLowerCase()).sort().join() === "no,yes";
+}
+
 // The label of each option is its answer. SchemeServe shows the key as the text of the option
 // (QSA/BLL/QuestionSetSerializerService.cs:687), and the model gave keys such as "BlockOfFlats". A specification gives one
 // text for an answer, so code sets the key and the model cannot change it.
+// A yes/no question takes no options. Code drops Yes and No there, because they say nothing more than the type. Other options stay, and the checks
+// refuse the question.
 export function withLabels(operation: BuildChange): BuildChange {
   const label = <T extends { key: string; value: string }>(option: T): T => (isBlank(option.value) ? option : { ...option, key: option.value });
-  const all = <T extends HasOptions>(field: T): T => (field.options === undefined ? field : { ...field, options: field.options.map(label) });
+  const all = <T extends HasOptions & { controlType: string }>(field: T): T => (field.options === undefined ? field : { ...field, options: saysOnlyYesNo(field.controlType, field.options) ? [] : field.options.map(label) });
   if (operation.op === "add-option") return { ...operation, option: label(operation.option) };
   if (operation.op === "add-question") return { ...operation, question: all(operation.question) };
   if (operation.op === "add-table") return { ...operation, question: { ...operation.question, columns: operation.question.columns.map(all) } };
@@ -293,8 +304,9 @@ export function withAnswers(conditions: readonly SpecCondition[], operations: re
 // Read a section reply strictly: only operations, conditions, and notBuilt. Each operation is a change of a build op that a
 // slice 2 reader reads. notBuilt is a reason that is not blank, or null. A reply can leave out conditions, because the
 // saved replies of E4 before Task 31 have none. needsConditions is true for a reply of the model: with no such field, the
-// conditions would be lost with no record, so the reply does not parse. It never throws.
-export function parseSectionReply(value: unknown, { needsConditions = false } = {}): { ok: true; reply: SectionReply } | { ok: false; issues: ParseIssue[] } {
+// conditions would be lost with no record, so the reply does not parse. unseen has the ids that the needs could name. Code ignores each other
+// one. When unseen is absent, it keeps all of them. It never throws.
+export function parseSectionReply(value: unknown, { needsConditions = false, unseen }: { needsConditions?: boolean; unseen?: readonly string[] } = {}): { ok: true; reply: SectionReply } | { ok: false; issues: ParseIssue[] } {
   try {
     if (!isObject(value) || Object.keys(value).some((key) => !REPLY_KEYS.includes(key)) || !Object.hasOwn(value, "operations") || !Object.hasOwn(value, "notBuilt")) {
       return { ok: false, issues: [{ path: "$", message: `expected an object with only ${REPLY_KEYS.join(", ")}` }] };
@@ -310,7 +322,8 @@ export function parseSectionReply(value: unknown, { needsConditions = false } = 
     if (notBuilt !== null && reason === null) issues.push({ path: "$.notBuilt", message: "expected a string that is not blank, or null" });
     if (issues.length > 0) return { ok: false, issues };
     const changes = read.flatMap((item) => (item.ok ? [item.value] : []));
-    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason, ...(needs.length === 0 ? {} : { needs: [...needs] }) } };
+    const named = unseen === undefined ? needs : needs.filter((need) => unseen.includes(need));
+    return { ok: true, reply: { operations: changes.map(withLabels), ...(conditions.length === 0 ? {} : { conditions: withAnswers(conditions, changes) }), notBuilt: reason, ...(named.length === 0 ? {} : { needs: [...named] }) } };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
     return { ok: false, issues: [{ path: "$", message: "could not be read" }] };

@@ -20,6 +20,8 @@ export const LABEL_KINDS = [
   ...(["Client postcode", "Client email", "Client phone", "Client date of birth"] as const),
   // Another person or another address of the case, such as a director or a risk address.
   ...(["Contact name", "Contact first name", "Contact last name", "Address", "Street", "Town", "County", "Postcode", "Email", "Phone", "Date of birth"] as const),
+  // A user who wrote a note of the scheme. No client and no contact, so only the full name counts. See labels.ts.
+  "Note author",
   // Code finds it by its form only.
   "National Insurance number",
   // A text of a person or a source that looks like a label.
@@ -47,6 +49,8 @@ export type PersonalData = Readonly<{
   client?: Readonly<Partial<Record<keyof ClientDetail, string | number | null>>>;
   answers?: readonly CaseAnswer[];
   set?: QuestionSet;
+  // The names of the users who wrote the notes of the scheme (slice 13 Task 29).
+  authors?: readonly string[];
 }>;
 
 type Who = "Client" | "Contact";
@@ -545,7 +549,7 @@ const CLIENT_FIELDS = [
 ] as const satisfies readonly (readonly [keyof ClientDetail, Part])[];
 
 // The known values of a case. The order is stable: the client record first, then the answers in their order.
-export function knownValues({ client = {}, answers = [], set }: PersonalData): KnownValue[] {
+export function knownValues({ client = {}, answers = [], set, authors = [] }: PersonalData): KnownValue[] {
   const values: KnownValue[] = [];
   const add = (role: Role, text: string) => {
     if (text !== "") values.push(...valuesOf(role, text));
@@ -576,5 +580,7 @@ export function knownValues({ client = {}, answers = [], set }: PersonalData): K
   }
   for (const one of pairsOfNames.values()) values.push(...people(one.client ? "Client" : "Contact", one.first, one.last));
   // The one gate for each value, from each source.
-  return values.filter(({ kind, text }) => isUseful(text) && (!saysNothing(text) || (/last name$/.test(kind) && TITLE_NAMES.has(plainWord(text)))));
+  const useful = values.filter(({ kind, text }) => isUseful(text) && (!saysNothing(text) || (/last name$/.test(kind) && TITLE_NAMES.has(plainWord(text)))));
+  // The author field of a note always gets a label, so the gate has no effect on an author.
+  return [...useful, ...authors.map((text): KnownValue => ({ kind: "Note author", text, rule: ruleOf(text) }))];
 }

@@ -101,6 +101,14 @@ describe("POST /apps/assist/api/act, task build-page", () => {
     expect(result).toMatchObject({ reply: value, issues: [] });
   });
 
+  it("ignores a need that the call could not name", async () => {
+    const others = [{ id: "section-2", title: "Boats" }];
+    const { env } = makeEnv([reply({ ...REPLY, needs: ["section-2", "section-9"] }), reply({ ...REPLY, needs: ["section-2"] }), reply({ operations: [], notBuilt: null, needs: ["section-2"] })]);
+    expect((await build(env, body({ others }))).result.reply).toEqual({ ...REPLY, needs: ["section-2"] });
+    expect((await build(env)).result.reply).toEqual(REPLY);
+    expect((await build(env)).result.reply).toBeNull();
+  });
+
   it("calls GLM 5.3 once through response_format with strict on, with no effort and no token cap", async () => {
     const { env, ai } = makeEnv([reply(REPLY)]);
     await build(env);

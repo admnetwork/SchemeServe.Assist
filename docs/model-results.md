@@ -54,6 +54,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 - [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
 - [E4, a specification in plain language at two efforts: 2026-12-26](#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26)
+- [The summary of a scheme (slice 13 Task 33): 2026-12-27](#the-summary-of-a-scheme-slice-13-task-33-2026-12-27)
 
 ## How to read this page
 
@@ -1795,6 +1796,49 @@ These runs compare the default effort `max` with `high` for `pnpm eval:personal`
 
 The folders in `inputs/eval-runs/` are `2026-12-26-eff-personal-max-1` to `-3` and `2026-12-26-eff-personal-high-1` to `-3`.
 
+## Made-up presentations at the effort high: 2026-12-26
+
+These runs compare the default effort `max` with `high` for `pnpm eval:submission`. A document passes when the proof in code finds each answer in the text, and no other value. The costs have all input at the full rate.
+
+| Documents that pass | `max` | `high` |
+|---|---|---|
+| Old prompt: shop, property, and long, tidy and untidy | 17 of 18 | 17 of 18 |
+| Old prompt: six more untidy shop documents | 6 of 6 | 2 of 6 |
+| New prompt: the same six untidy shop documents | 6 of 6 | 6 of 6 |
+| New prompt: shop, property, and long, tidy and untidy | not measured | 18 of 18 |
+
+| New prompt, mean of a document | Wait at `max` | Wait at `high` | Cost at `max` | Cost at `high` |
+|---|---|---|---|---|
+| Shop, untidy, 25 to 28 answers | 50 s | 2 s | $0.095 | $0.012 |
+| Long, 48 answers | not measured | 22 s (longest 42 s) | not measured | $0.023 |
+
+- **The failures with the old prompt.** At `high`, each of the five failed documents has the right answer. The text kept the options of the question, such as "Roof slate, tile, or flat: Flat". The proof reads the other options as other values. At `max`, one long document has numbers in front of its answers.
+- **The correction.** The prompt now says to leave out the options in the words of a question, and to number no answer. The proof did not change. It protects against a wrong value.
+- **Recommendation:** `high`, with the new prompt only. The effort is still the default. Nic decides.
+
+**Limits of the test:** the schemes and the answers are made up. No person read all the texts for their style.
+
+The folders in `inputs/eval-runs/` start with `2026-12-26-eff-submission-` (old prompt) and `2026-12-26-eff-submission2-` (new prompt).
+
+## Requests in words at the effort high: 2026-12-26
+
+These runs compare `max` with `high` for E1, E5, and E6, with the method `response_format:strict-on`. Each effort has three runs, and the two efforts took turns.
+
+| Right replies in three runs | `max` | `high` | Mean wait at `max` | Mean wait at `high` |
+|---|---|---|---|---|
+| E1, scheme changes | 249 of 249 | 247 of 249 | 1.9 s | 0.6 s |
+| E1, the harder cases (`--cases parts`) | 26 of 30 | 25 of 30 | 10.8 s | 1.9 s |
+| E5, rules | 151 of 156 | 151 of 156 | 2.3 s | 0.6 s |
+| E6, cases | 95 of 96 | 95 of 96 | 1.9 s | 0.5 s |
+
+- **The two misses of E1 at `high` are bad.** In `e1-add-10`, the reply adds the question and also removes another one. In `e1-column-04`, the reply changes the control type of a list of questions. The person sees each change before a write, but the default made no such reply.
+- In `e1-part-03`, `high` gave the right change together with a refusal, two times. Code then refused the reply. In `e5-insurer-change-03`, `high` refused a request two times that `max` understood each time.
+- **Recommendation:** keep the default `max`. The usual wait is about 2 s, so `high` saves little.
+
+**Limits of the test:** three runs are few, and a difference of two replies can be chance.
+
+The folders in `inputs/eval-runs/` start with `2026-12-26-eff-e1`, `-e5`, and `-e6`.
+
 ## Suggestions from a long list (slice 13 Task 49): 2026-12-25
 
 The set is `pnpm eval:options`, on commit 828ac1ca, with GLM 5.3 at its default effort. It has two made-up lists: 261 trades with 16 values, and 272 forms of construction with 11 values. No value matches an option by its text. For 7 of the 27 values, no option is right.
@@ -1973,11 +2017,52 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 - **The recorded call:** a `build-page` call at the effort `high`, on made-up data. The reasoning ended normally after 1,333 characters.
 - **What it wrote:** complete operations and conditions, and then " Level." again and again in the free text of `notBuilt`. It had 148,688 characters when we stopped it.
 - **How often:** the evaluation session saw at least six endless calls in about 14 builds at `high`. Only one is recorded. The others showed the same signs.
-- **On another try:** the same call mostly ended normally. In `plainC2`, one correction call was endless two times in a row.
+- **On another try:** the same call mostly ended normally. In `plainC2`, two second build calls ran long: `page-3~section-11~again` (159 s) and `page-3~section-16~again` (169 s).
 - **At the default effort:** the runs `plain1`, `plain2`, and `plain4` had no such call that we know of.
 
-These numbers do not prove that `high` is the cause. The runs at the default effort are few, and nobody compared the two efforts for this.
+**The cause of the repeats in second build calls (2026-12-27):** the prompt showed a field that the strict schema did not have.
+
+- The prompt of `build-page` shows the field `needs`. The strict schema of a second call (`~again`) left it out.
+- The model ended `notBuilt` and could not write the next field. It then repeated its last text.
+- A direct comparison changed only the sent schema, at the effort `high` in both halves:
+
+| Sent schema | Calls that repeated at the first try | Calls that failed two times |
+| --- | --- | --- |
+| Without `needs` (`5eeae14f`) | 11 of 14 | 8 of 14 |
+| With `needs` | 0 of 14 | 0 of 14 |
+
+- So `high` is not the cause by itself.
+- The mean time of a call went from 45.1 s to 8.2 s.
+- The long calls in `plainC2` were also second build calls. They are not a part of this comparison.
+
+**The rule for all tasks:** each field of a schema that the prompt shows must be in the strict schema of the call. `src/worker/prompts/shown-schema.test.ts` checks it. Only enum values and left-out variants can differ.
 
 **The guard:** the adapter stops a call that repeats itself (`src/worker/repeat-watch.ts`). It needs the same block of text 20 times in a row, with at least 4,000 characters. A replay of the recorded pieces stopped after about 4,100 repeated characters. None of 584 texts from the saved replies of ten runs stopped.
 
+**First proof on a real model:** the guard stopped one endless reply in `tablesH1` and one in `tablesH2`, on 2026-12-27. Both were the second build call of the section with the covers (`page-4~section-10~again`), at the effort `high`. The first tries ran for 33 s and 20 s. The second tries worked, in 15 s and 10 s, and both builds are complete.
+
 Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not use a part of such a reply, because its JSON is not complete.
+
+## The summary of a scheme (slice 13 Task 33): 2026-12-27
+
+`pnpm eval:summary`, on GLM 5.3 at the default effort. The two schemes are made up. The normal scheme is one unit and one call. It had 36 items with the first prompt. It had 37 with the second prompt, because it got an endorsement with an exclusion. The large scheme has 3,607 items in 12 units, and 4 calls run at the same time.
+
+| Measure | Normal, first prompt (c448fe7f), 2 runs | Normal, second prompt (cf9e021b), 2 runs | Large, second prompt (290d748c), 1 run |
+|---|---|---|---|
+| Time of a run | 173 s and 207 s | 103 s and 163 s | 348 s |
+| Cost of a run | 0.108 and 0.134 USD | 0.084 to 0.120 USD | 1.32 USD |
+| Sentences that show | 15 and 17 | 8 and 7 | 15 |
+| False sentences | 0 | 0 | Not counted |
+| Good sentences that code refused | 1 in each run | 2, both in run 2 | 0 |
+| False warnings | 1 in each run | 0 | 0 |
+
+- With the first prompt, almost each question had a sentence of its own. The second prompt joins the questions about one subject.
+- The first prompt lost the sentence from the note, because code did not read "one" as 1. The false warning came from two words that only look the same. Code now handles both.
+- The two refused sentences of the second prompt used "asks" with a question word, such as "asks how many". Code accepts this form now. No run measured that change.
+- The coordinator read the replies. No expert gave an answer key or pass marks.
+- In the large run, each of the 12 calls gave an answer at the first try, with 235,136 tokens out in all. Each of the 2,000 rules was in exactly one group, and 46 (2.3%) were in "Other rules". So the size of a unit stays.
+- Sentences of different units of the large scheme repeat a subject. The value of the stock came 3 times.
+
+One more run of the usual scheme used the final prompt. It gave 8 sentences, with none refused and no warning, in 120 s for 0.077 USD.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, `2026-12-27-summary-3-large`, and `2026-12-27-summary-4`.

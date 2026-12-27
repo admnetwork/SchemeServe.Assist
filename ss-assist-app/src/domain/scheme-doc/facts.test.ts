@@ -115,7 +115,7 @@ describe("a part that was not read", () => {
       expect(result.counts[part]).toBeNull();
       expect(gapsOf(result, part)).not.toEqual([]);
     }
-    expect(gapsOf(result, parts[0])[0].text).toContain("status");
+    expect(gapsOf(result, parts[0])[0].text).toMatch(/^Assist could not read .*\. SchemeServe (gave the error \d+|did not permit the read)\./);
   });
 
   it.each([
@@ -324,7 +324,7 @@ describe("the content of the facts", () => {
     const questionSet = ok(set((made) => void (made.questionPages[0].questions[0].fileLookup = "71")));
     expect(ofKind(factsOf({ questionSet }), "lookup")[0].data).toEqual({ id: 71, name: null });
     expect(gapsOf(factsOf({ questionSet }), "lookups")).toHaveLength(1);
-    expect(gapsOf(factsOf({ questionSet, lookups: http(500) }), "lookups")[0].text).toContain("status 500");
+    expect(gapsOf(factsOf({ questionSet, lookups: http(500) }), "lookups")[0].text).toContain("SchemeServe gave the error 500.");
   });
 });
 
@@ -358,6 +358,23 @@ describe("the notes", () => {
       "rule:5099": "not-checked",
     });
     expect(result.counts.notes).toBe(4);
+  });
+
+  it("do not call a rule gone when Assist did not read the question set, and call it gone after a full read", () => {
+    const notes = notesLookup(noteFor("rule", "5099"), noteFor("endorsement", "99"));
+    const states = (over: Partial<FactReads>) => ofKind(factsOf({ notes, rules: ok([refer(5001)]), ...over }), "note").map(({ data }) => data.state);
+    expect(states({ questionSet: http(500) })).toEqual(["not-checked", "not-checked"]);
+    expect(states({})).toEqual(["gone", "gone"]);
+  });
+
+  it.each([
+    [http(403), "Assist could not read the rules. SchemeServe did not permit the read."],
+    [http(404), "Assist could not read the rules. SchemeServe gave the error 404."],
+    [{ ok: false, kind: "network" }, "Assist could not read the rules. Assist could not connect to SchemeServe."],
+    [{ ok: false, kind: "timeout" }, "Assist could not read the rules. SchemeServe did not answer in time."],
+    [{ ok: false, kind: "made-up" }, "Assist could not read the rules. The read failed."],
+  ] satisfies [FactReads["rules"], string][])("say in words why a read failed: %j", (rules, text) => {
+    expect(gapsOf(factsOf({ rules }), "rules")[0].text).toBe(text);
   });
 
   it("find an item whose id differs only in case", () => {

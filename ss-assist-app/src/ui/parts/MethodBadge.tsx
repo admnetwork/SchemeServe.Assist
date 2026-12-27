@@ -11,6 +11,7 @@ const TASK_PHRASE: Readonly<Record<string, string>> = {
   "match-options": "looked for the options",
   "write-submission": "wrote the section",
   "find-personal": "listed the personal data",
+  "scheme-summary": "wrote the summary",
   echo: "replied",
 };
 

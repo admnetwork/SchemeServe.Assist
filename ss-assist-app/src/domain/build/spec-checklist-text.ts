@@ -1,3 +1,4 @@
+import { isOnlyRule, tellsOnly } from "./spec-asks";
 import { object } from "./spec-build";
 import { answerType } from "./spec-answer-types";
 import { hasConditionWords, isRule, sectionLimit, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting, type TextRead as TextState } from "./spec-checklist";
@@ -301,6 +302,14 @@ function isNotAsked(finder: Finder, at: Place): boolean {
   return NOT_ASKED.test(finder.wordsAt({ start, end: at.end }).split(CLAUSE).at(-1) ?? "") && !LIMITED.test(sentenceOf(finder, at));
 }
 
+// True when the sentence of a question asks a person for nothing. asks is the answer of the call that found the parts of a specification with no
+// heading. When it says that a part asks nothing, a sentence about a document or a message is also a sign. In each other part, only a sentence that
+// is a rule and no more is left out. The call for the suggestions can still give a question for the rule.
+function asksNobody({ asks, text }: SpecSection, finder: Finder, at: Place): boolean {
+  const sentences = finder.sentencesAt(at);
+  return asks === undefined ? false : asks ? isOnlyRule(text, sentences) : tellsOnly(text, at, sentences);
+}
+
 const typeOf = (type: string) => (type === NOT_SAID ? null : type);
 
 // Makes the items of one reply, with no condition. A question that a table has gives no item. One question two times at one place gives one item, and a line when its parts differ.
@@ -330,6 +339,7 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
     else if (back !== null && takesBack(back.text)) refused.push({ text: cut(text), why: "taken-back", sentence: back.text });
     else if (inChange !== undefined && earlier.some((item) => isTextOf(item, text))) refused.push({ text: cut(text), why: "changes-earlier", sentence: inChange.text });
     else if (at !== undefined && isNotAsked(finder, at)) refused.push({ text: cut(text), why: "not-asked", sentence: sentenceOf(finder, at) });
+    else if (at !== undefined && asksNobody(section, finder, at)) refused.push({ text: cut(text), why: "no-ask", sentence: sentenceOf(finder, at) });
     else if (at !== undefined) {
       const item: ChecklistItem = {
         id: `${read.sectionId}/item:${firstNumber + drafts.length}`,
@@ -391,7 +401,7 @@ function withCondition(draft: Draft, items: readonly ChecklistItem[], limit: str
 
 // The question of a table after a later sentence. null is a question that the sentence takes back. Each part that the sentence does not give
 // stays. refused is there when code cannot read what the sentence changes.
-function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readonly Change[], items: readonly ChecklistItem[], texts: readonly string[]): { item: ChecklistItem | null; refused?: Refused } | null {
+function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readonly Change[], items: readonly ChecklistItem[], texts: readonly string[]): { item: ChecklistItem | null; refused?: Refused; dropped?: Dropped[] } | null {
   const later = allLater.filter((sentence) => isClearChangeOf(sentence.text, item.text, texts));
   const changeIn = (sentences: readonly Change[]) => changeWith(sentences, listed.quote, item.text) ?? changeWith(sentences, listed.requiredQuote, item.text);
   const change = changeIn(later);
@@ -411,6 +421,8 @@ function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readon
   }
   const { required } = readSetting(draft);
   if (required !== null) next.required = required;
+  // A later sentence can change the setting in words that code cannot read. The other parts of the row are old words, so they have no line.
+  const dropped = required === null && SETTINGS_READ.has(listed.required) && listed.required !== item.required ? draft.dropped.filter(({ part }) => part === "required") : [];
   if (listed.type !== NOT_SAID && listed.type !== item.type && namesType(change.text, listed.type)) {
     next.type = listed.type;
     markChanged(draft, change, { hasType: true });
@@ -419,10 +431,10 @@ function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readon
   if (words !== null) {
     const shownBy = resolve(words, draft, items);
     const { doubt: _doubt, shownBy: _shownBy, ...rest } = next;
-    if (shownBy === null) return { item: { ...rest, condition: null, required: null, doubt: { text: words, canHide: true }, changed: draft.changed! } };
-    return { item: { ...rest, condition: words, shownBy, required: next.required === "optional" ? "optional" : "conditional", changed: draft.changed! } };
+    if (shownBy === null) return { item: { ...rest, condition: null, required: null, ...(next.required === "required" ? { requiredWords: change.text } : {}), doubt: { text: words, canHide: true }, changed: draft.changed! }, dropped };
+    return { item: { ...rest, condition: words, shownBy, required: next.required === "optional" ? "optional" : "conditional", changed: draft.changed! }, dropped };
   }
-  return draft.changed === undefined ? { item, refused: { text: cut(item.text), why: "change-unclear", sentence: change.text } } : { item: { ...next, changed: draft.changed } };
+  return draft.changed === undefined ? { item, refused: { text: cut(item.text), why: "change-unclear", sentence: change.text } } : { item: { ...next, changed: draft.changed }, dropped };
 }
 
 function withParts(draft: Draft, items: readonly ChecklistItem[], limit: string | null): ChecklistItem {
@@ -431,18 +443,19 @@ function withParts(draft: Draft, items: readonly ChecklistItem[], limit: string 
   const { required, words: settingWords } = readSetting(draft);
   const from = parts.from === undefined || settingWords === null ? {} : { from: { ...parts.from, setting: settingWords } };
   const item = { ...parts, ...from, required, notes: readPlace(draft) };
+  const lost = required === "required" && settingWords !== null ? { requiredWords: settingWords } : {};
   const isAsked = `${listed.conditionQuote}${listed.conditionQuestion}${listed.conditionAnswers.join("")}`.trim() !== "";
   const words = isAsked ? supportOf(draft, listed.conditionQuote, { hasCondition: true }) : null;
   if (isAsked && words === null) {
     dropped.push({ itemId: item.id, part: "condition", text: cut(listed.conditionQuote || listed.conditionQuestion) });
-    return { ...item, required: null };
+    return { ...item, required: null, ...lost };
   }
   const shownBy = words === null ? null : resolve(words, draft, items);
   if (words !== null && shownBy !== null) return { ...item, required: required === "required" ? "conditional" : required, condition: words, shownBy };
   // The words that can limit the question: those of the model, of the setting, of the quote, or of a sentence about the whole section.
   const own = [finder.wordsAt(draft.at), settingWords, required === "required" ? sentenceOf(finder, draft.at) : null].find((one) => one !== null && hasConditionWords(one.replace(ASKS_IF, " ")) && !isRule(one) && !(required === "optional" && NEED_NOT.test(one)));
   const doubt = words ?? own ?? limit;
-  return doubt === null ? item : { ...item, required: null, doubt: { text: doubt, canHide: true } };
+  return doubt === null ? item : { ...item, required: null, ...lost, doubt: { text: doubt, canHide: true } };
 }
 
 // A sentence about all questions is there one time.
@@ -458,6 +471,7 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
   const byId = new Map(sections.map((section) => [section.id, section]));
   const needed = new Set(sectionIds);
   const rowChanges = new Map<string, Refused[]>();
+  const rowDropped = new Map<string, Dropped[]>();
   const all = from.sections.flatMap(({ items }) => items);
   const texts = [...all.map(({ text }) => text), ...Object.values(reads).flatMap((one) => ("questions" in one ? one.questions.map(({ text }) => oneLine(text)) : []))];
   const checklist: Checklist = {
@@ -467,14 +481,17 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
       if (own === undefined || given === undefined || !needed.has(section.sectionId) || !("questions" in given) || changes.length === 0) return section;
       const later = laterThan(changes, own);
       const refused: Refused[] = [];
+      const dropped: Dropped[] = [];
       const items = section.items.flatMap((item) => {
         const listed = given.questions.find(({ text }) => isTextOf(item, oneLine(text)));
         const next = listed === undefined ? null : changeRow(item, listed, later, all, texts);
         if (next === null) return [item];
         if (next.refused !== undefined) refused.push(next.refused);
+        dropped.push(...(next.dropped ?? []));
         return next.item === null ? [] : [next.item];
       });
       rowChanges.set(section.sectionId, refused);
+      rowDropped.set(section.sectionId, dropped);
       return { ...section, items };
     }),
   };
@@ -507,7 +524,7 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
       const limit = sectionLimit(section);
       const added = drafts.map((draft) => withCondition(draft, items, limit));
       const rows = new Set(drafts.map(({ at }) => own.text.slice(own.text.lastIndexOf("\n", at.start - 1) + 1).split("\n", 1)[0]!.trim()));
-      return { ...section, items: [...section.items, ...added], notRead: section.notRead.filter(({ kind, text }) => kind !== "row" || !rows.has(text)), model: { state: "read", refused, dropped: droppedOf(drafts) } };
+      return { ...section, items: [...section.items, ...added], notRead: section.notRead.filter(({ kind, text }) => kind !== "row" || !rows.has(text)), model: { state: "read", refused, dropped: [...(rowDropped.get(section.sectionId) ?? []), ...droppedOf(drafts)] } };
     }),
   };
 }

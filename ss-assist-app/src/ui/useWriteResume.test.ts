@@ -14,7 +14,7 @@ import { useWriteResume } from "./useWriteResume";
 vi.mock("./write-resume", () => ({
   continueWrite: async ({ api, plan }: { api: ApiClient; plan: StoredWritePlan }) => {
     await api.get("/schemes/55");
-    return { plan, messages: new Map() };
+    return { plan, messages: new Map([[3, "The rules step failed."]]) };
   },
 }));
 
@@ -46,7 +46,7 @@ function open() {
     await act(async () => void (await result.current.continueRun()));
     return calls.map(jobIdOf);
   };
-  return { result, continueStored };
+  return { result, plan, continueStored };
 }
 
 it("uses the client of the write while its plan is stored", async () => {
@@ -61,4 +61,12 @@ it.each<[string, (result: ReturnType<typeof open>["result"]) => void]>([
   const { result, continueStored } = open();
   act(() => change(result));
   expect(await continueStored()).toEqual([undefined]);
+});
+
+it("drops the messages of an earlier continue when a new write starts", async () => {
+  const { result, plan, continueStored } = open();
+  await continueStored();
+  expect(result.current.messages?.get(3)).toBe("The rules step failed.");
+  act(() => result.current.recorder.start(plan));
+  expect(result.current.messages).toBeUndefined();
 });

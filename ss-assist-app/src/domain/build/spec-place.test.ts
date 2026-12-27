@@ -7,6 +7,7 @@ import { withTextReads } from "./spec-checklist-text";
 import { conditionRecords, conditionsOf, findSection, type SpecBuild } from "./spec-build";
 import { compareBuild } from "./spec-compare";
 import { parseCorrectionReply } from "./spec-correct";
+import { partsNotChecked } from "./spec-not-checked";
 import { canCorrect, recordCorrection, startCorrections } from "./spec-correct-loop";
 import { moveCovers } from "./spec-place";
 
@@ -89,6 +90,73 @@ describe("the questions that stay behind when code moves others of the section",
     const { doubts, stayed } = moveCovers(marina(), checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Legal costs cover required? | Yes/No | Yes | Depends on each boat")));
     expect(doubts.map(({ name }) => name)).toEqual(["LegalYN"]);
     expect(stayed).toEqual([]);
+  });
+});
+
+// The model can put some questions of a section in the table by itself. Then code has nothing to move, and the others must not stay in silence.
+describe("the questions that stay behind when the model put others of the section in the table", () => {
+  const SURVEY = "Hull survey in the last 5 years?";
+  const ask = (text: string, notes = "", type = "Yes/No") => `| ${text} | ${type} | Yes | ${notes}`;
+  const listOf = (...asked: string[]) => checklistOf(BOATS, rows("C1 | Mast height | Number | Yes | ", ...asked.map((row, index) => `C${index + 2} ${row}`)));
+  const addColumnsOf = (...columns: object[]) => ({ op: "add-columns", formName: "Boats", columns });
+  const inTable = addColumnsOf(column("Mast", "Mast height", "Number"));
+  const built = (...more: object[]) => marina([], [addPage("PageCovers", "Covers"), inTable, ...more]);
+
+  const more = addColumnsOf(column("Keel", "Keel type"), column("Beam", "Beam width", "Number"));
+  const FLARES = onCovers("FlaresYN", "Flares on board?");
+
+  it.each([
+    ["more questions are in the table than stay: open", [more, onCovers("SurveyYN", SURVEY), FLARES], [false, false]],
+    ["as many stay as are in the table: to compare", [onCovers("SurveyYN", SURVEY)], [true]],
+    ["more stay than are in the table: to compare", [onCovers("SurveyYN", SURVEY), FLARES], [true, true]],
+  ])("%s", (_name, operations, toCompare) => {
+    const list = listOf(ask(SURVEY), ask("Flares on board?"));
+    const build = built(...operations);
+    const places = moveCovers(build, list);
+    expect(places.stayed.map(({ isToCompare }) => isToCompare === true)).toEqual(toCompare);
+    const { besideTable, counts } = partsNotChecked(list, build, { notMoved: places.doubts, stayed: places.stayed });
+    const none = partsNotChecked(list, build).counts;
+    const questions = [SURVEY, "Flares on board?"].slice(0, toCompare.length);
+    expect(besideTable).toEqual(toCompare[0] ? [{ sectionId: "section-2", tableText: "Boats", questions }] : []);
+    expect(counts).toEqual({ ...none, compare: none.compare + (toCompare[0] ? 1 : 0) });
+  });
+
+  it("does not count a cover of the policy as a question that stays", () => {
+    const text = "Legal costs cover required?";
+    const two = addColumnsOf(column("Keel", "Keel type"));
+    const { stayed } = moveCovers(built(two, onCovers("SurveyYN", SURVEY), onCovers("LegalYN", text)), listOf(ask(SURVEY), ask(text)));
+    expect(stayed.map(({ name, isToCompare, isPolicyCover }) => [name, isToCompare === true, isPolicyCover === true])).toEqual([["SurveyYN", false, false], ["LegalYN", false, true]]);
+  });
+
+  it("are always in the open line when code moved others of the section", () => {
+    const list = checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Hull survey? | Yes/No | Yes | ", "C4 | Flares on board? | Yes/No | Yes | ", "C5 | Harbour name | Text | Yes | "));
+    const { moves, stayed } = moveCovers(marina(SHOWN, [...covers().slice(0, 3), onCovers("SurveyYN", "Hull survey?"), FLARES, onCovers("HarbourName", "Harbour name", "Text")]), list);
+    expect([moves.length, stayed.length]).toEqual([2, 3]);
+    expect(stayed.some(({ isToCompare }) => isToCompare)).toBe(false);
+  });
+
+  it("are named, with the table, and nothing moves", () => {
+    const build = built(onCovers("SurveyYN", SURVEY));
+    const { build: after, moves, doubts, stayed } = moveCovers(build, listOf(ask(SURVEY)));
+    expect({ moves, doubts }).toEqual({ moves: [], doubts: [] });
+    expect(after).toBe(build);
+    expect(stayed).toEqual([{ sectionId: "section-2", name: "SurveyYN", text: SURVEY, tableText: "Boats", isToCompare: true }]);
+  });
+
+  it("are a cover of the policy when they are a cover without an amount", () => {
+    const text = "Legal costs cover required?";
+    expect(moveCovers(built(onCovers("LegalYN", text)), listOf(ask(text))).stayed).toEqual([{ sectionId: "section-2", name: "LegalYN", text, tableText: "Boats", isPolicyCover: true }]);
+  });
+
+  it("are not named when the specification gives them to the policy", () => {
+    expect(moveCovers(built(onCovers("SurveyYN", SURVEY)), listOf(ask(SURVEY, "Applies to the whole policy"))).stayed).toEqual([]);
+  });
+
+  it("are not named when the section built the table itself, or when the table is a grid", () => {
+    const own = kennel({ operations: [boats(), q("HarbourName", "Harbour name")] });
+    expect(moveCovers(own, checklistOf(`${BOATS}${rows("B4 | Harbour name | Text | Yes | ")}`)).stayed).toEqual([]);
+    const grid = addTable("PageKennel", "Boats", [], { text: "Boats", controlType: "TableControl", columns: [column("BoatName", "Boat name")] });
+    expect(moveCovers(marina([], [addPage("PageCovers", "Covers"), inTable, onCovers("SurveyYN", SURVEY)], [grid]), listOf(ask(SURVEY))).stayed).toEqual([]);
   });
 });
 
@@ -524,6 +592,98 @@ describe("a cover that a model read in the text", () => {
     expect(moves).toMatchObject([{ from: "HullYN", name: "Boats_HullYN", because: "Hull sum insured", isClear: false }]);
     expect(columnsOf(build)).toContain("HullYN");
     expect(moved(`Each cover is chosen for each boat. ${ASKED}`).moves).toHaveLength(1);
+  });
+
+  describe("with a question of its section on the page of the policy", () => {
+    const SURVEY = "Is there a recent hull survey?";
+    const SURVEY_ITEM = listed("Is there a recent hull survey", SURVEY);
+    const withMore = (more: object[], conditions: Reply["conditions"] = [when("HullYN", ["Yes"], "SurveyYN")]) => marina([...SHOWN, ...(conditions ?? [])], [...covers(), ...more]);
+    const survey = onCovers("SurveyYN", SURVEY);
+    const text = `${EACH} ${ASKED} ${SURVEY}`;
+
+    it("goes in the table together with the question that only it shows, with the condition", () => {
+      const { build, moves, stayed } = moved(text, [HULL_ITEM, SURVEY_ITEM], withMore([survey]));
+      expect(moves).toMatchObject([{ from: "HullYN", because: "Hull sum insured" }, { from: "SurveyYN", name: "Boats_SurveyYN", withCover: "Hull cover required?" }]);
+      expect(conditionRecords(build).find(({ target }) => target === "Boats_SurveyYN")).toMatchObject({ question: "Boats_HullYN", answers: ["Yes"], state: "built" });
+      expect(stayed.map(({ name }) => name)).not.toContain("SurveyYN");
+    });
+
+    it("also takes a question that depends on that question", () => {
+      const date = listed("the date of the survey", "Date of the survey", { type: "date" });
+      const build = withMore([survey, onCovers("SurveyDate", "Date of the survey", "DatePicker")], [when("HullYN", ["Yes"], "SurveyYN"), when("SurveyYN", ["Yes"], "SurveyDate")]);
+      expect(moved(`${text} We ask for the date of the survey.`, [HULL_ITEM, SURVEY_ITEM, date], build).moves.map(({ from }) => from)).toEqual(["HullYN", "SurveyYN", "SurveyDate"]);
+    });
+
+    it.each([
+      ["the text gives it to the policy", `${text} The recent hull survey is asked once for the policy.`, [HULL_ITEM, SURVEY_ITEM], [survey], undefined],
+      ["the text has no such question", `${EACH} ${ASKED}`, [HULL_ITEM], [survey], undefined],
+      ["it is another cover", `${text} We ask if salvage cover is required.`, [HULL_ITEM, listed("We ask if salvage cover is required", "Salvage cover required?")], [onCovers("SurveyYN", "Salvage cover required?")], undefined],
+      ["another question of the policy also shows it", text, [HULL_ITEM, SURVEY_ITEM], [survey], [when("HullYN", ["Yes"], "SurveyYN"), when("LegalYN", ["Yes"], "SurveyYN")]],
+    ] as const)("stays with a doubt when %s", (_name, words, questions, more, conditions) => {
+      const { moves, doubts } = moved(words, [...questions], withMore([...more], conditions === undefined ? undefined : [...conditions]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [more[0]!.question.text], hasCondition: false } });
+    });
+
+    const FIVE = "Is there a hull survey of the last 5 years?";
+    it.each([
+      "The hull survey of the last 5 years is asked once for the policy.",
+      "The survey is asked once for the policy.",
+      "We need the hull survey of the last 5 years for the whole fleet.",
+      "The hull survey of the last 5 years belongs to the policy, we think.",
+      "We look at the hull survey of the last 5 years. It is asked one time.",
+    ])("stays with a doubt when code cannot read with certainty that the text gives it to the policy: %s", (sentence) => {
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${FIVE} ${sentence}`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [FIVE] } });
+    });
+
+    it.each(["Hull cover and trailer cover are optional. This is asked one time for the policy.", "We offer hull cover and trailer cover. It is asked once for the policy."])("stays with a doubt when the sentence before it names this cover and another question: %s", (words) => {
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${words}`, [HULL_ITEM, listed("trailer cover", "Trailer cover required?")]);
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "words-differ" });
+    });
+
+    it.each([
+      "The start date is asked once for the policy.",
+      'Where there was no hull survey in the last 5 years, say "Please add one." For any claim, say "Please check that the claim is complete."',
+    ])("goes in the table when only another subject has words for the policy: %s", (sentence) => {
+      const { moves } = moved(`${EACH} ${ASKED} ${FIVE} ${sentence}`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
+      expect(moves.map(({ from }) => from)).toEqual(["HullYN", "SurveyYN"]);
+    });
+
+    it.each([
+      ["How many boats need hull cover?", "Number"],
+      ["Hull value of all boats", "Money"],
+      ["Does any boat have hull damage?", "YesNo"],
+      ["Hull age of each of the boats", "Text"],
+      ["Number of boats with a steel hull", "Number"],
+      ["Which boats have a steel hull?", "Text"],
+    ])("stays with a doubt when the question that needs it is about all the items: %s", (words, type) => {
+      const asked = words.replace(/\?$/, "");
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${asked}.`, [HULL_ITEM, listed(asked, words)], withMore([onCovers("SurveyYN", words, type)]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [words] } });
+    });
+
+    it("stays with a doubt when only the row of the specification says that the question is about all the items", () => {
+      const { moves } = moved(`${EACH} ${ASKED} We ask for a survey of all the boats.`, [HULL_ITEM, listed("a survey of all the boats", "Survey of all the boats")], withMore([onCovers("SurveyYN", "Survey of the hull")], [when("HullYN", ["Yes"], "SurveyYN")]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+    });
+
+    it("stays with a doubt when a total of the policy depends on it, and the total has no doubt about its place", () => {
+      const hullSum = listed("Where hull cover is selected, we need the hull sum insured", "Hull sum insured", { type: "money", conditionQuote: "Where hull cover is selected" });
+      const { moves, doubts } = moved(`${EACH} ${ASKED} Where hull cover is selected, we need the hull sum insured.`, [HULL_ITEM, hullSum], withMore([onCovers("TotalSI", "Total hull sum insured for all boats", "Money")], [when("HullYN", ["Yes"], "TotalSI")]), rows("B1 | Boat name | Text | Yes | "));
+      expect(moves).toEqual([]);
+      expect(doubts.map(({ name, why }) => [name, why])).toContainEqual(["HullYN", "used-elsewhere"]);
+      expect(doubts.map(({ name }) => name)).not.toContain("TotalSI");
+    });
+  });
+
+  it("goes there when the amount of the table has the word of its item", () => {
+    const named = (amount: string) => marina([when("HullYN", ["Yes"], "Boats_HullSI")], [addPage("PageCovers", "Covers"), onCovers("HullYN", "Hull")], [table("Boats", "Boats", column("BoatName", "Boat name"), column("HullSI", amount, "Money"))]);
+    const hull = listed("We ask about hull", "Hull");
+    for (const amount of ["Hull sum insured", "What is the hull sum insured for this boat?", "Hull sum insured of each boat"]) expect([amount, moved(`${EACH} We ask about hull.`, [hull], named(amount), rows("B1 | Boat name | Text | Yes | ")).moves.map(({ from }) => from)]).toEqual([amount, ["HullYN"]]);
   });
 
   it("also goes there when the build asks it in other words, and only one question can be it", () => {

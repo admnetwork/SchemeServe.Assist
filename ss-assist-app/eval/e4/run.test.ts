@@ -14,7 +14,7 @@ import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
 import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
-import { e4BuildWorkerHash, e4InputHash, e4SuggestPromptHash, PRODUCT_EFFORTS } from "../prompt";
+import { e4BuildWorkerHash, e4InputHash, e4SuggestWorkerHash, PRODUCT_EFFORTS } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, correctionsOf, loadE4, nextCorrection, type E4Summary } from "./build";
@@ -745,7 +745,7 @@ describe("eval worker, POST /e4", () => {
   it("sends the suggestion call with a prompt hash of its own", async () => {
     const response = await worker.fetch(post({ caseId: "suggest~section-9.1~section-9.2", method: "response_format", strict: true, sections: [{ ...page.section, above: [] }], otherSections: [], pages: [] }), env([step({ suggestions: [], notes: [] })]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
+    expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestWorkerHash(), value: { suggestions: [], notes: [] } });
   });
 
   it("answers 405 for a method other than POST", async () => {

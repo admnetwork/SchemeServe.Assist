@@ -1,5 +1,5 @@
 import type { SectionState } from "../../domain/build/spec-build";
-import { waitsFor } from "../../domain/build/spec-assemble";
+import { questionsBesideList, waitsFor } from "../../domain/build/spec-assemble";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { SpecBuildState } from "./useSpecBuild";
 
@@ -18,6 +18,8 @@ export const SECTION_NOTE_TEXT = {
   againLater: (titles: readonly string[]) => `This section needs the questions of ${quoted(titles)}. Go on with the build, and Assist builds this section again.`,
   notAgain: (titles: readonly string[]) => `Assist cannot build this section again now, because it needs the questions of ${quoted(titles)}. Build ${quoted(titles)} first, or give a reason not to build ${quoted(titles)}.`,
   needNotSeen: (titles: readonly string[]) => `This section did not see the questions of ${quoted(titles)}. Check its answers against the specification.`,
+  // The second call failed, so the questions are where the first reply put them.
+  besideList: (questions: readonly string[], tables: readonly string[]) => `A case asks ${questions.length === 1 ? "this question" : "these questions"} of this section one time, on the page: ${questions.map((question) => `"${question}"`).join(", ")}. The section also needs the list ${quoted(tables)}, so ${questions.length === 1 ? "the question" : "the questions"} can belong to each item of it. Check the place of ${questions.length === 1 ? "the question" : "each question"}.`,
   noFreeCall: `Assist builds this section when one of the calls in progress ends. At most ${CALLS_IN_FLIGHT} calls run at the same time.`,
   answersNotSeen: (name: string, answers: readonly string[]) => `This section also gives ${quoted(answers)} as answers for the list ${name}. The section did not see the list ${name}, so Assist did not add them.`,
   questionsNotSeen: (name: string, texts: readonly string[]) => `This section also asks ${quoted(texts)} for the table ${name}. The section did not see the table ${name}, so Assist did not add them. Compare the build with the specification.`,
@@ -56,8 +58,11 @@ function textsOf(spec: SpecBuildState, state: SectionState, running: boolean, ti
   }
   const joined = "joined" in state ? (state.joined ?? []) : [];
   const blocks = blocksAgain(spec, state).map(titleOf);
-  const texts = joined.map((one) => {
-    if (one.kind === "need-not-seen") return SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf));
+  const texts = joined.flatMap((one) => {
+    if (one.kind === "need-not-seen") {
+      const { questions, tables } = questionsBesideList(build!, state.sectionId, one.sectionIds);
+      return [SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf)), ...(questions.length === 0 || tables.length === 0 ? [] : [SECTION_NOTE_TEXT.besideList(questions, tables)])];
+    }
     if (one.kind === "not-seen") return one.what === "answers" ? SECTION_NOTE_TEXT.answersNotSeen(one.name, one.items) : SECTION_NOTE_TEXT.questionsNotSeen(one.name, one.items);
     if (one.why !== undefined) return SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why);
     return one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn));

@@ -38,9 +38,15 @@ const NOT_A_NAME = new Set(["cover", "covered", "coverage", "required", "require
 export const subjectOf = (text: string) => new Set([...contentWords(text)].filter((word) => !NOT_A_NAME.has(word)));
 
 // "Properties" gives "property".
-const stem = (word: string) => word.replace(/ies$/, "y").replace(/s$/, "");
+export const stem = (word: string) => word.replace(/ies$/, "y").replace(/s$/, "");
 // The words for one item of a table, from its text.
 const itemNouns = (tableText: string) => new Set([...plainWords(tableText).split(" ").filter((word) => word !== "").map(stem), "item"]);
+
+// The text without the words that only say "in each item", such as "for this boat" and "for all boats", for a table of boats.
+export function withoutItems(text: string, tableText: string): string {
+  const nouns = itemNouns(tableText);
+  return plainWords(text).replace(/ (?:for|of|across|in|on|at) (?:this|that|each|every|all)(?: the)? (\w+)/g, (found: string, noun: string) => (nouns.has(stem(noun)) ? "" : found));
+}
 
 // A sentence as its clauses, because "refer if selected, one cover for the whole policy" says two things.
 type Sentence = string[];
@@ -90,8 +96,8 @@ export type CoverWords = {
 
 // The sentences about the cover. titles has the title of a section, which is a heading and not a statement: it can be a sign
 // that the cover is for each item, but it never says that the cover is for the policy. here has its row, and the text of its section that names it or speaks of the covers there and
-// names no other one. elsewhere has the sentences of the other sections that name it.
-function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWords): { here: Sentence[]; elsewhere: Sentence[]; titles: Sentence[] } {
+// names no other one. shared has the ones of them that start with "it" after a sentence about this cover and another question. elsewhere has the sentences of the other sections that name it.
+function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWords): { here: Sentence[]; elsewhere: Sentence[]; titles: Sentence[]; shared: Sentence[] } {
   const names = (words: string, subject: ReadonlySet<string>) => {
     const has = contentWords(words);
     return subject.size > 0 && [...subject].every((word) => has.has(word));
@@ -104,21 +110,33 @@ function sentencesAbout(checklist: Checklist, { text, sectionId, rows }: CoverWo
       const words = clauses.join(" ");
       return names(words, subject) || (isOwn && ALL_COVERS.test(words) && !others.some((other) => names(words, other)));
     };
-    return { isOwn, titles: sentencesOf(section.title).filter(isAbout), sentences: section.notRead.flatMap((part) => sentencesOf(part.text)).filter(isAbout) };
+    // "It is asked one time" is about the question of the sentence before it. "The hull survey" is another question than "hull cover", but "hull cover
+    // and the hull survey" names both.
+    const goesOn = (before: Sentence | undefined, clauses: Sentence): "other" | "both" | null => {
+      if (before === undefined || !/^(?:it|this|that)\b/.test(clauses[0]!) || names(clauses.join(" "), subject)) return null;
+      const words = before.join(" ");
+      const named = others.filter((other) => names(words, other));
+      if (named.length === 0) return null;
+      const count = (word: string) => words.split(" ").filter((one) => contentWords(one).has(word)).length;
+      return subject.size > 0 && [...subject].every((word) => count(word) > named.filter((other) => other.has(word)).length) ? "both" : "other";
+    };
+    const found = section.notRead.flatMap((part) => sentencesOf(part.text).flatMap((clauses, index, all) => (isAbout(clauses) ? [{ clauses, after: goesOn(all[index - 1], clauses) }] : []))).filter(({ after }) => after !== "other");
+    return { isOwn, titles: sentencesOf(section.title).filter(isAbout), sentences: found.map(({ clauses }) => clauses), shared: found.flatMap(({ clauses, after }) => (after === "both" ? [clauses] : [])) };
   });
   const of = (isOwn: boolean) => outside.filter((one) => one.isOwn === isOwn).flatMap(({ sentences }) => sentences);
-  return { here: [...rows.flatMap(cellsOf).flatMap(sentencesOf), ...of(true)], elsewhere: of(false), titles: outside.flatMap(({ titles }) => titles) };
+  return { here: [...rows.flatMap(cellsOf).flatMap(sentencesOf), ...of(true)], elsewhere: of(false), titles: outside.flatMap(({ titles }) => titles), shared: outside.flatMap(({ shared }) => shared) };
 }
 
 // What the specification clearly says about the place of the cover. policy tells if its row or its section says it, or only
-// another section. eachHere is true when its row or its section says "each".
+// another section, or a sentence that can be about another question. eachHere is true when its row or its section says "each".
 export type PlaceWords = { each: boolean; eachHere: boolean; policy: "here" | "elsewhere" | null };
 
 export function placeWords(checklist: Checklist, cover: CoverWords, tableText: string): PlaceWords {
-  const { here, elsewhere, titles } = sentencesAbout(checklist, cover);
+  const { here, elsewhere, titles, shared } = sentencesAbout(checklist, cover);
   const read = (sentences: readonly Sentence[]) => sentences.map((sentence) => readSentence(sentence, itemNouns(tableText), subjectOf(cover.text)));
-  const [own, other] = [read([...here, ...[cover.text, ...cover.rows.map((row) => row.text)].flatMap(sentencesOf)]), read(elsewhere)];
-  return { eachHere: own.includes("each"), each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : other.includes("policy") ? "elsewhere" : null };
+  const isShared = read(shared).includes("policy");
+  const [own, other] = [read([...here.filter((sentence) => !isShared || !shared.includes(sentence)), ...[cover.text, ...cover.rows.map((row) => row.text)].flatMap(sentencesOf)]), read(elsewhere)];
+  return { eachHere: own.includes("each"), each: [...own, ...other, ...read(titles)].includes("each"), policy: own.includes("policy") ? "here" : isShared || other.includes("policy") ? "elsewhere" : null };
 }
 
 // True when the row of the question names the items of the table with a word such as "each". The word "all" counts only in
@@ -191,6 +209,42 @@ const textsOf = (sections: Checklist["sections"]) => sections.flatMap(({ notRead
 // has its own cover". It is no proof for the place of one cover, so it only permits a move that has another reason, such as an amount for each
 // item.
 export const coversAreForItems = (checklist: Checklist, tableText: string): boolean => sayForItems(textsOf(checklist.sections), tableText, new Set());
+
+// Words that can give a question to the policy. FOR_POLICY has the ones that speak of nothing else.
+const POLICY_WORDS = /\b(?:policy|policies|once|one time|single|whole|entire|complete|overall|blanket)\b/;
+const FOR_POLICY = /\b(?:once|one time|(?:per|for the|whole|entire) policy|policy (?:level|wide))\b/;
+const GOES_ON = /^(?:it|this|that|they|these|those)\b/;
+
+// True when a sentence names the question and has words for the policy, also when code cannot read what it says. It is a reason to stop a move, and
+// never a proof. A sentence names the question with a half of its words. With clear words for the policy, one word that no other question of the
+// specification has is enough. The next sentence can go on about it with "it".
+export function canBeForPolicy(checklist: Checklist, { text, rows }: CoverWords): boolean {
+  const items = checklist.sections.flatMap((section) => section.items);
+  const others = new Set(items.filter((item) => !rows.includes(item)).flatMap((item) => [...contentWords(item.text)]));
+  const names = [text, ...rows.map((row) => row.text)].map(contentWords).filter((words) => words.size > 0);
+  const own = new Set(names.flatMap((words) => [...words]).filter((word) => !others.has(word) && !/\d/.test(word)));
+  const isNamed = (sentence: string) => {
+    const has = contentWords(sentence);
+    return names.some((words) => [...words].filter((word) => has.has(word)).length * 2 >= words.size) || (FOR_POLICY.test(plainWords(sentence)) && [...own].some((word) => has.has(word)));
+  };
+  const saysPolicyOf = (sentence: string) => POLICY_WORDS.test(plainWords(sentence));
+  if (rows.flatMap(cellsOf).some(saysPolicyOf) || [text, ...rows.flatMap((row) => [row.text, row.from?.sentence ?? ""])].some(saysPolicyOf)) return true;
+  return [...checklist.sections.map(({ title }) => title), ...textsOf(checklist.sections)].some((block) => {
+    // A message in quotation marks also ends a sentence.
+    const sentences = sentencesIn(block).flatMap((sentence) => sentence.split(/(?<=[.!?]["”'’])\s+/));
+    return sentences.some((sentence, index) => isNamed(sentence) && (saysPolicyOf(sentence) || (GOES_ON.test(plainWords(sentences[index + 1] ?? "")) && saysPolicyOf(sentences[index + 1]!))));
+  });
+}
+
+// True when the question or its row is about all the items of the table, such as "How many boats" and "Value of all boats". One answer is then for
+// the policy. Each plural of the item counts, because code does not know what the words say about the items.
+export function isAboutAllItems(checklist: Checklist, { text, rows }: CoverWords, tableText: string): boolean {
+  const nouns = new Set([...[...contentWords(tableText)].filter((word) => !ABOUT_TABLE.has(word)).map((word) => stem(word.replace(/ie$/, "y"))), ...generalItems(checklist).map(({ noun }) => noun), "item"]);
+  return [text, ...rows.flatMap((row) => [row.text, row.from?.quote ?? "", ...cellsOf(row)])].map(plainWords).some((words) => {
+    const all = words.split(" ");
+    return all.some((word, index) => nouns.has(stem(word)) && (stem(word) !== word || /\b(?:all|any|each of|how many|number of)\b/.test(all.slice(Math.max(0, index - 4), index).join(" "))));
+  });
+}
 
 // The items of each such sentence, also when no table has them.
 export function generalItems(checklist: Checklist): GeneralItems[] {

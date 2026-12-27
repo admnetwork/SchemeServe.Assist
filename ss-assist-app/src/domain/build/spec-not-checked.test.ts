@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { addTable, item } from "../../../test/spec-build";
-import { checklistOf, kennel, list, q, rows, when } from "../../../test/spec-kennel";
+import { checklistOf, kennel, list, q, rows, sectionsOf, when } from "../../../test/spec-kennel";
+import { specChecklist } from "./spec-checklist";
+import { withTextReads } from "./spec-checklist-text";
+import { compareBuild } from "./spec-compare";
 import { partsNotChecked } from "./spec-not-checked";
 
 // The parts that code cannot check, for the person (slice 11 Task 35): what needs a decision, and what is only two texts to compare.
@@ -22,6 +25,40 @@ describe("partsNotChecked", () => {
     const body = rows(SIZE, "K2 | Number of runs | Number | Yes | Only available where the owner has staff");
     const found = partsNotChecked(checklistOf(body), kennel({ operations: [size, q("Runs", "Number of runs", "Number")] }));
     expect([found.decide, found.compare]).toEqual([[], []]);
+  });
+
+  describe("a column that the words ask as required in some cases only", () => {
+    // Code cannot read the words of the condition, because they name the question of the other page in other words.
+    const listed = (quote: string, text: string, fields: object = {}) => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...fields });
+    const sections = sectionsOf(rows(SIZE), "We want a list of the dogs. For a place with many dogs, we need the vet of each dog.\n");
+    const vet = listed("we need the vet of each dog", "Vet of the dog", { required: "required", requiredQuote: "we need the vet of each dog", conditionQuote: "For a place with many dogs", conditionQuestion: "Kennel size", conditionAnswers: ["big"] });
+    const checklist = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [listed("We want a list of the dogs", "Dogs", { type: "table" }), vet] } });
+    const withVet = (required: boolean, isShown: boolean, controlType = "MultiPage", text = "Vet of the dog") =>
+      kennel({ operations: [size] }, { operations: [addTable("PageKennel", "Dogs", [], { text: "Dogs", controlType, columns: [item("Vet", { text, required })] })], conditions: isShown ? [when("Size", ["big"], "Dogs_Vet")] : [] });
+    const faults = (build: ReturnType<typeof kennel>) => compareBuild(checklist, build).flatMap((one) => one.faults).filter(({ kind }) => kind === "required");
+    const lines = (build: ReturnType<typeof kennel>) => partsNotChecked(checklist, build).decide.filter(({ name }) => name === "Dogs_Vet").flatMap((row) => row.lines).join(" ");
+
+    it("gives a fault when the build has the condition, and the column is optional", () => {
+      expect(faults(withVet(false, true))).toEqual([expect.objectContaining({ name: "Dogs_Vet", expected: true, built: false, by: "model" })]);
+      expect(faults(withVet(true, true))).toEqual([]);
+    });
+
+    it.each(["If you know it", "If you have it", "If possible", "Where known", "If any", "If the owner can say it", "When available", "As far as the owner knows"])("gives a line and no fault when the words let the person give no answer: %s", (words) => {
+      const own = sectionsOf(rows(SIZE), `${words}, we need the vet of the kennel.\n`);
+      const maybe = listed("we need the vet of the kennel", "Vet of the kennel", { required: "required", requiredQuote: "we need the vet of the kennel", conditionQuote: words, conditionQuestion: "Kennel size", conditionAnswers: ["big"] });
+      const items = withTextReads(specChecklist(own), own, ["section-2"], { "section-2": { questions: [maybe] } });
+      expect(items.sections[1]!.items[0]).toMatchObject({ requiredWords: expect.any(String) });
+      const build = kennel({ operations: [size] }, { operations: [q("Vet", "Vet of the kennel", "Text", { required: false })], conditions: [when("Size", ["big"], "Vet")] });
+      expect(compareBuild(items, build).flatMap((one) => one.faults).filter(({ kind }) => kind === "required")).toEqual([]);
+      expect(partsNotChecked(items, build).decide.filter(({ name }) => name === "Vet").flatMap((row) => row.lines).join(" ")).toContain("The build has the question as optional.");
+    });
+
+    it("gives a line when code does not know that it must be required", () => {
+      expect(lines(withVet(false, false))).toContain("stays optional");
+      expect(lines(withVet(false, true, "TableControl"))).toContain("stays optional");
+      expect(lines(withVet(false, true, "MultiPage", "Which vet does the dog have?"))).toContain("is optional");
+      expect([withVet(false, false), withVet(false, true, "TableControl")].flatMap(faults)).toEqual([]);
+    });
   });
 
   it("gives a condition to decide when the specification has no words for it", () => {

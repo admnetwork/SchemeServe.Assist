@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { noteOf, noteState, shortItemName, type SchemeItems } from "../../domain/notes/items";
-import { foldKey, itemKey, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
+import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { downloadFile } from "../bundle/download";
 import { numberText } from "../case/find-format";
@@ -12,9 +12,10 @@ import { MicrophoneButton, MicrophoneLine } from "../voice/Microphone";
 import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
-import { itemText, NOTE_TEXT } from "./note-text";
+import { NOTE_TEXT } from "./note-text";
 import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "./save-note";
 import type { Editing, Notes } from "./useNotes";
+import { useUnloadAsk } from "./useUnloadAsk";
 
 // The one editor of a note, for each kind of item (slice 13 Task 28). Spec: docs/specs/doing/slice-13-chat-and-generation.md,
 // "How a note is saved". Only a click on Confirm writes. No key and no speech confirms. The draft is in this component only,
@@ -49,6 +50,16 @@ type NoteEditorProps = {
 // A text box gives "\n" for each line break, so a text of SchemeServe with "\r\n" is not a change.
 const boxText = (note: Note | null) => (note?.text ?? "").replace(/\r\n?/g, "\n");
 
+// A draft of the chat goes below the note that is there, so the person can see both and lose neither.
+function startText({ opened, draft }: Editing): string {
+  const old = boxText(opened);
+  if (draft === undefined) return old;
+  const text = draft.replace(/\r\n?/g, "\n");
+  return old.trim() === "" ? text : `${old}\n\n${text}`;
+}
+
+const isTextField = (element: Element | null) => element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement;
+
 const othersOf = (notes: readonly Note[], item: NoteItem) => notes.filter((note) => foldKey(itemKey(note.item)) !== foldKey(itemKey(item)));
 
 // offersLoad: the save sent nothing or SchemeServe refused it. The message can ask for a load.
@@ -63,7 +74,9 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const { environment, readOnly } = session.identity;
   // The note that the next Confirm replaces.
   const [base, setBase] = useState(editing.opened);
-  const [draft, setDraft] = useState(() => boxText(editing.opened));
+  const [draft, setDraft] = useState(() => startText(editing));
+  // The draft of the chat is not saved yet.
+  const [isFromChat, setIsFromChat] = useState(editing.draft !== undefined);
   const [work, setWork] = useState<"save" | "load" | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // The note in SchemeServe after a conflict, until the person picks a text.
@@ -78,6 +91,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const result = useRef<HTMLDivElement>(null);
   const hasResult = useRef(false);
   const [titleId, warnId, countId] = [useId(), useId(), useId()];
+  const hasDraft = useRef(editing.draft !== undefined);
   useGrow(input, draft);
 
   const dictation = useDictation({ session, fetch, value: draft, onValue: setDraft, names: voice?.names ?? (() => []), browser: voice ? voice.browser : null, isNote: true });
@@ -90,7 +104,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   }, [isRecording, onRecording]);
 
   const isChanged = draft !== boxText(base);
-  const { hold, asks } = notes;
+  const { hold, asks, asksForDraft } = notes;
   // A click handler reads the state of the last render.
   const hasText = isChanged || dictation.busy || conflict !== null;
   const hasFile = files.some(({ isLost, isDownloaded }) => isLost && !isDownloaded);
@@ -101,19 +115,25 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   useLayoutEffect(() => {
     const box = input.current;
     // The title and Close stay in view. jsdom has no scrollIntoView.
+    const show = () => top.current?.scrollIntoView?.({ block: "start" });
     const focus = () => {
       box?.focus({ preventScroll: true });
-      top.current?.scrollIntoView?.({ block: "start" });
+      show();
     };
     hold.current = { state: () => stateNow.current, focus };
-    focus();
+    // The chat opens a draft while the person can write the next message, so the focus stays in a text box.
+    if (hasDraft.current && isTextField(document.activeElement)) show();
+    else focus();
     // The caret goes to the end, so a new line and speech extend the note.
     box?.setSelectionRange(box.value.length, box.value.length);
     return () => void (hold.current = null);
   }, [hold]);
   useEffect(() => {
-    if (asks) keep.current?.focus();
-  }, [asks]);
+    if (!asks) return;
+    // The chat asked, and the person can be in the message box. Enter or Space there must not press a button.
+    if (asksForDraft) top.current?.scrollIntoView?.({ block: "start" });
+    else keep.current?.focus();
+  }, [asks, asksForDraft]);
 
   // The button of the save or of the load is off or gone then, so the browser puts the focus on the page.
   useEffect(() => {
@@ -124,16 +144,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (active !== null && active === keep.current) return;
     if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
   }, [work]);
-  useEffect(() => {
-    if (!canLose) return;
-    const ask = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Some browsers read returnValue only.
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [canLose]);
+  useUnloadAsk(canLose);
 
   const items: SchemeItems | undefined = notes.scheme?.items.schemeId === schemeId ? notes.scheme.items : undefined;
   const { load } = notes;
@@ -164,6 +175,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     stateNow.current = "busy";
     notes.unask();
     setWork("save");
+    notes.setSaving(true);
     setOutcome(null);
     setFiles((before) => before.filter(({ isLost }) => isLost));
     sent.current = { text: draft, notes: null, differed: false };
@@ -178,6 +190,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       if (result.state === "saved") {
         notes.saved(schemeId, result.notes, result.warning);
         setBase(noteOf(result.notes, item, items) ?? note);
+        setIsFromChat(false);
       } else if (result.state === "conflict") setConflict({ current: result.current });
       else if (result.state !== "not-saved") setMustLoad(true);
     } catch {
@@ -188,6 +201,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       notes.unask();
       hasResult.current = true;
       setWork(null);
+      notes.setSaving(false);
     }
   }
 
@@ -214,6 +228,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     }
     if (hasMine) {
       setBase(current);
+      setIsFromChat(false);
       say(isAsSent ? NOTE_TEXT.wasSaved : NOTE_TEXT.mine);
     } else if (sameNotes(current === null ? [] : [current], base === null ? [] : [base])) {
       if (hadSave) say(NOTE_TEXT.notSaved);
@@ -227,7 +242,10 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   function pick(isMine: boolean) {
     if (conflict === null) return;
     setBase(conflict.current);
-    if (!isMine) setDraft(boxText(conflict.current));
+    if (!isMine) {
+      setDraft(boxText(conflict.current));
+      setIsFromChat(false);
+    }
     setConflict(null);
     setOutcome(null);
     input.current?.focus();
@@ -277,6 +295,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       <p id={warnId} className="note-editor__warning">
         {NOTE_TEXT.clientData}
       </p>
+      {isFromChat && <p className="note-editor__warning">{NOTE_TEXT.fromChat}</p>}
       {readOnly && <p className="note-editor__warning">{NOTE_TEXT.readOnly}</p>}
       <div className="composer__box">
         <textarea
