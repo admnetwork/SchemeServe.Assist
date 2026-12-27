@@ -451,7 +451,21 @@ describe("the cases of the review", () => {
     expect(list.textContent).not.toContain(INSURER_TEXT.changed(1));
   });
 
-  it("needs no tick for a word with normal uses only, and says so", async () => {
+  it("asks for a look at the first word of a sentence in a reason and in an edited sentence, and not in a sentence of the model", async () => {
+    await openFor({ insurers: [MUTUAL, QUILLON, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "Shop declines this")], sentences: ["Shops have cover."] });
+    choose(INSURER_TEXT.values.no);
+    const lines = () => within(within(region(INSURER_TEXT.words)).getByRole("group", { name: /^“Shop”/ })).getAllByRole("listitem").map(({ textContent }) => textContent);
+    expect(lines()).toEqual(["Reason: Shop declines this"]);
+    tick();
+    await write();
+    expect(isOff()).toBe(false);
+    press(`${SUMMARY_TEXT.edit}: sentence 1`);
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "Shop has no capacity." } });
+    expect(isOff()).toBe(true);
+    expect(lines()).toEqual([`${INSURER_TEXT.isNew} Shop has no capacity.`, "Reason: Shop declines this"]);
+  });
+
+  it("needs no tick for a word with normal uses only, and says what the closed list can hold", async () => {
     await openFor({ insurers: [MUTUAL, QUILLON, { ...FABRIKANT, name: "Fire Shop Insurance" }], rules: [by(5101, "The shop is old")] });
     choose(INSURER_TEXT.values.no);
     expect(within(region(INSURER_TEXT.words)).getByRole("group", { name: /^“Shop”/ }).textContent).toContain(INSURER_TEXT.noTick);

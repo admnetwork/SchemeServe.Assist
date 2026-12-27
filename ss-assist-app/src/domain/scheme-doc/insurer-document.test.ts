@@ -1,12 +1,12 @@
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { endorsement, http, ofKind, ok, rawRating, template } from "../../../test/scheme-facts";
+import { endorsement, http, noteFor, notesLookup, ofKind, ok, rawRating, template } from "../../../test/scheme-facts";
 import { AUTHOR, FABRIKANT, HARD_INSURERS, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
 import { rawRule } from "../../../test/chat-reads";
 import { LAYER_TEXT, sectionTitle, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "./document";
 import { insurerVersion, ratingsWithout, type InsurerChoice } from "./insurer";
 import { fixedTexts, insurerSpecification } from "./insurer-document";
-import { countedPlaces, insurerWordPlaces, placesToSee, titlesOf, warningsIn, othersNow, placesOf, type OtherInsurerSearch, amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
+import { countedPlaces, insurerWordPlaces, placesToSee, fieldsOf, warningsIn, othersNow, placesOf, type OtherInsurerSearch, amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
 import { buildSummary, summaryInput, summaryUnits, type ModelSentence } from "./summary";
 import { withSummary } from "./summary-section";
 import type { FactReads, SchemeFacts } from "./types";
@@ -356,19 +356,69 @@ describe("the places of the normal words", () => {
     expect(countedPlaces(fire!.places)).toEqual([{ text: "Ask Fire first", count: 1 }, { text: "Is there a fire alarm?", count: 3 }, { text: "Fire risk too high", count: 1 }, { text: "Reason: Fire risk", count: 1 }]);
   });
 
-  it("look like a name only outside the titles of the questions and the options", () => {
-    const { version } = make();
-    const titles = [...titlesOf(version), "Corner Shop", "Shop"];
-    expect(titles).toEqual(expect.arrayContaining(["Shop type", "Retail"]));
-    const names = (text: string) => placesOf({ words: [{ word: "Shop", of: "insurer “Shop Ltd”" }] }, { ...MUTUAL, onScheme: true }, [text], titles).flatMap(({ places }) => places.map(({ isName }) => isName));
-    expect(names("Reason: Look at Shop type")).toEqual([false]);
-    expect(names("In words: Refers when the answer to “Trade” is Corner Shop")).toEqual([false]);
-    // An option of one word is normal only where the document gives an answer. In a reason it can be the name.
-    expect(names("In words: Refers when the answer to “Trade” is Bakery, Shop")).toEqual([false]);
-    expect(names("Answer “Trade” (question 2) = Shop")).toEqual([false]);
-    expect(names("Reason: Ask Shop first")).toEqual([true]);
-    expect(names("Reason: Ask Shop about the Shop type")).toEqual([true, false]);
-    expect(names("Reason: The shop is old")).toEqual([false]);
+  // The lines that the person must look at for a word, from the document as the page shows it.
+  function firstGroup(over: Partial<FactReads>, other = "Royal Insurance plc", choice: Partial<InsurerChoice> = {}): string[] {
+    const { document, version, search } = make({ notes: ALL_NOTES, ...choice }, { insurers: ok([MUTUAL, { ...FABRIKANT, name: other }, QUILLON]), ...over });
+    const own = new Set(fixedTexts(version, MADE, choice.ratingValues ?? false));
+    const texts = markdownTexts(specificationMarkdown(document)).filter((text) => !own.has(text));
+    return placesOf(search, version.insurer, texts, fieldsOf(version)).flatMap((one) => countedPlaces(placesToSee(one)).map(({ text }) => text));
+  }
+  const setWith = (change: Parameters<typeof threeSet>[0]): Partial<FactReads> => ({ questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)) });
+  type Shown = ReturnType<typeof threeSet>["questionPages"][number]["questions"][number];
+  const question = (index: number, change: Partial<Shown>) => setWith(({ questionPages }) => void Object.assign(questionPages[0]!.questions[index]!, change));
+  const reason = (Reason: string): Partial<FactReads> => ({ rules: ok([rawRule(5101, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }])]) });
+  const wording = (title: string, body: string): Partial<FactReads> => ({ endorsements: ok({ items: [endorsement(8101, 0, { identifier: "G1", title, body })], reported: 1 }) });
+  const options = (...values: string[]) => question(1, { options: values.map((value) => ({ key: value, value })) } as Partial<Shown>);
+
+  it.each<[string, Partial<FactReads>, string[]]>([
+    ["the name of a document", { documents: ok({ items: [{ ...template(8201), name: "Royal policy wording", insurerId: 0 }], reported: 1 }) }, ["Document: Royal policy wording"]],
+    ["the title of an endorsement", wording("Royal cyber terms", "Text"), ["Endorsement: Royal cyber terms"]],
+    ["the title of a page", setWith(({ questionPages }) => void (questionPages[0]!.pageTitle = "Royal questions")), ["Page: Royal questions"]],
+    ["the name of a risk group", setWith(({ riskGroups }) => void (riskGroups[1]!.name = "Royal section")), ["Risk group: Royal section"]],
+    ["the name of a charge", setWith(({ riskGroups }) => void (riskGroups[0]!.modifiers[0]!.text = "Royal discount")), ["Charge: Royal discount"]],
+    ["the title of a column", setWith(({ questionPages }) => void (questionPages[0]!.questions[2]!.columns![0]!.text = "Royal rate")), ["Column: Royal rate"]],
+    ["a question in sentence case", question(0, { text: "Is the risk with Royal now?" }), ["Question: Is the risk with Royal now?"]],
+    ["the options with the word alone or at the start", options("Royal", "Sun terms", "Royal terms"), ["Option: Royal", "Option: Royal terms"]],
+    ["an option in sentence case", options("With Royal", "Other"), ["Option: With Royal"]],
+    ["a sign ( in a reason", reason("Outside our terms (Royal)"), ["Reason: Outside our terms (Royal)"]],
+    ["a sign : in a reason", reason("Authority: Royal"), ["Reason: Authority: Royal"]],
+    ["a sign ; in a reason", reason("Too old for the market; Royal has the lead"), ["Reason: Too old for the market; Royal has the lead"]],
+    ["a sign “ in a reason", reason("The “Royal” terms apply"), ["Reason: The “Royal” terms apply"]],
+    ["the first word of a reason", reason("Royal declines this"), ["Reason: Royal declines this"]],
+    ["the first word of a help text", question(0, { helpText: "Royal needs this answer" }), ["Help text: Royal needs this answer"]],
+    ["a word in a wording", wording("Terms", "Cover of Royal applies."), ["Wording: Cover of Royal applies."]],
+  ])("look like a name in %s", (_name, over, lines) => {
+    expect(firstGroup(over)).toEqual(lines);
+  });
+
+  it("look like a name in a note, also as the first word of a sentence", () => {
+    const text = "First line.\n\nRoyal left the panel. The market is small.";
+    expect(firstGroup({ notes: notesLookup(noteFor("rule", "5101", text)) })).toEqual(["Royal left the panel. The market is smal…"]);
+  });
+
+  it("look like a name in the name of an excess", () => {
+    expect(firstGroup(rated([{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "SetExcess", parameter: "Royal excess", value: "250" }]), undefined, { ratingValues: true })).toEqual(["Excess: Royal excess"]);
+  });
+
+  it("look like a name in each place, when the name starts with a digit", () => {
+    expect(firstGroup(reason("Ask 101 first"), "101 Insurance plc")).toEqual(["Reason: Ask 101 first"]);
+    // The numbers that Assist gives to the items are no places of a name.
+    expect(firstGroup({ rules: ok(Array.from({ length: 101 }, (_, index) => rawRule(50000 + index, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason: "Old" } }]))) }, "101 Insurance plc")).toEqual([]);
+  });
+
+  it("are one line when the document has the same title in many places", () => {
+    const rules = Array.from({ length: 30 }, (_, index) => rawRule(5201 + index, [{ type: "Get Answer", values: { QuestionName: "ShopName" }, testValue: "x" }], [{ type: "Include Endorsement", values: { EndorsementValue: "G1" } }]));
+    expect(firstGroup({ ...question(0, { text: "Is the risk with Royal now?" }), ...wording("Royal cyber terms", "Text"), rules: ok(rules) })).toEqual(["Question: Is the risk with Royal now?", "Endorsement: Royal cyber terms"]);
+  });
+
+  // The known limits. The page and the plan name them.
+  it.each<[string, Partial<FactReads>]>([
+    ["a name in small letters", reason("Ask royal first")],
+    ["the first word of a sentence in a wording", wording("Terms", "Royal pays the claim. Royal agrees.")],
+    ["the first word of a question", question(0, { text: "Royal policy number?" })],
+    ["a question with a capital letter in most words", question(0, { text: "Your Royal Policy Number" })],
+  ])("are in the closed list for %s", (_name, over) => {
+    expect(firstGroup(over)).toEqual([]);
   });
 
   it("need a look at the names, and at each place of a word about insurers", () => {
