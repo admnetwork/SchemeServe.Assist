@@ -527,8 +527,8 @@ describe("a cover that a model read in the text", () => {
   });
 
   describe("with a question of its section on the page of the policy", () => {
-    const SURVEY = "Is there a hull survey of the last 5 years?";
-    const SURVEY_ITEM = listed("Is there a hull survey of the last 5 years", SURVEY);
+    const SURVEY = "Is there a recent hull survey?";
+    const SURVEY_ITEM = listed("Is there a recent hull survey", SURVEY);
     const withMore = (more: object[], conditions: Reply["conditions"] = [when("HullYN", ["Yes"], "SurveyYN")]) => marina([...SHOWN, ...(conditions ?? [])], [...covers(), ...more]);
     const survey = onCovers("SurveyYN", SURVEY);
     const text = `${EACH} ${ASKED} ${SURVEY}`;
@@ -547,7 +547,7 @@ describe("a cover that a model read in the text", () => {
     });
 
     it.each([
-      ["the text gives it to the policy", `${text} The hull survey of the last 5 years is asked once for the policy.`, [HULL_ITEM, SURVEY_ITEM], [survey], undefined],
+      ["the text gives it to the policy", `${text} The recent hull survey is asked once for the policy.`, [HULL_ITEM, SURVEY_ITEM], [survey], undefined],
       ["the text has no such question", `${EACH} ${ASKED}`, [HULL_ITEM], [survey], undefined],
       ["it is another cover", `${text} We ask if salvage cover is required.`, [HULL_ITEM, listed("We ask if salvage cover is required", "Salvage cover required?")], [onCovers("SurveyYN", "Salvage cover required?")], undefined],
       ["another question of the policy also shows it", text, [HULL_ITEM, SURVEY_ITEM], [survey], [when("HullYN", ["Yes"], "SurveyYN"), when("LegalYN", ["Yes"], "SurveyYN")]],

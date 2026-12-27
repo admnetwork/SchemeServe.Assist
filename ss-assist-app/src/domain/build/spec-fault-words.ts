@@ -96,6 +96,8 @@ function conditionFaultWords({ why, asked, reasons }: Extract<Fault, { kind: "co
       return `The condition of ${quoted(text)} is not built, so it always shows. ${reasons.join(" ")} ${wish}`;
     case "different":
       return `${quoted(text)} shows for another question or for other answers. ${wish}`;
+    case "too-early":
+      return `${quoted(text)} has two conditions, and it shows when one of them is true. ${reasons.join(" ")} Keep only the conditions that the specification asks for.${asked === null ? "" : ` ${wish}`}`;
     case "not-asked":
       return `${quoted(text)} shows only for some answers. The specification asks it in every case.`;
   }

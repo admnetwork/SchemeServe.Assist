@@ -6,6 +6,7 @@ import { takesAway } from "./spec-changes";
 import { conditionRecords, type SectionState, type SpecBuild } from "./spec-build";
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
 import { resolveCondition } from "./spec-condition-text";
+import { totalOf } from "./spec-totals";
 import type { ConditionRecord } from "./spec-conditions";
 import { faultWords, optionsCell } from "./spec-fault-words";
 import { namesCover } from "./spec-place-words";
@@ -41,8 +42,10 @@ export type Fault =
   // - none: the question always shows. reasons is empty.
   // - not-built: the reply gave a condition that Assist cannot build. reasons says why.
   // - different: the condition has another question or other answers.
+  // - too-early: the question has two conditions, and one of them is always true when the other one is. SchemeServe joins them with "or", so the
+  //   question can show before the person answers the question of the other condition. itemId is the form name when no item matches.
   // - not-asked: the specification asks the question in every case. Code is never certain of this, so it gives notChecked.
-  | (Of & { kind: "condition"; why: "none" | "not-built" | "different" | "not-asked"; asked: string | null; reasons: string[] });
+  | (Of & { kind: "condition"; why: "none" | "not-built" | "different" | "too-early" | "not-asked"; asked: string | null; reasons: string[] });
 
 // - reworded: the texts have most of their words in common, or the text is a column of a table about something else.
 // - repeated: more than one question has the text, so code cannot choose.
@@ -50,8 +53,10 @@ export type Fault =
 // - same: a correction call says that the question of the build already asks for the item (ChecklistItem.sameAs).
 // - unread-text: the checklist has no such question, but the section has text that code did not read, or the control asks
 //   nothing. item is then null. For a row that code did not read, item has the text of the row, and built can be empty.
+// - total: a total of the policy that the specification does not ask for (spec-totals.ts). item is null, and totalOf has the question of the
+//   table that gives it.
 // - two-times: two sections built the same question, because the specification asks for it in two places. item is null, and built has both.
-export type Unsure = { why: "reworded" | "repeated" | "other-section" | "same" | "unread-text" | "two-times"; item: { id: string; text: string } | null; built: { name: string; text: string }[] };
+export type Unsure = { why: "reworded" | "repeated" | "other-section" | "same" | "unread-text" | "total" | "two-times"; item: { id: string; text: string } | null; built: { name: string; text: string }[]; totalOf?: { text: string; tableText: string } };
 
 // text holds the words of the specification that code cannot judge, or a sentence that says what is not certain. It is never
 // empty. what is "text" for a match that lost the note in brackets of the specification. isOnlyWords is true for a question whose condition is
@@ -304,7 +309,7 @@ function nearestOf(item: ChecklistItem, built: readonly BuiltField[]): BuiltFiel
 type Lists = Pick<SectionComparison, "faults" | "leftOut" | "unsure" | "notChecked"> & { possible: Match[] };
 
 // The faults of the questions that are in one of the two lists only. possible has the pairs of the doubts.
-function compareLists({ section, state, paired, several }: SectionPairs, { sections }: Context): Lists {
+function compareLists({ section, state, paired, several }: SectionPairs, { sections, items }: Context): Lists {
   const result: Lists = { faults: [], leftOut: [], unsure: [], notChecked: [], possible: [...paired.doubts] };
   const doubt = (why: Unsure["why"], item: ChecklistItem, built: readonly BuiltField[]) => {
     result.unsure.push({ why, item: { id: item.id, text: item.text }, built: built.map(shown) });
@@ -324,6 +329,12 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   const others = sections.filter((other) => other.section !== section).flatMap(({ built }) => built);
   const used: BuiltField[] = [];
   const everywhere = sections.flatMap(({ built }) => built).filter((one) => !isTextOnly(one));
+  // Only for a section that a model read. The compare of a table of questions gives such a total as a fault already.
+  const totals = new Map(section.model === undefined ? [] : candidates.flatMap((one) => {
+    const found = totalOf(one, everywhere, items);
+    return found === null ? [] : [[one, found] as const];
+  }));
+  const possible = candidates.filter((one) => !totals.has(one));
   for (const item of paired.items) {
     // The correction call gave the name before the move. A question that code moved to a table keeps its form name as the column.
     const same = item.sameAs === undefined ? undefined : everywhere.find((one) => one.name === item.sameAs) ?? everywhere.find(({ isMoved, field }) => isMoved && field.formName === item.sameAs);
@@ -332,8 +343,8 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
       doubt("same", item, [same]);
       continue;
     }
-    const near = candidates.filter((one) => rewordingOf(item, one.text) === "near" || (isSeveral(item) && isBox(one)));
-    const inWords = near.length > 0 ? near : candidates.filter((one) => !used.includes(one) && !isTextOnly(one) && rewordingOf(item, one.text) !== null);
+    const near = possible.filter((one) => rewordingOf(item, one.text) === "near" || (isSeveral(item) && isBox(one)));
+    const inWords = near.length > 0 ? near : possible.filter((one) => !used.includes(one) && !isTextOnly(one) && rewordingOf(item, one.text) !== null);
     // The model can give a question in other words than the build, also a question that another item already has.
     const similar = inWords.length > 0 || item.from === undefined ? inWords : everywhere.filter((one) => isNearText(item.text, one.text));
     const elsewhere = pairUp([item], others);
@@ -364,6 +375,10 @@ function compareLists({ section, state, paired, several }: SectionPairs, { secti
   for (const one of left) {
     if (takenBack.some(({ text }) => WAYS.some(([ofText, ofBuilt]) => ofText(text) === ofBuilt(one.text)))) {
       result.faults.push({ kind: "invented", ...shown(one) });
+      continue;
+    }
+    if (totals.has(one)) {
+      result.unsure.push({ why: "total", item: null, built: [shown(one)], totalOf: totals.get(one)! });
       continue;
     }
     if (named.has(one) || partOf(wholeTables)(one) || pairUp(missingElsewhere, [one]).built.length === 0) continue;
@@ -689,6 +704,31 @@ function emptyListFaults({ built, paired }: SectionPairs, unsure: readonly Unsur
 // The lists with no options that the sections built.
 export const emptyListsOf = (build: SpecBuild): BuiltField[] => build.pages.flatMap((page) => page.sections).flatMap((state) => builtFields(build.set, state)).filter(({ field }) => isEmptyList(field));
 
+// The questions of the section that show too early (Fault). Each condition of a question is a trigger of its own, and SchemeServe shows the
+// question when one of them is true (../SchemeServe.Core at 8274e3ec7, SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:216-218,
+// :250-252). A hidden question shows no other one (RuleEvaluationService.cs:114-120). So with "A shows for M" and "B shows for A", the condition
+// "B shows for M" is true each time that the one on A is true, and the one on A then has no effect.
+function tooEarly({ built }: SectionPairs, { records, sections }: Context): { name: string; reason: string }[] {
+  const tables = new Map(sections.flatMap((one) => one.built).map(({ name, table }) => [name, table?.formName ?? null]));
+  const conditionsOf = (name: string) => {
+    const own = records.filter(({ target }) => target === name);
+    return own.length > 0 ? own : records.filter(({ target }) => target === (tables.get(name) ?? null));
+  };
+  const keys = (answers: readonly string[]) => answers.map(optionKey);
+  const isWithin = (one: ConditionRecord, other: ConditionRecord) => one.question === other.question && one.test === other.test && (one.test === "is" ? keys(one.answers).every((answer) => keys(other.answers).includes(answer)) : `${one.answers}` === `${other.answers}`);
+  // True when the question can show only while the condition is true.
+  const needs = (name: string, condition: ConditionRecord, seen: readonly string[]): boolean => {
+    const own = seen.includes(name) ? [] : conditionsOf(name);
+    return own.length > 0 && own.every((one) => one.state === "built" && (isWithin(one, condition) || needs(one.question, condition, [...seen, name])));
+  };
+  return built.flatMap(({ name }) => {
+    const own = records.filter(({ target }) => target === name);
+    if (own.length < 2 || own.some(({ state }) => state !== "built")) return [];
+    const pair = own.flatMap((late) => own.filter((early) => early !== late && early.question !== late.question && needs(late.question, early, [])).map((early) => ({ late, early })))[0];
+    return pair === undefined ? [] : [{ name, reason: `The condition on "${pair.early.question}" is true each time that the condition on "${pair.late.question}" is true. So the question shows before a person answers "${pair.late.question}".` }];
+  });
+}
+
 const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [], notSaid: [] };
 
 function compareSection(pairs: SectionPairs, context: Context): SectionComparison {
@@ -711,6 +751,12 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   );
   judged.push(...pairs.several.map(compareBoxes));
   const lists = compareLists(pairs, context);
+  // It is about the build only, so it needs no certain match. A question with another fault of its condition has that one.
+  const early = tooEarly(pairs, context).flatMap(({ name, reason }): Fault[] => {
+    if (judged.some(({ faults }) => faults.some((fault) => fault.kind === "condition" && fault.name === name))) return [];
+    const item = [...paired.matches, ...paired.doubts, ...lists.possible].find(({ built }) => built.name === name)?.item;
+    return [{ itemId: item?.id ?? name, name, kind: "condition", why: "too-early", asked: item?.condition ?? null, reasons: [reason] }];
+  });
   // The words of the specification are in this fault, so the options have no other fault and no doubt.
   const empty = emptyListFaults(pairs, lists.unsure);
   const isOther = (name: string) => !empty.some((fault) => fault.name === name);
@@ -729,7 +775,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     sectionId,
     state: "compared",
     matches: [...matches.map(({ item, built }) => ({ itemId: item.id, name: built.name })), ...pairs.several.flatMap(({ item, boxes }) => boxes.map(({ name }) => ({ itemId: item.id, name })))],
-    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...empty],
+    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...early, ...empty],
     leftOut: lists.leftOut,
     unsure: lists.unsure,
     notChecked: lines.filter((one) => (one.what !== "options" || isOther(one.name)) && !seen.has(keyOf(one)) && seen.add(keyOf(one)) !== undefined),

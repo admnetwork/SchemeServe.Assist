@@ -172,19 +172,24 @@ function stayedTexts(stayed: readonly PlaceStay[]): string[] {
     return `Assist moved other questions of the same section to each item of "${table}". ${own.length === 1 ? "This question stays, and Assist asks it" : "These questions stay, and Assist asks each"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
   });
 }
-function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [] }: PlaceDoubt): string {
+function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
   if (isGeneral === true) return `"${text}" is asked one time for the policy${dependents.length === 0 ? "" : `, with ${quoted(dependents)}`}. But the specification says in general that cover is for ${tableText === null ? "each item" : items}. Assist did not move ${dependents.length === 0 ? "it" : "them"}, because ${why === "not-clear" && hasAmount !== true && isAmount !== true ? "no sum insured or value shows that this cover is for each item" : NOT_MOVED_WORDS[why]}.`;
+  if (because !== null && stops !== undefined) {
+    const reasons = [...(stops.hasCondition ? ["it has a condition of its own"] : []), ...(stops.questions.length === 0 ? [] : [`${quoted(stops.questions)} ${stops.questions.length === 1 ? "is asked one time for the policy and shows" : "are asked one time for the policy and show"} only for an answer of "${text}"`])];
+    return `"${text}" is asked one time for the policy, but its amount "${because}" is asked for ${items}. So one answer decides for all the items. Assist did not move it, because ${reasons.join(", and ")}.`;
+  }
   const sign = because !== null ? `it shows "${because}" for ${items}` : why === "not-clear" ? `its row in the specification has words about ${items}` : `the specification asks it for ${items}`;
   return `"${text}" is asked one time for the policy, but ${sign}. Assist did not move it, because ${NOT_MOVED_WORDS[why]}.`;
 }
 
 const quoted = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 
-function unsureText({ why, item, built }: Unsure, model: ChecklistSection["model"]): string {
+function unsureText({ why, item, built, totalOf }: Unsure, model: ChecklistSection["model"]): string {
   // A row that code cannot read can have no question in the build that looks like it.
   if (why === "unread-text" && item !== null) return `Assist cannot read this row of the specification: "${item.text}".${built.length === 0 ? " Compare it with the build." : ` The build has ${quoted(built.map(({ text }) => text))}.`}`;
   const has = `The build has ${quoted(built.map(({ text }) => text))}`;
+  if (why === "total" && totalOf !== undefined) return `${quoted(built.map(({ text }) => text))} is an extra question. The specification does not ask for it. It can be calculated from "${totalOf.text}" of each item of "${totalOf.tableText}". Remove it if nobody must type the total.`;
   if (why === "two-times") return `${has}. They can be one question, because the specification asks for it in two places. Keep one of them if they ask for the same fact.`;
   if (item === null && model?.state === "read") return `${has}. The model did not find it in the specification, but it can come from other words of the text.`;
   if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;

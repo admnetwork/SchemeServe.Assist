@@ -1980,4 +1980,6 @@ These numbers do not prove that `high` is the cause. The runs at the default eff
 
 **The guard:** the adapter stops a call that repeats itself (`src/worker/repeat-watch.ts`). It needs the same block of text 20 times in a row, with at least 4,000 characters. A replay of the recorded pieces stopped after about 4,100 repeated characters. None of 584 texts from the saved replies of ten runs stopped.
 
+**First proof on a real model:** the guard stopped one endless reply in `tablesH1` and one in `tablesH2`, on 2026-12-27. Both were the second build call of the section with the covers (`page-4~section-10~again`), at the effort `high`. The first tries ran for 33 s and 20 s. The second tries worked, in 15 s and 10 s, and both builds are complete.
+
 Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not use a part of such a reply, because its JSON is not complete.

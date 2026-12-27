@@ -978,7 +978,11 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
         - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
     - Words that code does not know go to the person, and never to a closed row.
+    - A cover moves together with the questions that only it shows, when the specification does not give them to the policy. If not, the view names the question that stops the move.
+    - A total that the specification does not ask for is an extra question. The view names the question of the table that gives it.
+    - Two conditions of one question join with "or". When one is always true with the other one, the question shows too early, and the correction gets a fault.
     - Follow-ups of the third review, not built:
+        - A condition of a question on itself is not built, and the question then becomes optional. It always shows, so it can stay required.
         - "Run again" starts the corrections from zero. The view says it beside the button, but the earlier corrections do not stay.
         - Two sections can build the same question from two places of the text. Assist shows a doubt and does not join them.
         - `isTableInRow` can read a sentence such as "the rating table cannot include these rows" as a table inside a row.

@@ -42,6 +42,12 @@ const stem = (word: string) => word.replace(/ies$/, "y").replace(/s$/, "");
 // The words for one item of a table, from its text.
 const itemNouns = (tableText: string) => new Set([...plainWords(tableText).split(" ").filter((word) => word !== "").map(stem), "item"]);
 
+// The text without the words that only say "in each item", such as "for this boat" and "for all boats", for a table of boats.
+export function withoutItems(text: string, tableText: string): string {
+  const nouns = itemNouns(tableText);
+  return plainWords(text).replace(/ (?:for|of|across|in|on|at) (?:this|that|each|every|all)(?: the)? (\w+)/g, (found: string, noun: string) => (nouns.has(stem(noun)) ? "" : found));
+}
+
 // A sentence as its clauses, because "refer if selected, one cover for the whole policy" says two things.
 type Sentence = string[];
 const clausesOf = (sentence: string): Sentence => sentence.split(/[;:()]|,(?!\d)|\s[-–—]\s/).map(plainWords).filter((clause) => clause !== "");
