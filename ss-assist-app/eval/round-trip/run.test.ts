@@ -49,13 +49,14 @@ const PLAN = {
   notUsed: sections.filter(({ title }) => title === "Start").map(({ id }) => ({ sectionId: id, reason: "It has the title only." })),
 };
 
-function harness(files = new Map<string, string>(), processes = "") {
+// notBuilt has the words of the model for a section, by its id. A number is not a correct reply.
+function harness(files = new Map<string, string>(), processes = "", notBuilt: Record<string, string | number> = {}) {
   const calls: string[] = [];
   let clock = 0;
   const bindingOf = (caseId: string) => ({
     run: (model: string, inputs: Record<string, unknown>) => {
       calls.push(caseId);
-      const value = caseId === "plan" ? PLAN : caseId.startsWith("fix-") ? correction({}) : replyFor(caseId.split("~")[1]!);
+      const value = caseId === "plan" ? PLAN : caseId.startsWith("fix-") ? correction({}) : { ...replyFor(caseId.split("~")[1]!), ...(caseId.split("~")[1]! in notBuilt ? { notBuilt: notBuilt[caseId.split("~")[1]!] } : {}) };
       return new FakeAi([{ reply: withUsage(choicesReply(JSON.stringify(value)), 1000, 50) }]).run(model, inputs);
     },
   });
@@ -108,6 +109,22 @@ describe("the round trip", () => {
     expect(text).toContain("## Triggers that are not in the file");
     expect(text).toContain("## Risk groups, not a fault of the document");
     expect(text).toContain(NOT_IN_FACTS);
+  }, 60_000);
+
+  it("gives the words of each section about what it did not build", async () => {
+    const none = await harness().run();
+    // The plan of the fake model leaves out the title.
+    expect(none.notBuilt).toEqual([{ section: "Start", text: "It has the title only." }]);
+    const words = "The condition of the table is not built.\nNo question for that answer is in this section.";
+    const report = await harness(new Map(), "", { [sections.at(-1)!.id]: words }).run();
+    expect(report.notBuilt).toEqual([...none.notBuilt, { section: sections.at(-1)!.title, text: words }]);
+    expect(readable(report)).toContain(`## What the build says that it did not build\nThese are the words of the model for each section.\n- Start: It has the title only.\n- ${sections.at(-1)!.title}: The condition of the table is not built. No question for that answer is in this section.\n`);
+    expect(readable(reportOf(set, set, version))).toContain("## What the build says that it did not build\nThese are the words of the model for each section.\n- None\n");
+  }, 60_000);
+
+  it("says when the call of a section failed", async () => {
+    const report = await harness(new Map(), "", { [sections.at(-1)!.id]: 7 }).run();
+    expect(report.notBuilt.at(-1)).toEqual({ section: sections.at(-1)!.title, text: expect.stringMatching(/^The call of the section failed \([a-z-]+\)\.$/) });
   }, 60_000);
 
   it("goes on after the saved calls, and makes none again", async () => {
