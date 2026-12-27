@@ -954,6 +954,29 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - Such a section can run again. Code puts all replies together again, so there is no second copy. The first result stays when the new one is not better (`spec-rerun.ts`). The correction then starts again.
     - The view shows the longest call after 2 minutes. The person can stop that call only, and Assist makes it again (`open-calls.ts`). There is no limit for the total time.
     - A condition that the build does not have always fails mark 4 of the plain specification.
+    - The parts that Assist cannot check are in two groups (`spec-not-checked.ts`). The title and the status show the count of each group.
+        - The parts to decide are open, because the build can be wrong there. Each part that code cannot sort for certain is here.
+        - The parts to compare are closed. Each one has the condition of the specification and the condition of the build. They do not block the import.
+        - Words that the model read, that Assist did not use, and that say nothing about the build are in one closed row.
+        - A note in brackets that the build has, or that only repeats the answers of a yes/no question, has no line.
+        - Words such as "for each item" have no line when the question is a column of the table of these items.
+        - A question has one row. Columns of a table with the same words and the same condition also share a row.
+        - A type or a required setting that the specification does not give is one closed line with the count.
+    - A sentence can say that each answer is needed (`spec-needed.ts`). An optional question with no other words about it is then a fault for the correction.
+        - A sentence that is about one part only is not certain. The optional questions are then one row in the parts to decide.
+    - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
+        - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
+        - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
+        - Follow-up, not built: later changes in a specification with headings. It has no such call, and Task 35 adds none for it.
+    - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
+    - When code moves questions of a section to each item, one line names the other questions of that section (`spec-place.ts`).
+        - Such a question moves too when the specification asks it for each item. It has no line when the specification gives it to the policy.
+        - A cover without an amount for each item stays with the policy. All such covers are one line in the closed parts to compare.
+    - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
+        - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
+    - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
+        - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
+        - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 

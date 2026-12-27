@@ -71,6 +71,7 @@ export const CHAT_TEXT = {
     "bad-reply": `The model gave a reply that Assist cannot read. ${AGAIN}`,
     "bad-request": "The model refused the request. Start a new conversation.",
     "too-large": "The conversation is too large. Start a new conversation.",
+    repeated: "The model repeated itself, so Assist stopped the reply. Send the message again.",
     failed: `The model call failed. ${AGAIN}`,
     lost: `The connection ended before the end of the reply. ${AGAIN}`,
     unreachable: `Assist could not reach the Assist server. ${AGAIN}`,

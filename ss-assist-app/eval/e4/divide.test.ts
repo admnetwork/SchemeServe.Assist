@@ -124,18 +124,18 @@ it("has a prompt hash of its own", async () => {
 });
 
 // An eval Worker that runs with old code gives another hash, and the run stops.
-it("has the general sentences and the mark of a divided text in the hash of the Worker", async () => {
-  const hashesWith = async (path: "general" | "divided" | null) => {
+it("has the general sentences, the later changes, and the mark of a divided text in the hash of the Worker", async () => {
+  const hashesWith = async (path: "general" | "changes" | "divided" | null) => {
     vi.resetModules();
     vi.doMock("../../src/worker/prompts/general-sentences", async (original) => {
       const own = await original<typeof import("../../src/worker/prompts/general-sentences")>();
-      return { ...own, ...(path === "general" ? { generalBlock: (general: unknown) => (general === undefined ? "" : "other") } : path === "divided" ? { dividedBlock: (divided: unknown) => (divided === undefined ? "" : "other") } : {}) };
+      return { ...own, ...(path === "general" ? { generalBlock: (general: unknown) => (general === undefined ? "" : "other") } : path === "changes" ? { changesBlock: (changes: unknown) => (changes === undefined ? "" : "other") } : path === "divided" ? { dividedBlock: (divided: unknown) => (divided === undefined ? "" : "other") } : {}) };
     });
     const { e4BuildWorkerHash: build, e4ListWorkerHash: list, e4PromptHash: plain } = await import("../prompt");
     vi.doUnmock("../../src/worker/prompts/general-sentences");
     return [await build(), await list(), await plain()];
   };
-  const [own, general, divided] = [await hashesWith(null), await hashesWith("general"), await hashesWith("divided")];
+  const [own, general, changes, divided] = [await hashesWith(null), await hashesWith("general"), await hashesWith("changes"), await hashesWith("divided")];
   expect(own).toEqual([await e4BuildWorkerHash(), await e4ListWorkerHash(), own[2]]);
-  expect(own.map((hash, index) => [hash === general[index], hash === divided[index]])).toEqual([[false, false], [false, true], [true, true]]);
+  expect(own.map((hash, index) => [hash === general[index], hash === changes[index], hash === divided[index]])).toEqual([[false, false, false], [false, false, true], [true, true, true]]);
 });

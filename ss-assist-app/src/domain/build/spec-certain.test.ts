@@ -399,6 +399,15 @@ describe("other doubts", () => {
     expect(found).toMatchObject(isLeftOut ? { leftOut: [{ reason: notBuilt }], faults: [] } : { leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
   });
 
+  // SchemeServe cannot do this, but a question has two other forms, so it is no reason to leave the question out.
+  it.each(["Repair history (H2) is not built: a table cannot hold a table inside a row, and this section does not describe its questions.", "Repair history is not built, because nested tables are not possible.", "Repair history is left out, because SchemeServe can't have a grid in a row of a table."])("gives a fault for a table that is left out because it is in a row: %s", (notBuilt) => {
+    expect(one(list("H2 | Repair history | Table | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", isTableInRow: true }] });
+  });
+
+  it.each(["Repair history (H2) is not built, because the agent does not want it.", "Repair history is not built: the table of section 5 cannot change."])("keeps another reason as a reason: %s", (notBuilt) => {
+    expect(one(list("H2 | Repair history | Table | Yes | "), { notBuilt })).toMatchObject({ leftOut: [{ text: "Repair history" }], faults: [] });
+  });
+
   it.each(["Floor area needs no change.", "H2: SchemeServe has a rule for this.", "Floor area is not built with a limit.", "If floor area is left out, the rate is wrong."])("does not read a leave-out in: %s", (notBuilt) => {
     expect(one(list("H2 | Floor area | Number | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
   });

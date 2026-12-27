@@ -21,6 +21,15 @@ describe("againIfSilent", () => {
     expect([calls(), signs]).toEqual([2, [true, false]]);
   });
 
+  it("makes the call one more time when the model repeated itself, and no third time", async () => {
+    const repeated = () => json(502, { error: "repeated", message: "Synthetic" });
+    const once = start(repeated, () => json(200, { reply: 1 }));
+    expect(await (await once.run()).json()).toEqual({ reply: 1 });
+    const mixed = start(repeated, silent, () => json(200, {}));
+    expect(await (await mixed.run()).json()).toMatchObject({ silent: true });
+    expect([once.calls(), mixed.calls()]).toEqual([2, 2]);
+  });
+
   it("gives the second silence to the caller, and makes no third call", async () => {
     const { run, signs, calls } = start(silent, silent, () => json(200, {}));
     expect(await (await run()).json()).toMatchObject({ silent: true });

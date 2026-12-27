@@ -2,7 +2,7 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
-import { REPLIES, addQuestion, modelFailure, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
+import { REPLIES, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { deferred } from "../../../test/fake-fetch";
 import { buildIds } from "../../domain/build/built-bundle";
 import type * as CompareModule from "../../domain/build/spec-compare";
@@ -10,6 +10,7 @@ import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LONG_CALL_MS } from "./open-calls";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { CORRECTION_TEXT } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT, NotUsed } from "./SpecPlan";
 import { sectionsOf } from "../../../test/spec-kennel";
 
@@ -41,9 +42,10 @@ const own = REPLIES[OWNER]!.operations;
 const LOSES = { operations: [...own, addQuestion("PageNone", "Lost", { text: "Fax line" })], notBuilt: null };
 const BETTER = { operations: [...own, addQuestion("Page1", "Fax", { text: "Fax line" })], notBuilt: null };
 
-async function toBuild(api: ReturnType<typeof specAct>) {
+const TEXT = Object.keys(REPLIES).map((title) => `${title}\nAsk it.\n`).join("") + "4. Notes for the team\nNothing.\n";
+async function toBuild(api: ReturnType<typeof specAct>, text = TEXT) {
   render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport: vi.fn(), download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([Object.keys(REPLIES).map((title) => `${title}\nAsk it.\n`).join("") + "4. Notes for the team\nNothing.\n"], "synth.txt")] } });
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
 }
@@ -140,4 +142,15 @@ it("says when code cannot tell which section makes the table of the items", () =
   const plan = { pages: [{ title: "All", sectionIds: ["section-1", "section-2"] }], notUsed: [] };
   render(<NotUsed plan={plan} sections={sectionsOf("a\n", "b\n")} asks={[]} unclearItems={[{ noun: "boat", sectionIds: ["section-1", "section-2"] }, { noun: "vessel", sectionIds: [] }]} />);
   expect(items(SPEC_PLAN_TEXT.unclearItemsTitle)).toEqual([SPEC_PLAN_TEXT.unclearItem("boat", ["1. Part", "2. Part"]), SPEC_PLAN_TEXT.unclearItem("vessel", [])]);
+});
+
+it("gives the counts of the parts to decide and to compare in the status, and does not block the import for them", async () => {
+  const table = "| Question | Answer type | Required | Notes |\n| --- | --- | --- | --- |\n";
+  const text = `1. Proposer\n${table}| Trading style | Dropdown | Yes | Small, big |\n| Licence number | Text | Conditional | Required where many people work |\n`;
+  const reply = { operations: [addQuestion("Page1", "Style", { text: "Trading style", controlType: "DropDown", options: ["Small", "big"].map((value) => ({ key: value, value })) }), addQuestion("Page1", "Licence", { text: "Licence number" })], conditions: [{ show: ["Licence"], question: "Style", test: "is", answers: ["big"] }], notBuilt: null };
+  const plan = { pages: [{ title: "Client Details", sectionIds: ["section-1"] }], notUsed: [] };
+  await toBuild(specAct({ plan: () => planReply(plan), section: () => sectionReply(reply) }), text);
+  await finished();
+  expect(status()).toContain(CORRECTION_TEXT.notCheckedStatus(0, 1));
+  expect(button(STEP_TEXT.import).disabled).toBe(false);
 });

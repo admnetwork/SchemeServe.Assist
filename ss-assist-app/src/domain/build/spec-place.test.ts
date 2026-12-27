@@ -30,6 +30,59 @@ const columnsOf = ({ set }: SpecBuild, name = "Boats") => set.questionPages.flat
 const pageIds = ({ set }: SpecBuild) => set.questionPages.map(({ questionPageId }) => questionPageId);
 const movesOf = (build: SpecBuild, list = checklist) => moveCovers(build, list).moves.map(({ from, name }) => [from, name]);
 
+// A move must never leave the other questions of the section behind in silence.
+describe("the questions that stay behind when code moves others of the section", () => {
+  const stayedOf = (build: SpecBuild, list = checklist) => moveCovers(build, list).stayed.map(({ name }) => name);
+  const SURVEY = "C4 | Hull survey in the last 5 years? | Yes/No | Yes | ";
+  const withSurvey = () => marina(SHOWN, [...covers(), onCovers("SurveyYN", "Hull survey in the last 5 years?")]);
+  const listOf = (survey: string, legal = "C3 | Legal costs cover required? | Yes/No | Yes | ") => checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", legal, survey));
+
+  it("are all named, with the table of the others", () => {
+    const { moves, stayed } = moveCovers(withSurvey(), listOf(SURVEY));
+    expect(moves.map(({ from }) => from)).toEqual(["HullYN", "TrailerYN"]);
+    expect(stayed).toEqual([
+      { sectionId: "section-2", name: "LegalYN", text: "Legal costs cover required?", tableText: "Boats", isPolicyCover: true },
+      { sectionId: "section-2", name: "SurveyYN", text: "Hull survey in the last 5 years?", tableText: "Boats" },
+    ]);
+  });
+
+  // Nic, 2026-12-24: a cover without an amount for each item stays with the policy.
+  it.each([
+    ["Crew liability required?", true],
+    ["Do you want crew cover?", true],
+    ["Is the crew cover in place with another insurer?", false],
+    ["Has crew cover been declined before?", false],
+    ["Crew names known?", false],
+  ])("are a cover of the policy, or a question to look at: %s", (text, isCover) => {
+    const build = marina(SHOWN, [...covers(), onCovers("CrewYN", text)]);
+    const crew = moveCovers(build, listOf(`C4 | ${text} | Yes/No | Yes | `)).stayed.find(({ name }) => name === "CrewYN");
+    expect(crew).toBeDefined();
+    expect(crew!.isPolicyCover === true).toBe(isCover);
+  });
+
+  it("are no cover of the policy when money depends on them", () => {
+    const build = marina([...SHOWN, when("LegalYN", ["Yes"], "LegalSum")], [...covers(), onCovers("LegalSum", "Legal costs sum", "Money")]);
+    expect(moveCovers(build, checklist).stayed.find(({ name }) => name === "LegalYN")).not.toHaveProperty("isPolicyCover");
+  });
+
+  it("move too when the specification asks them for each item", () => {
+    const { build, stayed } = moveCovers(withSurvey(), listOf(`${SURVEY}Asked for each boat`));
+    expect(fieldOf(build, "Boats_SurveyYN")).toMatchObject({ text: "Hull survey in the last 5 years?" });
+    expect(stayed.map(({ name }) => name)).toEqual(["LegalYN"]);
+  });
+
+  it("are not named when the specification gives them to the policy", () => {
+    expect(stayedOf(marina(), listOf(SURVEY, "C3 | Legal costs cover required? | Yes/No | Yes | Applies to the whole policy"))).toEqual([]);
+  });
+
+  it("are not named when nothing of their section moved, or when a doubt names them", () => {
+    expect(stayedOf(marina([], covers(), [table("Boats", "Boats", column("BoatName", "Boat name", "Text", { required: true }))]))).toEqual([]);
+    const { doubts, stayed } = moveCovers(marina(), checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Legal costs cover required? | Yes/No | Yes | Depends on each boat")));
+    expect(doubts.map(({ name }) => name)).toEqual(["LegalYN"]);
+    expect(stayed).toEqual([]);
+  });
+});
+
 describe("a cover with its sum insured in each item", () => {
   it("goes in the table, before the first column that depends on it, and the other covers stay", () => {
     const { build, moves, doubts } = moveCovers(marina(), checklist);
@@ -70,7 +123,7 @@ describe("a cover with its sum insured in each item", () => {
     const build = deepFreeze(marina());
     const once = moveCovers(build, checklist).build;
     const twice = moveCovers(once, checklist);
-    expect(twice).toEqual({ build: once, moves: [], doubts: [] });
+    expect(twice).toEqual({ build: once, moves: [], doubts: [], stayed: [{ sectionId: "section-2", name: "LegalYN", text: "Legal costs cover required?", tableText: "Boats", isPolicyCover: true }] });
     expect(twice.build).toBe(once);
   });
 
@@ -303,7 +356,7 @@ describe("a cover that the specification gives to each item, with no sum insured
     const { build, moves, doubts } = moveCovers(marina([SHOWN[0]!], pages), list1);
     expect(moves.map(({ from }) => from).sort()).toEqual(["DamageYN", "HullYN"]);
     expect(doubts).toEqual([]);
-    expect(moveCovers(build, list1)).toEqual({ build, moves: [], doubts: [] });
+    expect(moveCovers(build, list1)).toMatchObject({ build, moves: [], doubts: [] });
     expect(moveCovers(marina([SHOWN[0]!], pages, [boats(), trailers]), list1)).toMatchObject({ moves: [{ from: "HullYN" }], doubts: [{ name: "DamageYN", why: "which-table" }] });
   });
 
@@ -602,12 +655,13 @@ describe("a cover that a model read in the text", () => {
       const { moves, doubts } = placed(EACH, build);
       expect(moves).toEqual([]);
       expect(doubts).toMatchObject([{ name: "HullYN", why: "used-elsewhere", isGeneral: true, dependents: ["Hull sum insured", "Hull excess for the sum insured"] }]);
+      expect(doubts[0]).not.toHaveProperty("isPolicyCover");
     });
 
     it("gives a doubt for a cover with no amount, and for a cover with a limit only", () => {
-      expect(placed(EACH, onPage([], [])).doubts).toMatchObject([{ name: "HullYN", why: "not-clear", dependents: [] }]);
+      expect(placed(EACH, onPage([], [])).doubts).toMatchObject([{ name: "HullYN", why: "not-clear", dependents: [], isPolicyCover: true }]);
       const limit = onPage([when("HullYN", ["Yes"], "HullLimit")], [onCovers("HullLimit", "Limit of indemnity", "Money")]);
-      expect(placed(EACH, limit)).toMatchObject({ moves: [], doubts: [{ name: "HullYN", why: "not-clear", dependents: ["Limit of indemnity"] }] });
+      expect(placed(EACH, limit)).toMatchObject({ moves: [], doubts: [{ name: "HullYN", why: "not-clear", dependents: ["Limit of indemnity"], isPolicyCover: true }] });
     });
 
     it("reads a question with no word for a cover as one, when the list has a cover beside it", () => {

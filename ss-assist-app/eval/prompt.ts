@@ -252,15 +252,15 @@ export async function e4ChecklistPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify([buildChecklistRequest({ section: { title: "Title", text: "Text" }, known: ["Question"] }), fix]));
 }
 
-// The SHA-256, as hex, of each request with general sentences (slice 11 Task 35, spec-general.ts). It is apart from the hashes above,
+// The SHA-256, as hex, of each request with general sentences or later changes (slice 11 Task 35, spec-general.ts and spec-changes.ts). It is apart from the hashes above,
 // because a specification with headings has no such sentence.
 export async function e4GeneralPromptHash(): Promise<string> {
   const section = { title: "Title", text: "Text" };
   const page = { pageTitle: "Page", pageId: "Page1", section, index: { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] } };
-  const general = ["Sentence"];
+  const [general, changes] = [["Sentence"], ["Change"]];
   const plan = buildPlanRequest({ sections: [{ id: "section-1", title: "Title" }], pageTitles: ["Page"], general });
-  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [], general });
-  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...page, general }), buildChecklistRequest({ section, known: [], general }), fix]));
+  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [], general, changes });
+  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...page, general, changes }), buildChecklistRequest({ section, known: [], general }), buildChecklistRequest({ section, known: [], general, changes }), fix]));
 }
 
 // The SHA-256, as hex, of each request that only a specification with no heading has: the plan with the questions of the sections, and the

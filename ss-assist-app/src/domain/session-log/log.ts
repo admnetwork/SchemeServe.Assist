@@ -22,7 +22,7 @@ export const ERROR_CODES = [
   "unauthenticated", "unavailable", "unknown_environment", "unreachable", "unreadable-audio", "unreadable_body", "unsupported_media_type",
   "unsupported_type",
   // The other ends of a chat turn or a tool.
-  "cut", "stopped", "dropped", "incomplete", "not-opened", "not-read", "unexpected", "model-calls", "repeated-call", "many-calls",
+  "cut", "stopped", "dropped", "incomplete", "not-opened", "not-read", "unexpected", "model-calls", "repeated-call", "many-calls", "repeated",
   // The states of a step that is not done.
   "step-failed", "step-held", "step-not-run", "step-outcome-unknown",
   "other",

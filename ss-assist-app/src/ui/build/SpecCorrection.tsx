@@ -4,7 +4,8 @@ import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refu
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
-import type { PlaceDoubt, PlaceMove } from "../../domain/build/spec-place";
+import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed } from "../../domain/build/spec-not-checked";
+import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { Checklist, ChecklistSection } from "../../domain/build/spec-checklist";
 import { textNotChecked } from "../../domain/build/spec-checklist-text";
@@ -62,12 +63,29 @@ export const CORRECTION_TEXT = {
   givenLead: "These options come from you, not from the specification. Assist does not change them. Assist loses them when you load another file or reference, or reload this page.",
   unsure: "Questions for you to compare",
   unsureLead: "Assist cannot say if these questions are the same.",
-  notChecked: "the parts that Assist cannot check",
+  notChecked: (decide: number, compare: number) => `Parts that Assist cannot check: ${decide} to decide, ${compare} to compare`,
+  notCheckedStatus: (decide: number, compare: number) => `Assist cannot check some parts: ${decide} to decide, ${compare} to compare.`,
+  decide: "Parts to decide",
+  decideLead: "The build can be wrong here. Read each one, and compare it with the specification. These points do not block the import.",
+  decideShows: (shows: string) => `The build shows it only when ${shows}.`,
+  optional: (sentence: string, questions: string) => `The specification says: "${sentence}" The build has these questions as optional, and no other words of the specification are about it: ${questions}. Check if each one must be required.`,
+  keptLabel: (count: number) => `the ${plural(count, "question", "questions")} for which SchemeServe decides if an answer is required`,
+  notUsedLabel: (count: number) => `the ${plural(count, "group", "groups")} of words that Assist did not use`,
+  compareLabel: (count: number) => `the ${plural(count, "part", "parts")} to compare`,
+  policyCovers: (names: string) => `Assist keeps a cover without an amount with the policy: ${names}.`,
+  compareLead: "Each question has a condition in the specification and in the build. Assist cannot read if they say the same.",
+  asked: (words: readonly string[]) => `Specification: ${words.join(" ")}`,
+  built: (shows: string) => `Build: it shows only when ${shows}.`,
+  sameColumns: (columns: string) => `The same applies to these columns: ${columns}.`,
   notMoved: "Questions that can belong to each item",
   notMovedLead: "Assist did not move these questions. Each one is asked one time for the policy. You can ask for it in the table in the chat.",
   notSaid: {
-    type: (texts: string) => `The specification does not give the type of the answer for these questions: ${texts}.`,
-    required: (texts: string) => `The specification does not say if these questions are required: ${texts}.`,
+    type: (count: number) => `The specification does not give the type of the answer for ${plural(count, "question", "questions")}.`,
+    required: (count: number) => `The specification does not say if ${count === 1 ? "1 question is" : `${count} questions are`} required.`,
+  },
+  notSaidLabel: {
+    type: (count: number) => `the ${plural(count, "question", "questions")} with no type in the specification`,
+    required: (count: number) => `the ${plural(count, "question", "questions")} with no required setting in the specification`,
   },
   notUsed: "Corrections that Assist did not use",
 } as const;
@@ -135,6 +153,7 @@ const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "less-certain": "Assist then cannot match each question with the specification for certain",
   checks: "the question set then has more faults",
 };
+const coverNames = (covers: readonly { text: string; dependents?: string[] }[]) => covers.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
 // The covers of a general sentence with no sum insured or value need less attention, so they come last and in one line.
 function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) => string): string[] {
   const isOther = ({ isGeneral, hasAmount, isAmount }: PlaceDoubt) => isGeneral === true && hasAmount !== true && isAmount !== true;
@@ -143,8 +162,15 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
   const own = doubts.filter((doubt) => !isOther(doubt));
   const first = [...own.filter(({ isGeneral }) => isGeneral === true), ...own.filter(({ isGeneral }) => isGeneral !== true)];
   if (others.length < 2) return single([...first, ...others]);
-  const names = others.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
+  const names = coverNames(others);
   return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
+}
+// One line for each table.
+function stayedTexts(stayed: readonly PlaceStay[]): string[] {
+  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => {
+    const own = stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text);
+    return `Assist moved other questions of the same section to each item of "${table}". ${own.length === 1 ? "This question stays, and Assist asks it" : "These questions stay, and Assist asks each"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
+  });
 }
 function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [] }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
@@ -159,6 +185,7 @@ function unsureText({ why, item, built }: Unsure, model: ChecklistSection["model
   // A row that code cannot read can have no question in the build that looks like it.
   if (why === "unread-text" && item !== null) return `Assist cannot read this row of the specification: "${item.text}".${built.length === 0 ? " Compare it with the build." : ` The build has ${quoted(built.map(({ text }) => text))}.`}`;
   const has = `The build has ${quoted(built.map(({ text }) => text))}`;
+  if (why === "two-times") return `${has}. They can be one question, because the specification asks for it in two places. Keep one of them if they ask for the same fact.`;
   if (item === null && model?.state === "read") return `${has}. The model did not find it in the specification, but it can come from other words of the text.`;
   if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;
   const asks = `The specification asks "${item.text}".`;
@@ -190,15 +217,20 @@ function uncheckedText(title: string, state: SectionComparison["state"] | "missi
   }
 }
 
-const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed", "two-times": "the model gave it two times, with different parts" } as const;
+const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-words": "its words in the text are about something else", "long-quote": "its words in the text are too long for one question", "not-asked": "the text says that it is not needed", "two-times": "the model gave it two times, with different parts", "taken-back": "a later sentence of the specification takes it back", "change-unclear": "a later sentence of the specification changes it, and Assist cannot read how. Compare it with the build", "changes-earlier": "it only changes a question of an earlier section" } as const;
 const DROPPED_WORDS = { options: "answers", required: "required setting", general: "sentence", condition: "condition", place: "place" } as const;
 
-// What code did not take from the questions of the model: the questions, and the parts of a question that stays.
-function refusedReads({ sections }: Checklist): { sectionId: string; questions: string[]; parts: string[] }[] {
-  return sections.flatMap(({ sectionId, items, model }) => {
+// Words that the model read and that code did not use, with all the questions and sections that they are for.
+function notUsedText({ part, text, questions, sectionIds }: NotUsed, titleOf: (sectionId: string) => string): string {
+  const words = part === "general" ? `This sentence is about all questions, so Assist changed no setting from it: "${text}" Check which questions are required.` : `${quoted(questions)}: Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`;
+  return `${words} ${sectionIds.length === 1 ? "Section" : "Sections"} ${quoted(sectionIds.map(titleOf))}.`;
+}
+
+// What code did not take from the questions of the model: the questions, and the count of the parts of a question that stays.
+function refusedReads({ sections }: Checklist): { sectionId: string; questions: string[]; parts: number }[] {
+  return sections.flatMap(({ sectionId, model }) => {
     if (model?.state !== "read") return [];
-    const textOf = new Map(items.map(({ id, text }) => [id, text]));
-    return [{ sectionId, questions: model.refused.map(({ text, why, sentence }) => `"${text}": ${REFUSED_WORDS[why]}${sentence === undefined ? "." : `: "${sentence}"`}`), parts: model.dropped.map(({ itemId, part, text }) => part === "general" ? `This sentence is about all questions, so Assist changed no setting from it: "${text}" Check which questions are required.` : `"${textOf.get(itemId) ?? ""}": Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`) }];
+    return [{ sectionId, questions: model.refused.map(({ text, why, sentence }) => `"${text}": ${REFUSED_WORDS[why]}${sentence === undefined ? "." : `: "${sentence}"`}`), parts: model.dropped.length }];
   });
 }
 
@@ -267,7 +299,7 @@ type AddOptions = (name: string, question: string, options: string[]) => NotKept
 
 export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
-  const { required, moves, notMoved, given, changes, problems, build, checklist } = corrections;
+  const { required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
   const open = useMemo(() => openFaults(corrections), [corrections]);
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
   const texts = useMemo(
@@ -282,10 +314,9 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item, models.get(sectionId)) + from(sectionId)));
   const refused = refusedReads(checklist);
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
-  const refusedParts = refused.flatMap(({ sectionId, parts }) => parts.map((text) => text + from(sectionId)));
-  const judged = compared.flatMap(({ sectionId, notChecked: list }) => list.map(({ name, text }) => `"${texts.get(name) ?? ""}": ${text === "" ? "the specification gives no clear words" : text}${from(sectionId)}`));
-  const notSaid = compared.flatMap(({ sectionId, notSaid: list }) => list.map(({ what, names }) => CORRECTION_TEXT.notSaid[what](names.map((name) => `"${texts.get(name) ?? ""}"`).join(", ")) + from(sectionId)));
-  const notChecked = [...judged, ...refusedParts, ...notSaid];
+  const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
+  const parts = useMemo(() => partsNotChecked(checklist, build, { notMoved, stayed }), [checklist, build, notMoved, stayed]);
+  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
@@ -336,25 +367,105 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
           </button>
         </div>
       )}
-      {refusedQuestions.length + refusedParts.length > 0 && <p className="compare__note">{CORRECTION_TEXT.refused(refusedQuestions.length, refusedParts.length)}</p>}
+      {refusedQuestions.length + refusedParts > 0 && <p className="compare__note">{CORRECTION_TEXT.refused(refusedQuestions.length, refusedParts)}</p>}
       <TextList title={CORRECTION_TEXT.refusedList} texts={refusedQuestions} />
       <TextList title={CORRECTION_TEXT.textLeft} lead={CORRECTION_TEXT.textLeftLead} texts={textLeft} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
-      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={notMovedTexts(notMoved, from)} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved.filter((one) => !one.isPolicyCover), from), ...stayedTexts(stayed.filter((one) => !one.isPolicyCover))]} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
-      {notChecked.length > 0 && (
-        <Disclosure label={CORRECTION_TEXT.notChecked} of={CORRECTION_TEXT.title}>
+      {decide.length + parts.counts.compare > 0 && <h3 className="export-card__label">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
+      {decide.length > 0 && (
+        <>
+          <p className="compare__note">{CORRECTION_TEXT.decideLead}</p>
+          <ul className="build-limits" aria-label={CORRECTION_TEXT.decide}>
+            {decide.map((text, index) => (
+              <li key={index}>{text}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {parts.counts.compare > 0 && (
+        <Disclosure label={CORRECTION_TEXT.compareLabel(parts.counts.compare)} of={CORRECTION_TEXT.title}>
+          {() => (
+            <>
+              {parts.compare.length > 0 && <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>}
+              {parts.compare.length > 0 && <CompareRows rows={parts.compare} titleOf={titleOf} />}
+              {parts.policyCovers.length > 0 && <p className="compare__note">{CORRECTION_TEXT.policyCovers(coverNames(parts.policyCovers))}</p>}
+            </>
+          )}
+        </Disclosure>
+      )}
+      {parts.kept.length > 0 && (
+        <Disclosure label={CORRECTION_TEXT.keptLabel(parts.kept.reduce((sum, one) => sum + one.questions.length, 0))} of={CORRECTION_TEXT.title}>
           {() => (
             <ul className="build-limits">
-              {notChecked.map((text, index) => (
-                <li key={index}>{text}</li>
+              {parts.kept.map(({ text, questions }) => (
+                <li key={text}>{`${quoted(questions)}: ${text}`}</li>
               ))}
             </ul>
           )}
         </Disclosure>
       )}
+      {parts.notUsedClosed.length > 0 && (
+        <Disclosure label={CORRECTION_TEXT.notUsedLabel(parts.notUsedClosed.length)} of={CORRECTION_TEXT.title}>
+          {() => (
+            <ul className="build-limits">
+              {parts.notUsedClosed.map((row) => (
+                <li key={`${row.part} ${row.text}`}>{notUsedText(row, titleOf)}</li>
+              ))}
+            </ul>
+          )}
+        </Disclosure>
+      )}
+      {(["type", "required"] as const).map((what) => {
+        const lists = parts.notSaid.filter((one) => one.what === what);
+        const count = lists.reduce((sum, one) => sum + one.questions.length, 0);
+        return (
+          count > 0 && (
+            <div key={what}>
+              <p className="compare__note">{CORRECTION_TEXT.notSaid[what](count)}</p>
+              <Disclosure label={CORRECTION_TEXT.notSaidLabel[what](count)} of={CORRECTION_TEXT.title}>
+                {() => (
+                  <ul className="build-limits">
+                    {lists.map(({ sectionId, questions }) => (
+                      <li key={sectionId}>{`Section "${titleOf(sectionId)}": ${questions.map(notSaidText).join(", ")}.`}</li>
+                    ))}
+                  </ul>
+                )}
+              </Disclosure>
+            </div>
+          )
+        );
+      })}
     </section>
   );
+}
+
+const columnsText = (columns: readonly string[]) => (columns.length === 0 ? "" : ` ${CORRECTION_TEXT.sameColumns(quoted(columns))}`);
+const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+const decideText = ({ text, lines, shows, columns }: DecideRow) => `"${text}": ${lines.map((line) => (line.trim() === "" ? "The specification gives no clear words." : ended(line))).join(" ")}${shows === null ? "" : ` ${CORRECTION_TEXT.decideShows(shows)}`}${columnsText(columns)}`;
+
+const notSaidText = ({ text, unused }: { text: string; unused: string | null }) => (unused === null ? `"${text}"` : `"${text}" (Assist did not use these words for it: "${unused}")`);
+
+// The questions to compare, with one list for each section.
+function CompareRows({ rows, titleOf }: { rows: readonly CompareRow[]; titleOf: (sectionId: string) => string }) {
+  return [...new Set(rows.map(({ sectionId }) => sectionId))].map((sectionId) => (
+    <div key={sectionId}>
+      <p className="export-card__label">{titleOf(sectionId)}</p>
+      <ul className="build-limits" aria-label={`Parts to compare of "${titleOf(sectionId)}"`}>
+        {rows
+          .filter((row) => row.sectionId === sectionId)
+          .map(({ name, text, asked, shows, columns }) => (
+            <li key={name}>
+              {`"${text}"`}
+              <p className="compare__note">{CORRECTION_TEXT.asked(asked)}</p>
+              <p className="compare__note">{CORRECTION_TEXT.built(shows)}</p>
+              {columns.length > 0 && <p className="compare__note">{CORRECTION_TEXT.sameColumns(quoted(columns))}</p>}
+            </li>
+          ))}
+      </ul>
+    </div>
+  ));
 }
 
 // Where each list is, for the lists with the same text: the page or the table, and a number when these are also the same.

@@ -231,12 +231,60 @@ it("shows the covers with a sum insured first, and the other covers of a general
   expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
 });
 
-it("lists the parts of the questions that the specification does not say", () => {
+it("names the questions that stay behind in one line", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const stay = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats" });
+  showState({ ...state, stayed: [stay("Hull survey"), stay("Crew")] }, body);
+  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist moved other questions of the same section to each item of "Boats". These questions stay, and Assist asks each one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
+});
+
+it("names the covers without an amount in one closed line, and never in the open list", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const cover = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats", isPolicyCover: true as const });
+  showState({ ...state, stayed: [cover("Legal cover"), cover("Crew cover")] }, body);
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  expect(screen.getByText(CORRECTION_TEXT.notChecked(0, 1))).toBeTruthy();
+  const line = 'Assist keeps a cover without an amount with the policy: "Legal cover", "Crew cover".';
+  expect(screen.queryByText(line)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText(line)).toBeTruthy();
+});
+
+it("gives one closed line with the count of the questions that the specification does not say to require", () => {
   const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
   show(body, q("KennelName", "Kennel name"), q("Vet", "Vet name"));
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notChecked) }));
-  expect(screen.getByText('The specification does not say if these questions are required: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
-  expect(screen.getByText('The specification does not give the type of the answer for these questions: "Kennel name", "Vet name". Section "1. Part".')).toBeTruthy();
+  expect(screen.queryByText(/"Kennel name", "Vet name"/)).toBeNull();
+  expect(screen.queryByText(/to decide/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notSaidLabel.required(2)) }));
+  expect(screen.getByText('Section "1. Part": "Kennel name", "Vet name".')).toBeTruthy();
+  expect(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notSaidLabel.type(2)) })).toBeTruthy();
+});
+
+it("keeps the words that say nothing about a question in one closed row with the count", () => {
+  const body = "| Question | Answer type |\n| --- | --- |\n| Kennel name | Text |\n";
+  const checklist = checklistOf(body);
+  const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "place" as const, text: "On the kennel itself" }] } })) };
+  showState(startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), read), body);
+  expect(screen.queryByText(/On the kennel itself/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.notUsedLabel(1)) }));
+  expect(screen.getByText(/On the kennel itself/)).toBeTruthy();
+});
+
+it("shows the parts to decide open, and the parts to compare closed, with both counts in the title", () => {
+  const body = rows("K1 | Kennel size | Dropdown | Yes | Small, big", "K2 | Licence number | Text | Conditional | Required where many dogs stay", "K3 | Vet name | Text | Yes | ");
+  const build = kennel({ operations: [q("Size", "Kennel size", "DropDown", list("Small", "big")), q("Licence", "Licence number"), q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Licence", "Vet")] });
+  showState(startCorrections(build, checklistOf(body)), body);
+  expect(screen.getByRole("heading", { name: CORRECTION_TEXT.notChecked(1, 1) })).toBeTruthy();
+  expect(items(CORRECTION_TEXT.decide)).toHaveLength(1);
+  expect(items(CORRECTION_TEXT.decide)[0]).toMatch(/^"Vet name": .*The build shows it only when "Kennel size" is big\. Section "1\. Part"\./);
+  expect(screen.queryByText(/many dogs stay/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  const row = items('Parts to compare of "1. Part"')[0];
+  expect(row).toContain('"Licence number"');
+  expect(row).toContain("Specification: Required where many dogs stay");
+  expect(row).toContain('Build: it shows only when "Kennel size" is big.');
 });
 
 // The covers of a boat (Nic, 2026-12-24): a cover with its sum insured for each item is asked in each item.
@@ -292,7 +340,9 @@ it("names a cover that only a general sentence gives to each item, with the ques
   expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Hull sum insured" is now asked for each item of "Boats", because it depends on "Hull cover required?", which moved there.');
   cleanup();
   show("Limit of indemnity");
-  expect(items(CORRECTION_TEXT.notMoved).join("\n")).toContain('"Hull cover required?" is asked one time for the policy, with "Limit of indemnity". But the specification says in general that cover is for each item of "Boats". Assist did not move them, because no sum insured or value shows that this cover is for each item.');
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText('Assist keeps a cover without an amount with the policy: "Hull cover required?" (with "Limit of indemnity").')).toBeTruthy();
 });
 
 it("gives the person a question that shows an amount for each item, and does not call it a cover", () => {

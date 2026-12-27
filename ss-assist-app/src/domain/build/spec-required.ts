@@ -45,7 +45,8 @@ export function setRequired(build: SpecBuild, checklist: Checklist): { build: Sp
   for (const match of matchesOf(checklist, build)) {
     const { item, built } = match;
     // A model read this question in the text, so its setting can be wrong. The correction call decides (withSettings).
-    if (item.from !== undefined) continue;
+    // The same is true for a setting that comes from a sentence about all the questions.
+    if (item.from !== undefined || item.neededBy !== undefined) continue;
     const expected = expectedRequired(match, records);
     if (expected === null) continue;
     const place = { sectionId: item.sectionId, itemId: item.id, name: built.name, text: built.text };

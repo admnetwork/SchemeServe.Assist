@@ -162,6 +162,8 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   attemptDurationsMs: number[];
   // E4 only: the times of the chunks of each try that the adapter stopped, because the model gave no sign, and that has another try after it.
   silentTries?: Partial<ChunkTimes>[];
+  // The times of each try that the adapter stopped because the model repeated itself.
+  repeatedTries?: Partial<ChunkTimes>[];
   // The time in milliseconds of each try that got no byte from the eval Worker, not even its working line. It is another cause than a silent
   // model: the connection or wrangler hung. With two of them, or with the last try here, the call failed.
   noAnswerTries?: number[];
@@ -215,6 +217,7 @@ const ERROR_KIND_SET = {
   "bad-reply": true,
   "bad-request": true,
   "too-large": true,
+  repeated: true,
   failed: true,
 } as const satisfies Record<ModelErrorKind, true>;
 const ERROR_KINDS = Object.keys(ERROR_KIND_SET) as readonly ModelErrorKind[];
@@ -344,9 +347,10 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
     const silentTries: Partial<ChunkTimes>[] = [];
+    const repeatedTries: Partial<ChunkTimes>[] = [];
     const noAnswerTries: number[] = [];
     // One second try for the call, whatever the cause of the first silence is.
-    const canTryAgain = () => silentTries.length + noAnswerTries.length === 0;
+    const canTryAgain = () => silentTries.length + noAnswerTries.length + repeatedTries.length === 0;
     let result: E1CallResult;
     let usage: CallUsage;
     for (;;) {
@@ -387,6 +391,12 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       }
       result = { ...result, promptHash: options.promptHash };
       attemptDurationsMs.push(result.durationMs);
+      if (evalSet === "e4" && result.error === "repeated" && canTryAgain()) {
+        const { firstChunkMs, longestGapMs } = result;
+        repeatedTries.push({ firstChunkMs, longestGapMs });
+        options.progress(`${evalSet} ${config.key}: the model repeated itself, second and last try`);
+        continue;
+      }
       if (evalSet === "e4" && result.silent && canTryAgain()) {
         const { firstChunkMs, longestGapMs } = result;
         silentTries.push({ firstChunkMs, longestGapMs });
@@ -402,7 +412,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     }
     const caseHash = options.caseHashOf?.(c.id);
     const { model: _model, ...tokens } = usage;
-    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
+    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(repeatedTries.length === 0 ? {} : { repeatedTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {
@@ -1033,7 +1043,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       if (calls.length > 0 && !endedIds().has(E4_PLAN_ID)) {
         const [checklist, ended, listsAt] = [specChecklist(input.sections), endedIds(), io.now()];
         await runPool(
-          earlySections(checklist, input.sections).filter((id) => !ended.has(listId(id))),
+          earlySections(checklist, input.sections, input.changes).filter((id) => !ended.has(listId(id))),
           async (id) => {
             const line = await makeCall(listId(id), listBody(checklist, input, id), listsAt);
             lines = [...lines, line];
@@ -1042,7 +1052,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
           { maxFailed: args.maxSetupErrors },
         );
         // The product goes on with no list. A run of the test stops, so that a resume can make the calls.
-        const left = earlySections(checklist, input.sections).filter((id) => !endedIds().has(listId(id)));
+        const left = earlySections(checklist, input.sections, input.changes).filter((id) => !endedIds().has(listId(id)));
         if (left.length > 0) throw new Error(`The run stops, because ${left.length} of the calls that list questions failed. Check the eval Worker, then run again to resume.`);
         lines = [...lines, await makeCall(E4_PLAN_ID, planBody(input, lines), io.now())];
       } else {

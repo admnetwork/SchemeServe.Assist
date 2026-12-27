@@ -447,6 +447,26 @@ it("makes a section call one more time when the model gave no sign, and says so"
   expect(section(PENS).getByText(/no sign for 2 minutes/)).toBeTruthy();
 });
 
+it("fails only the section whose second try also repeats itself, and it can run again", async () => {
+  let pensCalls = 0;
+  const repeated = () => json(502, { error: "repeated", message: "The model repeated itself, so Assist stopped the call." });
+  const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title === PENS && (pensCalls += 1) <= 2 ? repeated() : good(body)) });
+  (await toBuild(api)).confirm();
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.notComplete));
+  expect(pensCalls).toBe(2);
+  expect(pill(PENS, "failed")).toBeTruthy();
+  expect(section(PENS).getByText(/The model repeated itself/)).toBeTruthy();
+  const built = api.bodies("build-page").map((body) => (body as { section: { title: string } }).section.title).filter((title) => title !== PENS);
+  expect(built.length).toBeGreaterThan(0);
+  for (const title of built) expect(pill(title, "built")).toBeTruthy();
+  // The run goes on from the failed section only.
+  press(SPEC_BUILD_TEXT.goOn);
+  await finished();
+  expect(pensCalls).toBe(3);
+  const later = api.bodies("build-page").map((body) => (body as { section: { title: string } }).section.title);
+  for (const title of built) expect(later.filter((one) => one === title)).toHaveLength(1);
+});
+
 it("stops during the second try, and the next run does not say that Assist tries again", async () => {
   const waits: ReturnType<typeof deferred<Response>>[] = [];
   let pensCalls = 0;

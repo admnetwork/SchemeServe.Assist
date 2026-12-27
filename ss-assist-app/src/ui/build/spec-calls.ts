@@ -97,13 +97,13 @@ function advice(sections: readonly PlanSection[], pageTitles: readonly string[])
 
 // The call that finds the places where a new subject starts, for a specification with no heading or for one part of its text
 // (spec-divide.ts). why says why there is no list of places.
-export type SectionsOutcome = ({ ok: true } & SubjectsReply) | { ok: false; ended: boolean; why: string };
+export type SectionsOutcome = ({ ok: true } & Required<SubjectsReply>) | { ok: false; ended: boolean; why: string };
 
 export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: string, part?: { n: number; of: number }): Promise<SectionsOutcome> {
   const reply = await sendAct(send, { task: "build-sections", text, ...(part === undefined ? {} : { part }) }, signal);
   if (reply === null || reply.status !== 200) return { ok: false, ended: reply?.status === 401, why: callFailureText(callFailure(reply)) };
-  const { starts, general } = bodyOf(reply);
-  const parsed = parseSubjects({ subjects: starts, general: general ?? [] });
+  const { starts, general, changes } = bodyOf(reply);
+  const parsed = parseSubjects({ subjects: starts, general: general ?? [], changes: changes ?? [] });
   return parsed.ok ? parsed : { ok: false, ended: false, why: CALL_TEXT.unreadableSections };
 }
 
@@ -111,7 +111,7 @@ export async function sectionsCall(send: FetchLike, signal: AbortSignal, text: s
 // specification with headings.
 type General = { general?: string[] };
 // For a specification with no heading, a call that builds or corrects a section also gets the mark of it (dividedOf).
-type Divided = General & { divided?: true };
+type Divided = General & { changes?: string[]; divided?: true };
 
 // sections has the ids and the titles, and for a specification with no heading also the questions (planQuestions in spec-early-reads.ts).
 export async function planCall(send: FetchLike, signal: AbortSignal, sections: readonly PlanSection[], base: QuestionSet, general: General = {}): Promise<PlanOutcome> {

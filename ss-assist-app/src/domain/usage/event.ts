@@ -50,7 +50,7 @@ export const EFFORTS = ["max", "high", "low"] as const;
 // call, and a refusal before the call gives no event. The kinds stay in the list, so that it matches ModelErrorKind.
 // Only a chat stream gives cut (ChatEnd of src/worker/model.ts): a stream that ended early. Only a chat and a
 // transcription give stopped, for an abort.
-export const MODEL_CALL_OUTCOMES = ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "failed", "cut", "stopped"] as const;
+export const MODEL_CALL_OUTCOMES = ["ok", "rate-limited", "unavailable", "no-binding", "bad-reply", "bad-request", "too-large", "repeated", "failed", "cut", "stopped"] as const;
 export const CONVERSION_OUTCOMES = ["ok", "not-convertible", "too-long", "failed"] as const;
 export const JOB_OUTCOMES = ["confirmed", "not-confirmed", "failed", "abandoned"] as const;
 export const FILE_KINDS = ["docx", "png", "jpeg"] as const;

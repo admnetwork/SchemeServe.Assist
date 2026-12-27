@@ -1,0 +1,201 @@
+import type { Checklist } from "./spec-checklist";
+import { conditionRecords, type SpecBuild } from "./spec-build";
+import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked, type SectionComparison } from "./spec-compare";
+import { answerType } from "./spec-answer-types";
+import { isMultiRow } from "../question-set/control-types";
+import type { Question, TableColumn } from "../question-set/types";
+import type { PlaceDoubt, PlaceStay } from "./spec-place";
+import { isForItemsOf } from "./spec-place-words";
+import { conditionWords } from "./spec-fault-words";
+
+// The parts of a build that code cannot check, in an order that helps the person (slice 11 Task 35).
+//
+// - compare: the specification gives words for a condition, the build has a condition, and code cannot read if they are the same. The person
+//   compares two texts.
+// - decide: each other part. The build can be wrong there. A question with one such line has all its lines here, and so has each line that
+//   code cannot sort for certain.
+// - notUsed: the parts that the model read in a text, that code did not use, and that the build can have wrong. The person decides on these too.
+//   The same words come one time.
+// - notUsedClosed: the same for words that say nothing about the build: a required setting that no words support, and words for a place that do
+//   not say "each" or "policy".
+// - notSaid: the settings that the specification does not give. unused has the words that the model gave for the setting and code did not use.
+//
+// Only a certain match removes a line: the words for the place name the items of the table that has the question. Each other line joins another
+// one, is in a closed list, or is in the list of the left out conditions already (leftOutConditions).
+
+// lines has the lines of compareBuild. asked has only the words of the specification for the condition. shows is the built condition in words, or null.
+// columns has the texts of the columns of the table with the same words and the same condition.
+export type DecideRow = { sectionId: string; name: string; text: string; lines: string[]; shows: string | null; columns: string[] };
+export type CompareRow = { sectionId: string; name: string; text: string; asked: string[]; shows: string; columns: string[] };
+type Dropped = Extract<NonNullable<Checklist["sections"][number]["model"]>, { state: "read" }>["dropped"][number];
+export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[] };
+export type PartsNotChecked = {
+  decide: DecideRow[];
+  compare: CompareRow[];
+  // The optional questions of the build that a sentence about all the questions can need, and no other words are about their setting.
+  optional: { sentence: string; questions: string[] }[];
+  // The questions that such a sentence needs, and for which a rule of SchemeServe decides. text says the rule.
+  kept: { text: string; questions: string[] }[];
+  notUsed: NotUsed[];
+  notUsedClosed: NotUsed[];
+  notSaid: { sectionId: string; what: "type" | "required"; questions: { text: string; unused: string | null }[] }[];
+  // The covers without an amount for each item. They stay with the policy (Nic, 2026-12-24), and they are one closed line.
+  policyCovers: { text: string; dependents: string[] }[];
+  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed. compare has the rows of compare, and one for policyCovers.
+  counts: { decide: number; compare: number };
+};
+
+function leftOutOf(checklist: Checklist, build: SpecBuild): LeftOutCondition[] {
+  try {
+    return leftOutConditions(checklist, build);
+  } catch {
+    // The list of the left out conditions is then empty, so each line stays here.
+    return [];
+  }
+}
+
+// For each sentence that says that each answer is needed: the optional questions of the build that no words make optional or conditional. When the sentence is
+// certain, a question with a certain match is a fault already (neededBy), so only the other ones are here. A question that is certainly a
+// question of a table can stay optional, because SchemeServe can check the first row of an empty table.
+function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonly SectionComparison[], showsOf: (name: string) => string | null): PartsNotChecked["optional"] {
+  if (checklist.needed === undefined) return [];
+  const fields = new Map<string, Question | TableColumn>(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question): [string, Question | TableColumn][] => (question.columns.length > 0 ? question.columns.map((column): [string, TableColumn] => [`${question.formName ?? ""}_${column.formName ?? ""}`, column]) : [[question.formName ?? "", question]])));
+  const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
+  const isOptional = (name: string) => fields.get(name)?.required === false && showsOf(name) === null;
+  const canNeed = (id: string | undefined) => {
+    const item = id === undefined ? undefined : itemById.get(id);
+    return item === undefined || item.canBeNeeded === true || item.neededBy !== undefined;
+  };
+  return checklist.needed.flatMap(({ text: sentence, isCertain, sectionId }) => {
+    const names = comparisons.filter((one) => sectionId === undefined || one.sectionId === sectionId).flatMap(({ matches, unsure }) => {
+      const matched = new Set(matches.map(({ name }) => name));
+      const certain = isCertain ? [] : matches.filter(({ itemId }) => itemById.get(itemId)?.canBeNeeded === true || itemById.get(itemId)?.neededBy !== undefined).map(({ name }) => name);
+      return [...certain, ...unsure.filter(({ item, why }) => why !== "two-times" && canNeed(item?.id)).flatMap(({ built }) => built.map(({ name }) => name)).filter((name) => !matched.has(name))];
+    });
+    const questions = [...new Set(names)].filter(isOptional).map((name) => fields.get(name)?.text ?? "");
+    return questions.length === 0 ? [] : [{ sentence, questions }];
+  });
+}
+
+// The words for the place that say "for each" or "for the policy". Only such words can show that the build is wrong.
+const SAYS_PLACE = /\b(?:each|every|per|all|polic(?:y|ies)|whole|overall|once)\b/i;
+
+// The questions that code did not move to a table (CorrectionState).
+type Places = { notMoved: readonly PlaceDoubt[]; stayed: readonly PlaceStay[] };
+
+export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMoved, stayed }: Places = { notMoved: [], stayed: [] }): PartsNotChecked {
+  const texts = new Map<string, string>();
+  const multiRow = new Set<string>();
+  const tableOf = new Map<string, string>();
+  for (const { formName, text, columns, controlType } of build.set.questionPages.flatMap(({ questions }) => questions)) {
+    texts.set(formName ?? "", text ?? "");
+    if (isMultiRow(controlType)) multiRow.add(formName ?? "");
+    for (const column of columns) {
+      texts.set(`${formName ?? ""}_${column.formName ?? ""}`, column.text ?? "");
+      tableOf.set(`${formName ?? ""}_${column.formName ?? ""}`, formName ?? "");
+    }
+  }
+  const records = conditionRecords(build).filter(({ state }) => state === "built");
+  const showsOf = (name: string): string | null => {
+    const own = records.filter(({ target }) => target === name);
+    return conditionWords(own.length > 0 ? own : records.filter(({ target }) => target === tableOf.get(name)), (question) => texts.get(question) ?? "");
+  };
+  const leftOut = new Set(leftOutOf(checklist, build).map(({ itemId, words }) => `${itemId}\n${words}`));
+  const comparisons = compareBuild(checklist, build);
+  const decide: DecideRow[] = [];
+  const compare: CompareRow[] = [];
+  const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
+  const kept = new Map<string, string[]>();
+  const inTable: { sectionId: string; name: string; type: string }[] = [];
+  for (const { sectionId, notChecked } of comparisons) {
+    const byName = new Map<string, NotChecked[]>();
+    // The type "table" of two or more questions that are columns of one table says only that they are in a table. Their own type is then not given.
+    const isTableType = ({ itemId, name, what }: NotChecked) => what === "type" && tableOf.has(name) && answerType(itemById.get(itemId)?.type ?? "").kind === "table";
+    const isInTable = (one: NotChecked) => isTableType(one) && notChecked.some((other) => isTableType(other) && other.itemId !== one.itemId && other.name !== one.name && tableOf.get(other.name) === tableOf.get(one.name));
+    for (const one of notChecked) {
+      if (one.isKept === true) {
+        kept.set(one.text, [...(kept.get(one.text) ?? []), texts.get(one.name) ?? ""]);
+        continue;
+      }
+      if (isInTable(one)) {
+        inTable.push({ sectionId, name: one.name, type: itemById.get(one.itemId)?.type ?? "" });
+        continue;
+      }
+      if (one.what === "condition" && leftOut.has(`${one.itemId}\n${one.text}`)) continue;
+      byName.set(one.name, [...(byName.get(one.name) ?? []), one]);
+    }
+    // The columns that say no more than their table, or than an earlier column of it. A row with a column that is not certain is to decide.
+    const columns = new Map<string, string[]>();
+    const notCertain = new Set<string>();
+    const isConditionOnly = (lines: readonly NotChecked[]) => lines.every(({ what }) => what === "condition");
+    for (const [name, lines] of [...byName]) {
+      const table = tableOf.get(name);
+      if (table === undefined || !isConditionOnly(lines)) continue;
+      const others = [table, ...[...byName.keys()].slice(0, [...byName.keys()].indexOf(name)).filter((other) => tableOf.get(other) === table && isConditionOnly(byName.get(other)!))];
+      const same = others.find((other) => lines.every(({ text }) => byName.get(other)?.some((one) => one.what === "condition" && one.text === text)) && showsOf(other) === showsOf(name));
+      if (same === undefined) continue;
+      columns.set(same, [...(columns.get(same) ?? []), texts.get(name) ?? ""]);
+      if (!lines.every((one) => one.isOnlyWords === true)) notCertain.add(same);
+      byName.delete(name);
+    }
+    for (const [name, lines] of byName) {
+      const shows = showsOf(name);
+      const row = { sectionId, name, text: texts.get(name) ?? "", columns: columns.get(name) ?? [] };
+      if (shows !== null && !notCertain.has(name) && lines.every((one) => one.isOnlyWords === true)) compare.push({ ...row, asked: lines.map(({ text }) => text), shows });
+      else decide.push({ ...row, lines: lines.map(({ text }) => text), shows });
+    }
+  }
+  const used = new Set<Dropped>();
+  const droppedOf = new Map(checklist.sections.map(({ sectionId, model }) => [sectionId, model?.state === "read" ? model.dropped : []]));
+  const notSaid = comparisons.flatMap(({ sectionId, matches, notSaid: lists }) =>
+    (["type", "required"] as const).flatMap((what) => {
+      const questions = (lists.find((list) => list.what === what)?.names ?? []).map((name) => {
+        const ids = matches.filter((match) => match.name === name).map(({ itemId }) => itemId);
+        const words = what === "required" ? (droppedOf.get(sectionId) ?? []).filter(({ part, itemId }) => part === "required" && ids.includes(itemId)) : [];
+        words.forEach((one) => used.add(one));
+        return { text: texts.get(name) ?? "", unused: words.length === 0 ? null : words.map(({ text }) => text).join(" ") };
+      });
+      const ofTable = what === "required" ? [] : inTable.filter((one) => one.sectionId === sectionId).map(({ name, type }) => ({ text: texts.get(name) ?? "", unused: type }));
+      return questions.length + ofTable.length === 0 ? [] : [{ sectionId, what, questions: [...questions, ...ofTable] }];
+    }),
+  );
+  const [notUsed, closed] = [new Map<string, NotUsed>(), new Map<string, NotUsed>()];
+  for (const { sectionId, items } of checklist.sections) {
+    const matches = comparisons.find((one) => one.sectionId === sectionId)?.matches ?? [];
+    for (const one of droppedOf.get(sectionId) ?? []) {
+      // A sentence about all the questions has its own check (optionalOf).
+      if (used.has(one) || (one.part === "general" && checklist.needed?.some(({ text }) => text === one.text) === true)) continue;
+      const item = items.find(({ id }) => id === one.itemId);
+      const names = matches.filter(({ itemId }) => itemId === one.itemId).map(({ name }) => name);
+      const table = names.length === 1 ? tableOf.get(names[0]!) : undefined;
+      if (one.part === "place" && table !== undefined && multiRow.has(table) && isForItemsOf(one.text, texts.get(table) ?? "")) continue;
+      if ((one.part === "options" || one.part === "condition") && names.length === 1) {
+        const [name = ""] = names;
+        const line = `Assist did not use these words of the specification for the ${one.part === "options" ? "answers" : "condition"}: "${one.text}".`;
+        const row = decide.find((other) => other.name === name && other.sectionId === sectionId);
+        const shows = showsOf(name);
+        if (row !== undefined) {
+          row.lines.push(line);
+          continue;
+        }
+        if (one.part === "condition" && shows !== null) {
+          const other = compare.find((other) => other.name === name && other.sectionId === sectionId);
+          if (other === undefined) compare.push({ sectionId, name, text: texts.get(name) ?? "", asked: [one.text], shows, columns: [] });
+          else other.asked.push(one.text);
+          continue;
+        }
+      }
+      const saysNothing = (one.part === "required" && (item?.required === null || item?.neededBy !== undefined)) || (one.part === "place" && !SAYS_PLACE.test(one.text));
+      const rows = saysNothing ? closed : notUsed;
+      const key = `${one.part}\n${one.text}`;
+      const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };
+      // A sentence about all questions has only the first question of its section.
+      if (one.part !== "general") row.questions.push(item?.text ?? "");
+      if (!row.sectionIds.includes(sectionId)) row.sectionIds.push(sectionId);
+      rows.set(key, row);
+    }
+  }
+  const optional = optionalOf(checklist, build, comparisons, showsOf);
+  const policyCovers = [...notMoved, ...stayed].filter((one) => one.isPolicyCover).map((one) => ({ text: one.text, dependents: "dependents" in one ? (one.dependents ?? []) : [] }));
+  return { decide, compare, optional, policyCovers, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length + (policyCovers.length === 0 ? 0 : 1) } };
+}

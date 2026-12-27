@@ -289,7 +289,7 @@ export function closeSame(checklist: Checklist, build: SpecBuild, faults: readon
   }
   if (closed.size === 0) return { checklist, faults: [...faults], refused };
   return {
-    checklist: { sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((item) => (closed.has(item.id) ? { ...item, sameAs: closed.get(item.id)! } : item)) })) },
+    checklist: { ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((item) => (closed.has(item.id) ? { ...item, sameAs: closed.get(item.id)! } : item)) })) },
     faults: faults.filter((fault) => fault.kind !== "missing" || !closed.has(fault.itemId)),
     refused,
   };

@@ -22,7 +22,7 @@ import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle, 
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
-import { dividedBlock, generalBlock, readDivided, readGeneral } from "./general-sentences";
+import { changesBlock, dividedBlock, generalBlock, readChanges, readDivided, readGeneral } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_PAGE_OUTPUT_NAME = "build_page";
@@ -48,8 +48,9 @@ export type OtherSection = { id: string; title: string };
 // pageId is the id of the page when the set has it, or null when this section must add the page (sectionPlace). others
 // is absent when the call sees all sections, and in the second call of a section. general has the sentences about more than one subject that
 // are not in the section (spec-general.ts). It is absent when there is none.
+// changes has the later sentences that change an earlier statement (spec-changes.ts). It is absent when there is none.
 // divided is true for a specification with no heading, and absent for each other one.
-export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[]; general?: string[]; divided?: true };
+export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[]; general?: string[]; changes?: string[]; divided?: true };
 
 // The reserved form names that the prompt lists. The source is the list of the name-reserved check. The prompt leaves out
 // each name that breaks the rule for a form name in the prompt (letters and digits only, a letter first), such as
@@ -102,7 +103,7 @@ export function buildPageFixedPart(): string {
 }
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildPageMessages({ pageTitle, pageId, section, index, others = [], general, divided }: BuildPageInput): ChatMessage[] {
+export function buildPageMessages({ pageTitle, pageId, section, index, others = [], general, changes, divided }: BuildPageInput): ChatMessage[] {
   return [
     { role: "system", content: buildPageFixedPart() },
     {
@@ -113,6 +114,7 @@ export function buildPageMessages({ pageTitle, pageId, section, index, others = 
         `The page to build:\n${JSON.stringify({ title: pageTitle, id: pageId })}\n\n` +
         (others.length === 0 ? "" : `The sections that you do not see:\n${JSON.stringify(others.map(({ id, title }) => ({ id, title })))}\n\n`) +
         generalBlock(general, "Build only the questions of the section below.") +
+        changesBlock(changes, "Build each question as it is after the change. Do not build a question that a later sentence takes back.") +
         dividedBlock(divided) +
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}`,
     },
@@ -202,10 +204,11 @@ function readOthers(value: unknown): OtherSection[] | string {
 // - section: exactly title and text. The text can hold line ends and tabs.
 // - others: can be absent. Each one is exactly id and title.
 // - general: can be absent. It is a list of texts (readGeneral).
+// - changes: can be absent. It is a list of texts (readChanges).
 // - divided: true, or absent.
 // - index: exactly pages and otherNames, as specNameIndex gives them. No question text and no option can be in it.
 export function readBuildPageInput(body: Record<string, unknown>, extra: readonly string[]): BuildPageInput | string {
-  const keys = ["pageTitle", "pageId", "section", "index", "others", "general", "divided", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "index", "others", "general", "changes", "divided", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-page body can hold only ${keys.join(", ")}.`;
   if (!isTitle(body.pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
   const section = readSection(body.section);
@@ -218,7 +221,9 @@ export function readBuildPageInput(body: Record<string, unknown>, extra: readonl
   if (typeof general === "string") return general;
   const divided = readDivided(body.divided);
   if (typeof divided === "string") return divided;
-  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, ...general, ...divided };
+  const changes = readChanges(body.changes);
+  if (typeof changes === "string") return changes;
+  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, ...general, ...changes, ...divided };
   const others = readOthers(body.others);
-  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others, ...general, ...divided };
+  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others, ...general, ...changes, ...divided };
 }
