@@ -2,6 +2,7 @@ import { counted } from "../chat/index-text";
 import { hasConditionWords, isRule, sectionLimit, specChecklist, type ChecklistItem } from "../build/spec-checklist";
 import { resolveCondition } from "../build/spec-condition-text";
 import { specSections } from "../build/spec-sections";
+import { plainWords } from "../build/spec-texts";
 import { writeDocx, type DocxText } from "../office/docx";
 import { markdownLayout, plainOf, type MarkdownBlock } from "../office/markdown";
 import { isNumberControl } from "../ingest/check-mapping";
@@ -28,6 +29,8 @@ import type { FactOf, TriggerCondition } from "./types";
 //   answers. The reader gives no result for a tick box, a number, and two questions with "or". The model of the build reads those three forms.
 // - SchemeServe gives a question only the triggers of its own page (TemplateParser.cs:114, :485-509, and :559-583 of QuestionSetsApi in
 //   ../SchemeServe.Core at 8274e3ec7). So a trigger with a target on another page gives no condition.
+//   For a question on more than one page, SchemeServe joins the Show triggers of these pages with "or" (ValidationData.cs:203-226 and
+//   InternalValidationServiceDataProcessor.cs:215-226 of QuoteApi). The condition has all of them, or the question has no condition.
 // - A question that loses a trigger is optional in the file. It shows in more cases than in the scheme, and a required one would stop the quote.
 //   The build has the same rule (spec-conditions.ts).
 // The file has questions only. A list of what the build cannot take would give the build text to read, so the page shows that list.
@@ -100,7 +103,7 @@ export type BuildVersion = Readonly<{ document: Specification; sections: readonl
 type Question = FactOf<"question">["data"];
 type Control = Omit<Question, "page" | "riskGroup" | "columns" | "terms" | "maxPageLimit" | "maxQuestionsPerPage" | "text"> & Readonly<{ text?: string | null }>;
 // A question or a column that the file has. name is the form name, or "<table>_<column>".
-type Item = { control: Control; name: string; own: string; table?: Question; section: number; ref: string; page: string; terms: readonly string[] };
+type Item = { control: Control; name: string; own: string; table?: Question; section: number; ref: string; terms: readonly string[] };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const labelOf = ({ text, name }: Pick<Control, "text" | "name">): string => oneLine(text ?? "") || (name ?? "No name");
@@ -156,7 +159,7 @@ function testWords({ control }: Item, { comparison, value, parameter, withheld }
 
 type Trigger = FactOf<"trigger">["data"];
 
-type Target = { name: string; table?: Question; section: number; page: string; reader: ChecklistItem | undefined };
+type Target = { name: string; table?: Question; section: number; reader: ChecklistItem | undefined };
 
 // What the reader of slice 11 takes from the file without its conditions. A condition changes no other cell.
 type Reader = { items: readonly ChecklistItem[]; byRef: ReadonlyMap<string, ChecklistItem> };
@@ -271,19 +274,28 @@ export function buildVersion(internal: Specification): BuildVersion {
     const shows = own.filter(({ action }) => action === "Show");
     return shows.length > 0 && shows.every(({ hidden }) => hidden);
   };
-  const pagesOf = new Map<string, string[]>();
-  for (const { name, page, columns = [] } of questions) for (const one of name ? [name, ...columns.map((column) => `${name}_${column.name}`)] : []) pagesOf.set(one, [...(pagesOf.get(one) ?? []), page]);
+  // The pages that have a question or a column, each with the quotes that ask the question there. SchemeServe joins only the triggers of the pages of one quote.
+  const placesOf = new Map<string, Map<string, string>>();
+  const pageData = new Map(pages.map(({ source, data }) => [source.id, data]));
+  for (const { name, page, quoteTypes, columns = [] } of questions) {
+    const quotes = JSON.stringify([pageData.get(page)?.quoteTypes ?? null, Boolean(pageData.get(page)?.isPostQuote), quoteTypes ?? null]);
+    for (const one of name ? [name, ...columns.map((column) => `${name}_${column.name}`)] : []) placesOf.set(one, (placesOf.get(one) ?? new Map<string, string>()).set(page, quotes));
+  }
+  const pagesOf = (name: string): readonly string[] => [...(placesOf.get(name)?.keys() ?? [])];
+  const hasOtherQuotes = (name: string) => new Set(placesOf.get(name)?.values()).size > 1;
+  const allTriggersOf = (name: string): readonly Trigger[] => pagesOf(name).flatMap((page) => triggersOf(name, page));
+  const isHidden = (name: string) => pagesOf(name).length > 0 && pagesOf(name).every((page) => isNever(triggersOf(name, page)));
 
-  const add = (control: Control, table: Question | undefined, section: number, page: string, place: string, terms: readonly string[] = []): Item[] => {
+  const add = (control: Control, table: Question | undefined, section: number, place: string, terms: readonly string[] = []): Item[] => {
     const label = `${table ? `${labelOf(table)}, column ` : ""}${labelOf(control)}`;
     const own = control.name ?? "";
     const name = table ? `${table.name}_${own}` : own;
-    if (table && isNever(triggersOf(name, page))) return lost.hidden.push(label), [];
+    if (table && isHidden(name)) return lost.hidden.push(label), [];
     if (typeOf(control.type) === undefined) return lost.types.push(`${label} (${control.type ?? "no type"})`), [];
     // The reader takes a text without a letter or a digit as an empty row.
     if (!/[\p{L}\p{N}]/u.test(control.text ?? "")) return lost.texts.push(`${label}, on the page ${place}`), [];
     refs += 1;
-    const item: Item = { control, own, name, ...(table ? { table } : {}), section, ref: `Q${refs}`, page, terms };
+    const item: Item = { control, own, name, ...(table ? { table } : {}), section, ref: `Q${refs}`, terms };
     if (own !== "") items.set(item.name, item);
     const settings = settingsOf(control, false);
     if (settings.length > 0) lost.settings.push(`${label}: ${settings.join(", ")}`);
@@ -306,8 +318,11 @@ export function buildVersion(internal: Specification): BuildVersion {
     if (page.isPostQuote) lost.settings.push(`Page ${place}: it shows after the quote`);
     const first = own.filter((question) => {
       if (question.name === null || question.name === "") return true;
-      if (isNever(triggersOf(question.name, source.id))) return lost.hidden.push(labelOf(question)), false;
-      if (seen.has(question.name)) return lost.places.push(`${labelOf(question)}, on the page ${place}`), false;
+      if (isHidden(question.name)) {
+        if (!seen.has(question.name)) lost.hidden.push(labelOf(question));
+        return seen.add(question.name), false;
+      }
+      if (seen.has(question.name) || isNever(triggersOf(question.name, source.id))) return lost.places.push(`${labelOf(question)}, on the page ${place}`), false;
       return seen.add(question.name), true;
     });
     const section = drafts.length;
@@ -316,14 +331,14 @@ export function buildVersion(internal: Specification): BuildVersion {
     for (const question of first) {
       const { page: _page, riskGroup: _group, columns = [], terms = [], maxPageLimit, maxQuestionsPerPage, ...control } = question;
       if (!isMultiRow(question.type)) {
-        simple.push(...add(control, undefined, section, source.id, place, question.type === "TermChoice" ? terms : []));
+        simple.push(...add(control, undefined, section, place, question.type === "TermChoice" ? terms : []));
         continue;
       }
       const at = drafts.length;
       const label = labelOf(control);
       const name = titleOf(`${title}: ${label}`, `${title}: table ${at - section}`, "table");
       const rows = columns.flatMap(({ includeHour, ...column }) => {
-        const made = add(column, question, at, source.id, place);
+        const made = add(column, question, at, place);
         if (made.length > 0 && includeHour) lost.settings.push(`${label}, column ${labelOf(column)}: hour of the date`);
         return made;
       });
@@ -331,7 +346,9 @@ export function buildVersion(internal: Specification): BuildVersion {
         lost.types.push(`${label} (${question.type} with no column that the build can make)`);
         continue;
       }
-      const settings = [...settingsOf(control, true), ...(maxQuestionsPerPage ? ["maximum number of questions on a page"] : [])];
+      const linkText = control.linkText && `Link text: ${quoted(control.linkText)}`;
+      const isLimit = Boolean(linkText) && limitsAll(`${linkText}.`);
+      const settings = [...settingsOf(control, true), ...(isLimit ? ["link text"] : []), ...(maxQuestionsPerPage ? ["maximum number of questions on a page"] : [])];
       if (settings.length > 0) lost.settings.push(`${label}: ${settings.join(", ")}`);
       const lead = `The following questions should be repeated for each item of ${quoted(label)}.`;
       drafts.push({
@@ -342,7 +359,7 @@ export function buildVersion(internal: Specification): BuildVersion {
         // The label "Losses (if any)" in the sentence of the questions would limit each question.
         intro: limitsAll(lead) ? ["The following questions should be repeated for each item.", `The text of the table is ${quoted(label)}.`] : [lead],
         after: [
-          [`SchemeServe type: ${question.type}`, control.name && `System ID: ${control.name}`, control.linkText && `Link text: ${quoted(control.linkText)}`, maxPageLimit && `Row limit: ${maxPageLimit}`].filter(Boolean).join(". ") + ".",
+          [`SchemeServe type: ${question.type}`, control.name && `System ID: ${control.name}`, !isLimit && linkText, maxPageLimit && `Row limit: ${maxPageLimit}`].filter(Boolean).join(". ") + ".",
           ...(control.quoteTypes === undefined ? [] : [`The table is for these quote types: ${control.quoteTypes.join(", ") || "none"}.`]),
         ],
       });
@@ -364,8 +381,9 @@ export function buildVersion(internal: Specification): BuildVersion {
   }
 
   const texts = new Map<string, number>();
-  for (const { control } of items.values()) texts.set(labelOf(control).toLowerCase(), (texts.get(labelOf(control).toLowerCase()) ?? 0) + 1);
-  const isOnce = (text: string) => texts.get(text.toLowerCase()) === 1;
+  // The reader compares two texts without their signs and capital letters.
+  for (const words of [...items.values()].map(({ control }) => plainWords(labelOf(control)))) texts.set(words, (texts.get(words) ?? 0) + 1);
+  const isOnce = (text: string) => texts.get(plainWords(text)) === 1;
 
   const title = `Questions of ${facts.scheme.name || `scheme ${facts.scheme.schemeId}`}`;
   const plainRow = ({ control, ref, own, terms }: Item): Row => ({ ref, text: control.text!.trim(), answer: answerCell(control, terms), required: control.required, condition: "", ...(control.quoteTypes === undefined ? {} : { quoteTypes: control.quoteTypes }), systemId: own, type: control.type ?? "" });
@@ -377,19 +395,22 @@ export function buildVersion(internal: Specification): BuildVersion {
   // The conditions, and the triggers that no cell has.
   const written = new Set<Trigger>();
   const conditionFor = (target: Target, canUse: (words: string) => boolean = () => true): string => {
-    const own = triggersOf(target.name, target.page).filter(({ action, hidden }) => action === "Show" && !hidden);
-    const words = own.length === 0 ? null : conditionOf(target, own, items, isOnce, reader);
+    const own = allTriggersOf(target.name).filter(({ action, hidden }) => action === "Show" && !hidden);
+    const words = own.length === 0 || hasOtherQuotes(target.name) ? null : conditionOf(target, own, items, isOnce, reader);
     if (words === null || !canUse(words)) return "";
     for (const trigger of own) written.add(trigger);
     return words;
   };
-  // True when the target shows in more cases than in the scheme. SchemeServe joins the triggers of each place of a question (ValidationData.cs:210-226 of QuoteApi).
-  const isOpen = ({ name, page }: Pick<Target, "name" | "page">) => [page, ...(pagesOf.get(name) ?? [])].some((one) => triggersOf(name, one).some((trigger) => !trigger.hidden && !written.has(trigger)));
+  // True when the target shows in more cases than in the scheme. One place can be hidden at all times, and then only a condition of another place proves the cases.
+  const isOpen = ({ name }: Pick<Target, "name">) => {
+    const own = allTriggersOf(name);
+    return own.some((trigger) => !trigger.hidden && !written.has(trigger)) || (pagesOf(name).some((page) => isNever(triggersOf(name, page))) && !own.some((trigger) => written.has(trigger)));
+  };
   const tableCondition = (words: string) => `Show the table only if ${words.replaceAll("?", "")}.`;
   const sections = used.map(({ title: name, intro, after, items: own, table, page, section }): BuildSection => {
     const pageIsOpen = triggersOfPage(page).some(({ hidden }) => !hidden);
     const first = reader.byRef.get(own[0]!.ref);
-    const target: Target = { name: table?.name ?? "", section, page, reader: first && { ...first, id: "" } };
+    const target: Target = { name: table?.name ?? "", section, reader: first && { ...first, id: "" } };
     const condition = table === undefined ? "" : conditionFor(target, (words) => !limitsAll(tableCondition(words)));
     const ownIsOpen = table !== undefined && isOpen(target);
     const tableIsOpen = pageIsOpen || ownIsOpen;
@@ -409,7 +430,7 @@ export function buildVersion(internal: Specification): BuildVersion {
     return {
       title: name,
       intro,
-      after: [...after, ...(table?.required && !tableIsOpen ? ["The table is required."] : []), ...(condition === "" ? [] : [tableCondition(condition)])],
+      after: [...after, ...(table === undefined ? [] : [`The table is ${table.required && !tableIsOpen ? "required" : "optional"}.`]), ...(condition === "" ? [] : [tableCondition(condition)])],
       rows,
       ...(table === undefined ? {} : { table: labelOf(table) }),
     };
@@ -431,15 +452,14 @@ export function buildVersion(internal: Specification): BuildVersion {
     return label === undefined ? id || "a question with no name" : `${quoted(label)}${(uses.get(label) ?? 0) > 1 ? ` (system ID ${key})` : ""}`;
   };
   const pageTitles = new Map(pages.map(({ source, data }, index) => [source.id, quoted(oneLine(data.title ?? "") || `Page ${index + 1}`)]));
-  const isGone = ({ targetKind, target, page = "" }: Trigger) => (targetKind === "page" ? isNever(triggersOfPage(target ?? "")) : isNever(triggersOf(target ?? "", page)));
+  const isGone = ({ targetKind, target }: Trigger) => (targetKind === "page" ? isNever(triggersOfPage(target ?? "")) : isHidden(target ?? ""));
   const lostTriggers = triggers.flatMap(({ data }) => {
     if (written.has(data) || data.hidden || isGone(data)) return [];
     const words = triggerWords(data, nameOf, (id) => pageTitles.get(id ?? "") ?? id ?? "with no name");
-    const places = data.targetKind === "question" ? (pagesOf.get(data.target ?? "") ?? []) : [];
+    const places = data.targetKind === "question" ? pagesOf(data.target ?? "") : [];
     if (places.length === 0) return [words];
     if (!places.includes(data.page ?? "")) return [`${words}. SchemeServe ignores it, because the question is on another page.`];
-    const inFile = items.get(data.target!)?.page ?? drafts.find(({ table }) => table?.name === data.target)?.page;
-    return [inFile === undefined || inFile === data.page ? words : `${words}. It is on the page of the second place of the question.`];
+    return [hasOtherQuotes(data.target ?? "") ? `${words}. The question is on more than one page, for different quote types.` : words];
   });
 
   const charges = new Map<string, number>();
@@ -454,7 +474,7 @@ export function buildVersion(internal: Specification): BuildVersion {
     { title: "Charges, discounts, and loads", text: "The build makes none.", items: [...charges].filter(([, count]) => count > 0).map(([name, count]) => `${name}: ${count}`) },
     { title: "Questions with a type that the build cannot make", text: "These questions are not in the file.", items: lost.types },
     { title: "Questions with no text", text: "These questions are not in the file, because the build finds a question by its text.", items: lost.texts },
-    { title: "Second places of a question", text: "The file has the question at its first place only.", items: lost.places },
+    { title: "Second places of a question", text: "SchemeServe has these questions in more than one place. The file has each one time only, without the place that this list names.", items: lost.places },
     { title: "Pages that are not in the file", text: "SchemeServe makes its own pages for the price and the endorsements. A page with no question, or a page that is hidden at all times, gives nothing to build.", items: lost.pages },
     { title: "Settings of questions and pages", text: "The question or the page is in the file, without these settings.", items: lost.settings },
     { title: "Required columns", text: "The file says that these columns are required. The build makes them optional, because SchemeServe refuses a quote when the table has no row.", items: lost.required },

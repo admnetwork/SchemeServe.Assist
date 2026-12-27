@@ -53,7 +53,8 @@ type NamedTrigger = { id: string; words: string };
 
 // Each trigger in one form, so that two forms of the same test are equal: the build writes "^£1,000,000$" as a pattern for one answer, and a set
 // can hold the key of an option and not its value. The conditions of a trigger join with "and", so their order does not count.
-function triggersOf(set: QuestionSet, nameIn: (name: string) => string = (name) => name): NamedTrigger[] {
+// pageIn gives the name of a page for its id.
+function triggersOf(set: QuestionSet, pageIn: (id: string) => string, nameIn: (name: string) => string = (name) => name): NamedTrigger[] {
   const fields = fieldsOf(set);
   const ruleWords = ({ testQuestionName, testType, testValue, testParameter }: Rule): string => {
     const exact = testType === "REGEX" ? exactAnswer(testValue ?? "") : null;
@@ -62,9 +63,12 @@ function triggersOf(set: QuestionSet, nameIn: (name: string) => string = (name) 
     const answer = options.some((option) => option.value === value) ? value : (options.find(({ key }) => key === value)?.value ?? value);
     return `${nameIn(testQuestionName ?? "")} ${COMPARISON_TEXT[exact === null ? testType : "EQUAL"] ?? testType} "${answer}"${testParameter ? ` with the parameter ${testParameter}` : ""}`;
   };
-  return set.questionPages.flatMap(({ questionPageId, questionTriggers }) =>
-    questionTriggers.map(({ action, targetQuestion, rules }, index) => ({ id: `${questionPageId}/${index + 1}`, words: `${action} ${nameIn(targetQuestion ?? "")} when ${rules.map(ruleWords).sort().join(" and ")}` })),
-  );
+  const wordsOf = (action: string, target: string, rules: readonly Rule[]) => `${action} ${target} when ${rules.map(ruleWords).sort().join(" and ")}`;
+  return [
+    ...set.questionPages.flatMap(({ questionPageId, questionTriggers }) => questionTriggers.map(({ action, targetQuestion, rules }, index) => ({ id: `${questionPageId}/${index + 1}`, words: wordsOf(action, nameIn(targetQuestion ?? ""), rules) }))),
+    // The ids are those of the facts (setFacts in domain/scheme-doc/facts.ts).
+    ...set.pageTriggers.map(({ action, pageName, rules }, index) => ({ id: `pages/${index + 1}`, words: wordsOf(action, `the page ${pageIn(pageName ?? "")}`, rules) })),
+  ];
 }
 
 // The triggers of the first list that the second one does not have, with the number of each.
@@ -99,10 +103,13 @@ const placesOf = (set: QuestionSet, nameIn: (name: string) => string = (name) =>
     }),
   );
 
-function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name: string) => string): RoundTripReport["places"] {
+const titleOf = (set: QuestionSet, page: number) => `“${set.questionPages[page]?.pageTitle ?? "no title"}”`;
+
+// pages has the page of the scheme for the id of a page of the build.
+function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name: string) => string): { places: RoundTripReport["places"]; pages: ReadonlyMap<string, number> } {
+  const pages = new Map<string, number>();
   const after = new Map(placesOf(built, nameIn).map((one, index) => [one.name, { ...one, index }]));
   const result: RoundTripReport["places"] = { titles: [], moved: [], order: [] };
-  const titleOf = (set: QuestionSet, page: number) => `“${set.questionPages[page]?.pageTitle ?? "no title"}”`;
   const all = placesOf(reference).filter(({ name }) => after.has(name));
   for (const [page, { isCalculationPage, isUnwritingPage }] of reference.questionPages.entries()) {
     const own = all.filter((one) => one.page === page);
@@ -112,6 +119,7 @@ function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name:
     const counts = new Map<number, number>();
     for (const { name } of questions) counts.set(after.get(name)!.page, (counts.get(after.get(name)!.page) ?? 0) + 1);
     const [builtPage] = [...counts].reduce((most, one) => (one[1] > most[1] ? one : most));
+    pages.set(built.questionPages[builtPage]!.questionPageId ?? "", page);
     if (titleOf(reference, page) !== titleOf(built, builtPage)) result.titles.push(`${titleOf(reference, page)} became ${titleOf(built, builtPage)}`);
     const isMoved = ({ name }: Placed) => after.get(name)!.page !== builtPage;
     result.moved.push(...questions.filter(isMoved).map(({ name }) => `${name}: from ${titleOf(reference, page)} to ${titleOf(built, after.get(name)!.page)}`));
@@ -120,7 +128,7 @@ function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name:
       result.order.push(...outOfOrder(names, (name) => after.get(name)!.index));
     }
   }
-  return result;
+  return { places: result, pages };
 }
 
 const optionsOf = (value: unknown) => (Array.isArray(value) ? value.map((one) => (one as { value?: unknown }).value) : value);
@@ -152,7 +160,10 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
   });
   const base = new Set(fieldsOf(newSchemeSet()).keys());
   const nameIn = (name: string) => builtNames.get(name) ?? name;
-  const [ofTriggers, ownTriggers] = [triggersOf(reference), triggersOf(built, nameIn)];
+  const { places, pages } = placeChanges(reference, built, nameIn);
+  const pageOf = (set: QuestionSet, id: string) => titleOf(set, set.questionPages.findIndex(({ questionPageId }) => questionPageId === id));
+  const builtPageOf = (id: string) => (pages.has(id) ? titleOf(reference, pages.get(id)!) : pageOf(built, id));
+  const [ofTriggers, ownTriggers] = [triggersOf(reference, (id) => pageOf(reference, id)), triggersOf(built, builtPageOf, nameIn)];
   const missing = without(ofTriggers, ownTriggers);
   const notInFile = new Set(version.triggersNotInFile);
   const found = rows.filter((row) => row.found);
@@ -162,7 +173,7 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
     changed,
     otherFields,
     extra: compared.extra.built.filter((item) => isOwn(item) && !base.has(nameOf(item))).map(nameOf),
-    places: placeChanges(reference, built, nameIn),
+    places,
     triggers: {
       of: ofTriggers.length,
       built: ownTriggers.length,
