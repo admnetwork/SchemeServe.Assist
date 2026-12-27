@@ -645,7 +645,7 @@ What the product covers and who it is for:
 - Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
   1. It names no item.
   2. It names an item that is not in its unit.
-  3. It names a rule that refers or declines, or it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`.
+  3. It names a rule that refers or declines, or a note about such a rule. The same applies when it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`.
   4. It names an insurer that its items do not name.
   5. It has a number, an amount, a percentage, or a date that its items do not have. A number word that code cannot read must be in an item as the same word.
   6. All its items are questions or pages, and it does not say that the product asks about something. A question proves no cover, and an option of a list proves no audience.
@@ -660,7 +660,7 @@ The run and the edits:
 
 - The answers show while the other parts wait. The two download buttons are off until the run ends or the person stops it.
 - The panel names each part with no answer, and each part where no sentence shows. The person can send each of the two kinds again. A part that goes again for its sentences keeps its groups.
-- The person can edit or remove each sentence. An edited sentence loses the mark of the model, and the document says so. An edit stays when another part answers later.
+- The person can edit or remove each sentence. An edited sentence loses the mark of the model. Its new mark says that Assist compared it with the rules and did not check the rest. An edit stays when another part answers later.
 - The summary stands directly after "The scheme" in the Markdown and in the DOCX. Without a summary, the document does not change.
 - A new read of the scheme drops the summary. With edits, or while the summary runs, the panel asks the person first.
 
