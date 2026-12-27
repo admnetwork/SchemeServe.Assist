@@ -759,7 +759,12 @@ The person makes this document to build a new scheme with the same questions (Ta
 - A question that is hidden at all times is not in the file, and the page lists it.
 - The page lists each question whose options the reader does not give back as they are.
 - The page says what the version is for, and what the build cannot take. It lists the triggers, the risk groups, the charges, the types with no words in slice 11, and the questions with no text. It also lists the pages of SchemeServe and the settings, such as help texts and date limits.
-- The facts do not have the validators, the default values, and the settings of the layout. The page says so.
+- The page names each page with validators and each question with a default value. It does not have their values. It says that it cannot name the questions with settings of the layout.
+- Each trigger in the list has its reason, such as "“Retail” is not an option of “Shop type”".
+- The person can copy the list or download it as a Markdown file of its own. The specification does not have the list, and the person needs it after the import.
+- The page gives the steps from the download to the import, and it says which parts the person can add in Assist.
+- The page names a gap only in a part that this version uses: pages, questions, triggers, and risk groups.
+- The DOCX has wide pages, so that the words of the narrow columns stay in one piece.
 - This version has no summary and no authors' notes. A change to this reader drops a summary, and the panel asks the person first.
 - With no question in the file, there is no download.
 

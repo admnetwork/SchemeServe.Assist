@@ -1055,7 +1055,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Acceptance criteria:**
 - [x] The reader of slice 11 accepts the document of each fixture scheme.
 - [x] The record gives the questions found, and lists the triggers and the risk groups apart. The first run on the real model is in [Model Results](../../model-results.md#the-first-round-trip-on-the-real-model).
-- [x] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
+- [x] The record says that the file does not have the validators and the default values. The round trip shows the default values as differences, and it does not compare the validators.
 
 **Built (2026-12-27):** the reader "The build of a new scheme in Assist", its two files, and the runner `pnpm eval:round-trip`. The spec has the layout ([The version for the build](slice-13-chat-and-generation.md#the-version-for-the-build)).
 
