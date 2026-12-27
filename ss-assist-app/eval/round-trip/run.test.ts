@@ -75,8 +75,8 @@ function harness(files = new Map<string, string>(), processes = "", notBuilt: Re
 }
 
 describe("the round trip", () => {
-  it("has 42 questions and columns, and each one is in the file", () => {
-    expect(version.questions).toBe(42);
+  it("has 43 questions and columns, and each one is in the file", () => {
+    expect(version.questions).toBe(43);
     expect(version.tables).toBe(2);
     expect(version.sections).toHaveLength(5);
   });
@@ -85,7 +85,7 @@ describe("the round trip", () => {
     const { calls, files, run } = harness();
     const report = await run();
     expect(calls.filter((id) => !id.startsWith("fix-")).sort()).toEqual(["plan", ...PLAN.pages.flatMap(({ sectionIds }, index) => sectionIds.map((id) => `page-${index + 1}~${id}`))].sort());
-    expect(report.questions).toEqual({ of: 44, inFile: 44, found: 43, byName: 43 });
+    expect(report.questions).toEqual({ of: 45, inFile: 45, found: 44, byName: 44 });
     expect(report.lost).toEqual([{ name: LOST, text: "Turnover in the last financial year", inFile: true }]);
     expect(report.changed.find(({ name }) => name === RETYPED)).toEqual({ name: RETYPED, type: { reference: "Number", built: "Text" } });
     // The file makes the question optional, because it has no condition for it.
@@ -143,14 +143,14 @@ describe("the round trip", () => {
 
   it("gives no difference for the same set", () => {
     const { lost, changed, extra, triggers, places } = reportOf(set, set, version);
-    expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 13, built: 13, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
+    expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 14, built: 14, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
   });
 
   it("reports a trigger of a page, with the title of the page", () => {
     const reference: QuestionSet = { ...roundTripSet(), pageTriggers: [{ action: "Show", pageName: "PageBoats", rules: structuredClone(roundTripSet().questionPages.find(({ questionPageId }) => questionPageId === "PageClient")!.questionTriggers[0]!.rules) }] };
     const own = roundTripFacts(reference);
     const words = 'Show the page “Boats” when LegalForm is "Limited company"';
-    expect(reportOf(reference, set, buildVersion(specification(own, new Date(own.readAt)))).triggers).toMatchObject({ of: 14, built: 13, lostByBuild: [], notInFile: [words] });
+    expect(reportOf(reference, set, buildVersion(specification(own, new Date(own.readAt)))).triggers).toMatchObject({ of: 15, built: 14, lostByBuild: [], notInFile: [words] });
     expect(reportOf(reference, set, version).triggers.lostByBuild).toEqual([words]);
     // The build can give the page another id and another title.
     const renamed = structuredClone(reference);

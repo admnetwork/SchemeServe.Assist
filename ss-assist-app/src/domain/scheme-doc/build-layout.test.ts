@@ -162,6 +162,8 @@ describe("the reader of slice 11 on the build version", () => {
       ["Which controls are there for hot work?", "Is hot work done at the yard?", ["Yes"]],
       ["Length of the pontoon in metres", "Does the yard own a pontoon?", ["Yes", "Shared"]],
       ["Days of hire in a year", "Is the boat for hire?", ["Yes"]],
+      // The question that it tests is in another section.
+      ["Is there a warranty on repair work?", "Main use of the yard", ["Repair"]],
       ["Is cover needed for stock?", "Limit for public liability", ["£5,000,000"]],
       ["Value of the stock", "Is cover needed for stock?", ["Yes"]],
       ["Why did the insurer decline it?", "Did an insurer decline the business before?", ["Yes"]],
