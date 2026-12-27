@@ -27,11 +27,14 @@ export const ruleDetails = ({ rule }: SummaryItem): string => `: ${rule!.words}.
 // The endorsements that code found by the word only. The lines always show, so no reader takes the sentences for the whole cover.
 export const EXCLUSIONS_LEAD = "The model does not write about exclusions. Assist found these endorsements by the word only. Read all the endorsements.";
 export const NO_EXCLUSIONS = "The model does not write about exclusions. Assist found no endorsement with the word in those that it read. Read all the endorsements.";
-export const exclusionDetails = ({ endorsement }: SummaryItem): string => `: ${endorsement!.title}. Insurer: ${endorsement!.insurer}.`;
+// The endorsements that no sentence names, with none of the list above. The list shows after the run.
+export const UNNAMED_LEAD = "No sentence names these endorsements. An endorsement can limit the cover. Read them.";
+export const unnamedEndorsements = ({ unnamed }: SchemeSummary): readonly SummaryItem[] => unnamed.find(({ kind }) => kind === "endorsement")?.items.filter(({ endorsement }) => !endorsement?.hasExclusion) ?? [];
+export const endorsementDetails = ({ endorsement }: SummaryItem): string => `: ${endorsement!.title}. Insurer: ${endorsement!.insurer}.`;
 
 // The words after the rules of a warning, such as " declines on Jeweller. Check this sentence.".
 const WARNING_VERB: Readonly<Record<Decision, readonly [one: string, many: string]>> = { refers: ["refers", "refer"], declines: ["declines", "decline"], both: ["refers and declines", "refer and decline"] };
-export const warningText = ({ decision, value, isNot, rules }: Warning): string => ` ${WARNING_VERB[decision][rules.length === 1 ? 0 : 1]} on ${isNot ? `each value other than ${value}` : value}. Check this sentence.`;
+export const warningText = ({ decision, values, rules }: Warning): string => ` ${WARNING_VERB[decision][rules.length === 1 ? 0 : 1]} on ${values.join(", ")}. Check this sentence.`;
 
 // Why Assist refused a sentence. It stands after the number of the sentences.
 const REFUSAL_TEXT: Readonly<Record<Refusal, string>> = {
@@ -77,18 +80,21 @@ const reasonsText = <Key extends string>(keys: readonly Key[], counts: Readonly<
 
 // What the summary does not have, and what the checks found, one text for each line. allRules is false when Assist did not read the rules
 // in full.
-export function coverageTexts({ sentences, units, refused, other, deciding, counts }: SchemeSummary, allRules: boolean): string[] {
+export function coverageTexts({ sentences, units, refused, other, unnamed, notCompared, deciding, counts }: SchemeSummary, allRules: boolean): string[] {
   const total = REFUSALS.reduce((sum, reason) => sum + refused[reason], 0);
   const removed = sentences.filter(({ text }) => text.trim() === "").length;
   const unitsIn = (wanted: string) => units.filter(({ state }) => state === wanted).map(({ unit }) => unitWords(unit));
   const [open, empty] = [unitsIn("no-answer"), unitsIn("no-sentence")];
   const others = OTHER_REASONS.reduce((sum, reason) => sum + other[reason], 0);
   const warned = sentences.filter(({ warnings }) => warnings.length > 0).length;
+  const left = unnamed.filter(({ items }) => items.length > 0).map(({ kind, all, items }) => `${items.length} of ${counted(all, kind)}`);
   return [
     ...(open.length === 0 ? [] : [`The model gave no answer for ${partsText(open.length)}, of ${units.length}: ${open.join("; ")}. The summary has no sentence from there.`]),
     ...(empty.length === 0 ? [] : [`The model answered, but no sentence shows for ${partsText(empty.length)}, of ${units.length}: ${empty.join("; ")}. Read these items yourself.`]),
     total === 0 ? "Assist refused no sentence of the model." : `Assist refused ${counted(total, "sentence")} of the model: ${reasonsText(REFUSALS, refused, REFUSAL_TEXT)}.`,
     ...(warned === 0 ? [] : [`${counted(warned, "sentence")} ${warned === 1 ? "has" : "have"} a word on which a rule refers or declines. Each one has a warning.`]),
+    ...(notCompared === 0 ? [] : [`Assist did not compare the sentences with a value in words of ${counted(notCompared, "rule")}. Such a rule tests for each other value, or it has a test that Assist does not read.`]),
+    ...(left.length === 0 ? [] : [`No sentence names ${left.length < 3 ? left.join(" and ") : `${left.slice(0, -1).join(", ")}, and ${left.at(-1)}`}.`]),
     ...(removed === 0 ? [] : [`A person removed ${counted(removed, "sentence")}.`]),
     ...(allRules ? [] : ["Assist did not read all the rules. So the rules that refer or decline can be more than those here."]),
     deciding === 0
@@ -120,7 +126,12 @@ const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${t
 
 function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection {
   const { sentences, groups } = summary;
-  const exclusions = summary.exclusions.length === 0 ? [paragraph(NO_EXCLUSIONS)] : [paragraph(EXCLUSIONS_LEAD), bullets(summary.exclusions.map((item) => `${upperFirst(summaryItemWords(item))}${exclusionDetails(item)}`))];
+  const endorsements = (lead: string, items: readonly SummaryItem[]) => [paragraph(lead), bullets(items.map((item) => `${upperFirst(summaryItemWords(item))}${endorsementDetails(item)}`))];
+  const unnamed = unnamedEndorsements(summary);
+  const exclusions = [
+    ...(summary.exclusions.length === 0 ? [paragraph(NO_EXCLUSIONS)] : endorsements(EXCLUSIONS_LEAD, summary.exclusions)),
+    ...(unnamed.length === 0 ? [] : endorsements(UNNAMED_LEAD, unnamed)),
+  ];
   const parts = SUMMARY_PARTS.map((part): MarkdownBlock[] => {
     const own = sentences.filter((sentence) => sentence.part === part && sentence.text.trim() !== "");
     const lines = own.flatMap((sentence): DocxText[] => [

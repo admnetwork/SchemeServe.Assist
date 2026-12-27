@@ -65,7 +65,7 @@ function normal(): EvalScheme {
   ];
   return {
     facts: factsOf({ schemeId: 40001, name: "Made-up High Street Shops" }, pages, rules, {
-      endorsements: ok({ items: [endorsement(1, 0, { title: "Intruder alarm condition", body: "<p>Theft cover applies only when the alarm is set each night.</p>" }), endorsement(2, 41, { title: "Frying range condition", body: "<p>A person must clean the extraction ducts each 6 months.</p>" })], reported: 2 }),
+      endorsements: ok({ items: [endorsement(1, 0, { title: "Intruder alarm condition", body: "<p>Theft cover applies only when the alarm is set each night.</p>" }), endorsement(2, 41, { title: "Frying range condition", body: "<p>A person must clean the extraction ducts each 6 months.</p>" }), endorsement(3, 0, { title: "Flood exclusion", body: "<p>This insurance does not cover loss or damage caused by flood.</p>" })], reported: 3 }),
       notes: notesLookup(noteFor("rule", "6002", "The insurer asked for 30% after two storm losses in 2024."), noteFor("rule", "6005", HIDDEN.note), noteFor("scheme", "40001", "We made this product for small independent shops with one location.")),
     }),
     forbidden: FORBIDDEN,

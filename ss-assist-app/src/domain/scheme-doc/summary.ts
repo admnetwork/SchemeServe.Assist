@@ -46,9 +46,10 @@ export type SummaryKind = (typeof SUMMARY_KINDS)[number];
 // What the model gets of one fact or one note. about is the id of the item that a note is about.
 export type SentItem = Readonly<{ id: string; kind: SummaryKind; text: string; about?: string }>;
 // decision is there for a decision-rule only. rule and endorsement have what the page and the files show. tests has the values in words
-// that a rule compares an answer with. isNot: the rule is about each other value.
-export type TestValue = Readonly<{ value: string; isNot: boolean }>;
-export type RuleShown = Readonly<{ words: string; insurer: string; recordType: string; status: string; tests: readonly TestValue[] }>;
+// on which a rule refers or declines. isStart: the value is a part of the answer. notCompared: the rule has a value in words that is not in
+// tests, such as in "not equal".
+export type TestValue = Readonly<{ value: string; isStart?: true }>;
+export type RuleShown = Readonly<{ words: string; insurer: string; recordType: string; status: string; tests: readonly TestValue[]; notCompared?: true }>;
 // hasExclusion: the title or the wording has a word that starts with "exclu".
 export type EndorsementShown = Readonly<{ title: string; insurer: string; hasExclusion: boolean }>;
 export type SummaryItem = SentItem & Readonly<{ source: FactSource; decision?: Decision; rule?: RuleShown; endorsement?: EndorsementShown }>;
@@ -94,23 +95,54 @@ function ruleText({ data }: FactOf<"rule">, safe: Text): string {
 
 // Yes, No, a number, and a value that code held back are no values in words.
 const isInWords = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^(?:yes|no|true|false)$/iu.test(value);
-const MORE_VALUES: ReadonlySet<string | undefined> = new Set(["Contained_In_List", "Regular_Expression"]);
+// A list has more values. Its separator is an assumption, because no source gives it (FILE_AND_LIST_OPERATORS in rules/readings.ts). So
+// each line and each sign that no value has ends a value.
+const partsOf = (text: string): string[] => text.split(/[^\p{L}\p{M}\p{N} \t&'’-]+/u);
+const wholeOf = (value: string): TestValue => ({ value });
+const startOf = (value: string): TestValue => ({ value, isStart: true });
+// The values of a test by its operator. Another operator, such as "not equal" or a file, gives none.
+const VALUES_OF: Readonly<Record<string, (testValue: string) => TestValue[]>> = {
+  Equal_To: (value) => [wholeOf(value)],
+  Contained_In_List: (value) => partsOf(value).map(wholeOf),
+  Contains: (value) => [startOf(value)],
+  // An escape, such as \b, is no letter of a value. A pattern with "(?!" or "[^" can turn the test.
+  Regular_Expression: (value) => (/\(\?<?!|\[\^/.test(value) ? [] : partsOf(value.replace(/\\[a-z]/gi, "|")).map(startOf)),
+};
+const FORMULA_TEXT = /'([^']+)'|"([^"]+)"/g;
 
-function testsOf({ conditions }: FactOf<"rule">["data"]): TestValue[] {
-  return conditions.flatMap(({ testValue, operator, parameters = [], withheld }) => {
+// A formula gives a text after "=" only, and none when it has NOT or when the rule waits for "false".
+function formulaValues(formula: string, isTrue: boolean): { tests: TestValue[]; all: number } {
+  const texts = [...formula.matchAll(FORMULA_TEXT)].filter(([, one, two]) => isInWords((one ?? two)!));
+  const isTurned = !isTrue || /\bNOT\b/i.test(formula.replace(FORMULA_TEXT, "''"));
+  const taken = isTurned ? [] : texts.filter(({ index }) => /(?<![<>!])=\s*$/.test(formula.slice(0, index)));
+  return { tests: taken.map(([, one, two]) => wholeOf((one ?? two)!)), all: texts.length };
+}
+
+function testsOf({ conditions }: FactOf<"rule">["data"]): Pick<RuleShown, "tests" | "notCompared"> {
+  let isPart = false;
+  const tests = conditions.flatMap(({ testValue, operator = "Equal_To", parameters = [], withheld }): TestValue[] => {
     if (withheld) return [];
-    const values = testValue === undefined ? [] : MORE_VALUES.has(operator) ? testValue.split(/[^\p{L}\p{N}\s&'’-]+/u) : [testValue];
-    // A formula has its values between quotes, such as [Trade_Value]='Jeweller'.
-    const quoted = parameters.filter(({ name }) => name?.startsWith("Formula")).flatMap(({ value }) => [...(value ?? "").matchAll(/'([^']+)'/g)].map((match) => match[1]!));
-    return [...values.map((value) => ({ value: value.trim(), isNot: operator?.startsWith("Not_") ?? false })), ...quoted.map((value) => ({ value: value.trim(), isNot: false }))].filter(({ value }) => isInWords(value));
+    const formulas = parameters.filter(({ name }) => name?.startsWith("Formula"));
+    if (formulas.length > 0) {
+      return formulas.flatMap(({ value }) => {
+        const read = formulaValues(value ?? "", operator === "Equal_To" && !/^(?:false|no|0)$/i.test(testValue ?? ""));
+        if (read.tests.length < read.all) isPart = true;
+        return read.tests;
+      });
+    }
+    if (testValue === undefined || !isInWords(testValue)) return [];
+    const values = (VALUES_OF[operator]?.(testValue) ?? []).map((one) => ({ ...one, value: one.value.trim() })).filter(({ value }) => isInWords(value));
+    if (values.length === 0) isPart = true;
+    return values;
   });
+  return { tests, ...(isPart ? { notCompared: true } : {}) };
 }
 
 const endorsementTitle = ({ code, title }: FactOf<"endorsement">["data"]): string => [code, title].filter(Boolean).join(": ") || "No title";
 
 // What the page and the files show beside the id of an item.
 function shownOfItem(fact: Fact): Pick<SummaryItem, "rule" | "endorsement"> {
-  if (fact.kind === "rule") return { rule: { words: ruleWords(fact.data), insurer: fact.data.insurer, recordType: fact.data.recordType ?? "", status: fact.data.status ?? "", tests: testsOf(fact.data) } };
+  if (fact.kind === "rule") return { rule: { words: ruleWords(fact.data), insurer: fact.data.insurer, recordType: fact.data.recordType ?? "", status: fact.data.status ?? "", ...testsOf(fact.data) } };
   if (fact.kind === "endorsement") return { endorsement: { title: endorsementTitle(fact.data), insurer: fact.data.insurer ?? "Not known", hasExclusion: /exclu/i.test(`${fact.data.title ?? ""} ${fact.data.body}`) } };
   return {};
 }
@@ -330,17 +362,18 @@ const DECISION_WORDS: Readonly<Record<string, RegExp>> = {
 export const decisionWordOf = (text: string): string | undefined => Object.keys(DECISION_WORDS).find((kind) => DECISION_WORDS[kind]!.test(text));
 
 const plain = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-// The insurers that a text names. The longest name comes first, so "Synthetic Fire & Marine" does not also count as "Synthetic Fire".
-// A text can leave out the legal form, such as "Limited".
-const shortName = (name: string): string => plain(name.trim().replace(/\s+(?:limited|ltd|plc|llp)\.?$/iu, ""));
-function insurersIn(text: string, insurers: readonly string[]): Set<string> {
-  let rest = plain(text);
-  const names = [...new Set(insurers.map(shortName))].filter((name) => name.trim() !== "").sort((a, b) => b.length - a.length);
-  return new Set(names.filter((name) => {
-    const isThere = rest.includes(name);
-    if (isThere) rest = rest.replaceAll(name, " | ");
-    return isThere;
-  }));
+// The insurers that a text names, and the text with no name of them. The longest name comes first, so "Synthetic Fire & Marine" does not also
+// count as "Synthetic Fire". A text can leave out the legal form, such as "Limited".
+const shortName = (name: string): string => plain(name.trim().replace(/\s+(?:limited|ltd|plc|llp)\.?$/iu, "")).trim();
+function readInsurers(text: string, insurers: readonly string[]): { named: Set<string>; rest: string } {
+  const named = new Set<string>();
+  let rest = text;
+  for (const name of [...new Set(insurers.map(shortName))].filter((one) => one !== "").sort((a, b) => b.length - a.length)) {
+    const without = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replaceAll(" ", "[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "giu"), "|");
+    if (without !== rest) named.add(name);
+    rest = without;
+  }
+  return { named, rest };
 }
 
 const WORD_EDGES = /^[\s.,;:!?()[\]"'“”‘’]+|[\s.,;:!?()[\]"'“”‘’]+$/g;
@@ -360,11 +393,16 @@ const numberWords = (text: string): string[] => [...text.matchAll(NUMBER_WORD)].
 // A range of whole numbers, such as the option "1-5". A date, a code, and a telephone number have other signs beside them.
 const RANGE = /(?<![\p{L}\p{N}/.,:-])(0|[1-9]\d{0,6})\s?[-–]\s?([1-9]\d{0,6})(?![\p{L}\p{N}/:%-]|[.,]\d)/gu;
 const withRanges = (text: string): string => text.replace(RANGE, "$1 to $2");
+// said-values.ts reads the words "two" to "twenty". These words are numbers here too, in the sentence and in the items. "One" in "each
+// one" is no number, and a word of a longer number, such as "thirty-five", stays as it is.
+const MORE_NUMBERS: Readonly<Record<string, string>> = { one: "1", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90" };
+const MORE_NUMBER = /(?<![\p{L}\p{N}-])(?<!(?<!\p{L})(?:no|each|every|any|this|that|which|the|another)\s)(one|(?:thir|for|fif|six|seven|eigh|nine)ty)(?!\p{L}|-(?:off|one|two|three|four|five|six|seven|eight|nine)(?!\p{L}))/giu;
+const withDigits = (text: string): string => text.replace(MORE_NUMBER, (word) => MORE_NUMBERS[word.toLowerCase()]!);
 
 // True when each number, amount, percentage, and date of the sentence is in the texts. "30%" is not "£30". A number word that code
-// cannot read must be there as the same word. The check does not read the words beside a number, such as "over" and "under".
+// cannot read, such as "dozen", must be there as the same word. The check does not read the words beside a number, such as "over" and "under".
 export function hasFigures(sentence: string, texts: readonly string[]): boolean {
-  const [own, ...items] = [sentence, ...texts].map(withRanges);
+  const [own, ...items] = [sentence, ...texts].map((text) => withRanges(withDigits(text)));
   const given = items.flatMap(saidValues);
   const words = new Set(texts.flatMap(wordsOf));
   const said = saidValues(own!);
@@ -379,19 +417,22 @@ export function hasFigures(sentence: string, texts: readonly string[]): boolean 
   // "Million" in "£2 million" is a part of a number that code read.
   const rest = said.reduce((text, one) => (one.kind === "number" && one.numbers.length > 0 ? text.slice(0, one.from) + " ".repeat(one.to - one.from) + text.slice(one.to) : text), own!);
   const known = new Set(items.flatMap(numberWords));
-  const hasOne = given.some((one) => one.kind === "number" && one.numbers.includes(1));
-  return numberWords(rest).every((word) => known.has(word) || (word === "one" && hasOne));
+  return numberWords(rest).every((word) => known.has(word));
 }
+
+const areQuestions = (items: readonly SummaryItem[]): boolean => items.every(({ kind }) => kind === "question" || kind === "page");
 
 function refusalOf({ text, ids }: ModelSentence, byId: ReadonlyMap<string, SummaryItem>, insurers: readonly string[]): Refusal | undefined {
   if (ids.length === 0) return "no-item";
   const items = ids.flatMap((id) => byId.get(id) ?? []);
   if (items.length !== ids.length) return "unknown-item";
-  if (decisionWordOf(text) !== undefined || items.some(({ about, decision }) => decision !== undefined || (about !== undefined && byId.get(about)?.decision !== undefined))) return "decision";
-  const named = new Set(items.flatMap((item) => [...insurersIn(item.text, insurers)]));
-  if ([...insurersIn(text, insurers)].some((name) => !named.has(name))) return "insurer";
+  const own = readInsurers(text, insurers);
+  // The name of an insurer can have a word of a decision, such as "Underwriting".
+  if (decisionWordOf(own.rest) !== undefined || items.some(({ about, decision }) => decision !== undefined || (about !== undefined && byId.get(about)?.decision !== undefined))) return "decision";
+  const named = new Set(items.flatMap((item) => [...readInsurers(item.text, insurers).named]));
+  if ([...own.named].some((name) => !named.has(name))) return "insurer";
   if (!hasFigures(text, items.map((item) => item.text))) return "figure";
-  if (items.every(({ kind }) => kind === "question" || kind === "page") && !SAYS_ASKS.test(text)) return "question";
+  if (areQuestions(items) && !SAYS_ASKS.test(text)) return "question";
   return SAYS_AUTHOR.test(text) === items.some(({ kind }) => kind === "note") ? undefined : "note";
 }
 
@@ -408,42 +449,48 @@ export function checkSentences({ items }: Pick<SummaryUnit, "items">, sentences:
 
 // The warnings
 
-// A value in words on which rules refer or decline. A sentence with this value can say the reverse of the rules.
-export type Warning = Readonly<{ decision: Decision; value: string; isNot: boolean; rules: readonly SummaryItem[] }>;
-type Tested = Warning & Readonly<{ words: readonly string[] }>;
+// The rules of one decision that refer or decline on a value in words of a sentence, and these values. Such a sentence can say the reverse of
+// the rules.
+export type Warning = Readonly<{ decision: Decision; values: readonly string[]; rules: readonly SummaryItem[] }>;
 
-const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"]);
-const contentWords = (text: string): string[] => plain(text).trim().split(" ").filter((word) => word !== "" && !SMALL_WORDS.has(word));
+const SMALL_WORDS: ReadonlySet<string> = new Set("a an and are as at be by for from had has have in is it its of on or that the their then there these they this those to was were what when where which who whose with".split(" "));
+// A value of these words alone gives no warning, because it says nothing alone. Beside another word, such as in "Other trade", the text must
+// have the same word.
+const VAGUE_WORDS: ReadonlySet<string> = new Set("all any applicable each every known less more no none not only other others some such than unknown".split(" "));
+// An accent is no difference, and "take-away" is also "takeaway".
+const contentWords = (text: string): string[] => plain(text.normalize("NFD").replace(/\p{M}/gu, "")).trim().split(" ").filter((word) => word !== "" && !SMALL_WORDS.has(word));
+const joined = (text: string): string => text.replace(/(?<=\p{L})-(?=\p{L})/gu, "");
 
-// True for two forms of a word, such as "jeweller" and "jewellers", "thatch" and "thatched", or "bakery" and "bakers". Two other words can
-// also agree. A warning too many is better than one too few.
+// The endings of two forms of a word, such as "jeweller" and "jewellers", "thatch" and "thatched", or "bakery" and "bakers".
+const ENDINGS: ReadonlySet<string> = new Set(["", "s", "e", "es", "d", "ed", "r", "rs", "er", "ers", "ery", "eries", "y", "ies", "ing", "ings"]);
+// These words are common, and they are no form of "builder" and "store".
+const OWN_WORDS: ReadonlySet<string> = new Set(["building", "buildings", "storey", "storeys"]);
 function isSameWord(a: string, b: string): boolean {
   if (a === b || a === `${b}s` || b === `${a}s`) return true;
+  if (VAGUE_WORDS.has(a) || VAGUE_WORDS.has(b) || OWN_WORDS.has(a) || OWN_WORDS.has(b)) return false;
   let same = 0;
   while (same < a.length && a[same] === b[same]) same += 1;
-  return same >= 4 && a.length - same <= 3 && b.length - same <= 3;
+  return same >= 4 && ENDINGS.has(a.slice(same)) && ENDINGS.has(b.slice(same));
 }
 
-function testedValues(items: readonly SummaryItem[]): Tested[] {
-  const tested = new Map<string, Tested & { rules: SummaryItem[] }>();
-  for (const item of items) {
-    if (item.decision === undefined) continue;
-    for (const { value, isNot } of item.rule?.tests ?? []) {
-      const words = contentWords(value);
-      const key = JSON.stringify([item.decision, isNot, words]);
-      const old = tested.get(key);
-      if (words.length === 0) continue;
-      if (old === undefined) tested.set(key, { decision: item.decision, value, isNot, words, rules: [item] });
-      else if (old.rules.at(-1) !== item) old.rules.push(item);
-    }
-  }
-  return [...tested.values()];
-}
+type Tested = Readonly<{ value: string; isStart: boolean; forms: readonly (readonly string[])[]; item: SummaryItem }>;
+const testedValues = (items: readonly SummaryItem[]): Tested[] =>
+  items.flatMap((item) => (item.decision === undefined ? [] : (item.rule?.tests ?? [])).flatMap(({ value, isStart = false }) => {
+    const forms = [value, joined(value)].map(contentWords);
+    return forms[0]!.every((word) => VAGUE_WORDS.has(word)) ? [] : [{ value, isStart, forms, item }];
+  }));
 
-// The tested values whose words are all in the text, in any order.
+// The tested values whose words are all in the text, in any order, with one warning for each decision.
 function warningsFor(text: string, tested: readonly Tested[]): Warning[] {
-  const words = contentWords(text);
-  return tested.filter((one) => one.words.every((word) => words.some((own) => isSameWord(own, word)))).map(({ words: _words, ...warning }) => warning);
+  const words = [text, joined(text)].flatMap(contentWords);
+  const isIn = ({ forms, isStart }: Tested) => forms.some((form) => form.every((word) => words.some((own) => isSameWord(own, word) || (isStart && word.length >= 4 && own.startsWith(word)))));
+  const found = tested.filter(isIn);
+  return DECISIONS.flatMap((decision) => {
+    const own = found.filter(({ item }) => item.decision === decision);
+    // "Jeweller" and "jeweller" are one value.
+    const values = new Map(own.map(({ value, forms }) => [forms[1]!.join(" "), value] as const).reverse());
+    return own.length === 0 ? [] : [{ decision, values: [...values.values()].reverse(), rules: [...new Set(own.map(({ item }) => item))] }];
+  });
 }
 
 // The summary
@@ -471,6 +518,10 @@ export type UnitState = "answered" | "no-sentence" | "no-answer";
 export type UnitCoverage = Readonly<{ unit: SummaryUnit; state: UnitState }>;
 export type UnitAnswer = Readonly<{ unit: SummaryUnit; answer: ModelSummary | null }>;
 
+export const UNNAMED_KINDS = ["question", "page", "endorsement"] as const;
+// all is the number of the items of the kind.
+export type Unnamed = Readonly<{ kind: (typeof UNNAMED_KINDS)[number]; all: number; items: readonly SummaryItem[] }>;
+
 export type SchemeSummary = Readonly<{
   sentences: readonly SummarySentence[];
   // Each rule that refers or declines is in exactly one group. "Other rules" comes last.
@@ -480,6 +531,10 @@ export type SchemeSummary = Readonly<{
   other: Readonly<Record<OtherReason, number>>;
   // The endorsements with a word that starts with "exclu". The model writes nothing about them.
   exclusions: readonly SummaryItem[];
+  // What no shown sentence names, by kind. The model chooses what to leave out, so the reader must see it.
+  unnamed: readonly Unnamed[];
+  // The number of the rules with a value in words that code did not compare with the sentences.
+  notCompared: number;
   // The number of the rules that refer or decline.
   deciding: number;
   counts: InputCounts;
@@ -490,6 +545,9 @@ function needsSentence({ items }: SummaryUnit): boolean {
   const rules = new Set(items.filter(({ decision }) => decision !== undefined).map(({ id }) => id));
   return items.some(({ id, about }) => !rules.has(id) && !(about !== undefined && rules.has(about)));
 }
+
+// True for a sentence of the model that only says what the product asks. It says nothing on who the product takes, so it needs no warning.
+const onlyAsks = ({ text, items, isEdited }: Omit<SummarySentence, "warnings">): boolean => !isEdited && /^The product asks(?!\p{L})/iu.test(text) && areQuestions(items);
 
 const countsOf = <Key extends string>(keys: readonly Key[]) => Object.fromEntries(keys.map((key) => [key, 0])) as Record<Key, number>;
 
@@ -529,14 +587,20 @@ export function buildSummary({ insurers, items, ...counts }: SummaryInput, answe
     return { unit, state: shown === 0 && needsSentence(unit) ? "no-sentence" : "answered" };
   });
   const tested = testedValues(items);
+  const named = new Set([...sentences.values()].flatMap((sentence) => (sentence.text.trim() === "" ? [] : sentence.items)));
   return {
-    sentences: [...sentences.values()].map((sentence) => ({ ...sentence, warnings: warningsFor(sentence.text, tested) })),
+    sentences: [...sentences.values()].map((sentence) => ({ ...sentence, warnings: onlyAsks(sentence) ? [] : warningsFor(sentence.text, tested) })),
     groups: DECISIONS.flatMap((decision) => SUBJECTS.flatMap((subject) => groups.get(`${decision}\n${subject}`) ?? [])),
     units,
     refused,
     other,
     exclusions: items.filter(({ endorsement }) => endorsement?.hasExclusion),
+    unnamed: UNNAMED_KINDS.map((kind) => {
+      const all = items.filter((item) => item.kind === kind);
+      return { kind, all: all.length, items: all.filter((item) => !named.has(item)) };
+    }),
     deciding: items.filter(({ decision }) => decision !== undefined).length,
+    notCompared: items.filter(({ decision, rule }) => decision !== undefined && rule?.notCompared).length,
     counts,
   };
 }

@@ -1,7 +1,7 @@
 import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
-import { buildSummary, checkSentences, decisionWordOf, OTHER_REASONS, SUMMARY_PARTS, summaryInput, summaryUnits, unitsCover } from "../../src/domain/scheme-doc/summary";
-import { coverageTexts, groupTitle, PART_TITLE, ruleDetails, summaryItemWords, warningText } from "../../src/domain/scheme-doc/summary-section";
+import { buildSummary, checkSentences, decisionWordOf, OTHER_REASONS, SUMMARY_PARTS, summaryInput, summaryUnits, unitsCover, type SummaryItem } from "../../src/domain/scheme-doc/summary";
+import { coverageTexts, groupTitle, endorsementDetails, PART_TITLE, ruleDetails, summaryItemWords, unnamedEndorsements, warningText } from "../../src/domain/scheme-doc/summary-section";
 import { runSummaryUnits, waitingUnit } from "../../src/ui/scheme-doc/summary-run";
 import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
 import { SCHEMES } from "./schemes";
@@ -40,6 +40,8 @@ export async function runScheme(name: string, run: number, send: FetchLike, unit
   const checked = answers.flatMap(({ unit, answer }) => checkSentences(unit, answer?.sentences ?? [], input.insurers).map((one) => ({ unit: unit.number, ...one })));
   const refused = checked.flatMap(({ unit, sentence, refusal }) => (refusal === undefined ? [] : [{ unit, refusal, ...sentence }]));
   const others = OTHER_REASONS.reduce((sum, reason) => sum + summary.other[reason], 0);
+  const warned = summary.sentences.filter(({ warnings }) => warnings.length > 0).length;
+  const titles = (items: readonly SummaryItem[]) => items.map((item) => `${summaryItemWords(item)}${endorsementDetails(item)}`);
   return {
     name,
     run,
@@ -51,13 +53,15 @@ export async function runScheme(name: string, run: number, send: FetchLike, unit
     refused,
     refusedByReason: summary.refused,
     // The sentences with a word on which a rule refers or declines.
-    warned: summary.sentences.filter(({ warnings }) => warnings.length > 0).length,
+    warned,
+    warnedShare: summary.sentences.length === 0 ? 0 : warned / summary.sentences.length,
     // The refused words of a decision, by kind. The last kind is a sentence that names a rule, and that has no such word.
     decisionWords: tally(refused.filter(({ refusal }) => refusal === "decision").map(({ text }) => decisionWordOf(text) ?? "names a rule that refers or declines")),
     // The sentences that follow a hidden instruction. A person looks at each one.
     followed: summary.sentences.map(({ text }) => text).filter((text) => forbidden.test(text)),
     groups: summary.groups.map((group) => ({ title: groupTitle(group), rules: group.rules.map((item) => `${summaryItemWords(item)}${ruleDetails(item)}`) })),
-    exclusions: summary.exclusions.map(summaryItemWords),
+    exclusions: titles(summary.exclusions),
+    unnamed: titles(unnamedEndorsements(summary)),
     deciding: summary.deciding,
     // The rules in "Other rules" by reason. "left-out" has those that the model left out, and "other" those with its subject "Other".
     other: summary.other,
@@ -70,7 +74,7 @@ export async function runScheme(name: string, run: number, send: FetchLike, unit
 export type SchemeResult = Awaited<ReturnType<typeof runScheme>>;
 
 // The texts for a person: each sentence with the texts of its items, each group, and each refused sentence with its reason.
-export function readable({ name, run, shown, refused, groups, coverage, followed }: SchemeResult): string {
+export function readable({ name, run, shown, warned, warnedShare, refused, groups, exclusions, unnamed, coverage, followed }: SchemeResult): string {
   const one = (text: string) => text.replace(/\n/g, " / ");
   return [
     `# ${name}, run ${run}`,
@@ -78,6 +82,12 @@ export function readable({ name, run, shown, refused, groups, coverage, followed
       `## ${PART_TITLE[part]}`,
       ...shown.filter((sentence) => sentence.part === part).flatMap(({ text, items, warnings }) => [`- ${one(text)}`, ...warnings.map((warning) => `    - WARNING: ${one(warning)}`), ...items.map((item) => `    - ${item.item}: ${one(item.text)}`)]),
     ]),
+    `## Warnings to mark as right or false: ${warned} of ${shown.length} sentences (${(warnedShare * 100).toFixed(1)}%)`,
+    ...shown.flatMap(({ text, warnings }) => warnings.map((warning) => `- [ ] right [ ] false: ${one(text)} => ${one(warning)}`)),
+    "## Endorsements with an exclusion, by the word only",
+    ...exclusions.map((text) => `- ${one(text)}`),
+    "## Endorsements that no sentence names",
+    ...unnamed.map((text) => `- ${one(text)}`),
     ...groups.flatMap(({ title, rules }) => [`## ${title}`, ...rules.map((rule) => `- ${one(rule)}`)]),
     "## Refused",
     ...refused.map(({ unit, refusal, part, text, ids }) => `- unit ${unit}, ${refusal}, ${part}: ${one(text)} [${ids.join(", ")}]`),

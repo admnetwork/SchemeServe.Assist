@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { LAYER_TEXT } from "../../domain/scheme-doc/document";
 import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
-import { coverageTexts, DECISION_TEXT, exclusionDetails, EXCLUSIONS_LEAD, GROUPS_LEAD, groupTitle, inputTexts, markText, NO_EXCLUSIONS, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
+import { coverageTexts, DECISION_TEXT, endorsementDetails, EXCLUSIONS_LEAD, GROUPS_LEAD, groupTitle, inputTexts, markText, NO_EXCLUSIONS, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText } from "../../domain/scheme-doc/summary-section";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -141,7 +141,7 @@ function Sentence({ sentence, number, onEdit, onGo }: { sentence: SummarySentenc
         <p>{text}</p>
       )}
       {warnings.map((warning) => (
-        <p key={`${warning.decision}/${warning.isNot}/${warning.value}`} className="spec__warning">
+        <p key={warning.decision} className="spec__warning">
           <strong>{SUMMARY_TEXT.warning}</strong> <ItemLinks items={warning.rules} onGo={onGo} hasDetails={false} />
           {warningText(warning)}
         </p>
@@ -201,6 +201,7 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
   const isSilent = summary?.units.some((one) => one.state === "no-sentence") ?? false;
   // The rules of a part that still waits are not lost, so "Other rules" shows after the run.
   const groups = summary?.groups.filter(({ subject }) => !isWorking || subject !== OTHER_SUBJECT) ?? [];
+  const unnamed = summary === undefined ? [] : unnamedEndorsements(summary);
   let number = 0;
   return (
     <section className="export-card" aria-label={SUMMARY_TEXT.title}>
@@ -279,7 +280,13 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
                 {part === "covers" && (
                   <>
                     <p>{summary.exclusions.length === 0 ? NO_EXCLUSIONS : EXCLUSIONS_LEAD}</p>
-                    {summary.exclusions.length > 0 && <ItemLines items={summary.exclusions} details={exclusionDetails} onGo={onGo} />}
+                    {summary.exclusions.length > 0 && <ItemLines items={summary.exclusions} details={endorsementDetails} onGo={onGo} />}
+                    {!isWorking && unnamed.length > 0 && (
+                      <>
+                        <p>{UNNAMED_LEAD}</p>
+                        <ItemLines items={unnamed} details={endorsementDetails} onGo={onGo} />
+                      </>
+                    )}
                   </>
                 )}
               </div>
