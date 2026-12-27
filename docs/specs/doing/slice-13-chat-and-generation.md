@@ -888,7 +888,7 @@ The mapping of a clean copy (Task 44):
 - Each cell is typed text or a number, never a formula. So a value that starts with `=` stays text.
 - A value over Excel's limit for a cell continues in the next row, with a mark.
 - An id, a code, and a value of the source are text. A count, a priority, and a place in an order are numbers. A new number of the file for one insurer is also a number, so a sort gives 1, 2, 10.
-- A rule part that names more than one question has a list in the cell, such as "1; 3". The list is a text.
+- A rule part that names more than one question has a list of the numbers or ids in the cell. The list is a text.
 - The counts come from the items. For each sheet, About gives the rows before the cut of a long text. When a text continues, it also gives the rows after the cut, and it says so.
 - "Complete: Yes" says when Assist held back a part of an item. About also names an id that more than one page has.
 - A row with a long text has a height of 8 lines at most. The cell has the whole text.
