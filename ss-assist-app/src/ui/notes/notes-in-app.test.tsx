@@ -5,7 +5,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { rawRule } from "../../../test/chat-reads";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { lockRoutes } from "../../../test/edit-lock-double";
-import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { fakeMicrophone } from "../../../test/fake-recorder";
 import { pickProposal } from "../../../test/history";
@@ -13,6 +13,7 @@ import { startOnLive, type LiveSession } from "../../../test/live-sessions";
 import type { Note, NoteItem } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
+import { SPEC_TEXT } from "../scheme-doc/SpecificationPanel";
 import { NOTE_TEXT } from "./note-text";
 import { SAVE_NOTE_TEXT } from "./save-note";
 
@@ -117,6 +118,41 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+// Slice 13 Task 32: the page gives the panel the reason why its button is off.
+describe("the button of the product specification", () => {
+  const readButton = () => screen.getByRole("button", { name: SPEC_TEXT.read }) as HTMLButtonElement;
+  const openPanel = () => fireEvent.click(screen.getByRole("button", { name: "Product specification" }));
+
+  it("is off while a note saves", async () => {
+    const save = deferred<void>();
+    await start([], { hold: (path, method) => (path.startsWith("/datalookups/") && method !== "GET" ? save.promise : undefined) });
+    // The button for the note is not in this view. An open editor stays open.
+    fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    openPanel();
+    expect(readButton().disabled).toBe(false);
+    writeNote("Made-up reason.");
+    fireEvent.click(confirm());
+    expect(await screen.findByText(SPEC_TEXT.off.note)).toBeTruthy();
+    expect(readButton().disabled).toBe(true);
+    await act(async () => save.resolve());
+    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    expect(readButton().disabled).toBe(false);
+    expect(screen.queryByText(SPEC_TEXT.off.note)).toBeNull();
+  });
+
+  it("is off while the export reads", async () => {
+    let isHeld = false;
+    await start([], { hold: () => (isHeld ? new Promise<void>(() => undefined) : undefined) });
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const read = await screen.findByRole("button", { name: "Read" });
+    isHeld = true;
+    fireEvent.click(read);
+    openPanel();
+    expect(await screen.findByText(SPEC_TEXT.off.export)).toBeTruthy();
+    expect(readButton().disabled).toBe(true);
+  });
 });
 
 describe("the notes in the page", () => {
