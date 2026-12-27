@@ -5,6 +5,7 @@ import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
+import type { NotesRead } from "../../domain/scheme-doc/types";
 import { failureText, type StepFailureKind } from "../step-failure";
 
 // The read and the save of the notes of a scheme (slice 13 Task 27). Spec:
@@ -128,13 +129,22 @@ const hasNoRows = ({ rows }: DataLookupRecord) => rows.length === 0;
 
 const lines = (...texts: string[]) => texts.filter((text) => text !== "").join("\n");
 
+const warningOf = ({ record, warning }: Found): string | null =>
+  lines(warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : "") || null;
+
 // The notes of a scheme. A scheme with no lookup has no notes, and lookupId is then null.
 export async function loadNotes(api: ApiClient, schemeId: number): Promise<LoadedNotes> {
   const loaded = await load(api, schemeId);
   if (!loaded.ok) return loaded;
-  const { record, warning } = loaded.found;
-  const texts = [warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : ""];
-  return { ok: true, lookupId: record?.dataLookupId ?? null, notes: loaded.notes, warning: lines(...texts) || null };
+  return { ok: true, lookupId: loaded.found.record?.dataLookupId ?? null, notes: loaded.notes, warning: warningOf(loaded.found) };
+}
+
+// The lookup as SchemeServe sent it, for the scheme facts (../scheme-doc/read-facts.ts). The facts check the columns and the rows.
+export async function readNotesLookup(api: ApiClient, schemeId: number): Promise<NotesRead> {
+  const found = await findLookup(api, schemeId);
+  if (!found.ok) return { ok: false, ...(found.failure ?? { kind: "bad-notes-lookup" }), text: found.message };
+  const warning = warningOf(found);
+  return { ok: true, data: { lookup: found.record, ...(warning === null ? {} : { warning }) } };
 }
 
 // What the answer to the write says. "refused" is a 4xx other than 401 and 408. "unclear" is no answer, a 5xx, a 401

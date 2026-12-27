@@ -113,6 +113,7 @@ import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
 import { useJobs } from "./usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { FindPersonal } from "./privacy/FindPersonal";
+import { SpecificationPanel } from "./scheme-doc/SpecificationPanel";
 import { GeneratorPanel } from "./synthetic/GeneratorPanel";
 import { Presentation } from "./synthetic/Presentation";
 import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
@@ -160,6 +161,7 @@ const TEXT = {
   notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
   synthetic: "The answer sets are made up. They are not a source.",
+  specification: "The document is in the panel only. It is not a source of a proposal.",
   personal: "The document is in the panel only. It is not a source.",
   usage: "The usage page reads log records only. It reads no scheme and no case.",
 } as const;
@@ -184,6 +186,7 @@ const CHAT_OPEN_TEXT = {
 const CHAT_UNSENT_TEXT = {
   submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it. If the text does not show, the person can select \"Paste text\" again.",
   exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
+  specification: "The panel \"Product specification\" reads the scheme now. The chat does not change the view, because the read then stops. The person can wait, or press \"Cancel\".",
   personal: "The panel for personal data has a document. The chat does not change the view, because the document and its list are then lost. The person can remove the document, or leave the panel.",
   synthetic: "The panel for answer sets has choices that the person did not use. The chat does not change the view, because the choices are then lost. The person can press \"Make\", or leave the panel.",
 } as const;
@@ -857,16 +860,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
   const chatOpened = useRef(0);
   // The panels report the input that only they hold.
-  const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false, personal: false });
+  const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false, specification: false, personal: false });
   const reportUnsent = useMemo(() => {
     const report = (name: keyof typeof unsent.current) => (has: boolean) => {
       unsent.current[name] = has;
     };
-    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), synthetic: report("synthetic"), personal: report("personal") };
+    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), synthetic: report("synthetic"), specification: report("specification"), personal: report("personal") };
   }, []);
   const unsentText = (): string | undefined => {
-    const { submission, exports, endorsements, synthetic, personal } = unsent.current;
-    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : personal ? CHAT_UNSENT_TEXT.personal : undefined;
+    const { submission, exports, endorsements, synthetic, specification, personal } = unsent.current;
+    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : specification ? CHAT_UNSENT_TEXT.specification : personal ? CHAT_UNSENT_TEXT.personal : undefined;
   };
   // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
   // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
@@ -1240,6 +1243,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           loop.showSynthetic();
         }
       : undefined;
+  const onSpecification =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showSpecification();
+        }
+      : undefined;
   // What a tool of the chat can use at the moment of its call: the hooks and the controls of the last render.
   chatPage.current = {
     environment,
@@ -1287,6 +1298,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     panels: {
       export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
       "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
+      specification: onSpecification ?? CHAT_VIEW_TEXT.needsScheme,
       submission: onSubmission ?? CHAT_VIEW_TEXT.needsScheme,
       endorsements: onLoadEndorsements ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.needsScheme),
       import: onImport ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
@@ -1494,6 +1506,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
     proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
+  } else if (view.kind === "specification" && scheme.subject) {
+    // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
+    const { schemeId, name, version } = scheme.subject;
+    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing} onUnsent={reportUnsent.specification} />;
   } else if (view.kind === "personal") {
     // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
@@ -1851,6 +1868,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         onSubmission={onSubmission}
         onExport={onExport}
         onSynthetic={onSynthetic}
+        onSpecification={onSpecification}
         onLoadEndorsements={onLoadEndorsements}
         loadEndorsementsOff={endorsementEntry === "off"}
         onImport={onImport}

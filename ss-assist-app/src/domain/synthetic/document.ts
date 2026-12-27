@@ -1,5 +1,5 @@
-import { escapeMarkdown } from "../bundle/summary";
 import { writeDocx, type DocxBlock, type DocxText } from "../office/docx";
+import { markdownLayout, plainOf } from "../office/markdown";
 import { localDate } from "../quote/quote-answers";
 import type { SectionBlock, WritingStyle } from "./presentation";
 import { isProven, proveSection, type SectionProof } from "./proof";
@@ -126,38 +126,13 @@ function blocksWith(document: Presentation, sections: readonly WrittenSection[],
   ];
 }
 
-export const plainOf = (text: DocxText): string => (typeof text === "string" ? text : text.map((run) => (typeof run === "string" ? run : run.text)).join(""));
-
-// Markdown reads some signs at the start of a line as a list, a head, or a line across the page.
-const markdownLine = (text: DocxText) => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&").replace(/^([-+=~])/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
-
-// The layout of Markdown. line and cell give the text of a line and of a cell of a table.
-function layout(blocks: readonly DocxBlock[], line: (text: DocxText) => string, cell: (text: DocxText) => string): string {
-  const cells = (row: readonly DocxText[], width: number) => `| ${Array.from({ length: width }, (_, index) => cell(row[index] ?? "")).join(" | ")} |`;
-  const parts = blocks.map((block): string => {
-    switch (block.kind) {
-      case "heading":
-        return `${"#".repeat(block.level)} ${line(block.text)}`;
-      case "paragraph":
-        return line(block.text);
-      case "list":
-        return block.items.map((item) => `- ${line(item)}`).join("\n");
-      case "table":
-        return [cells(block.head, block.head.length), `|${" --- |".repeat(block.head.length)}`, ...block.rows.map((row) => cells(row, block.head.length))].join("\n");
-      case "pageBreak":
-        return "---";
-    }
-  });
-  return `${parts.join("\n\n")}\n`;
-}
-
-export const documentMarkdown = (document: Presentation): string => layout(documentBlocks(document), markdownLine, (text) => escapeMarkdown(plainOf(text)).replace(/&/g, "\\&"));
+export const documentMarkdown = (document: Presentation): string => markdownLayout(documentBlocks(document));
 
 // The text that goes into the ingestion (slice 13 Task 39). It has no escape signs, because a sign in a value makes the quote
 // of the model fail. It leaves out the answers that the person typed, because those never go to the model.
 export function submissionText(document: Presentation): string {
   const text = (value: DocxText) => plainOf(value).replace(/[\r\n]+/g, " ");
-  return layout(blocksWith(document, document.sections, []), text, text);
+  return markdownLayout(blocksWith(document, document.sections, []), text, text);
 }
 
 export function documentDocx(document: Presentation): Uint8Array<ArrayBuffer> {

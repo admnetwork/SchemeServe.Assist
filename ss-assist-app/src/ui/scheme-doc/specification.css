@@ -1,0 +1,62 @@
+/* The product specification (slice 13 Task 32). It uses the cards of the export panel. Colours come from the tokens only.
+   Each mark has its words, so colour is never the only sign of who wrote a statement. */
+
+.spec__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spec__toggle::before {
+  content: "+";
+  display: inline-block;
+  width: 1.2em;
+}
+
+.spec__toggle[aria-expanded="true"]::before {
+  content: "-";
+}
+
+.spec__layer {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spec__mark {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.spec__mark--note {
+  border-style: dashed;
+}
+
+.spec__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.spec__body td {
+  white-space: pre-line;
+}
+
+.spec__note {
+  margin: 8px 0 16px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
+.spec__note blockquote {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}

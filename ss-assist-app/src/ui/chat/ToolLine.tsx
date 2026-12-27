@@ -31,6 +31,7 @@ const LABELS: Readonly<Record<string, string>> = {
   search_clients: "Search the clients",
   open_case: "Open a case",
   open_panel: "Open a panel",
+  open_specification: "Open the product specification",
   test_rules: "Test the rules on the case",
   compare_versions: "Compare two versions",
   make_answer_sets: "Make answer sets",

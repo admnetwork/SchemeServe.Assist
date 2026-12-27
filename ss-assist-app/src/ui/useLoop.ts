@@ -111,6 +111,8 @@ export type LoopView =
   | { kind: "usage" }
   // The generator of answer sets of the open scheme (slice 13 Task 37). It has no proposal. useGenerator holds the sets.
   | { kind: "synthetic" }
+  // The product specification of the open scheme (slice 13 Task 32). It has no proposal. SpecificationPanel holds the document.
+  | { kind: "specification" }
   // The panel that finds the personal data of a document (slice 13 Task 42), with or without a scheme. The panel holds the text.
   | { kind: "personal" };
 
@@ -357,6 +359,14 @@ export function useLoop({ session }: LoopOptions) {
     return true;
   }, []);
 
+  // The product specification takes the proposal column, as for showExport. It returns false when it does nothing.
+  const showSpecification = useCallback((): boolean => {
+    if (!mounted.current || viewRef.current.kind === "running") return false;
+    viewToken.current += 1;
+    setView({ kind: "specification" });
+    return true;
+  }, []);
+
   // The panel for personal data takes the proposal column, as for showExport. It returns false when it does nothing.
   const showPersonal = useCallback((): boolean => {
     if (!mounted.current || viewRef.current.kind === "running") return false;
@@ -401,6 +411,7 @@ export function useLoop({ session }: LoopOptions) {
     showEndorsementLoad,
     showUsage,
     showSynthetic,
+    showSpecification,
     showPersonal,
     showStart,
   };

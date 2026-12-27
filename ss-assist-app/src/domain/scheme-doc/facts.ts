@@ -439,12 +439,16 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
 
 // The notes
 
+// Core lists only the lookups of the master account of the person (DataLookupsApi/DAL/DataLookupDb.cs:94, at 8274e3ec7).
+const NO_NOTES = "SchemeServe gave no data lookup with notes for this scheme. It gives the lookups of your account only, so a scheme of another account can have notes.";
+
 function withNotes(reads: FactReads, facts: readonly Fact[], items: SchemeItems, isWhole: Readonly<{ rule: boolean; endorsement: boolean }>, made: Made): Fact[] {
   const { notes: read } = reads;
   if (!read.ok) {
-    made.gaps.push({ part: "notes", text: notRead("the notes", read) });
+    made.gaps.push({ part: "notes", text: `${notRead("the notes", read)} The scheme can have notes.`, ...(read.text ? { details: read.text.split("\n") } : {}) });
     return [...facts];
   }
+  if (read.data.lookup === null) made.cautions.push({ part: "notes", text: NO_NOTES });
   if (read.data.warning !== undefined) made.cautions.push({ part: "notes", text: read.data.warning });
   const table = read.data.lookup === null ? ({ ok: true, notes: [] as Note[] } as const) : readNotes(read.data.lookup);
   if (!table.ok) {

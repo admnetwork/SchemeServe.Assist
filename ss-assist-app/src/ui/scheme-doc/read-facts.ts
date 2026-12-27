@@ -29,8 +29,7 @@ import { plainText } from "../plain-text";
 // - No pages: rules (RulesApi/Controllers/RulesController.cs:28-29), risk groups
 //   (RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46).
 
-// The read of the notes lookup of a scheme. Slice 13 Task 27 gives the function that finds the lookup by its name
-// (notesLookupName). It must use api for each call, because api holds the limit and the cancel.
+// The read of the notes lookup of a scheme: readNotesLookup of ../notes/save-note.ts. It must use api for each call, because api holds the limit and the cancel.
 export type ReadNotesLookup = (api: ApiClient, schemeId: number, isCurrent: () => boolean) => Promise<NotesRead>;
 
 // done and total count the lists and the ratings. part names the last one that ended. total goes up when Assist knows how many ratings the scheme has.
@@ -137,6 +136,8 @@ export async function readSchemeFacts({ client, environment, scheme, readNotes, 
       step("the notes", () => readNotes(api, schemeId, isCurrent)),
     ]);
     check();
+    // readNotesLookup gives a result also when the session ends or the person cancels.
+    if (!notes.ok && notes.kind === "session-ended") throw new ReadStoppedError();
     const reads = { scheme, environment, readAt, ...set, publishedSet: published ?? set.questionSet, rules, insurers, endorsements, documents, ...ratings, notes } satisfies Omit<FactReads, "otherInsurers">;
     const otherInsurers = await each<string>(insurersToRead(reads), "the names", async (id) => {
       const result = await getInsurer(api, id);

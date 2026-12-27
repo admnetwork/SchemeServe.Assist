@@ -13,6 +13,7 @@ import { giveFeedback, reportProblem } from "./tools/report";
 import { readRules } from "./tools/rules";
 import { findScheme, openScheme, readOpenScheme } from "./tools/scheme";
 import { searchScheme } from "./tools/search";
+import { openSpecification } from "./tools/specification";
 import { makeAnswerSets } from "./tools/synthetic";
 import { readSubmission, readSubmissionFacts } from "./tools/submission";
 import { compareInsurers, compareSchemes, listCases, openCase, openPanel, searchClients, showInsurerChange, showRule, showRules, showWarnings } from "./tools/views";
@@ -24,7 +25,7 @@ import { compareVersions, testRules } from "./tools/work";
 export const CHAT_TOOLS: readonly AnyChatTool[] = Object.freeze([
   ...[findScheme, openScheme, readOpenScheme, readQuestionSet, searchScheme, readRules, readEndorsements, readLookups, readRatings, readChecks, readNotes],
   ...[readCase, readCaseAnswers, readSubmission, readSubmissionFacts],
-  ...[showRules, showRule, showWarnings, compareInsurers, showInsurerChange, compareSchemes, listCases, searchClients, openCase, openPanel],
+  ...[showRules, showRule, showWarnings, compareInsurers, showInsurerChange, compareSchemes, listCases, searchClients, openCase, openPanel, openSpecification],
   ...[testRules, compareVersions],
   makeAnswerSets,
   draftNote,

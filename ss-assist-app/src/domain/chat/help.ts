@@ -94,6 +94,14 @@ const TEXTS = {
     tools: [],
     views: ["export"],
   },
+  specification: {
+    what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account.",
+    // LoopWorkspace.tsx: onSpecification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
+    where: '"Product specification" at the top, with a scheme open.',
+    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Assist writes nothing to SchemeServe, and it keeps no copy. The document has commercial data, such as rates, so it is not for an insurer or a broker.',
+    tools: ["open_specification"],
+    views: ["specification"],
+  },
   import: {
     what: "A new scheme from the files of an export, or an addition to an existing scheme.",
     // bundle/ImportPanel.tsx: IMPORT_TEXT. build/HandOverStep.tsx: importNote.
