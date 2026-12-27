@@ -256,12 +256,21 @@ export function readOperation(value: unknown, path: string): Parsed<BuildChange>
 
 type HasOptions = { options?: readonly { key: string; value: string }[] };
 
+const YES_NO_TYPES: readonly (string | null)[] = ["YesNo", "YesNoDropDown", "CheckBox"];
+
+// True for the options Yes and No, in any order or case, on a type that already has these two answers.
+function saysOnlyYesNo(controlType: string, options: readonly { value: string }[]): boolean {
+  return YES_NO_TYPES.includes(parseControlType(controlType)) && options.map(({ value }) => value.trim().toLowerCase()).sort().join() === "no,yes";
+}
+
 // The label of each option is its answer. SchemeServe shows the key as the text of the option
 // (QSA/BLL/QuestionSetSerializerService.cs:687), and the model gave keys such as "BlockOfFlats". A specification gives one
 // text for an answer, so code sets the key and the model cannot change it.
+// A yes/no question takes no options. Code drops Yes and No there, because they say nothing more than the type. Other options stay, and the checks
+// refuse the question.
 export function withLabels(operation: BuildChange): BuildChange {
   const label = <T extends { key: string; value: string }>(option: T): T => (isBlank(option.value) ? option : { ...option, key: option.value });
-  const all = <T extends HasOptions>(field: T): T => (field.options === undefined ? field : { ...field, options: field.options.map(label) });
+  const all = <T extends HasOptions & { controlType: string }>(field: T): T => (field.options === undefined ? field : { ...field, options: saysOnlyYesNo(field.controlType, field.options) ? [] : field.options.map(label) });
   if (operation.op === "add-option") return { ...operation, option: label(operation.option) };
   if (operation.op === "add-question") return { ...operation, question: all(operation.question) };
   if (operation.op === "add-table") return { ...operation, question: { ...operation.question, columns: operation.question.columns.map(all) } };
