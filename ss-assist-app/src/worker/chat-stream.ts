@@ -56,8 +56,8 @@ export class ChatStreamReader {
   done = false;
   // True when the last chunk had reasoning of the model.
   thinking = false;
-  // The reasoning of the last chunk only, for the watch of model.ts. No other code reads it.
-  thought = "";
+  // The reasoning of the last chunk only, for the watch of model.ts. It is private, so that no log of the reader can have it.
+  #thought = "";
   // True when the last chunk had text of the model stream. An empty line or a comment (a line that starts with ":") is not a sign of the
   // model, because a server or a proxy can send it to keep the connection open.
   fromModel = false;
@@ -72,12 +72,16 @@ export class ChatStreamReader {
   private total: Fields | undefined;
   private readonly sum: { prompt?: number; cached?: number; completion?: number; reasoning?: number } = {};
 
+  get thought(): string {
+    return this.#thought;
+  }
+
   // Read one chunk. text is the reply text that the chunk completed. After a refusal, the caller must stop.
   push(chunk: unknown): ChatStreamStep {
     if (!(chunk instanceof Uint8Array)) return { ok: false };
     const before = this.text.length;
     this.thinking = false;
-    this.thought = "";
+    this.#thought = "";
     const lines = (this.rest + this.decoder.decode(chunk, { stream: true })).split("\n");
     this.rest = lines.pop() ?? "";
     this.fromModel = [...lines, this.rest].some((line) => line.trim() !== "" && !line.startsWith(":"));
@@ -144,7 +148,7 @@ export class ChatStreamReader {
     const { content, tool_calls: pieces, function_call: older, reasoning, reasoning_content: reasoningContent } = choice.delta;
     if (!isBlank(reasoning) || !isBlank(reasoningContent)) this.thinking = true;
     // The two fields have the same text.
-    this.thought += [reasoning, reasoningContent].find((text) => typeof text === "string" && text !== "") ?? "";
+    this.#thought += [reasoning, reasoningContent].find((text) => typeof text === "string" && text !== "") ?? "";
     if (!isBlank(older) || (hasResponse && isBlank(content))) return false;
     if (typeof content === "string") this.text += content;
     else if (!isBlank(content)) return false;

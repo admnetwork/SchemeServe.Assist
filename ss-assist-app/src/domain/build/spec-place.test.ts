@@ -77,7 +77,7 @@ describe("the questions that stay behind when code moves others of the section",
 
   it("are not named when nothing of their section moved, or when a doubt names them", () => {
     expect(stayedOf(marina([], covers(), [table("Boats", "Boats", column("BoatName", "Boat name", "Text", { required: true }))]))).toEqual([]);
-    const { doubts, stayed } = moveCovers(marina(), checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Legal costs cover required? | Yes/No | Yes | Asked for each berth")));
+    const { doubts, stayed } = moveCovers(marina(), checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Legal costs cover required? | Yes/No | Yes | Depends on each boat")));
     expect(doubts.map(({ name }) => name)).toEqual(["LegalYN"]);
     expect(stayed).toEqual([]);
   });

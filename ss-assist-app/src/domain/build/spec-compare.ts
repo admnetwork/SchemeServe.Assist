@@ -687,7 +687,9 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   const { sectionId } = section;
   if (state === undefined) return { sectionId, state: "not-in-plan", ...NOTHING };
   if (state.state === "failed" || state.state === "not-run") return { sectionId, state: "no-result", ...NOTHING };
-  if (section.items.length === 0 && section.notRead.length > 0) return { sectionId, state: "not-read", ...NOTHING, faults: emptyListFaults(pairs, []) };
+  // A later sentence can take back the only question of a section. The build must not ask it then.
+  const hasTakenBack = section.model?.state === "read" && section.model.refused.some(({ why }) => why === "taken-back");
+  if (section.items.length === 0 && section.notRead.length > 0 && !hasTakenBack) return { sectionId, state: "not-read", ...NOTHING, faults: emptyListFaults(pairs, []) };
   const place = new Map(section.items.map(({ id }, index) => [id, index]));
   const matches = [...paired.matches].sort((a, b) => place.get(a.item.id)! - place.get(b.item.id)!);
   const judged = matches.flatMap((match) => {

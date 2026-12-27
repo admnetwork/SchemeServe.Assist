@@ -578,7 +578,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       return { conditions: [], hasFault: true };
     }
   }, [corrections]);
-  const notCheckedCounts = useMemo(() => (corrections === undefined ? { decide: 0, compare: 0 } : partsNotChecked(corrections.checklist, corrections.build).counts), [corrections]);
+  const notCheckedCounts = useMemo(() => (corrections === undefined ? { decide: 0, compare: 0 } : partsNotChecked(corrections.checklist, corrections.build, corrections).counts), [corrections]);
   const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);

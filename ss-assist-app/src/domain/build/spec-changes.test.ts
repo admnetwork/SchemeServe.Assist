@@ -109,7 +109,7 @@ describe("a changed question of a text", () => {
     expect(itemsOf(checklist)).toEqual([]);
     expect(checklist.sections[0]!.model).toMatchObject({ state: "read", refused: [{ text: "Name of the bee inspector", why: "taken-back", sentence }] });
     expect(faultsOf(checklist, q("Inspector", "Name of the bee inspector"))).toEqual([{ kind: "invented", name: "Inspector", text: "Name of the bee inspector" }]);
-    expect(faultsOf(checklist)).toEqual([]);
+    expect(faultsOf(checklist, ground("Grass", "Gravel"))).toEqual([]);
   });
 
   it("stays when the words that take it back are not in a later sentence", () => {

@@ -4,6 +4,7 @@ import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked
 import { answerType } from "./spec-answer-types";
 import { isMultiRow } from "../question-set/control-types";
 import type { Question, TableColumn } from "../question-set/types";
+import type { PlaceDoubt, PlaceStay } from "./spec-place";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
@@ -38,7 +39,9 @@ export type PartsNotChecked = {
   notUsed: NotUsed[];
   notUsedClosed: NotUsed[];
   notSaid: { sectionId: string; what: "type" | "required"; questions: { text: string; unused: string | null }[] }[];
-  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed.
+  // The covers without an amount for each item. They stay with the policy (Nic, 2026-12-24), and they are one closed line.
+  policyCovers: { text: string; dependents: string[] }[];
+  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed. compare has the rows of compare, and one for policyCovers.
   counts: { decide: number; compare: number };
 };
 
@@ -77,7 +80,10 @@ function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonl
 // The words for the place that say "for each" or "for the policy". Only such words can show that the build is wrong.
 const SAYS_PLACE = /\b(?:each|every|per|all|polic(?:y|ies)|whole|overall|once)\b/i;
 
-export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNotChecked {
+// The questions that code did not move to a table (CorrectionState).
+type Places = { notMoved: readonly PlaceDoubt[]; stayed: readonly PlaceStay[] };
+
+export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMoved, stayed }: Places = { notMoved: [], stayed: [] }): PartsNotChecked {
   const texts = new Map<string, string>();
   const multiRow = new Set<string>();
   const tableOf = new Map<string, string>();
@@ -190,5 +196,6 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild): PartsNo
     }
   }
   const optional = optionalOf(checklist, build, comparisons, showsOf);
-  return { decide, compare, optional, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length } };
+  const policyCovers = [...notMoved, ...stayed].filter((one) => one.isPolicyCover).map((one) => ({ text: one.text, dependents: "dependents" in one ? (one.dependents ?? []) : [] }));
+  return { decide, compare, optional, policyCovers, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length + (policyCovers.length === 0 ? 0 : 1) } };
 }

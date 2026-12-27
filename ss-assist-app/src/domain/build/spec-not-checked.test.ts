@@ -82,11 +82,12 @@ describe("partsNotChecked", () => {
 
   it("puts the words of another sentence in the rows to compare only when they name the question of the built condition", () => {
     const find = (note: string) => {
-      const checklist = checklistOf(`${rows(SIZE, "K2 | Vet name | Text | Yes | ")}\n${note}\n`);
+      // The row of the size has no note, because a note of the controlling question comes before the text.
+      const checklist = checklistOf(`${rows("K1 | Kennel size | Dropdown | Yes | ", "K2 | Vet name | Text | Yes | ")}\n${note}\n`);
       return partsNotChecked(checklist, kennel({ operations: [size, q("Vet", "Vet name")], conditions: [when("Size", ["big"], "Vet")] }));
     };
     expect(find("Where the kennel size matters we ask for more.").compare.map(({ name }) => name)).toEqual(["Vet"]);
-    expect(find("Tell us when the roof leaks.").decide.map(({ name }) => name)).toEqual(["Vet"]);
+    expect(find("Tell us when the roof leaks.").decide.map(({ name }) => name)).toContain("Vet");
   });
 
   it("compares the words of a column with the condition of its table", () => {

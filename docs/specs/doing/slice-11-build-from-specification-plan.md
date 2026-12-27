@@ -971,11 +971,12 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
     - When code moves questions of a section to each item, one line names the other questions of that section (`spec-place.ts`).
         - Such a question moves too when the specification asks it for each item. It has no line when the specification gives it to the policy.
+        - A cover without an amount for each item stays with the policy. All such covers are one line in the closed parts to compare.
     - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
         - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
     - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
-        - Nobody has the text of a real case yet, so the rule can miss one.
+        - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
 - **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 

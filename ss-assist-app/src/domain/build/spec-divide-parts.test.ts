@@ -154,8 +154,8 @@ describe("the general sentences", () => {
 describe("parseSubjects", () => {
   const item = { quote: "a", title: "b", asks: true };
   it("reads asks and the general quotes, and a reply from before them", () => {
-    expect(parseSubjects({ subjects: [item], general: ["c"] })).toEqual({ ok: true, starts: [item], general: ["c"] });
-    expect(parseSubjects({ subjects: [{ quote: "a", title: "b" }] })).toEqual({ ok: true, starts: [{ quote: "a", title: "b" }], general: [] });
+    expect(parseSubjects({ subjects: [item], general: ["c"] })).toEqual({ ok: true, starts: [item], general: ["c"], changes: [] });
+    expect(parseSubjects({ subjects: [{ quote: "a", title: "b" }] })).toEqual({ ok: true, starts: [{ quote: "a", title: "b" }], general: [], changes: [] });
   });
 
   it.each([["asks that is not a boolean", { subjects: [{ ...item, asks: "yes" }], general: [] }], ["a general quote that is not a text", { subjects: [item], general: [1] }], ["general that is not a list", { subjects: [item], general: "c" }]])("refuses %s", (_name, value) => {

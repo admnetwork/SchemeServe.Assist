@@ -199,7 +199,7 @@ describe("the condition", () => {
   it.each(["Required for outdoor kennels", "Required where kennel type is not outdoor", "If kennel type is outdoor and it is heated", ""])("does not guess the condition of %j", (notes) => {
     const found = check(notes, [when("KennelType", ["Outdoor"], "Licence")]);
     expect(found.faults).toEqual([]);
-    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", text: notes === "" ? expect.stringContaining("no words") : notes }]);
+    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", ...(notes === "" ? { text: expect.stringContaining("no words") } : { text: notes, isOnlyWords: true }) }]);
   });
 
   it("gives the reason of a condition that Assist could not build", () => {

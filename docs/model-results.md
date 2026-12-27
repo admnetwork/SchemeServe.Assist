@@ -1965,3 +1965,19 @@ These are two complete builds from the PDF text of the plain specification, on c
 - Nobody measured the suggestions of the specification with tables at `high` yet.
 
 The folders in `inputs/eval-runs/` are `e4-2026-12-26-plain2` and `e4-2026-12-26-plain3high`.
+
+### Endless replies: 2026-12-26
+
+Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, but the reply had no end. One of these calls is recorded.
+
+- **The recorded call:** a `build-page` call at the effort `high`, on made-up data. The reasoning ended normally after 1,333 characters.
+- **What it wrote:** correct operations and conditions, and then " Level." again and again in the free text of `notBuilt`. It had 148,688 characters when we stopped it.
+- **How often:** the evaluation session saw at least six endless calls in about 14 builds at `high`. Only one is recorded. The others showed the same signs.
+- **On another try:** the same call mostly ended normally. In `plainC2`, one correction call was endless two times in a row.
+- **At the default effort:** the runs `plain1`, `plain2`, and `plain4` had no such call that we know of.
+
+These numbers do not prove that `high` is the cause. The runs at the default effort are few, and nobody compared the two efforts for this.
+
+**The guard:** the adapter stops a call that repeats itself (`src/worker/repeat-watch.ts`). It needs the same block of text 20 times in a row, with at least 4,000 characters. A replay of the recorded pieces stopped after about 4,100 repeated characters. None of 584 texts from the saved replies of ten runs stopped.
+
+Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not repair such a reply, because its JSON is not complete.

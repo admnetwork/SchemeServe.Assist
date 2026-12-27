@@ -72,6 +72,7 @@ export const CORRECTION_TEXT = {
   keptLabel: (count: number) => `the ${plural(count, "question", "questions")} for which SchemeServe decides if an answer is required`,
   notUsedLabel: (count: number) => `the ${plural(count, "group", "groups")} of words that Assist did not use`,
   compareLabel: (count: number) => `the ${plural(count, "part", "parts")} to compare`,
+  policyCovers: (names: string) => `Assist keeps a cover without an amount with the policy: ${names}.`,
   compareLead: "Each question has a condition in the specification and in the build. Assist cannot read if they say the same.",
   asked: (words: readonly string[]) => `Specification: ${words.join(" ")}`,
   built: (shows: string) => `Build: it shows only when ${shows}.`,
@@ -152,6 +153,7 @@ const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
   "less-certain": "Assist then cannot match each question with the specification for certain",
   checks: "the question set then has more faults",
 };
+const coverNames = (covers: readonly { text: string; dependents?: string[] }[]) => covers.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
 // The covers of a general sentence with no sum insured or value need less attention, so they come last and in one line.
 function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) => string): string[] {
   const isOther = ({ isGeneral, hasAmount, isAmount }: PlaceDoubt) => isGeneral === true && hasAmount !== true && isAmount !== true;
@@ -160,7 +162,7 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
   const own = doubts.filter((doubt) => !isOther(doubt));
   const first = [...own.filter(({ isGeneral }) => isGeneral === true), ...own.filter(({ isGeneral }) => isGeneral !== true)];
   if (others.length < 2) return single([...first, ...others]);
-  const names = others.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
+  const names = coverNames(others);
   return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
 }
 // One line for each table.
@@ -313,7 +315,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const refused = refusedReads(checklist);
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
   const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
-  const parts = useMemo(() => partsNotChecked(checklist, build), [checklist, build]);
+  const parts = useMemo(() => partsNotChecked(checklist, build, { notMoved, stayed }), [checklist, build, notMoved, stayed]);
   const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
@@ -369,9 +371,9 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       <TextList title={CORRECTION_TEXT.refusedList} texts={refusedQuestions} />
       <TextList title={CORRECTION_TEXT.textLeft} lead={CORRECTION_TEXT.textLeftLead} texts={textLeft} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
-      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved, from), ...stayedTexts(stayed)]} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved.filter((one) => !one.isPolicyCover), from), ...stayedTexts(stayed.filter((one) => !one.isPolicyCover))]} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
-      {decide.length + parts.compare.length > 0 && <h3 className="export-card__label">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
+      {decide.length + parts.counts.compare > 0 && <h3 className="export-card__label">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
       {decide.length > 0 && (
         <>
           <p className="compare__note">{CORRECTION_TEXT.decideLead}</p>
@@ -382,12 +384,13 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
           </ul>
         </>
       )}
-      {parts.compare.length > 0 && (
-        <Disclosure label={CORRECTION_TEXT.compareLabel(parts.compare.length)} of={CORRECTION_TEXT.title}>
+      {parts.counts.compare > 0 && (
+        <Disclosure label={CORRECTION_TEXT.compareLabel(parts.counts.compare)} of={CORRECTION_TEXT.title}>
           {() => (
             <>
-              <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>
-              <CompareRows rows={parts.compare} titleOf={titleOf} />
+              {parts.compare.length > 0 && <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>}
+              {parts.compare.length > 0 && <CompareRows rows={parts.compare} titleOf={titleOf} />}
+              {parts.policyCovers.length > 0 && <p className="compare__note">{CORRECTION_TEXT.policyCovers(coverNames(parts.policyCovers))}</p>}
             </>
           )}
         </Disclosure>

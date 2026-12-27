@@ -1,7 +1,7 @@
 import type { RepeatWatch } from "./model";
 
-// The rule that stops a model that repeats itself without end (slice 11 Task 35). It is careful, because nobody has the text of a real case
-// yet. It sees two signs only:
+// The rule that stops a model that repeats itself without end (slice 11 Task 35). A recorded call of 2026-12-26 gave
+// correct operations, and then " Level." without end in its last text. The rule sees two signs only:
 // - The same block again and again, with no other text between. The block must be the same in each character, so a long list whose
 //   entries have their own names does not count.
 // - A very long run of blank characters.
@@ -21,13 +21,13 @@ const KEPT = MAX_BLOCK * TIMES;
 function endsInBlocks(text: string): boolean {
   if (text.length < MIN_BLOCK * TIMES) return false;
   const end = text.slice(-MIN_BLOCK);
-  // One sign, or the empty rows of a table, can be a line or a layout. A block needs words.
-  if (!/[\p{L}\p{N}]/u.test(end)) return false;
+  // Signs with no word, such as a line of dashes or the empty rows of a table, can be a layout. So they need a longer run.
+  const least = /[\p{L}\p{N}]/u.test(end) ? 0 : MAX_BLANKS;
   // The end of the text stands one block earlier too, so each earlier place of the end gives the length of a possible block.
   const near = text.slice(-(MAX_BLOCK + MIN_BLOCK));
   for (let at = near.lastIndexOf(end, near.length - MIN_BLOCK - 1); at !== -1; at = at === 0 ? -1 : near.lastIndexOf(end, at - 1)) {
     const block = near.length - MIN_BLOCK - at;
-    const all = Math.max(block, MIN_BLOCK) * TIMES;
+    const all = Math.max(Math.max(block, MIN_BLOCK) * TIMES, least);
     if (text.length >= all && text.slice(-all + block) === text.slice(-all, -block)) return true;
   }
   return false;
