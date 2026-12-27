@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boundSession } from "../../../test/bound-session";
+import { rawRule } from "../../../test/chat-reads";
+import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { fakeLookups } from "../../../test/fake-lookups";
+import { notesLookup } from "../../../test/scheme-facts";
+import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeNotes, threeReads, threeRules, threeSet } from "../../../test/three-insurers";
+import { columnBack, sheetsOf } from "../../../test/xlsx-cells";
+import { NOTES_COLUMNS } from "../../domain/notes/table";
+import { XLSX_MIME } from "../../domain/office/xlsx-write";
+import * as check from "../../domain/scheme-doc/other-insurer-check";
+import { INSURER_TEXT } from "./InsurerPart";
+import { SPEC_TEXT } from "./SpecificationPanel";
+import { TABLES_TEXT, TablesPanel, type TablesPanelProps } from "./TablesPanel";
+
+// The panel "Export tables" (slice 13 Task 46), with a fake SchemeServe. Each test reads the finished file. All data is made up.
+
+vi.mock("../../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/retry")>();
+  return { ...actual, pacedReads: (...[api, options]: Parameters<typeof actual.pacedReads>) => actual.pacedReads(api, { ...options, pauseMs: 0 }) };
+});
+vi.mock("../../domain/scheme-doc/other-insurer-check", { spy: true });
+
+function server(rules: unknown[] = threeRules(), extra: Record<string, FetchHandler> = {}) {
+  const { rows } = notesLookup(...threeNotes()).data.lookup;
+  const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
+  const { ratingRecords, ratings } = threeReads();
+  const list = (items: unknown[]) => json(200, { totalItemCount: items.length, items });
+  return fakeFetch((url, init) => {
+    const { pathname } = new URL(url, "http://localhost");
+    if (extra[pathname]) return extra[pathname](url, init);
+    if (pathname.startsWith("/questionsets/")) return json(200, threeSet());
+    if (pathname === "/rules/") return json(200, rules);
+    if (pathname === "/insurers/") return list([FABRIKANT, MUTUAL, QUILLON]);
+    if (pathname === "/endorsements/") return list(threeEndorsements());
+    if (pathname === "/documenttemplates/") return list(threeDocuments());
+    if (pathname === "/ratings/") return list([{ schemeId: 40001, recordTypes: { FirstPremium: { main: ratings.ok ? ratings.data : [], riskGroups: {} } } }]);
+    const rating = ratingRecords.get(Number(/^\/ratings\/(\d+)$/.exec(pathname)?.[1]));
+    if (rating?.ok) return json(200, rating.data);
+    if (pathname.startsWith("/riskgroups/")) return json(200, []);
+    if (pathname.startsWith("/datalookups/")) return notes.handler(url, init);
+    return json(404, {});
+  });
+}
+const withReason = (Reason: string) => [...threeRules(), rawRule(5120, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }])];
+
+const files: { name: string; blob: Blob }[] = [];
+let last: Blob | undefined;
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  files.length = 0;
+  URL.createObjectURL = vi.fn((blob: Blob) => ((last = blob), "blob:assist/1"));
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    if (last) files.push({ name: this.download, blob: last });
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
+const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+const button = () => screen.getByRole("button", { name: TABLES_TEXT.download }) as HTMLButtonElement;
+const tick = () => {
+  const looked = screen.queryByRole("checkbox", { name: INSURER_TEXT.looked }) as HTMLInputElement | null;
+  if (looked && !looked.checked) fireEvent.click(looked);
+};
+async function open(api = server(), over: Partial<TablesPanelProps> = {}) {
+  const props: TablesPanelProps = { session: boundSession(), fetch: api.fetch, onSessionEnded: vi.fn(), scheme: { schemeId: 40001, name: "Synthetic shops", version: "saved" }, ...over };
+  const view = render(<TablesPanel {...props} />);
+  press(SPEC_TEXT.read);
+  await screen.findByRole("button", { name: TABLES_TEXT.download }, { timeout: 5_000 });
+  return { api, again: (next: Partial<TablesPanelProps>) => view.rerender(<TablesPanel {...props} {...next} />) };
+}
+async function openFor(rules?: unknown[]) {
+  await open(server(rules));
+  choose(TABLES_TEXT.readers.insurer);
+  fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(MUTUAL.insurerId) } });
+}
+async function download() {
+  const before = files.length;
+  fireEvent.click(button());
+  await waitFor(() => expect(files).toHaveLength(before + 1));
+  const { name, blob } = files.at(-1)!;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return { name, type: blob.type, sheets: sheetsOf(bytes), text: check.xlsxTexts(bytes).join("\n") };
+}
+
+describe("the file for all insurers", () => {
+  it("has each sheet, comes from GET only, and leaves nothing in the browser", async () => {
+    const { api } = await open();
+    const { name, type, sheets, text } = await download();
+    expect(name).toBe(`scheme-tables-internal-dev-40001-saved-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    expect(type).toBe(XLSX_MIME);
+    expect([...sheets.keys()]).toEqual(["About", "Questions", "Triggers", "Rules", "Rule parts", "Endorsements", "Notes"]);
+    expect(columnBack(sheets.get("Rules")!, "Rule id")).toHaveLength(threeRules().length);
+    expect(text).toContain("Alpaca");
+    expect(text).toContain(AUTHOR);
+    expect(api.calls.filter(({ init }) => (init.method ?? "GET") !== "GET")).toEqual([]);
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+    expect(screen.getByRole("status").textContent).toBe(SPEC_TEXT.done(name));
+  });
+
+  it("has only the sheets that the person picked, and needs at least one", async () => {
+    await open();
+    for (const name of ["Questions", "Triggers", "Rule parts", "Endorsements", "Notes"]) fireEvent.click(box(name));
+    expect([...(await download()).sheets.keys()]).toEqual(["About", "Rules"]);
+    fireEvent.click(box("Rules"));
+    expect(button().disabled).toBe(true);
+    expect(screen.getByText(TABLES_TEXT.pickOne)).toBeTruthy();
+  });
+
+  it("shows the About sheet and the gaps on the page before the download", async () => {
+    await open(server(undefined, { "/rules/": () => json(403, {}) }));
+    expect(screen.getByText("1 part was not read in full: Rules.")).toBeTruthy();
+    const about = screen.getByRole("region", { name: TABLES_TEXT.about });
+    expect(about.textContent).toContain("Assist could not read the rules.");
+    expect((await download()).text).toContain("Assist could not read the rules.");
+  });
+
+  it("does not come when the writer cannot write it", async () => {
+    await open(server([rawRule(5001, [{ type: "Always Run" }], [{ type: "Refer", values: { AuthLevel: "2", Reason: "x" } }])]));
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
+      throw new Error("Made-up error.");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fireEvent.click(button());
+    expect((await screen.findByRole("alert")).textContent).toBe(TABLES_TEXT.failed("Made-up error."));
+    expect(files).toEqual([]);
+  });
+});
+
+describe("the file for one insurer", () => {
+  it("has no data of another insurer, no id, no author, and no note that the person did not pick", async () => {
+    await openFor();
+    expect(button().disabled).toBe(true);
+    choose(INSURER_TEXT.values.yes);
+    tick();
+    const { name, sheets, text } = await download();
+    expect(name).toMatch(/^scheme-tables-for-synthetic-mutual-limited-\d{4}-\d\d-\d\d\.xlsx$/);
+    expect([...sheets.keys()]).toEqual(["About", "Questions", "Triggers", "Rules", "Rule parts", "Endorsements"]);
+    expect(OTHERS.filter((other) => text.includes(other))).toEqual([]);
+    expect([...INTERNAL_IDS, AUTHOR, "Made-up note"].filter((id) => new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`).test(text))).toEqual([]);
+  });
+
+  it("has a note only after the person picks it", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    fireEvent.click(within(screen.getByRole("group", { name: INSURER_TEXT.notes })).getAllByRole("checkbox")[3]!);
+    tick();
+    const { sheets, text } = await download();
+    expect(columnBack(sheets.get("Notes")!, "Note")).toEqual(["Made-up note on the rule"]);
+    expect(text).not.toContain(AUTHOR);
+  });
+
+  it("waits for each decision of the check, also for a sheet that the person did not pick", async () => {
+    await openFor(withReason("Ask Quillon first"));
+    choose(INSURER_TEXT.values.no);
+    fireEvent.click(box("Rule parts"));
+    tick();
+    expect(button().disabled).toBe(true);
+    press(INSURER_TEXT.waitsMatches(1));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /^Leave/ }));
+    choose(/^Leave/);
+    tick();
+    expect(button().disabled).toBe(false);
+    fireEvent.click(box("Rule parts"));
+    expect((await download()).text).not.toContain("Quillon");
+    choose(/^Keep/);
+    tick();
+    expect((await download()).text).toContain("Ask Quillon first");
+  });
+
+  it("does not come when the finished file has a name that no list showed", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    tick();
+    vi.mocked(check.notShown).mockReturnValueOnce(["insurer “Quillon”"]);
+    fireEvent.click(button());
+    expect((await screen.findByRole("alert")).textContent).toContain("insurer “Quillon”");
+    expect(files).toEqual([]);
+  });
+
+  it("asks nothing about a summary, and names the file and not a document of the scheme", async () => {
+    await openFor();
+    expect(screen.queryByText(INSURER_TEXT.drops)).toBeNull();
+    expect(screen.queryByText(INSURER_TEXT.who)).toBeNull();
+    expect(screen.getByText(TABLES_TEXT.values)).toBeTruthy();
+  });
+});
+
+describe("the read", () => {
+  it("keeps the panel from the chat until the download", async () => {
+    const onUnsent = vi.fn();
+    await open(server(), { onUnsent });
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+    await download();
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    press(SPEC_TEXT.again);
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+    await screen.findByRole("button", { name: TABLES_TEXT.download });
+  });
+
+  it("makes no file after a cancel", async () => {
+    const held = deferred<Response>();
+    render(<TablesPanel session={boundSession()} fetch={server(undefined, { "/rules/": () => held.promise }).fetch} onSessionEnded={vi.fn()} scheme={{ schemeId: 40001, name: "Synthetic shops", version: "saved" }} />);
+    press(SPEC_TEXT.read);
+    press(SPEC_TEXT.cancel);
+    expect(screen.getByText(TABLES_TEXT.cancelled)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: TABLES_TEXT.download })).toBeNull();
+  });
+});
