@@ -69,7 +69,7 @@ describe("a changed question of a text", () => {
   });
 
   it("has the new list, and an answer that the sentence takes away gives a fault", () => {
-    const { checklist } = read("I wrote that the hive can stand on grass or gravel, it is grass or slate now.", [dropdown(["grass", "slate"], "it is grass or slate now")]);
+    const { checklist } = read("I wrote that the hive can stand on grass or gravel, it is grass or slate now, and no longer gravel.", [dropdown(["grass", "slate"], "it is grass or slate now")]);
     expect(itemsOf(checklist)[0]).toMatchObject({ options: ["grass", "slate"] });
     expect(faultsOf(checklist, ground("Grass", "Gravel"))).toEqual([expect.objectContaining({ kind: "options", missing: ["slate"], added: ["Gravel"] })]);
   });
@@ -83,15 +83,32 @@ describe("a changed question of a text", () => {
 
   it.each([
     ["Remove gravel from what the hive can stand on.", true],
-    ["The hive can stand on grass or slate now.", true],
+    ["The hive can stand on grass or slate now, remove gravel.", true],
+    ["The hive can stand on grass or slate now.", false],
+    ["The hive can stand on slate and grass, and gravel stays.", false],
+    ["The hive can stand on slate or grass when it is dry, else gravel.", false],
+    ["For what the hive can stand on, put slate and grass first.", false],
+    ["Most hives stand on grass and slate.", false],
+    ["Slate, and grass comes after it, is what the hive can stand on.", false],
+    ["Remove clay and leave gravel, slate and grass for what the hive can stand on.", false],
     ["Not many keepers let the hive stand on gravel, but slate is common.", false],
     ["The hive can stand on slate, which comes after grass in the list.", false],
     ["Do not remove gravel from what the hive can stand on.", false],
     ["The hive can also stand on grass or slate.", false],
   ])("knows when a sentence takes an old answer away: %s", (sentence, isTaken) => {
-    const { checklist } = read(sentence, [dropdown(sentence.includes("slate") ? ["grass", "slate"] : ["grass", "clay"], sentence.includes("slate") ? "grass or slate" : "grass, gravel or clay")], "We ask what the hive stands on: grass, gravel or clay.\n");
-    const faults = faultsOf(checklist, sentence.includes("slate") ? ground("Grass", "Gravel", "Slate") : ground("Grass", "Gravel", "Clay"));
+    const { checklist } = read(sentence, [dropdown(sentence.toLowerCase().includes("slate") ? ["grass", "slate"] : ["grass", "clay"], sentence.toLowerCase().includes("slate") ? "grass or slate" : "grass, gravel or clay")], "We ask what the hive stands on: grass, gravel or clay.\n");
+    const faults = faultsOf(checklist, sentence.toLowerCase().includes("slate") ? ground("Grass", "Gravel", "Slate") : ground("Grass", "Gravel", "Clay"));
     expect(faults.some((fault) => fault.kind === "options" && fault.added.includes("Gravel"))).toBe(isTaken);
+  });
+
+  it.each([["also has the old answer", ["Grass", "Gravel", "Slate"]], ["has the same answers", ["Grass", "Slate"]], ["has another type", null]] as const)("always shows the sentence and the answers of the build when it %s", (_name, answers) => {
+    const sentence = "The hive can stand on grass or slate now.";
+    const { checklist } = read(sentence, [dropdown(["grass", "slate"], "grass or slate now")]);
+    const build = kennel({ operations: [answers === null ? q("Ground", "What does the hive stand on?") : ground(...answers)] });
+    const lines = compareBuild(checklist, build).flatMap(({ notChecked }) => notChecked).filter(({ text }) => text.includes(sentence));
+    expect(lines).toHaveLength(1);
+    for (const answer of answers ?? []) expect(lines[0]!.text).toContain(answer);
+    expect(partsNotChecked(checklist, build).decide.flatMap((row) => row.lines).filter((line) => line.includes(sentence))).toHaveLength(1);
   });
 
   it("does not take an answer that neither text has", () => {
@@ -197,6 +214,13 @@ describe("a changed question of a table", () => {
   it("keeps the old answers that the sentence does not take away, when the model leaves them out", () => {
     const checklist = known({ type: "dropdown", options: ["Grass", "slate"], optionsQuote: "Add slate" }, "Add slate to the ground under the hive.");
     expect([...itemsOf(checklist)[0]!.options!].sort()).toEqual(["Grass", "gravel", "slate"]);
+  });
+
+  it("keeps the old answers when the sentence gives only a new list", () => {
+    const checklist = known({ type: "dropdown", options: ["Grass", "slate"], optionsQuote: "grass or slate" }, "The ground under the hive is grass or slate now.");
+    expect([...itemsOf(checklist)[0]!.options!].sort()).toEqual(["Grass", "gravel", "slate"]);
+    const taken = known({ type: "dropdown", options: ["Grass", "slate"], optionsQuote: "grass or slate" }, "The ground under the hive is grass or slate now, remove gravel.");
+    expect([...itemsOf(taken)[0]!.options!].sort()).toEqual(["Grass", "slate"]);
   });
 
   it("stays when the sentence takes back another row", () => {
