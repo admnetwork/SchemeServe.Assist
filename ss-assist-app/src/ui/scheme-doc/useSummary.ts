@@ -46,6 +46,8 @@ export function useSummary({ session, fetch, onSessionEnded, facts }: Options) {
   useEffect(
     () => () => {
       if (work.current !== null) finish(work.current, "abandoned");
+      // The internal document can come back with the same facts. Its summary does not, because the page said that the change drops it.
+      setRun(null);
     },
     [facts, finish],
   );

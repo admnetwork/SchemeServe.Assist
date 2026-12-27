@@ -17,6 +17,7 @@ export const SUMMARY_TEXT = {
   title: "Summary",
   lead: "The model can write a summary: what the product covers, and who it is for. It also groups the rules that refer or decline by subject, and code writes these rules. The summary goes near the top of the document.",
   sends: "The facts and the notes of this scheme go to the model: its name, and the texts of its insurers, pages, questions, risk groups, rules, endorsements, and notes. No case data goes.",
+  sendsFor: (insurer: string) => `Only the document for ${insurer} goes to the model: the name of the scheme, the texts of its items, and the notes that you picked. No case data goes.`,
   author: "The name of the author of a note does not go. A name inside the text of a note goes.",
   start: "Send the facts and write the summary",
   again: "Send the parts with no answer again",
@@ -183,8 +184,8 @@ function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
   );
 }
 
-// allRules is false when Assist did not read the rules in full.
-export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: SummaryState; hasGaps: boolean; allRules: boolean; onGo: OnGo }) {
+// allRules is false when Assist did not read the rules in full. insurer is there for the document of one insurer.
+export function SummaryPart({ state, hasGaps, allRules, insurer, onGo }: { state: SummaryState; insurer?: string; hasGaps: boolean; allRules: boolean; onGo: OnGo }) {
   const { input, units, run, summary, progress, write, stop, edit } = state;
   const status = useRef<HTMLParagraphElement>(null);
   const isWorking = run?.status === "working";
@@ -209,10 +210,10 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
       {run === null && <p>{SUMMARY_TEXT.lead}</p>}
       {(isOpen || isSilent) && (
         <p>
-          <strong>{SUMMARY_TEXT.sends}</strong> {SUMMARY_TEXT.author}
+          <strong>{insurer === undefined ? SUMMARY_TEXT.sends : SUMMARY_TEXT.sendsFor(insurer)}</strong> {SUMMARY_TEXT.author}
         </p>
       )}
-      {(run === null || isWorking) && <p className="compare__note">{[SUMMARY_TEXT.size(input.items.length, units.length), ...inputTexts(input)].join(" ")}</p>}
+      {(run === null || isWorking) && <p className="compare__note">{[SUMMARY_TEXT.size(input.items.length, units.length), ...inputTexts(input, insurer !== undefined)].join(" ")}</p>}
       {hasGaps && <p className="compare__note">{SUMMARY_TEXT.gaps}</p>}
       <div className="export-row">
         {(isOpen || isWorking) && (
@@ -252,7 +253,7 @@ export function SummaryPart({ state, hasGaps, allRules, onGo }: { state: Summary
               </p>
               <h3>{SUMMARY_TEXT.missing}</h3>
               <ul>
-                {coverageTexts(summary, allRules).map((text) => (
+                {coverageTexts(summary, allRules, insurer !== undefined).map((text) => (
                   <li key={text}>{text}</li>
                 ))}
                 {failed.map(({ unit, failure }) => (
