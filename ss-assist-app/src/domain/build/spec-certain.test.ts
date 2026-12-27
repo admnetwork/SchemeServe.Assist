@@ -74,6 +74,32 @@ describe("a condition outside the required column", () => {
     expect(after(body, reply)).toMatchObject({ flags: { PetNames: false }, changes: [] });
   });
 
+  // The own text of a question is not a condition of its row. The condition cell and the required cell decide.
+  describe("a question whose own text starts with a condition", () => {
+    const text = "If the kennel is let, who is the tenant?";
+    const table = (condition: boolean, required: string, own = text) => `| Question | Answer type | Required |${condition ? " Condition |" : ""}\n| --- | --- | --- |${condition ? " --- |" : ""}\n| Is the kennel let? | Yes/No | Yes |${condition ? " |" : ""}\n| ${own} | Text | ${required} |${condition ? " |" : ""}\n`;
+    const reply = (required: boolean, own = text) => ({ operations: [q("LetYN", "Is the kennel let?", YES), q("Tenant", own, "Text", { required })] });
+
+    it.each([[true, true], [true, false], [false, true], [false, false]])("keeps the setting of the required cell, with a condition column (%s) and with required in the reply (%s)", (hasColumn, required) => {
+      expect(after(table(hasColumn, "Yes"), reply(required)).flags).toMatchObject({ Tenant: true });
+      expect(after(table(hasColumn, "No"), reply(required)).flags).toMatchObject({ Tenant: false });
+      expect(one(table(hasColumn, "Yes"), reply(true)).faults).toEqual([]);
+    });
+
+    it("has no line when the condition cell is there, and one line when there is no such cell", () => {
+      const lines = (hasColumn: boolean) => notes(one(table(hasColumn, "Yes"), reply(true))).filter(([what]) => what === "condition");
+      expect(lines(true)).toEqual([]);
+      expect(lines(false)).toEqual([["condition", "If the kennel is let"]]);
+    });
+
+    it("still reads a condition in its own cell, and the start of a question that is marked as conditional", () => {
+      const own = table(true, "Yes").replace(`${text} | Text | Yes | |`, `${text} | Text | Yes | Is the kennel let? is Yes |`);
+      expect(own).toContain("is Yes |");
+      expect(one(own, reply(false)).faults).toMatchObject([{ kind: "condition", why: "none" }]);
+      expect(specChecklist(specSections(`## 1. Part\n\n${table(true, "Conditional")}`)).sections[0]!.items[1]).toMatchObject({ required: "conditional", condition: "If the kennel is let" });
+    });
+  });
+
   it("does not hold a question back for a note about something else", () => {
     const body = list("H1 | Any pets kept? | Yes/No | Yes | If yes, ask for the chip", "H2 | Cover level | Text | Yes | Only offered where the owner is resident", "H3 | Colour | Text | Yes | Required for rating");
     const reply = { operations: [q("Pets", "Any pets kept?", YES, { required: false }), q("Level", "Cover level", "Text", { required: false }), q("Colour", "Colour", "Text", { required: false })] };

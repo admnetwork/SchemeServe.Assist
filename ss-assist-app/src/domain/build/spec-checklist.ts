@@ -232,10 +232,20 @@ const LEFT_EMPTY = /\b(skip|omit|leave (it |this )?(blank|empty)|ignore)\b|=\s*[
 // "Shop owners only". A list of answers, such as "Bells only, monitored", has a comma.
 const FOR_SOME = /^[^,;:]+\bonly$/i;
 
-// The doubt about a question that the table does not mark as conditional.
-function findDoubt(notes: string, question: string): ChecklistItem["doubt"] {
-  const start = conditionAtStart(question);
-  if (start !== null) return { text: start, canHide: !isNoAnswer(start) };
+// The doubt about a question that the table does not mark as conditional. "If the boat is let, who is the tenant?" is the text of the question, so it does not
+// change what the cells say (cells):
+// - condition: the row has a cell for the condition, so the text gives no doubt.
+// - required: only the required cell says something. The text is then a line for the person, and the setting stays. But "If so" is about the question before it.
+// - none: the text can be the condition.
+function findDoubt(notes: string, question: string, cells: "condition" | "required" | "none"): ChecklistItem["doubt"] {
+  const start = cells === "condition" ? null : conditionAtStart(question);
+  if (start !== null && (cells === "none" || AFTER_ANOTHER.test(start))) return { text: start, canHide: !isNoAnswer(start) };
+  const inNotes = doubtInNotes(notes);
+  return inNotes ?? (start === null ? undefined : { text: start, canHide: false });
+}
+const AFTER_ANOTHER = /^(?:if|when|where) (?:so|yes|no|not)\b/i;
+
+function doubtInNotes(notes: string): ChecklistItem["doubt"] {
   const sentences = notes.split(/(?<=[.;])\s+|\n/).map((sentence) => sentence.trim().replace(/[.;]$/, "")).filter((sentence) => (hasConditionWords(sentence) || LEFT_EMPTY.test(sentence) || FOR_SOME.test(sentence)) && !RULE_WORDS.test(sentence) && !ABOUT_OWN_ANSWER.test(sentence));
   const canHide = (sentence: string) => LEFT_EMPTY.test(sentence) || (ABOUT_ASKING.test(sentence) && HAS_IF.test(sentence));
   const text = sentences.find(canHide) ?? sentences[0];
@@ -274,7 +284,7 @@ function itemOf(headings: readonly string[], cells: readonly string[], columns: 
   const usedPlaces = used.map((role) => columns[role]);
   const words = given.condition ?? setting.condition ?? (setting.required === "conditional" ? findCondition(notes, text) : null);
   const condition = words === null || (given.condition === null && isNoAnswer(words)) ? null : words;
-  const doubt = condition !== null ? undefined : (given.doubt ?? (words === null ? findDoubt(notes, text) : { text: words, canHide: true }));
+  const doubt = condition !== null ? undefined : (given.doubt ?? (words === null ? findDoubt(notes, text, columns.condition !== undefined ? "condition" : setting.required !== null ? "required" : "none") : { text: words, canHide: true }));
   return {
     ...place,
     ref: orNull(cell("ref")),

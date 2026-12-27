@@ -390,3 +390,17 @@ it("says that the specification has no words for a condition, also when another 
   // Words that name the question of the condition can be the right ones.
   expect(linesOf("Did a dog bite a person? If a dog did bite a person, tell the vet. We use the number of staff.\n")[0]).not.toMatch(/no words for it/);
 });
+
+// A complete question in the text can start with a real condition. Code then changes no setting from these words without a line.
+describe("a question in the text that starts with a condition", () => {
+  it.each([true, false].flatMap((required) => ["not said", "required", "optional"].flatMap((setting) => ['Ask: "If the kennel is let, who is the tenant?" We need this.', "If the kennel is let, who is the tenant? We need this."].map((text) => [required, setting, text] as const))))("keeps the setting of the build (%s) and gives a line, when the model reads %s: %s", (required, setting, text) => {
+    const sections = sectionsOf(`${text}\n`);
+    const question = listed("If the kennel is let, who is the tenant?", "If the kennel is let, who is the tenant?", { required: setting as ListedQuestion["required"], requiredQuote: setting === "required" ? "We need this" : "" });
+    const checklist = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [question] } });
+    const build = kennel({ operations: [q("Tenant", "If the kennel is let, who is the tenant?", "Text", { required })] });
+    const next = setRequired(build, checklist);
+    expect(next.changes).toEqual([]);
+    expect(next.build.set).toEqual(build.set);
+    expect(compareBuild(checklist, build)[0]!.notChecked).toContainEqual(expect.objectContaining({ what: "condition", text: expect.stringContaining("If the kennel is let") }));
+  });
+});
