@@ -1134,11 +1134,20 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - A broker reads each question alone. The section call and the correction call have one rule for the text of a question (`QUESTION_TEXT_RULE` in `build-page.ts`).
   - The question names who or what it is about. It keeps the tense, the period, and the meaning. "We" in the specification is the insurer.
   - The text that the specification gives as a question stays the same (Nic). Such a text is a row of a list, a complete question, or words in quotation marks.
-  - The rule changes the prompt, so real builds must prove it. No real build used it yet.
+  - The first builds with the rule changed 11 texts of rows in one tables build. The rule now says that a short row stays as it is.
+  - The new rule also covers the name of the thing to ask for, and "our" for the client.
+  - It also covers the tense of joined parts, and a question that follows another one.
+  - The rule changes the prompt, so real builds must prove it. No real build used the new rule yet.
+- Code puts the given text of a question or a column back (`spec-given-text.ts`). It does so when the model only added words such as "Is", "the", or "cover".
+  - Exactly one given text and one built question of the section must fit. A later sentence that changes the question stops it.
+  - It changes the text only. A note that the build left out stays out.
+  - "Changed by Assist" has one line for each section. The E4 report lists each text.
+  - In 28 saved runs it changes 13 texts in 3 runs, and each change is right. Ten of them are in the build with the 11 changed texts, which now has 1.
 - Code finds a question with a word such as "you", "it", or "those" that names nothing in the same question (`spec-alone.ts`).
   - Its line is in the parts to decide. The line is in the closed parts to compare when the specification gives the text.
   - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
   - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
+  - A question of a page that names no subject, such as "What happened?", also has a line. The 28 saved runs have none. A column has no such line, because its table names the subject.
 - From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
   - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
   - It is also on each built item of a section.
