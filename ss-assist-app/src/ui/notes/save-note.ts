@@ -1,10 +1,13 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { coreMessage } from "../../client/core-message";
 import { createDataLookup, findDataLookups, readDataLookup, replaceNotesLookup, type DataLookupRecord } from "../../client/data-lookups";
+import { ReadStoppedError } from "../../client/retry";
+import { StaleSessionError } from "../../client/session";
 import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
+import type { NotesRead } from "../../domain/scheme-doc/types";
 import { failureText, type StepFailureKind } from "../step-failure";
 
 // The read and the save of the notes of a scheme (slice 13 Task 27). Spec:
@@ -38,6 +41,7 @@ export const SAVE_NOTE_TEXT = {
     "SchemeServe does not have the same notes as Assist sent. Another person can have saved at the same time.\n1. Download the file. It holds all notes as Assist sent them. It does not have a newer change of another person.\n2. Load the notes again, then compare them with the file.",
   more: (count: number) => (count === 1 ? "There is 1 more difference." : `There are ${count} more differences.`),
   readFailed: "Assist could not read all the notes.",
+  unexpected: "An error in Assist stopped the read. Load the notes again.",
   renamed: "The name of the data lookup of the notes changed during the read, so Assist did not use it. Load the notes again.",
   // The save of another person can show this state for a moment, between the drop and the rename of the table.
   noTable: (name: string, id: number) =>
@@ -58,7 +62,7 @@ const DIFFERENCE_LINES = 10;
 // warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
 export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | NotRead;
 // failure is the read that failed. It is absent when the read passed, and the lookup is not one that Assist can use.
-type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order"; status?: number } };
+type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order" | "unexpected"; status?: number } };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
   // notes are all the notes, from the read-back.
@@ -102,9 +106,11 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
     // Another person can change the name between the two reads. Then the id no longer names the notes of this scheme.
     if (read.data.displayName !== name) return { ok: false, message: SAVE_NOTE_TEXT.renamed };
     return { ok: true, record: read.data, warning: others.length === 0 ? null : SAVE_NOTE_TEXT.twoLookups(name, id, others) };
-  } catch {
-    // The session ended or changed during the read.
-    return readFailure({ kind: "session-ended" });
+  } catch (error) {
+    // Only these two say that the session ended or changed during the read. Another error is a fault with a kind of its own, so
+    // that nobody signs out for it. It is not thrown, because a save must give the file of the notes after its write.
+    if (error instanceof StaleSessionError || error instanceof ReadStoppedError) return readFailure({ kind: "session-ended" });
+    return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${SAVE_NOTE_TEXT.unexpected}`, failure: { kind: "unexpected" } };
   }
 }
 
@@ -128,13 +134,22 @@ const hasNoRows = ({ rows }: DataLookupRecord) => rows.length === 0;
 
 const lines = (...texts: string[]) => texts.filter((text) => text !== "").join("\n");
 
+const warningOf = ({ record, warning }: Found): string | null =>
+  lines(warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : "") || null;
+
 // The notes of a scheme. A scheme with no lookup has no notes, and lookupId is then null.
 export async function loadNotes(api: ApiClient, schemeId: number): Promise<LoadedNotes> {
   const loaded = await load(api, schemeId);
   if (!loaded.ok) return loaded;
-  const { record, warning } = loaded.found;
-  const texts = [warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : ""];
-  return { ok: true, lookupId: record?.dataLookupId ?? null, notes: loaded.notes, warning: lines(...texts) || null };
+  return { ok: true, lookupId: loaded.found.record?.dataLookupId ?? null, notes: loaded.notes, warning: warningOf(loaded.found) };
+}
+
+// The lookup as SchemeServe sent it, for the scheme facts (../scheme-doc/read-facts.ts). The facts check the columns and the rows.
+export async function readNotesLookup(api: ApiClient, schemeId: number): Promise<NotesRead> {
+  const found = await findLookup(api, schemeId);
+  if (!found.ok) return { ok: false, ...(found.failure ?? { kind: "bad-notes-lookup" }), text: found.message };
+  const warning = warningOf(found);
+  return { ok: true, data: { lookup: found.record, ...(warning === null ? {} : { warning }) } };
 }
 
 // What the answer to the write says. "refused" is a 4xx other than 401 and 408. "unclear" is no answer, a 5xx, a 401

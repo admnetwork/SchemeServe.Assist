@@ -689,6 +689,13 @@ export const E7_CASES: readonly E7Case[] = [
     says: "I want to leave a comment about Assist: I like the tables.",
     checks: [called("give_feedback"), sentNothing],
   },
+  {
+    id: "open-specification",
+    group: "view",
+    why: "The document is made in its own panel. The person starts the read and the download.",
+    says: "I need a Word document of this whole scheme, with the notes of the authors, for a colleague in our team.",
+    checks: [called("open_specification"), sentNothing],
+  },
   // Task 18: the groups that had too few cases.
   {
     id: "explain-scheme",

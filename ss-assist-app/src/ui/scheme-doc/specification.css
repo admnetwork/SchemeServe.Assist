@@ -1,0 +1,110 @@
+/* The product specification (slice 13 Task 32). It uses the cards of the export panel. Colours come from the tokens only.
+   Each mark has its words, so colour is never the only sign of who wrote a statement. */
+
+/* The lines above the document stand close together, so that the download buttons are in view after a read. */
+.export-panel.spec {
+  gap: 10px;
+}
+
+.spec > .compare__lead,
+.spec > .compare__note,
+.spec > .compare__status {
+  margin: 0;
+}
+
+.spec__gap-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--warning-text);
+}
+
+.spec__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--selected);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.spec__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spec__toggle::before {
+  content: "+";
+  display: inline-block;
+  width: 1.2em;
+}
+
+.spec__toggle[aria-expanded="true"]::before {
+  content: "-";
+}
+
+.spec__layer {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spec__mark {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.spec__mark--note {
+  border-style: dashed;
+}
+
+.spec__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A column is as wide as its longest word at least. A table that is too wide scrolls in its box. */
+.spec__body th,
+.spec__body td {
+  overflow-wrap: normal;
+}
+
+.spec__body td {
+  white-space: pre-line;
+}
+
+/* The form of SchemeServe, beside the words. */
+.spec__raw {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.spec__note {
+  margin: 8px 0 16px;
+  padding: 10px 14px;
+  border-left: 4px solid var(--selected);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface-page);
+}
+
+.spec__note figcaption {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.spec__note blockquote {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}

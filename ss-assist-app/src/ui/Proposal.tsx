@@ -74,6 +74,8 @@ type ProposalViewProps = {
   fieldLabel?: (field: string) => string;
   // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
   confirmText?: ReactNode;
+  // A line below the title that says what the person must decide, with a link to it.
+  needed?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
   // Present when the chat made the proposal (slice 13 Task 16). Its words show directly above Confirm.
@@ -439,6 +441,7 @@ export function ProposalView({
   planned,
   fieldLabel,
   confirmText,
+  needed,
   consequences,
   fromChat,
   resultDetail,
@@ -548,6 +551,7 @@ export function ProposalView({
         </h1>
         <SessionStrip items={session} current={proposal.id} onSelect={onSelect} />
         <LoopStrip stages={stages} />
+        {needed}
       </header>
 
       {readOnly && <Banner kind="read-only" />}
@@ -626,6 +630,7 @@ export function ProposalView({
               unit={plain ? "step" : "change"}
               save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
               publish={publishBox}
+              others={plain && publishStep ? steps.filter((step) => step !== publishStep && step.n !== 1).map(({ n, operation }) => ({ n, name: OPERATION_LABEL[operation] ?? operation })) : undefined}
               text={confirmText}
               emails={steps.some((step) => EMAIL_OPERATIONS.has(step.operation))}
             />

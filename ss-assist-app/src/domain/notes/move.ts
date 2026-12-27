@@ -1,6 +1,7 @@
 import { contentHash } from "../change/content-hash";
 import type { ChangeSystemId } from "../change/one-change";
 import type { QuestionSet } from "../question-set/types";
+import { noteConflicts, type NoteConflict } from "./conflicts";
 import { renameNotes, type NoteMoveProblem } from "./items";
 import { foldKey, itemKey, parseItemKey, type Note } from "./note";
 
@@ -12,7 +13,9 @@ export type NoteMove = { kind: "note"; n: number; from: string; to: string; hash
 
 // The moves of one proposal. problems needs a decision of the person before a save. failed is the reason why Assist could not
 // read the notes. The person must then decide too, because Assist does not know if a note moves.
-export type NoteMoves = { changes: readonly ChangeSystemId[]; records: NoteMove[]; problems: NoteMoveProblem[]; failed?: string };
+// conflicts are the problems in words, with the texts of the notes. They stay in the memory of the page, and the write plan has the
+// records only.
+export type NoteMoves = { changes: readonly ChangeSystemId[]; records: NoteMove[]; problems: NoteMoveProblem[]; conflicts: NoteConflict[]; failed?: string };
 
 export type NotesRead = { ok: true; notes: readonly Note[] } | { ok: false; message: string };
 
@@ -21,13 +24,13 @@ const hashOf = ({ name, text, author, savedAt }: Note): string => contentHash(JS
 // Undefined when no question changes its system id, because a column has no note. set is the question set before the changes.
 export function planNoteMoves(read: NotesRead, changes: readonly ChangeSystemId[], set: QuestionSet): NoteMoves | undefined {
   if (changes.every(({ column }) => column !== undefined)) return undefined;
-  if (!read.ok) return { changes, records: [], problems: [], failed: read.message };
+  if (!read.ok) return { changes, records: [], problems: [], conflicts: [], failed: read.message };
   const renamed = renameNotes(read.notes, changes, set);
   const records = read.notes.flatMap((note, index): Omit<NoteMove, "n">[] => {
     const [from, to] = [itemKey(note.item), itemKey(renamed.notes[index].item)];
     return from === to ? [] : [{ kind: "note", from, to, hash: hashOf(note) }];
   });
-  return { changes, records: records.map((record, index) => ({ ...record, n: index + 1 })), problems: renamed.problems };
+  return { changes, records: records.map((record, index) => ({ ...record, n: index + 1 })), problems: renamed.problems, conflicts: noteConflicts(renamed.problems, read.notes) };
 }
 
 export const needsDecision = ({ problems, failed }: NoteMoves): boolean => problems.length > 0 || failed !== undefined;

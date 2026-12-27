@@ -940,15 +940,22 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the panel "Product specification" with the internal reader. It shows the facts and the notes, with a mark for each kind. The person downloads Markdown or DOCX. The chat gets a tool that opens it.
 
 **Acceptance criteria:**
-- [ ] Each note shows beside its item, with its author and date.
-- [ ] The document gives the scheme, the environment, the version, the time, and each gap.
-- [ ] The panel only reads, and it works on each environment.
-- [ ] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
-- [ ] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
-- [ ] The panel shows a cancel at once. A GET has no time limit, so the read can end much later.
+- [x] Each note shows beside its item, with its author and date.
+- [x] The document gives the scheme, the environment, the version, the time, and each gap.
+- [x] The panel only reads, and it works on each environment.
+- [x] The parts of each rule use bullets or a table, and not an ordered list. Word permits 2,047 lists, and a scheme can have 2,000 rules. A table has at most 20 columns.
+- [x] An error of the DOCX writer shows as a clear message in the panel. The document has the date of its creation.
+- [x] The panel shows a cancel at once. A GET has no time limit, so the read can end much later.
+
+**Built (2026-12-27):** the panel, the two files, and the tool `open_specification`. The rules are in the spec, "The product specification". Known limits:
+- The document says that all the conditions of a rule must be true. The source is a decompiled copy of the rule engine ([rule engine](../../rule-engine.md)). No test on dev shows it yet.
+- The DOCX did not open in Word yet. The tests read it with code, and LibreOffice shows it.
+- The wait after a 429 has two holes. A 429 that comes after a cancel does not make the next read wait. A panel that closes and opens again starts with a new pace. The export has its own queue, so it does not know the wait of this panel.
+- A very long system id can still break in a narrow column of the Word file.
+- A line of "Authors' notes" shows all the entries of the section before the note. For a note near the end of 2,000 rules, the page shows almost all of them.
 
 **Verification:**
-- [ ] The panel tests and the text tests pass.
+- [x] The panel tests and the text tests pass.
 - [ ] Manual check: Nic downloads the document of one scheme on dev.
 - [ ] `pnpm test` and `pnpm build` pass.
 

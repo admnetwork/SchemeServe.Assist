@@ -39,6 +39,8 @@ export type SubjectBarProps = {
   onExport?: () => void;
   // Opens the generator of answer sets of the open scheme (slice 13 Task 37). compareOff turns it off too.
   onSynthetic?: () => void;
+  // Opens the product specification of the open scheme. compareOff turns it off too.
+  onSpecification?: () => void;
   // Opens the endorsement load of the open scheme (slice 11 Task 3). Give it only in a session that can write.
   onLoadEndorsements?: () => void;
   // True while another run is in progress. Load endorsements is then off.
@@ -72,7 +74,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -125,6 +127,11 @@ export function SubjectBar(props: SubjectBarProps) {
         {subject && onSynthetic && (
           <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
             Make answer sets
+          </button>
+        )}
+        {subject && onSpecification && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
+            Product specification
           </button>
         )}
         {subject && onLoadEndorsements && (

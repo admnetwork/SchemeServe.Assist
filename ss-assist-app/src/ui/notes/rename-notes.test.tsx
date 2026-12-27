@@ -134,6 +134,13 @@ describe("a change of a system id with a note", () => {
     await waitFor(() => expect(confirmButton().disabled).toBe(false));
   });
 
+  it("names each step in the Confirm box, so the numbers agree", async () => {
+    await propose(server([noteOn("ShopName")]), ONE);
+    const change = within(proposal().getByRole("region", { name: "Change" }));
+    expect(confirmButton().textContent).toBe("Confirm 3 steps on dev");
+    for (const title of ["Step 1 of 3: save", "Step 2 of 3: publish", "Step 3 of 3: move the notes to the new system ids"]) expect(change.getByText(title)).toBeTruthy();
+  });
+
   it("adds no step and no question when no note is on the question", async () => {
     const api = server([noteOn("ShopType")]);
     await propose(api, ONE);
@@ -195,6 +202,34 @@ describe("a problem of a note", () => {
     await waitFor(() => expect(api.writes()).toEqual([SAVE, PUBLISH]));
     // Assist drops no note.
     expect(api.texts()).toEqual({ "question:ShopName": "Why ShopName.", "question:StoreName": "Why another." });
+  });
+
+  it("shows one conflict with the two texts, each with its author and its date, and what happens to each note", async () => {
+    const api = server(TAKEN);
+    await propose(api, ONE);
+    const items = decision().getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    const text = items[0].textContent ?? "";
+    expect(text).toContain("The note on the question ShopName keeps this system id.");
+    expect(text).toContain("The note on the question StoreName keeps this system id.");
+    expect(text).toContain("Why ShopName.");
+    expect(text).toContain("Why another.");
+    expect(text.match(/Second Author, 24 Dec 2026/g)).toHaveLength(2);
+    expect(decision().getByText(MOVE_NOTES_TEXT.choice)).toBeTruthy();
+    expect(decision().queryByText(/Decide which text to keep/)).toBeNull();
+  });
+
+  it("says near the top that the decision is needed, and goes to the box", async () => {
+    const api = server(TAKEN);
+    await propose(api, ONE);
+    const line = proposal().getByText(MOVE_NOTES_TEXT.needed);
+    const action = proposal().getByRole("region", { name: "Action" });
+    expect(line.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    press(proposal(), MOVE_NOTES_TEXT.goTo);
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: MOVE_NOTES_TEXT.decisionTitle }));
+    // The line goes when the person decided.
+    fireEvent.click(leave());
+    expect(proposal().queryByText(MOVE_NOTES_TEXT.needed)).toBeNull();
   });
 
   it("does not take a typed yes as the decision", async () => {

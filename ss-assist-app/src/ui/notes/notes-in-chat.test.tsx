@@ -277,6 +277,29 @@ describe("Why this change?", () => {
     expect(api.writes().filter((line) => line.includes("datalookups"))).toEqual([]);
   });
 
+  it("comes into view once, and does not take the focus from the message", async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      if (this.textContent?.includes(NOTE_TEXT.whyChange)) seen.push(this.className);
+    };
+    try {
+      const api = server([]);
+      await change(api);
+      composer().focus();
+      await screen.findByRole("button", WHY);
+      await waitFor(() => expect(seen).toHaveLength(1));
+      expect(document.activeElement).toBe(composer());
+      // The person looks at another proposal and comes back.
+      fireEvent.click(screen.getByRole("button", { name: /^Proposal 1/ }));
+      expect(screen.queryByRole("button", WHY)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /^Proposal 2/ }));
+      expect(await screen.findByRole("button", WHY)).toBeTruthy();
+      expect(seen).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("does not show when the save failed", async () => {
     const api = server([], [], 400);
     await change(api);

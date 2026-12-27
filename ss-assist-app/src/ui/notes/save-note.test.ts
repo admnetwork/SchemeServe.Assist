@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { createApiClient } from "../../client/api";
+import { ReadStoppedError } from "../../client/retry";
 import { StaleSessionError, type SessionMode } from "../../client/session";
 import type { SchemeItems } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { loadNotes, SAVE_NOTE_TEXT, saveNote } from "./save-note";
+import { loadNotes, readNotesLookup, SAVE_NOTE_TEXT, saveNote } from "./save-note";
 
 // Slice 13 Task 27. The fake Core is in test/fake-lookups.ts. All data is made up.
 
@@ -46,6 +47,53 @@ const lost = (): never => {
 const old = makeNote({ text: "Old text." });
 const others = [question("RoofAge", "Old roofs leak."), makeNote({ item: { kind: "rule", id: "1235" }, text: "Another person wrote this.", author: "second.author" })];
 const next = makeNote({ savedAt: "2026-12-26T09:00Z" });
+
+// Slice 13 Task 32. The scheme facts check the columns and the rows.
+describe("readNotesLookup", () => {
+  it("gives the lookup as SchemeServe sent it, and null when the scheme has none", async () => {
+    const read = await readNotesLookup(page(fakeLookups([lookupOf([old, ...others])])).api, 410);
+    expect(read).toMatchObject({ ok: true, data: { lookup: { columns: expect.any(Array), rows: [{}, {}, {}] } } });
+    expect(await readNotesLookup(page(fakeLookups()).api, 410)).toEqual({ ok: true, data: { lookup: null } });
+  });
+
+  it("gives a failure, and not an empty list, to a person who cannot read the lookup", async () => {
+    expect(await readNotesLookup(page(fakeLookups([lookupOf([old])], { master: false })).api, 410)).toEqual({ ok: false, kind: "http", status: 403, text: expect.stringContaining(SAVE_NOTE_TEXT.noAccess) });
+  });
+
+  it("carries the warnings of loadNotes", async () => {
+    const two = [lookupOf(others, { id: 90 }), lookupOf([old], { id: 80 })];
+    expect(await readNotesLookup(page(fakeLookups(two)).api, 410)).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.twoLookups(NAME, 80, [90]) } });
+    const none = await readNotesLookup(page(fakeLookups([lookupOf([])])).api, 410);
+    expect(none).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.noRows(NAME, 71) } });
+  });
+});
+
+describe("a read of the notes that throws", () => {
+  const failing = (error: Error) => {
+    const { api } = page(fakeLookups([lookupOf([old])]));
+    return { ...api, get: () => Promise.reject(error) } as typeof api;
+  };
+
+  it.each([new StaleSessionError(), new ReadStoppedError()])("gives the end of the session for %s", async (error) => {
+    expect(await readNotesLookup(failing(error), 410)).toMatchObject({ ok: false, kind: "session-ended" });
+  });
+
+  // The specification signs the person out after "session-ended".
+  it("gives another error a kind of its own", async () => {
+    expect(await readNotesLookup(failing(new TypeError("Made-up fault.")), 410)).toEqual({ ok: false, kind: "unexpected", text: `${SAVE_NOTE_TEXT.readFailed} ${SAVE_NOTE_TEXT.unexpected}` });
+  });
+
+  it("keeps the file of all the notes when an unexpected error stops the read after the write", async () => {
+    const core = fakeLookups([lookupOf([old, ...others])]);
+    const { api } = page(core);
+    const get = ((...args: Parameters<typeof api.get>) => (writes(core).length > 0 ? Promise.reject(new TypeError("Made-up fault.")) : api.get(...args))) as typeof api.get;
+    const result = await saveNote({ api: { ...api, get }, items, opened: old, note: next });
+    expect(result).toMatchObject({ state: "unknown", message: expect.stringContaining(SAVE_NOTE_TEXT.readBackFailed) });
+    expect(result.state === "unknown" && textOf(result.file)).toContain("Another person wrote this.");
+    expect(result.state === "unknown" && result.sent).toHaveLength(3);
+    expect(writes(core)).toEqual(["PUT /datalookups/71"]);
+  });
+});
 
 describe("loadNotes", () => {
   it("gives no notes when the scheme has no lookup, also when a lookup has a longer name", async () => {

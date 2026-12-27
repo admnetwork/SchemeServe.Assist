@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ComparisonCounts, ListShown, Panel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ComparisonCounts, ListShown, PagePanel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
@@ -57,7 +57,7 @@ export type ChatPage = Readonly<{
   notes: Pick<NotesView, "schemeId" | "load" | "index" | "open"> | null;
   canSaveNotes: boolean;
   // The control of each panel. A text says why the page does not offer the panel now.
-  panels: Readonly<Record<Panel, (() => void) | string>>;
+  panels: Readonly<Record<PagePanel, (() => void) | string>>;
   // The number of the proposal that waits for the person. Undefined when none does.
   draft: number | undefined;
   // The proposals that the chat made in this session.
@@ -483,9 +483,10 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
   return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus, mapSubmission, proposeQuote, openNote };
 }
 
-const VIEW_OF: Readonly<Record<Panel, Loop["view"]["kind"]>> = {
+const VIEW_OF: Readonly<Record<PagePanel, Loop["view"]["kind"]>> = {
   export: "export",
   "answer-sets": "synthetic",
+  specification: "specification",
   import: "import",
   build: "build",
   submission: "ingest",

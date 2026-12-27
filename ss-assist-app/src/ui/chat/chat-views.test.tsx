@@ -236,6 +236,29 @@ describe("the panel for answer sets", () => {
     expect(writes(api)).toEqual([]);
   });
 
+  // Slice 13 Task 32.
+  it("opens the product specification, starts no read of it, and does not stop a read of the person", async () => {
+    // The read of the panel does not end. The rules view reads the documents too, after the cancel.
+    let isHeld = true;
+    const api = server([ask("c1", "open_specification"), [say("It is open."), done()], ask("c2", "show_rules"), [say("I wait."), done()], ask("c3", "show_rules"), [say("There."), done()]], { "/documenttemplates/": () => (isHeld ? new Promise<Response>(() => undefined) : json(200, page([]))) });
+    await start(api);
+    await openScheme();
+    await send("Give me a document of the scheme");
+    expect(resultOf(api, "c1")).toContain('The page shows the panel "Product specification"');
+    expect(panel().getByRole("heading", { name: /^Product specification of Synthetic cargo/ })).toBeTruthy();
+    const documents = () => api.calls.filter(({ url }) => url.includes("/documenttemplates/")).length;
+    expect(documents()).toBe(0);
+    fireEvent.click(panel().getByRole("button", { name: "Read the scheme" }));
+    await waitFor(() => expect(documents()).toBe(1), { timeout: 15_000 });
+    await send("Show the rules");
+    expect(resultOf(api, "c2")).toContain("that work is then lost");
+    fireEvent.click(panel().getByRole("button", { name: "Cancel" }));
+    isHeld = false;
+    await send("Show the rules now");
+    expect(panel().getByRole("heading", { name: "Rules of Synthetic cargo: no proposal open" })).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
   it("does not start the check with SchemeServe, and runs no tool while it goes on (slice 13 Task 40)", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     const held = deferred<Response>();

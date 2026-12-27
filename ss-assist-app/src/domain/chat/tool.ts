@@ -159,6 +159,8 @@ export type ListShown = Readonly<{ shown: number; total: number; notReadable: nu
 // The panels that a tool can open. Each one is a control of the page.
 export const PANELS = ["export", "import", "build", "submission", "endorsements", "case", "answer-sets"] as const;
 export type Panel = (typeof PANELS)[number];
+// The panels of the page that a tool opens. open_specification has a tool of its own, so open_panel does not offer it.
+export type PagePanel = Panel | "specification";
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
 // open: it waits for the person. saved: its save is done. held: SchemeServe accepted the write, and the record then had another status. not-saved: the save failed, or its end is not known. closed: another
@@ -178,7 +180,7 @@ export type ChatViews = Readonly<{
   searchClients(text: string): Promise<Shown<ListShown>>;
   // The case and its scheme open in the page. The person must still share the case.
   openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
-  openPanel(panel: Panel): Promise<Shown<{ panel: Panel }>>;
+  openPanel(panel: PagePanel): Promise<Shown<{ panel: PagePanel }>>;
   // Start the scheme edit with these messages of the person, and open its proposal. It writes nothing to SchemeServe.
   // answered is the question of the chat that the last message answers.
   // check reads the finished request of the scheme edit, without the context of the scheme. A text says why it must not go out.

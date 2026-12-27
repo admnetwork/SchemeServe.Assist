@@ -4,7 +4,7 @@ import type { DataLookup } from "../change/lookups";
 import type { ratingRows } from "../chat/tools/library";
 import type { questionPages } from "../chat/tools/question-set";
 import type { rulePartsOf } from "../chat/tools/rules";
-import type { CountedRecords, OpenScheme, ReadResult } from "../chat/tool";
+import type { CountedRecords, OpenScheme, ReadResult, ToolFailure } from "../chat/tool";
 import type { EnvironmentName } from "../environments";
 import type { NoteState } from "../notes/items";
 import type { DocumentTemplateItem } from "../rules/library";
@@ -42,7 +42,8 @@ export type RatingFactor = Readonly<{ kind: "condition" | "action"; name: string
 type FactData = {
   // questionSetId is the id of the version, when SchemeServe gave one.
   scheme: { schemeId: number; name: string; version: OpenScheme["version"]; questionSetId?: number };
-  insurer: { insurerId: number; name: string | null; onScheme: boolean };
+  // onScheme is null when Assist does not know the insurers of the scheme.
+  insurer: { insurerId: number; name: string | null; onScheme: boolean | null };
   page: Omit<PageItem, "questions">;
   // page is the id of the source of the page.
   question: QuestionItem & { page: string; riskGroup?: string };
@@ -112,7 +113,10 @@ export type SchemeFacts = Readonly<{
 
 // The notes lookup of a scheme. lookup is null when the scheme has none. columns and rows are as Core sent them, and the
 // facts check them. warning is for the person, such as two lookups with the name.
-export type NotesRead = ReadResult<Readonly<{ lookup: Readonly<{ columns: unknown; rows: unknown }> | null; warning?: string }>>;
+// text says in full why the read failed.
+export type NotesRead =
+  | Readonly<{ ok: true; data: Readonly<{ lookup: Readonly<{ columns: unknown; rows: unknown }> | null; warning?: string }> }>
+  | (Readonly<{ ok: false; text?: string }> & ToolFailure);
 
 // The answers of SchemeServe that the facts come from. src/ui/scheme-doc/read-facts.ts makes them.
 export type FactReads = Readonly<{
