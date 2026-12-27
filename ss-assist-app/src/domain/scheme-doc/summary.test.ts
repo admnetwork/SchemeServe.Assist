@@ -511,15 +511,15 @@ describe("the sentences of buildSummary", () => {
     expect(build(true)).toEqual([expect.objectContaining({ text: "My careful text with 99%.", isEdited: true, items: [first, second] })]);
   });
 
-  it("gives the questions, the pages, and the endorsements that no shown sentence names", () => {
+  it("gives the items of each kind that no shown sentence names", () => {
     const [second, lost] = [item("F70", "Endorsement: Y", { kind: "endorsement" }), item("F71", "Question: Lost", { kind: "question" })];
     const input = inputWith([...ITEMS, second, lost]);
     const answers = [{ unit: UNIT, answer: answerOf([say("The product asks about the trade of the shop.", "F14"), say("The product asks about 77 employees.", "F7"), say("An alarm is a condition.", "F6")]) }, { unit: unitOf(2, second, lost), answer: null }];
     const shapeOf = (edits?: ReadonlyMap<string, string>) => buildSummary(input, answers, edits).unnamed.map(({ kind, all, items }) => [kind, all, items.map(({ id }) => id)]);
     // F7 is in a refused sentence only. The unit of F70 and F71 has no answer.
-    expect(shapeOf()).toEqual([["question", 3, ["F7", "F71"]], ["page", 1, ["F15"]], ["endorsement", 2, ["F70"]]]);
+    expect(shapeOf()).toEqual([["question", 3, ["F7", "F71"]], ["page", 1, ["F15"]], ["endorsement", 2, ["F70"]], ["rule", 4, ["F11", "F12", "F13", "F16"]], ["note", 3, ["N1", "N4", "N3"]]]);
     // A sentence that the person removed names nothing.
-    expect(shapeOf(new Map([["covers\nAn alarm is a condition.", " "]])).at(-1)).toEqual(["endorsement", 2, ["F6", "F70"]]);
+    expect(shapeOf(new Map([["covers\nAn alarm is a condition.", " "]]))[2]).toEqual(["endorsement", 2, ["F6", "F70"]]);
   });
 
   it("gives no mark of an edit for the same text", () => {

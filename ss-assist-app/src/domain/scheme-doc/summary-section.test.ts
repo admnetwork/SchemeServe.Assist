@@ -83,9 +83,21 @@ describe("the summary in the document", () => {
     const part = partOf((idOf) => ({ groups: [], sentences: [{ part: "covers", text: "An alarm is a condition.", ids: [idOf("1", "endorsement")] }] }));
     expect(UNNAMED_LEAD).toBe("No sentence names these endorsements. An endorsement can limit the cover. Read them.");
     expect(part).toContain(`${UNNAMED_LEAD}\n\n- Endorsement 2: SYN2: Alarm condition. Insurer: Synthetic Mutual.\n\n### Who it is for`);
-    expect(part).toContain(`No sentence names ${words(questions!, "question")}, ${words(pages!, "page")}, and 1 of 2 endorsements.`);
-    const ids = all.filter(({ kind }) => ["question", "page", "endorsement"].includes(kind)).map(({ id }) => id);
-    expect(partOf(() => ({ groups: [], sentences: [{ part: "covers", text: "The product asks about these things.", ids }] }))).not.toContain("No sentence names");
+    expect(part).toContain(`No sentence names ${words(questions!, "question")}, ${words(pages!, "page")}, 1 of 2 endorsements, and 1 of 1 note.`);
+    const ids = all.filter(({ kind }) => ["question", "page", "endorsement", "note"].includes(kind)).map(({ id }) => id);
+    expect(partOf(() => ({ groups: [], sentences: [{ part: "covers", text: "An author wrote about these things.", ids }] }))).not.toContain("No sentence names");
+  });
+
+  it("counts the notes, and the rules that do not refer or decline, that no sentence names", () => {
+    const sets = (id: number) => rawRule(id, [], [{ type: "Include Endorsement", values: { EndorsementValue: "SYN1" } }]);
+    const lineOf = (rules: unknown[], ids: string[]) => {
+      const document = documentOf({ rules: ok([refer(5001), ...rules]) });
+      return summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, (idOf) => ({ groups: [], sentences: [{ part: "covers", text: "An endorsement applies.", ids: ids.map((id) => idOf(id)) }] }))))).match(/No sentence names \d.*/)![0];
+    };
+    expect(lineOf([sets(5003), sets(5004)], ["5003"])).toMatch(/, 1 of 2 rules that do not refer or decline, and 1 of 1 note\.$/);
+    expect(lineOf([sets(5003)], ["40001"])).toMatch(/, 1 of 1 rule that does not refer or decline, and 1 of 1 note\.$/);
+    // A rule that refers has its group, so this line does not count it.
+    expect(lineOf([], ["40001"])).not.toContain("rule");
   });
 
   it("says with how many rules Assist did not compare the sentences", () => {
