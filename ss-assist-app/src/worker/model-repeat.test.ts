@@ -3,8 +3,8 @@ import { FakeAi, SSE_DONE, fakeStream, firstPart, reasoningPart, sse, textPart, 
 import { ModelError, workersAiModel, type ModelCallReport, type RepeatWatch } from "./model";
 import { findPersonalRequest } from "./prompts/find-personal";
 
-// The place for the guard of a model that repeats itself (slice 11 Task 35). The rule is not chosen yet, so the tests give their own. All values
-// are made up.
+// The place for the guard of a model that repeats itself (slice 11 Task 35). repeat-watch.test.ts has the tests of its rule, so
+// these tests give their own. All values are made up.
 
 const VALUE = '{"items":[]}';
 const parts = [sse(firstPart()), sse(reasoningPart("bee ")), sse(reasoningPart("bee ")), sse(reasoningPart("bee ")), sse(textPart(VALUE, "stop")), ...totalParts(600, 30).map(sse), SSE_DONE];
@@ -34,7 +34,13 @@ describe("a model call that repeats itself", () => {
     expect(seen).toEqual([...Array.from({ length: 3 }, () => ({ kind: "thinking", text: "bee " })), { kind: "writing", text: VALUE }]);
   });
 
-  it("makes a new watch for each call, and stops no call with no rule", async () => {
+  it("makes a new watch for each call, and stops no normal call", async () => {
     expect((await run().reply).value).toEqual({ items: [] });
+  });
+
+  it("has the rule of repeat-watch.ts when the caller gives none", async () => {
+    const { stream } = fakeStream([sse(firstPart()), sse(textPart(" ".repeat(20_000))), sse(textPart(VALUE, "stop")), ...totalParts(600, 30).map(sse), SSE_DONE]);
+    const model = workersAiModel({ AI: new FakeAi([{ reply: stream }]), AI_MODEL: "synth" });
+    await expect(model.run(request)).rejects.toMatchObject({ kind: "repeated" });
   });
 });

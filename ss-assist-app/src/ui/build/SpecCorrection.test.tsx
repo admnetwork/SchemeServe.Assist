@@ -231,6 +231,14 @@ it("shows the covers with a sum insured first, and the other covers of a general
   expect(lines[2]).toMatch(/^These covers are asked one time for the policy: "Legal cover", "Crew cover"\./);
 });
 
+it("names the questions that stay behind in one line", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const stay = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats" });
+  showState({ ...state, stayed: [stay("Hull survey"), stay("Crew")] }, body);
+  expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist moved other questions of the same section to each item of "Boats". These questions stay, and Assist asks each one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
+});
+
 it("gives one closed line with the count of the questions that the specification does not say to require", () => {
   const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
   show(body, q("KennelName", "Kennel name"), q("Vet", "Vet name"));
