@@ -14,10 +14,10 @@ import { runSummaryUnits, stoppedUnits, waitingUnit, type UnitProgress } from ".
 type Run = { facts: readonly Fact[]; status: "working" | "stopped" | "done"; units: readonly UnitProgress[]; edits: ReadonlyMap<string, string>; startedAt: number };
 // hasAnswer: a unit got an answer in this run.
 type Work = { control: AbortController; job: JobContext; hasAnswer: boolean };
-// facts is undefined while no document shows. A new read gives a new list.
-type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void; facts?: readonly Fact[] };
+// facts is undefined while no document shows. A new read gives a new list. With isBlocked, no call starts.
+type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void; facts?: readonly Fact[]; isBlocked?: boolean };
 
-export function useSummary({ session, fetch, onSessionEnded, facts }: Options) {
+export function useSummary({ session, fetch, onSessionEnded, facts, isBlocked = false }: Options) {
   const jobs = useJobs("specification", session, fetch);
   const [last, setRun] = useState<Run | null>(null);
   const work = useRef<Work | null>(null);
@@ -54,7 +54,7 @@ export function useSummary({ session, fetch, onSessionEnded, facts }: Options) {
 
   // One press sends the units with no answer, or the units that gave no sentence.
   const write = useCallback((target: "open" | "no-sentence" = "open") => {
-    if (facts === undefined || input === undefined || work.current !== null) return;
+    if (facts === undefined || input === undefined || work.current !== null || isBlocked) return;
     if (!unitsCover(units, input.items)) throw new Error("The units do not hold each item.");
     const now = (run?.units ?? units.map(waitingUnit)).map((one, index): UnitProgress => (target === "no-sentence" && summary?.units[index]?.state === "no-sentence" ? { ...one, state: "waiting" } : one));
     if (target === "no-sentence" && now.every(({ state }) => state !== "waiting")) return;
@@ -77,7 +77,7 @@ export function useSummary({ session, fetch, onSessionEnded, facts }: Options) {
         setRun((old) => old && { ...old, status: "stopped", units: stoppedUnits(old.units) });
         finish(own, "failed");
       });
-  }, [facts, input, units, run, summary, jobs, session, finish]);
+  }, [facts, input, units, run, summary, jobs, session, finish, isBlocked]);
 
   // Stop the calls. The answers that came stay, so the job has a result when there is one (docs/usage-logging.md).
   const stop = useCallback(() => {

@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { itemWords, upperFirst } from "../../domain/scheme-doc/document";
 import type { InsurerName, LeftItem, LeftReason } from "../../domain/scheme-doc/insurer";
-import type { Decision, Match } from "../../domain/scheme-doc/other-insurer-check";
+import { decisionOf, LEAVE, type Match } from "../../domain/scheme-doc/other-insurer-check";
 import { plural } from "../text";
 import type { InsurerFile, InsurerState, Reader, Wait } from "./useInsurerVersion";
 
@@ -18,7 +18,7 @@ export const INSURER_TEXT = {
   before: "Pick the insurer. Then the document shows.",
   none: "Assist knows the name of no insurer of this scheme. So it cannot make a document for an insurer.",
   lead: "The document has the items of this insurer and the items for each insurer. All other items stay out. Read the whole file before you send it.",
-  drops: "A new insurer or reader drops the summary. The same applies to a change of the notes or the rating values.",
+  drops: "A new insurer or reader drops the summary. The same applies to a change of the notes or the rating values, and to a text that you leave out or take back.",
   hasValues: "Include rating values?",
   values: { yes: "Yes, include rating values", no: "No, leave rating values out" },
   valuesNote: "Rating values are the rates, fees, loads, discounts, and commissions of this insurer, and those of the whole scheme.",
@@ -31,17 +31,22 @@ export const INSURER_TEXT = {
   leftNote: "Only you see this list. The document gives the number of the rules that it leaves out, and no reason.",
   nothingLeft: "Nothing stays out.",
   matches: "Data of other insurers, and ids",
-  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each text. A new or changed text asks again.",
-  noMatches: "Assist found no name, code, or id of another insurer in the text of the document. It does not find a hint, a short form of a name, or a wrong spelling.",
-  leave: "Leave the text out",
-  keep: "Keep the text",
+  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each item. A new or changed text asks again. When you leave an item out, the items that need it also stay out.",
+  noMatches: "Assist found no name, code, or id of another insurer in the text of the document.",
+  limits: "Assist looks only for the insurers that the items of this scheme name. It does not know an insurer from the past. It does not find a hint, a short form of a name, or a wrong spelling. Look for them in the document.",
+  leave: (item: string) => `Leave out ${item}`,
+  keep: (item: string) => `Keep ${item}`,
+  leaveAll: (count: number) => `Leave out all ${count}`,
+  keepAll: (count: number) => `Keep all ${count}`,
+  allFirst: "To make one decision for all of them, show all the texts first.",
   amounts: "Amounts in the texts",
   amountsNote: "You chose no rating values, and these texts have an amount. Read each one.",
-  leaveAmount: "Leave this text out",
-  looked: "I looked for these names in the document",
+  leaveAmount: (item: string) => `Leave out ${item}`,
+  looked: "I looked for these words in the document",
   waitsValues: "Answer “Include rating values?” before the download.",
-  waitsMatches: (count: number) => `Decide on ${plural(count, "text", "texts")} before the download.`,
-  waitsLooked: "Say that you looked for the names that Assist cannot find.",
+  waitsMatches: (count: number) => `Decide on ${plural(count, "item", "items")} before the download.`,
+  waitsSummary: (count: number) => `Decide on ${plural(count, "item", "items")} above first. The model gets only the items that stay.`,
+  waitsLooked: "Say that you looked for the words that Assist does not look for.",
   ask: (count: number) => `This change drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
   askRun: "The summary runs now. This change stops it and drops the answers that came.",
   askChange: "Make the change and drop the summary",
@@ -54,9 +59,11 @@ const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
   price: "It has a figure of the price, and you did not include the rating values.",
   names: "It names an item that the document does not have.",
   "names-unknown": "It names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.",
-  "names-insurer": "It tests the insurer of a risk group, so it can be for one insurer only.",
+  "names-insurer": "It tests an insurer, or a question about an insurer. So it can be for one insurer only.",
   "no-text": "It names a question with no text, so its words show a system id.",
   default: "A default insurer shows that the scheme can have more than one insurer.",
+  off: "The rule is off in SchemeServe.",
+  person: "You left it out.",
 };
 
 const waitText = (wait: Wait, open: number): string => ({ values: INSURER_TEXT.waitsValues, matches: INSURER_TEXT.waitsMatches(open), looked: INSURER_TEXT.waitsLooked })[wait];
@@ -164,63 +171,127 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
   );
 }
 
-function leftWords({ source, text, why, insurer }: LeftItem, insurers: readonly InsurerName[]): string {
+function leftWords({ kind, source, text, why, insurer }: LeftItem, insurers: readonly InsurerName[]): string {
   const name = insurers.find(({ insurerId }) => insurerId === insurer)?.name ?? `insurer ${insurer}`;
-  return `${upperFirst(itemWords(source))}${text ? `: ${text}` : ""}. ${why === "other" ? `It belongs to ${name}.` : REASON_TEXT[why]}`;
+  return `${kind === "note" ? "Note on " : ""}${kind === "note" ? itemWords(source) : upperFirst(itemWords(source))}${text ? `: ${text}` : ""}. ${why === "other" ? `It belongs to ${name}.` : REASON_TEXT[why]}`;
 }
 
-function MatchText({ match: { text, names, places } }: { match: Match }) {
+// The words of a field that goes alone.
+const FIELD_TEXT: Readonly<Record<string, string>> = { help: "help text", info: "information text", linkText: "link text", title: "title", name: "name", quoteTypes: "quote types", kind: "kind" };
+const fieldWords = (field: string): string => FIELD_TEXT[field.slice(field.lastIndexOf(".") + 1)] ?? "text";
+// What a decision is about, such as "rule 5101" or "the help text of question ShopName". The ids are those of SchemeServe, as in the list above.
+function itemOf({ source, field, place }: Match): string {
+  if (source === undefined) return "the sentence";
+  const item = place === source.kind ? itemWords(source) : `the ${place === "rating-values" ? "rating values" : place} of ${itemWords(source)}`;
+  return field === undefined ? item : `the ${fieldWords(field)} of ${item}`;
+}
+
+function MatchText({ match }: { match: Match }) {
   return (
     <>
-      <q className="spec__text">{text}</q>
-      <p className="spec__rests">
-        {names.length > 0 && `Found: ${names.join(", ")}. `}Place: {places.slice(0, 10).join("; ")}
-        {places.length > 10 && ` and ${places.length - 10} more`}
-      </p>
+      <strong>{match.source === undefined ? match.place : upperFirst(itemOf(match))}</strong>
+      {match.texts.map((text, index) => (
+        <p key={index}>
+          <q className="spec__text">{text}</q>
+        </p>
+      ))}
     </>
   );
 }
 
-// What the person must see before the download.
-export function InsurerReview({ state: { choices, change, insurers, own }, file }: { state: InsurerState; file: InsurerFile }) {
+type Decide = (matches: readonly Match[], decision?: "leave" | "keep") => void;
+
+// The matches of the same names. One decision for all of them is there only when each text is in view.
+function MatchGroup({ names, matches, decisions, onDecide }: { names: string; matches: readonly Match[]; decisions: InsurerState["choices"]["decisions"]; onDecide: Decide }) {
   const id = useId();
+  const [isAll, setIsAll] = useState(matches.length <= LINES_AT_ONCE);
+  const isWhole = isAll || matches.length <= LINES_AT_ONCE;
+  const shown = isWhole ? matches : matches.slice(0, LINES_AT_ONCE);
+  return (
+    <div role="group" aria-label={names}>
+      <h3>
+        {upperFirst(names)} ({matches.length})
+      </h3>
+      <ul className="spec__sentences">
+        {shown.map((match) => (
+          <li key={match.key}>
+            <MatchText match={match} />
+            <div role="group" aria-label={itemOf(match)}>
+              {(["leave", "keep"] as const).map((one) => (
+                <Choice key={one} name={`${id}-${match.key}`} label={INSURER_TEXT[one](itemOf(match))} checked={decisionOf(match, decisions) === one} onPick={() => onDecide([match], one)} />
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {!isWhole && (
+        <p>
+          <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
+            {INSURER_TEXT.all(matches.length)}
+          </button>{" "}
+          {INSURER_TEXT.allFirst}
+        </p>
+      )}
+      {isWhole && matches.length > 1 && (
+        <div className="export-row">
+          <button type="button" className="small-button" onClick={() => onDecide(matches, "leave")}>
+            {INSURER_TEXT.leaveAll(matches.length)}
+          </button>
+          <button type="button" className="small-button" onClick={() => onDecide(matches, "keep")}>
+            {INSURER_TEXT.keepAll(matches.length)}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const byNames = (matches: readonly Match[]): [string, Match[]][] => {
+  const groups = new Map<string, Match[]>();
+  for (const match of matches) {
+    const names = [...match.names].sort().join(", ");
+    groups.set(names, [...(groups.get(names) ?? []), match]);
+  }
+  return [...groups];
+};
+
+function partWords({ kind, source, text, why }: LeftItem): string {
+  const item = upperFirst(itemWords(source));
+  return why === "person" ? `${item}: the ${fieldWords(text)}. ${REASON_TEXT.person}` : `${item}, a part of ${kind === "rating-values" ? "a row" : "the factors"}: ${text}. ${REASON_TEXT.names}`;
+}
+
+// What the person must see before the download.
+export function InsurerReview({ state: { choices, change, insurers, own, alters }, file, guard }: { state: InsurerState; file: InsurerFile; guard: Guard }) {
   const { decisions } = choices;
   const { matches, amounts, blind, hasLooked } = file;
-  const decide = (key: string, decision?: Decision) => {
+  const decide: Decide = (some, decision) => {
     const next = new Map(decisions);
-    if (decision === undefined) next.delete(key);
-    else next.set(key, decision);
-    change({ decisions: next });
+    for (const { key, approval } of some) {
+      if (decision === undefined) next.delete(key);
+      else next.set(key, decision === "leave" ? LEAVE : approval);
+    }
+    guard(alters(next), () => change({ decisions: next }));
   };
-  const left = own!.version.left;
+  const { left, parts } = own!.version;
+  const lines = [...left.map((item) => leftWords(item, insurers)), ...parts.map(partWords)];
   return (
     <>
       <section className="export-card" aria-label={INSURER_TEXT.left}>
         <h2 className="export-card__title">
-          {INSURER_TEXT.left} ({left.length})
+          {INSURER_TEXT.left} ({lines.length})
         </h2>
-        <p>{left.length === 0 ? INSURER_TEXT.nothingLeft : INSURER_TEXT.leftNote}</p>
-        {left.length > 0 && <Lines items={left}>{(item) => leftWords(item, insurers)}</Lines>}
+        <p>{lines.length === 0 ? INSURER_TEXT.nothingLeft : INSURER_TEXT.leftNote}</p>
+        {lines.length > 0 && <Lines items={lines}>{(text) => text}</Lines>}
       </section>
       <section className="export-card" aria-label={INSURER_TEXT.matches}>
         <h2 className="export-card__title">
           {INSURER_TEXT.matches} ({matches.length})
         </h2>
         <p>{matches.length === 0 ? INSURER_TEXT.noMatches : INSURER_TEXT.matchesNote}</p>
-        {matches.length > 0 && (
-          <Lines items={matches}>
-            {(match, index) => (
-              <>
-                <MatchText match={match} />
-                <div role="group" aria-label={`Text ${index + 1} of ${matches.length}`}>
-                  {(["leave", "keep"] as const).map((one) => (
-                    <Choice key={one} name={`${id}-${match.key}`} label={INSURER_TEXT[one]} checked={decisions.get(match.key) === one} onPick={() => decide(match.key, one)} />
-                  ))}
-                </div>
-              </>
-            )}
-          </Lines>
-        )}
+        {byNames(matches).map(([names, some]) => (
+          <MatchGroup key={names} names={names} matches={some} decisions={decisions} onDecide={decide} />
+        ))}
+        <p className="compare__note">{INSURER_TEXT.limits}</p>
         {blind !== "" && (
           <div className="spec__ask">
             {blind.split("\n").map((text) => (
@@ -243,7 +314,7 @@ export function InsurerReview({ state: { choices, change, insurers, own }, file 
               <>
                 <MatchText match={match} />
                 <label className="spec__choice">
-                  <input type="checkbox" checked={decisions.get(match.key) === "leave"} onChange={() => decide(match.key, decisions.get(match.key) === "leave" ? undefined : "leave")} /> {INSURER_TEXT.leaveAmount}
+                  <input type="checkbox" checked={decisionOf(match, decisions) === "leave"} onChange={() => decide([match], decisionOf(match, decisions) === "leave" ? undefined : "leave")} /> {INSURER_TEXT.leaveAmount(itemOf(match))}
                 </label>
               </>
             )}

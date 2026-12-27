@@ -86,15 +86,17 @@ export type SpecificationPanelProps = {
 };
 
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
-  const { state, file, read, cancel, save, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const { state, file, read, cancel, save, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const heading = useRef<HTMLHeadingElement>(null);
   const [goal, setGoal] = useState<Goal>();
   const internal = state.status === "ready" ? state.document : undefined;
   const version = useInsurerVersion(internal);
   // Undefined for an insurer reader until the person picks the insurer. The summary takes the facts of the document that shows, and no others.
   const facts = version.isInsurer ? version.own?.version.facts : internal?.facts;
-  const summary = useSummary({ session, fetch, onSessionEnded, facts: facts?.facts });
+  const summary = useSummary({ session, fetch, onSessionEnded, facts: facts?.facts, isBlocked: version.open > 0 });
   const insurerFile = useInsurerFile(version, summary.summary);
+  const fileNow = useRef(insurerFile?.document);
+  fileNow.current = insurerFile?.document;
   const shown = version.isInsurer ? insurerFile?.shown : internal;
   const waits = (insurerFile?.waits.length ?? 0) > 0;
   const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
@@ -103,13 +105,16 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const [asks, setAsks] = useState(false);
   // The question goes away with its reason, and it comes back only after a press.
   if (asks && !losesWork) setAsks(false);
-  // A change of the reader, the insurer, a note, or the rating values gives other facts, so it drops the summary.
+  // A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out gives other facts, so it drops the summary.
   const [pending, setPending] = useState<() => void>();
   if (pending && !losesWork) setPending(undefined);
   const guard = (alters: boolean, change: () => void) => {
     const make = () => {
       setPending(undefined);
-      if (alters) setGoal(undefined);
+      if (alters) {
+        setGoal(undefined);
+        clearFile();
+      }
       change();
     };
     if (alters && losesWork) setPending(() => make);
@@ -201,7 +206,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
             </div>
           )}
           <InsurerChoices state={version} guard={guard} />
-          {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} />}
+          {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
         </>
       )}
       {shown !== undefined && (
@@ -222,7 +227,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                 className="small-button"
                 disabled={file.kind === "making" || isWriting || waits}
                 aria-describedby={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
-                onClick={() => void save(extension, summary.summary, insurerFile)}
+                onClick={() => void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document })}
               >
                 {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
               </button>
@@ -245,7 +250,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           )}
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
           <p className="compare__note">{SPEC_TEXT.print}</p>
-          <SummaryPart state={summary} insurer={shown.forInsurer?.name} hasGaps={shown.gapLine !== undefined} allRules={shown.facts.counts.rules !== null} onGo={goTo} />
+          <SummaryPart state={summary} insurer={shown.forInsurer?.name} hasGaps={shown.gapLine !== undefined} allRules={shown.facts.counts.rules !== null} blocked={version.open > 0 ? INSURER_TEXT.waitsSummary(version.open) : undefined} onGo={goTo} />
           <Document key={shown.forInsurer?.name ?? "internal"} document={shown} goal={goal} onGo={setGoal} />
         </>
       )}

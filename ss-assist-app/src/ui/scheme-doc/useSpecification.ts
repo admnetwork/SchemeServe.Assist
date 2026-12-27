@@ -46,7 +46,8 @@ export type SpecificationState =
 export type FileState = { kind: "none" } | { kind: "making" } | { kind: "done"; name: string } | { kind: "failed"; text: string };
 
 // The document for one insurer, with the summary and the decisions of the person (slice 13 Task 34).
-export type InsurerFileInput = Readonly<{ document: Specification; search: OtherInsurerSearch }>;
+// kept has the texts with a match that the person kept. waits has what the person must still do. isNow is false when another document shows.
+export type InsurerFileInput = Readonly<{ document: Specification; search: OtherInsurerSearch; kept: readonly string[]; waits: readonly unknown[]; isNow: () => boolean }>;
 
 type Options = {
   session: Session;
@@ -88,6 +89,7 @@ function useReadQueue(session: Session, fetch: FetchLike): () => ReadQueue {
 export function useSpecification({ session, fetch, onSessionEnded, scheme, off }: Options) {
   const [state, setState] = useState<SpecificationState>({ status: "none" });
   const [file, setFile] = useState<FileState>(NO_FILE);
+  const making = useRef(false);
   // The last download of the document that shows, with the summary that the file has.
   const [downloaded, setDownloaded] = useState<{ summary?: SchemeSummary; insurer?: Specification }>();
   const queueNow = useReadQueue(session, fetch);
@@ -165,25 +167,30 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
     }
   }, [session, scheme, queueNow]);
 
+  // The line about the last file is not about the document that shows now.
+  const clearFile = useCallback(() => setFile((old) => (old.kind === "making" ? old : NO_FILE)), []);
   const cancel = useCallback(() => stop({ status: "cancelled" }), [stop]);
 
   const document = state.status === "ready" ? state.document : undefined;
   const save = useCallback(
     async (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput) => {
-      if (document === undefined) return;
+      if (document === undefined || making.current || (insurer !== undefined && insurer.waits.length > 0)) return;
+      making.current = true;
       const whole = insurer !== undefined ? insurer.document : summary === undefined ? document : withSummary(document, summary);
       const own = latest.current;
       const name = specificationFileName(whole, extension);
       setFile({ kind: "making" });
       // The page can paint before the writer takes the time.
       await pageWork.pause();
+      making.current = false;
       if (latest.current !== own) return;
+      if (insurer !== undefined && !insurer.isNow()) return setFile(NO_FILE);
       try {
         const markdown = extension === "md" ? specificationMarkdown(whole) : undefined;
         const bytes = markdown === undefined ? specificationDocx(whole) : new TextEncoder().encode(markdown);
         if (insurer !== undefined) {
           // The last look at the text of the finished file, before it leaves the page.
-          const names = notShown(whole, insurer.search, [name, ...(markdown === undefined ? docxTexts(bytes) : markdownTexts(markdown))]);
+          const names = notShown(insurer.search, insurer.kept, [name, ...(markdown === undefined ? docxTexts(bytes) : markdownTexts(markdown))]);
           if (names.length > 0) return setFile({ kind: "failed", text: SPEC_ERROR.notShown(names.join(", ")) });
         }
         downloadFile(name, bytes, markdown === undefined ? DOCX_MIME : "text/markdown");
@@ -199,5 +206,5 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
 
   // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.
   const isUnsent = (summary?: SchemeSummary, insurer?: Specification) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary || downloaded.insurer !== insurer));
-  return { state, file, read, cancel, save, isUnsent };
+  return { state, file, read, cancel, save, clearFile, isUnsent };
 }

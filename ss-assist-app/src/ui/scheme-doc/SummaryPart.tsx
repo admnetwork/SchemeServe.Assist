@@ -185,7 +185,8 @@ function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
 }
 
 // allRules is false when Assist did not read the rules in full. insurer is there for the document of one insurer.
-export function SummaryPart({ state, hasGaps, allRules, insurer, onGo }: { state: SummaryState; insurer?: string; hasGaps: boolean; allRules: boolean; onGo: OnGo }) {
+// blocked says why no call can start now.
+export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, onGo }: { state: SummaryState; insurer?: string; blocked?: string; hasGaps: boolean; allRules: boolean; onGo: OnGo }) {
   const { input, units, run, summary, progress, write, stop, edit } = state;
   const status = useRef<HTMLParagraphElement>(null);
   const isWorking = run?.status === "working";
@@ -217,12 +218,12 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, onGo }: { state
       {hasGaps && <p className="compare__note">{SUMMARY_TEXT.gaps}</p>}
       <div className="export-row">
         {(isOpen || isWorking) && (
-          <button type="button" className="small-button" aria-disabled={isWorking} onClick={() => !isWorking && write()}>
+          <button type="button" className="small-button" disabled={blocked !== undefined && !isWorking} aria-disabled={isWorking} onClick={() => !isWorking && write()}>
             {run === null || isWorking ? SUMMARY_TEXT.start : SUMMARY_TEXT.again}
           </button>
         )}
         {isSilent && !isWorking && (
-          <button type="button" className="small-button" onClick={() => write("no-sentence")}>
+          <button type="button" className="small-button" disabled={blocked !== undefined} onClick={() => write("no-sentence")}>
             {SUMMARY_TEXT.silent}
           </button>
         )}
@@ -232,6 +233,7 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, onGo }: { state
           </button>
         )}
       </div>
+      {blocked !== undefined && (isOpen || isSilent) && <p className="compare__note">{blocked}</p>}
       {isWorking && (
         <>
           <WorkingLine text={(atWork) => `${SUMMARY_TEXT.progress(run.units.filter((one) => one.state === "answered").length, units.length)}${atWork}`} progress={progress} stop="keeps" startedAt={run.startedAt} />

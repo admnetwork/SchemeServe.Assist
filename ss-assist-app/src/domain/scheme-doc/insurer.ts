@@ -3,6 +3,7 @@ import { LEFT_OUT } from "../chat/tools/question-set";
 import { readReference } from "../formula/parse";
 import { foldKey } from "../notes/note";
 import { DELETED_CONDITIONS, WHAT } from "./facts";
+import { insurerNameSearch } from "./other-insurer-check";
 import { sourceKey, type Fact, type FactOf, type FactSource, type LeftOut, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
 
 // The facts of the version for one insurer (slice 13 Task 34). Spec: docs/specs/doing/slice-13-chat-and-generation.md, "The version for one
@@ -14,7 +15,8 @@ import { sourceKey, type Fact, type FactOf, type FactSource, type LeftOut, type 
 // The marks say nothing on a name in a text. other-insurer-check.ts looks for that.
 
 // notes has the keys of the notes that the person picked (NoteChoice). ratingValues is undefined until the person answers.
-export type InsurerChoice = Readonly<{ insurerId: number; notes: ReadonlySet<string>; ratingValues?: boolean }>;
+// leave has what the person leaves out: the place of a fact in the list of all facts, such as "12", or one field of it, such as "12:help".
+export type InsurerChoice = Readonly<{ insurerId: number; notes: ReadonlySet<string>; ratingValues?: boolean; leave?: readonly string[] }>;
 
 // Why a fact stays out.
 // - other: it belongs to another insurer.
@@ -23,10 +25,12 @@ export type InsurerChoice = Readonly<{ insurerId: number; notes: ReadonlySet<str
 // - price: it has a figure of the price, and the person did not ask for the rating values.
 // - names: it names an item that is not in the document, such as an endorsement of another insurer.
 // - names-unknown: it names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.
-// - names-insurer: it tests the insurer of a risk group, so it can be a rule for one insurer.
+// - names-insurer: it tests an insurer, or a question about an insurer. So it can be for one insurer.
 // - no-text: its words need a system id of SchemeServe, because a question has no text.
 // - default: a default insurer says that the scheme can have more than one insurer.
-export const LEFT_REASONS = ["other", "unknown", "withheld", "price", "names", "names-unknown", "names-insurer", "no-text", "default"] as const;
+// - off: the rule is off in SchemeServe.
+// - person: the person left it out.
+export const LEFT_REASONS = ["other", "unknown", "withheld", "price", "names", "names-unknown", "names-insurer", "no-text", "default", "off", "person"] as const;
 export type LeftReason = (typeof LEFT_REASONS)[number];
 // source is that of SchemeServe. text and insurer are for the person only.
 export type LeftItem = Readonly<{ kind: Fact["kind"]; source: FactSource; text: string; why: LeftReason; insurer?: number }>;
@@ -39,7 +43,11 @@ export type InsurerName = Readonly<{ insurerId: number; name: string; onScheme: 
 export type InsurerVersion = Readonly<{
   insurer: InsurerName;
   facts: SchemeFacts;
+  // The place of each fact of facts in the list of all facts.
+  origins: readonly number[];
   left: readonly LeftItem[];
+  // What stays out of an item that goes in: a text that the person left out, or a part of a rating that names an item outside the document.
+  parts: readonly LeftItem[];
   notes: readonly NoteChoice[];
   // The number of the rules that Assist read and that are not in the document.
   rulesLeft: number;
@@ -106,19 +114,32 @@ function hasSystemId(words: string, parts: readonly AnyPart[]): boolean {
   return names.some((name) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u").test(bare));
 }
 
+// A question about an insurer, such as "Preferred insurer". Its rules can be for one insurer, and a value such as "Panel B" does not say so.
+const INSURER_WORD = /(?<!\p{L})(?:insurers?|underwriters?|carriers?|panel)(?!\p{L})/iu;
+const isAboutInsurer = (text: string): boolean => INSURER_WORD.test(text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/_/g, " "));
+
 const FILE_OPERATORS: ReadonlySet<string> = new Set(["In_File", "Not_In_File"]);
 
-type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; questionsOut: ReadonlySet<string> }>;
+type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; questionsOut: ReadonlySet<string>; aboutInsurer: ReadonlySet<string>; namesInsurer: (text: string) => boolean }>;
+// name can be that of a question, or of a column of it.
+const isInsurerQuestion = (name: string, { aboutInsurer }: Inside): boolean => {
+  const plain = name.replace(ROW, "");
+  return isAboutInsurer(plain) || [plain, plain.split("_")[0]!].some((one) => aboutInsurer.has(fold(one)));
+};
 
-function ruleLeft(data: RuleData, inside: Inside): LeftReason | undefined {
+function ruleLeft(data: RuleData, isForEach: boolean, inside: Inside): LeftReason | undefined {
   const parts = partsOf(data);
   const references = referencesOf(parts);
+  const questions = [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...references.map(questionOf)];
+  if (!data.on) return "off";
   if (data.words === null) return "unknown";
+  // The reason of the rule is a text for the person, so other-insurer-check.ts looks there.
+  const values = [...parts.map(({ testValue }) => testValue ?? ""), ...valuesOf(parts, (name) => name !== "Reason")];
+  if (values.some(inside.namesInsurer) || (isForEach && questions.some((name) => isInsurerQuestion(name, inside)))) return "names-insurer";
   if (references.some((name) => /insurer/i.test(name))) return "names-insurer";
   if (parts.some(({ operator }) => FILE_OPERATORS.has(operator ?? "")) || valuesOf(parts, (name) => /template|lookup|file/i.test(name)).length > 0) return "names-unknown";
   if (codesOf(parts).some((code) => !inside.endorsements.has(fold(code)))) return "names";
   if (valuesOf(parts, (name) => name === "DocumentName").some((name) => !inside.documents.has(fold(name)))) return "names";
-  const questions = [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...references.map(questionOf)];
   if (questions.some((name) => inside.questionsOut.has(fold(name.replace(ROW, ""))))) return "names";
   return hasSystemId(data.words, parts) ? "no-text" : undefined;
 }
@@ -133,8 +154,9 @@ const publicPart = <Part extends AnyPart>(part: Part): Part => ({
 
 const LOOKUP_TESTS: ReadonlySet<string> = new Set(["LOOKUP_EQUAL", "LOOKUP_NOT_EQUAL", "IN_LOOKUP", "NOT_IN_LOOKUP"]);
 
-function publicCondition(condition: TriggerCondition, names: PublicNames): TriggerCondition | LeftReason {
+function publicCondition(condition: TriggerCondition, names: PublicNames, inside: Inside): TriggerCondition | LeftReason {
   const { question, comparison, value, valueType, parameter } = condition;
+  if ([question ?? "", valueType === "Field" ? (value ?? "") : ""].some((name) => name !== "" && isInsurerQuestion(name, inside)) || inside.namesInsurer(value ?? "")) return "names-insurer";
   // The parameter is the name of a data lookup (figures.ts).
   if (LOOKUP_TESTS.has(comparison) || valueType === "Lookup" || parameter) return "names-unknown";
   const tested = question === null ? undefined : names.of(question);
@@ -145,7 +167,6 @@ function publicCondition(condition: TriggerCondition, names: PublicNames): Trigg
 
 // The ratings
 
-const HIDDEN_NAME = "an item that this document does not show";
 // The kinds of items of a rating whose parameter and value name questions, values, and endorsements only. Each other kind can name a lookup
 // or a system, so it shows with its name only.
 const PLAIN_ITEMS: ReadonlySet<string> = new Set([
@@ -153,21 +174,42 @@ const PLAIN_ITEMS: ReadonlySet<string> = new Set([
   ...["Invalid", "SetFee", "SetResult", "SetRate", "SetCover", "SetValue", "IncludeEndorsement", "IncludeEndorsements", "RemoveEndorsement", "RemoveAllEndorsements", "AddExcess", "SetExcess", "SetMinNet", "SetRiskGroupMinNet", "SetInceptionDate", "SetExpiryDate", "SetFreeTrialMonths", "SetPolicyTermMonths"],
 ]);
 
-const shownQuestion = (name: string, names: PublicNames): string => (names.of(name) ?? names.of(questionOf(name)))?.shown ?? HIDDEN_NAME;
-const publicFactor = (names: PublicNames) => (factor: RatingFactor): RatingFactor => ({ ...factor, name: itemNameHead(factor.name), questions: factor.questions.map((name) => shownQuestion(name, names)) });
-
+const shownQuestion = (name: string, names: PublicNames): string | undefined => (names.of(name) ?? names.of(questionOf(name)))?.shown;
 type RatingItem = FactOf<"rating-values">["data"]["rows"][number]["conditions"][number];
 
-function publicItem(item: RatingItem, names: PublicNames, inside: Inside): RatingItem {
+// The type names of SchemeServe as words, such as "First premium" for "FirstPremium".
+export const typeWords = (name: string): string => {
+  const words = name.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").toLowerCase();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+};
+
+// undefined when the item names something that is not in the document. The document then does not have the item, because its form would tell
+// that something is hidden. The person sees it in parts.
+function publicFactor(factor: RatingFactor, names: PublicNames): RatingFactor | undefined {
+  const questions = factor.questions.map((name) => shownQuestion(name, names));
+  return questions.includes(undefined) ? undefined : { ...factor, name: typeWords(itemNameHead(factor.name)), questions: questions as string[] };
+}
+
+function publicItem(item: RatingItem, names: PublicNames, inside: Inside): RatingItem | undefined {
   const head = itemNameHead(item.name);
-  if (!PLAIN_ITEMS.has(head)) return { name: `${head} (this document does not show the details)` };
+  if (!PLAIN_ITEMS.has(head)) return { name: `${typeWords(head)} (this document has no details)` };
+  let isHidden = false;
+  const shown = (name: string): string => {
+    const text = shownQuestion(name, names);
+    if (text === undefined) isHidden = true;
+    return text ?? "";
+  };
   // A reference in a formula, and a whole text that is the name of a question.
-  const text = (given: string | undefined): string | undefined => given?.replace(REFERENCES, (_all, name: string) => shownQuestion(name, names)).split("|").map((part) => names.of(part.trim())?.shown ?? part).join("|");
-  const isEndorsement = /Endorsement/.test(head);
-  const code = (given: string | undefined): string | undefined => given?.split(/([,/|])/).map((part) => (/^[,/|]?$/.test(part.trim()) || inside.endorsements.has(fold(part)) ? part : HIDDEN_NAME)).join("");
-  const own = isEndorsement ? code : text;
+  const text = (given: string | undefined): string | undefined => given?.replace(REFERENCES, (_all, name: string) => shown(name)).split("|").map((part) => names.of(part.trim())?.shown ?? part).join("|");
+  const code = (given: string | undefined): string | undefined => {
+    const codes = given?.split(/[,/|]/).map((part) => part.trim()).filter(Boolean) ?? [];
+    if (codes.some((one) => !inside.endorsements.has(fold(one)))) isHidden = true;
+    return given;
+  };
+  const own = /Endorsement/.test(head) ? code : text;
   const more = item.name.includes(":") ? own(item.name.slice(item.name.indexOf(":") + 1).trim()) : undefined;
-  return { ...item, name: more ? `${head}: ${more}` : head, ...(item.parameter === undefined ? {} : { parameter: own(item.parameter) }), ...(item.value === undefined ? {} : { value: own(item.value) }) };
+  const made = { ...item, name: more ? `${typeWords(head)}: ${more}` : typeWords(head), ...(item.parameter === undefined ? {} : { parameter: own(item.parameter) }), ...(item.value === undefined ? {} : { value: own(item.value) }) };
+  return isHidden ? undefined : made;
 }
 
 // The version
@@ -176,6 +218,7 @@ function publicItem(item: RatingItem, names: PublicNames, inside: Inside): Ratin
 const SHOWN_LEFT_OUT: ReadonlySet<string> = new Set([LEFT_OUT.validators, LEFT_OUT.defaults, WHAT.warnings, WHAT.formatting, WHAT.files]);
 // The parts of this document. The insurers and the lookups are no parts of it.
 const PARTS: readonly PartName[] = ["pages", "questions", "triggers", "riskGroups", "rules", "endorsements", "documents", "ratings", "notes"];
+export const NO_LIST = "The options come from a list that this document does not have";
 export const NO_QUESTION_TEXT = "Question with no text";
 
 // What the person sees of a fact that stays out.
@@ -199,6 +242,8 @@ function leftText(fact: Fact): string {
       return `Risk group ${fact.data.riskGroup}`;
     case "rating-values":
       return "Rating values";
+    case "note":
+      return fact.data.text;
     case "insurer":
     case "document":
     case "lookup":
@@ -208,21 +253,39 @@ function leftText(fact: Fact): string {
   }
 }
 
-export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, ratingValues = false }: InsurerChoice): InsurerVersion {
-  const insurer = insurersOf(all).find((one) => one.insurerId === insurerId);
+// The fact with no text in one field, such as "help" or "columns.0.help".
+function withoutField<T extends Fact>(fact: T, field: string): T {
+  const data = structuredClone(fact.data) as Record<string, unknown>;
+  const path = field.split(".");
+  const last = path.pop()!;
+  const at = path.reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], data) as Record<string, unknown> | undefined;
+  if (at) at[last] = fact.kind === "scheme" ? "" : undefined;
+  return { ...fact, data };
+}
+
+export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, ratingValues = false, leave = [] }: InsurerChoice): InsurerVersion {
+  const insurer = insurersOf(given).find((one) => one.insurerId === insurerId);
   if (insurer === undefined) throw new Error("The facts have no name for this insurer.");
   const left: LeftItem[] = [];
+  const parts: LeftItem[] = [];
+  const fields = new Map<number, string[]>();
+  for (const [index, field] of leave.flatMap((key) => (key.includes(":") ? [[Number(key.split(":")[0]), key.slice(key.indexOf(":") + 1)] as const] : []))) fields.set(index, [...(fields.get(index) ?? []), field]);
+  const all = { ...given, facts: given.facts.map((fact, index) => (fields.get(index) ?? []).reduce(withoutField, fact)) };
+  const places = new Map(all.facts.map((fact, index) => [fact, index]));
+  const isLeft = (fact: Fact): boolean => leave.includes(String(places.get(fact)));
   const out = (fact: Fact, why: LeftReason) => {
     const { insurer: owner } = fact.mark;
     left.push({ kind: fact.kind, source: fact.source, text: leftText(fact), why, ...(why === "other" && typeof owner === "number" ? { insurer: owner } : {}) });
   };
   // The list of what goes in, by the mark. A mark that is new here gives "unknown".
-  const byMark = ({ mark: { insurer: owner, internal } }: Fact): LeftReason | undefined => {
+  const byMark = (fact: Fact): LeftReason | undefined => {
+    const { insurer: owner, internal } = fact.mark;
     if (typeof owner === "number" && owner !== insurerId) return "other";
     if (owner !== insurerId && owner !== "any") return "unknown";
-    if (internal === undefined) return undefined;
-    if (internal === "commercial") return ratingValues ? undefined : "price";
-    return internal === "withheld" ? "withheld" : "unknown";
+    if (internal === "withheld") return "withheld";
+    if (internal === "commercial" && !ratingValues) return "price";
+    if (internal !== undefined && internal !== "commercial") return "unknown";
+    return isLeft(fact) ? "person" : undefined;
   };
 
   // First the items that others name.
@@ -242,10 +305,19 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
     endorsements: new Set(goesIn("endorsement").flatMap(({ data }) => (data.code?.trim() ? [fold(data.code)] : []))),
     documents: new Set(goesIn("document").flatMap(({ data }) => (data.name?.trim() ? [fold(data.name)] : []))),
     questionsOut: new Set(ofKind(all.facts, "question").flatMap(({ source, data }) => (numbers.has(source.id) || !data.name ? [] : [fold(data.name)]))),
+    aboutInsurer: new Set(ofKind(all.facts, "question").flatMap(({ data }) => (data.name && [data.text, ...(data.columns ?? []).map((column) => column.text)].some((text) => isAboutInsurer(text ?? "")) ? [fold(data.name)] : []))),
+    namesInsurer: insurerNameSearch(all, insurer),
   };
   const riskGroups = new Set(goesIn("risk-group").flatMap(({ data }) => data.name ?? []));
 
   const facts: Fact[] = [];
+  const origins: number[] = [];
+  const goIn = (fact: Fact, from: Fact) => {
+    facts.push(fact);
+    origins.push(places.get(from)!);
+  };
+  // A part of a rating that names something outside the document.
+  const partOut = (fact: Fact, item: RatingItem | RatingFactor) => parts.push({ kind: fact.kind, source: fact.source, text: [item.name, "parameter" in item && item.parameter, "value" in item && item.value, "questions" in item && item.questions.join(", ")].filter(Boolean).join(" "), why: "names" });
   const notes: NoteChoice[] = [];
   const counted = { rule: 0, endorsement: 0, document: 0, rating: 0 };
   const triggers = new Map<string, number>();
@@ -255,7 +327,7 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
     const key = sourceKey(fact.source);
     const source = sources.get(key) ?? { kind: fact.source.kind, id };
     sources.set(key, source);
-    facts.push({ ...fact, source, mark: { insurer: "any" }, data } as unknown as Fact);
+    goIn({ ...fact, source, mark: { insurer: "any" }, data } as unknown as Fact, fact as unknown as Fact);
   };
   const next = (kind: keyof typeof counted): number => (counted[kind] += 1);
   // A fact that belongs to an item, such as a charge, goes in only after its item.
@@ -270,7 +342,9 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
       const key = foldKey(sourceKey(fact.source));
       notes.push({ key: sourceKey(fact.source), source: fact.source, name, text, canPick });
       // The name of the author is personal data of a colleague. The name of the item can be a system id.
-      if (canPick && [...picked].some((one) => foldKey(one) === key)) facts.push({ kind: "note", source, mark: { insurer: "any", internal: "note" }, data: { state, name: "", text, author: "", savedAt } });
+      if (!canPick || ![...picked].some((one) => foldKey(one) === key)) continue;
+      if (isLeft(fact)) out(fact, "person");
+      else goIn({ kind: "note", source, mark: { insurer: "any", internal: "note" }, data: { state, name: "", text, author: "", savedAt } }, fact);
       continue;
     }
     const why = byMark(fact);
@@ -278,6 +352,7 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
       out(fact, why);
       continue;
     }
+    for (const field of fields.get(places.get(fact)!) ?? []) parts.push({ kind: fact.kind, source: fact.source, text: field, why: "person" });
     switch (fact.kind) {
       case "scheme":
         add(fact, "1", { schemeId: 0, name: fact.data.name, version: fact.data.version });
@@ -301,7 +376,7 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
         const control = <T extends Control>(given: T): T => ({
           ...given,
           options: given.options?.map((option) => (typeof option === "object" && option !== null ? (option.value ?? null) : option)),
-          lookup: given.lookup === undefined ? undefined : "The options come from a list that this document does not have",
+          lookup: given.lookup === undefined ? undefined : NO_LIST,
         });
         add(fact, number, {
           ...control(data),
@@ -316,7 +391,7 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
       case "trigger": {
         const { action, targetKind, target, page, conditions, hidden } = fact.data;
         const goal = target === null ? undefined : targetKind === "page" ? pages.get(target) : names.of(target)?.number;
-        const tests = hidden ? [] : conditions.map((condition) => publicCondition(condition, names));
+        const tests = hidden ? [] : conditions.map((condition) => publicCondition(condition, names, inside));
         const reason = goal === undefined || (page !== undefined && !pages.has(page)) ? "names" : tests.find((test): test is LeftReason => typeof test === "string");
         if (goal === undefined || reason !== undefined) {
           out(fact, reason ?? "names");
@@ -338,7 +413,7 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
         else add(fact, "", { ...fact.data, name: fact.data.name?.trim() ? fact.data.name : "No name", systemId: null, coverColumn: undefined, insurer: fact.data.insurer === undefined ? undefined : insurer.name });
         break;
       case "rule": {
-        const reason = ruleLeft(fact.data, inside);
+        const reason = ruleLeft(fact.data, fact.mark.insurer === "any", inside);
         if (reason !== undefined) {
           out(fact, reason);
           break;
@@ -366,14 +441,27 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
         const ratingId = next("rating");
         // A risk group with no name shows its id (chat/tools/library.ts).
         const riskGroup = data.riskGroup === "Main" || riskGroups.has(data.riskGroup) ? data.riskGroup : "Risk group with no name";
-        add(fact, String(ratingId), { ...data, ratingId, insurer: insurer.name, riskGroup, factors: data.factors?.map(publicFactor(names)) ?? null });
+        add(fact, String(ratingId), { ...data, ratingId, insurer: insurer.name,
+          riskGroup,
+          factors: data.factors?.flatMap((factor) => {
+            const made = publicFactor(factor, names);
+            // The rows have the same item, and the list has it one time.
+            if (made === undefined && !ratingValues) partOut(fact, factor);
+            return made ?? [];
+          }) ?? null,
+        });
         break;
       }
       case "rating-values":
         if (!hasItem(fact)) out(fact, "names");
         else {
           const { rows } = fact.data;
-          const items = (list: readonly RatingItem[]) => list.map((item) => publicItem(item, names, inside));
+          const items = (list: readonly RatingItem[]) =>
+            list.flatMap((item) => {
+              const made = publicItem(item, names, inside);
+              if (made === undefined) partOut(fact, item);
+              return made ?? [];
+            });
           add(fact, "", { ratingId: counted.rating, rows: rows.map((row) => ({ ...row, conditions: items(row.conditions), actions: items(row.actions) })) });
         }
         break;
@@ -381,18 +469,22 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
   }
 
   // A place of the internal document counts the rules that are out, and shows by a hole that they exist.
-  const places = new Map<string | null, number[]>();
-  for (const { data } of ofKind(facts, "rule")) if (data.position !== null) places.set(data.status, [...(places.get(data.status) ?? []), data.position]);
-  for (const list of places.values()) list.sort((a, b) => a - b);
-  const placed = facts.map((fact) => (fact.kind === "rule" && fact.data.position !== null ? { ...fact, data: { ...fact.data, position: places.get(fact.data.status)!.indexOf(fact.data.position) + 1 } } : fact));
+  const runs = new Map<string | null, number[]>();
+  for (const { data } of ofKind(facts, "rule")) if (data.position !== null) runs.set(data.status, [...(runs.get(data.status) ?? []), data.position]);
+  for (const list of runs.values()) list.sort((a, b) => a - b);
+  const placed = facts.map((fact) => (fact.kind === "rule" && fact.data.position !== null ? { ...fact, data: { ...fact.data, position: runs.get(fact.data.status)!.indexOf(fact.data.position) + 1 } } : fact));
 
   const count = (kind: Fact["kind"]) => ofKind(placed, kind).length;
   const own = { insurers: 1, pages: count("page"), questions: count("question"), triggers: count("trigger"), riskGroups: count("risk-group"), rules: count("rule"), endorsements: count("endorsement"), documents: count("document"), lookups: 0, ratings: count("rating"), notes: count("note") } satisfies Record<PartName, number>;
   // The person knows the notes that Assist did not read. They are no part that the reader misses.
-  const gapParts = PARTS.filter((part) => part !== "notes" && (all.counts[part] === null || all.gaps.some((gap) => gap.part === part && gap.source === undefined)));
+  // An item that Assist did not read is a gap of this document, when it can belong to this insurer.
+  const unread = new Set(all.facts.flatMap(({ source, mark }) => (mark.internal === "unknown" && (mark.insurer === insurerId || typeof mark.insurer === "string") ? [sourceKey(source)] : [])));
+  const gapParts = PARTS.filter((part) => part !== "notes" && (all.counts[part] === null || all.gaps.some((gap) => gap.part === part && (gap.source === undefined || unread.has(sourceKey(gap.source))))));
   const counts = { ...own, ...Object.fromEntries(gapParts.map((part) => [part, null])) } as SchemeFacts["counts"];
 
-  const { scheme, environment, readAt } = all;
+  const { environment, readAt } = all;
+  // The person can leave out the name of the scheme.
+  const scheme = { ...all.scheme, name: ofKind(placed, "scheme")[0]?.data.name ?? "" };
   return {
     insurer,
     facts: {
@@ -411,7 +503,9 @@ export function insurerVersion(all: SchemeFacts, { insurerId, notes: picked, rat
       }),
       cautions: all.cautions.filter(({ part, text }) => part === "scheme" || (text === DELETED_CONDITIONS && own.rules > 0)),
     },
+    origins,
     left,
+    parts,
     notes,
     rulesLeft: left.filter(({ kind }) => kind === "rule").length,
     gapParts,

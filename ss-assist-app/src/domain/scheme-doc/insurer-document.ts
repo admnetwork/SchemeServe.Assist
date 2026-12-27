@@ -4,10 +4,13 @@ import type { DocxText } from "../office/docx";
 import type { MarkdownBlock } from "../office/markdown";
 import type { ComparisonType } from "../question-set/types";
 import {
-  bullets, COMPARISON_TEXT, controlParts, factorText, gapLineOf, heading, itemWords, joined, line, NOT_FULL, ofKind, paragraph, PART_TEXT, ratingRow, tableEntries, timeWords, upperFirst, VERSION_TEXT, yesNo, yesOnly,
+  bullets, COMPARISON_TEXT, specificationMarkdown, controlParts, factorText, gapLineOf, heading, itemWords, joined, line, NOT_FULL, ofKind, paragraph, PART_TEXT, ratingRow, tableEntries, timeWords, upperFirst, VERSION_TEXT, yesNo, yesOnly,
   type ColumnData, type LAYER_TEXT, type NotePlace, type SectionId, type Specification, type SpecEntry, type SpecSection,
 } from "./document";
-import type { InsurerVersion } from "./insurer";
+import { NO_LIST, typeWords, type InsurerVersion } from "./insurer";
+import { buildSummary, summaryInput } from "./summary";
+import { markdownTexts } from "./other-insurer-check";
+import { withSummary } from "./summary-section";
 import { sourceKey, type Fact, type FactOf, type FactSource, type PartName } from "./types";
 
 // The document for one insurer (slice 13 Task 34). It reads the facts of insurer.ts only, and never those of the internal document. So it
@@ -24,14 +27,19 @@ const dayWords = (iso: string): string => dateWords(iso.slice(0, 10));
 const noteHead = ({ source, data }: FactOf<"note">): string => `Note of the author on ${itemWords(source)}, ${dayWords(data.savedAt)}`;
 const valuesText = (hasValues: boolean): string => (hasValues ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : "This document holds no rating values. It gives the name of each rating factor, and no figure.");
 const EMPTY = "This document has no item here.";
+// The line on the rules that the document does not have. Nic decides on its words, so they stand in one place.
+const RULES_LEFT = (count: number): string => (count === 0 ? "This document leaves out no rule of the scheme that Assist read." : `This document leaves out ${counted(count, "rule")} of the scheme.`);
 
 function rulesLeftText({ rulesLeft, gapParts }: InsurerVersion): string {
   const all = gapParts.includes("rules") ? " Assist did not read all the rules, so the number can be higher." : "";
-  return rulesLeft === 0 ? `This document leaves out no rule of the scheme that Assist read.${all}` : `This document leaves out ${counted(rulesLeft, "rule")} of the scheme. The sender can tell you more.${all}`;
+  return `${RULES_LEFT(rulesLeft)}${all}`;
 }
 
+// This document has no type name of SchemeServe.
+const controlLines = (control: Parameters<typeof controlParts>[0]) => controlParts(control).filter(([label]) => label !== "Type in SchemeServe").map(([label, value]) => [label, label === "Shows only for" ? String(value).split(", ").map(typeWords).join(", ") : value] as const);
+
 function columnRow({ includeHour, ...column }: ColumnData): string[] {
-  const parts = [...controlParts(column), ...(includeHour ? [["Includes the hour", "Yes"] as const] : [])];
+  const parts = [...controlLines(column), ...(includeHour ? [["Includes the hour", "Yes"] as const] : [])];
   return [column.text ?? "", parts.map(([label, value]) => `${label}: ${value}`).join("; ")];
 }
 
@@ -40,7 +48,7 @@ function questionBlocks({ data }: FactOf<"question">): MarkdownBlock[] {
   return [
     heading(4, `Question ${name}: ${text}`),
     ...bullets([
-      ...controlParts({ ...control, name: null, text: undefined }).flatMap(([label, value]) => line(label, value)),
+      ...controlLines({ ...control, name: null, text: undefined }).flatMap(([label, value]) => line(label, value)),
       ...line("Policy terms", terms?.join(", ")),
       ...line("Maximum number of pages", maxPageLimit),
       ...line("Maximum number of questions on a page", maxQuestionsPerPage),
@@ -58,23 +66,22 @@ function triggerText({ action, targetKind, target, conditions, hidden }: FactOf<
 }
 
 // The words have each condition and each action of the rule. The parts in the form of SchemeServe have system ids, so they are not here.
-function ruleBlocks({ data: { ruleId, words, recordType, status, on, position, actions } }: FactOf<"rule">): MarkdownBlock[] {
+function ruleBlocks({ data: { ruleId, words, recordType, status, position, actions } }: FactOf<"rule">): MarkdownBlock[] {
   const reasons = actions.flatMap(({ parameters = [] }) => parameters.flatMap(({ name, value }) => (name === "Reason" ? [value] : [])));
   return [
     heading(3, `Rule ${ruleId}`),
     ...bullets([
       ...line("In words", words),
       ...reasons.flatMap((reason) => line("Reason", reason)),
-      ...line("Record type", recordType ?? "None"),
+      ...line("Record type", recordType ? typeWords(recordType) : "None"),
       ...line("Status", status ?? "None"),
-      ...line("State", on ? "On" : "Off"),
       ...line("Place in the run order of the status, in this document", position ?? "The rule does not run"),
     ]),
   ];
 }
 
 function chargeText({ name, type, basis, riskGroup, value }: FactOf<"charge">["data"]): DocxText {
-  return [{ text: "Charge: ", bold: true }, joined([name ?? "", type, `basis ${basis}`, riskGroup && `risk group ${riskGroup}`, value !== undefined && `value ${value}`])];
+  return [{ text: "Charge: ", bold: true }, joined([name ?? "", type && typeWords(type), `basis ${typeWords(basis).toLowerCase()}`, riskGroup && `risk group ${riskGroup}`, value !== undefined && `value ${value}`])];
 }
 
 type Growing = { source?: FactSource; items: number; blocks: MarkdownBlock[] };
@@ -94,7 +101,7 @@ const fileNameOf = (name: string, readAt: string): string => {
 // hasValues is the answer of the person to "Include rating values".
 export function insurerSpecification(version: InsurerVersion, made: Date, hasValues: boolean): Specification {
   const { facts, insurer, gapParts } = version;
-  const { scheme, environment, readAt, counts, leftOut, cautions } = facts;
+  const { scheme, readAt, counts, leftOut, cautions } = facts;
   const targets = new Map<string, string>([
     ...ofKind(facts.facts, "page").map(({ data }) => [`page ${data.id}`, data.title?.trim() ? `“${data.title}” (page ${data.id})` : `${data.id}`] as const),
     ...ofKind(facts.facts, "question").flatMap(({ data }) => [[`question ${data.name}`, `“${data.text}” (question ${data.name})`] as const, ...(data.columns ?? []).map((column) => [`question ${data.name}_${column.name}`, `“${column.text}” in “${data.text}” (question ${data.name})`] as const)]),
@@ -107,9 +114,8 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
   const placed: { note: FactOf<"note">; item: Fact | undefined; entry: Growing }[] = [];
   const noted = new Map<string, string>();
   const rows = [
-    ["Scheme", scheme.name || "No name"],
+    ...(scheme.name ? [["Scheme", scheme.name]] : []),
     ["Insurer", insurer.name],
-    ["Environment", environment],
     ["Version of the question set", VERSION_TEXT[scheme.version]],
     ["Read started", timeWords(readAt)],
     ["Read ended", timeWords(made.toISOString())],
@@ -122,9 +128,9 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
         start(lists.scheme, fact.source, [{ kind: "table", head: ["Part", "Value"], rows, widths: [1, 2] }], 0);
         break;
       case "page": {
-        const { id, title, kind, isPostQuote, quoteTypes } = fact.data;
+        const { id, title, isPostQuote, quoteTypes } = fact.data;
         triggers = undefined;
-        start(lists.pages, fact.source, [heading(3, `Page ${id}: ${title || "No title"}`), ...bullets([...line("Kind", kind), ...line("After the quote", yesOnly(isPostQuote)), ...line("Shows only for", quoteTypes && (quoteTypes.join(", ") || "no quote type"))])], 0);
+        start(lists.pages, fact.source, [heading(3, title?.trim() ? `Page ${id}: ${title}` : `Page ${id}`), ...bullets([...line("After the quote", yesOnly(isPostQuote)), ...line("Shows only for", quoteTypes && (quoteTypes.map(typeWords).join(", ") || "no quote type"))])], 0);
         break;
       }
       case "question": {
@@ -146,6 +152,8 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
         break;
       }
       case "charge":
+        // SchemeServe gives a discount one time with no value, and one time with the value of this insurer.
+        if (fact.data.value === undefined && facts.facts.some((one) => one.kind === "charge" && one.data.value !== undefined && sourceKey(one.source) === sourceKey(fact.source) && one.data.name === fact.data.name)) break;
         if (current) addTo(current, chargeText(fact.data), "Charges, discounts, and loads");
         break;
       case "rule":
@@ -153,12 +161,12 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
         break;
       case "endorsement": {
         const { id, code, title, type, body } = fact.data;
-        start(lists.endorsements, fact.source, [heading(3, `Endorsement ${id}: ${[code, title].filter((text) => text?.trim()).join(": ") || "No title"}`), ...bullets([...line("Type", type), ...line("Wording", body || "None")])]);
+        start(lists.endorsements, fact.source, [heading(3, `Endorsement ${id}: ${[code, title].filter((text) => text?.trim()).join(": ") || "No title"}`), ...bullets([...line("Type", type && typeWords(type)), ...line("Wording", body || "None")])]);
         break;
       }
       case "rating": {
         const { ratingId, riskGroup, recordTypes, from, to, factors } = fact.data;
-        start(lists.ratings, fact.source, [heading(3, `Rating ${ratingId}: ${riskGroup}`), ...bullets([...line("Record types", recordTypes.join(", ")), ...line("From", from), ...line("To", to), ...(factors?.flatMap(factorText) ?? line("Factors", "Assist did not read this rating."))])]);
+        start(lists.ratings, fact.source, [heading(3, `Rating ${ratingId}: ${riskGroup}`), ...bullets([...line("Record types", recordTypes.map(typeWords).join(", ")), ...line("From", from), ...line("To", to), ...(factors?.flatMap(factorText) ?? line("Factors", "Assist did not read this rating."))])]);
         break;
       }
       case "rating-values":
@@ -233,4 +241,21 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
     sections: [withNotes(first), ...(notes.length === 0 ? [] : [noteList]), gaps, ...body.map(withNotes)],
     forInsurer: { name: insurer.name, plainTitle, header: `For ${insurer.name}. Read started ${timeWords(readAt)}`, fileName: fileNameOf(insurer.name, readAt), layers: LAYERS },
   };
+}
+
+// The texts that Assist itself writes in the document of this version: the document of the same facts, with no text of the scheme. A name
+// that is also here is of no use for the search of other-insurer-check.ts.
+const NO_TEXT = "\uE000";
+const OWN_FIELDS: ReadonlySet<string> = new Set(["id", "page", "target", "targetKind", "comparison", "state", "savedAt", "version"]);
+const masked = (value: unknown, key = ""): unknown => {
+  if (typeof value === "string") return OWN_FIELDS.has(key) || value === "" || value === "Reason" || value === NO_LIST ? value : NO_TEXT;
+  if (Array.isArray(value)) return value.map((one) => masked(one));
+  return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, masked(one, name)])) : value;
+};
+export function fixedTexts(version: InsurerVersion, made: Date, hasValues: boolean): string[] {
+  const { facts } = version;
+  const plain = facts.facts.map((fact) => ({ ...fact, data: masked(fact.data) }) as Fact);
+  const document = insurerSpecification({ ...version, facts: { ...facts, scheme: { ...facts.scheme, name: NO_TEXT }, facts: plain } }, made, hasValues);
+  const whole = withSummary(document, buildSummary(summaryInput(plain), []));
+  return [...new Set([...markdownTexts(specificationMarkdown(whole)), whole.forInsurer!.header, whole.forInsurer!.fileName])];
 }
