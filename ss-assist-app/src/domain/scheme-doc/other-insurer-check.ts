@@ -8,8 +8,8 @@ import { sourceKey, type Fact, type FactSource, type SchemeFacts } from "./types
 // and a mark says nothing on a name in a text. So this looks in each text of the facts that go in, and in each sentence of the summary.
 // The person decides on each match. A match that the person leaves out takes its item out of the facts (InsurerChoice.leave).
 // notShown looks at the text of the finished file. It finds a text that came into the file on another path.
-// What the search cannot look for, or would find in too many texts, is in blind. The person must then look for it. A case that this code
-// misses must be there: do not add a clever rule in its place.
+// A word that would match in too many texts is in words, and the page lists its places (placesOf). What the search does not know is in unknown,
+// and the person must look for it. A case that this code misses must be in one of the two: do not add a clever rule in its place.
 
 // The words of a text
 
@@ -83,10 +83,13 @@ function insurerNames(name: string): { whole: string[]; shorter: string[]; words
 
 // The search
 
+// A word that the search does not look for alone. of says what it belongs to.
+export type NormalWord = Readonly<{ word: string; of: string }>;
 // One text can give two parts: as it is, and with no HTML tags. from and to are places in text.
-export type Hit = Readonly<{ name: string; from: number; to: number }>;
+// key is that of the needle.
+export type Hit = Readonly<{ key: string; name: string; from: number; to: number }>;
 export type Found = Readonly<{ text: string; hits: readonly Hit[] }>;
-export type OtherInsurerSearch = Readonly<{ find: (text: string) => readonly Found[]; blind: readonly string[] }>;
+export type OtherInsurerSearch = Readonly<{ find: (text: string) => readonly Found[]; words: readonly NormalWord[]; unknown: readonly string[] }>;
 
 // words: the joined words of a name, and the name for the person. undefined is a name that the document can have. The insurers have a list
 // of their own, so a document of this insurer with the name "Schedule of Quillon" does not hide the name "Quillon".
@@ -106,17 +109,17 @@ const CODE_WORD = "(?:endorsements?|clauses?|codes?|wordings?)";
 
 // The names of a list in the words of a text. The longest name wins, so "Synthetic Fire & Marine" does not also count as "Synthetic Fire".
 function inWords(words: readonly Word[], names: Names, longest: number): Hit[] {
-  const found: { name: string | undefined; from: number; to: number }[] = [];
+  const found: { key: string; name: string | undefined; from: number; to: number }[] = [];
   words.forEach(({ from }, index) => {
     let joined = "";
     for (let at = index; at < words.length && joined.length < longest; at += 1) {
       joined += words[at]!.text;
-      if (names.has(joined)) found.push({ name: names.get(joined), from, to: words[at]!.to });
+      if (names.has(joined)) found.push({ key: joined, name: names.get(joined), from, to: words[at]!.to });
     }
   });
   const taken: typeof found = [];
   for (const one of found.sort((a, b) => b.to - b.from - (a.to - a.from))) if (!taken.some((other) => one.from < other.to && other.from < one.to)) taken.push(one);
-  return taken.flatMap(({ name, from, to }) => (name === undefined ? [] : [{ name, from, to }]));
+  return taken.flatMap(({ key, name, from, to }) => (name === undefined ? [] : [{ key, name, from, to }]));
 }
 
 function finder({ own, insurers, items, inside, codes, numbers, insurerIds, systemIds }: Needles): (text: string) => readonly Found[] {
@@ -125,22 +128,29 @@ function finder({ own, insurers, items, inside, codes, numbers, insurerIds, syst
   const either = [...codes.keys()].sort((a, b) => b.length - a.length).map((code) => code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const code = `(?<![\\p{L}\\p{N}])(${either})(?![\\p{L}\\p{N}])`;
   const codeForms = codes.size === 0 ? [] : [new RegExp(code, "gu"), new RegExp(`${CODE_WORD}\\W{0,3}(?:(?:no|number|code|id)\\W{1,3})?${code}`, "giu"), new RegExp(`${code}\\s+${CODE_WORD}`, "giu")];
+  // The words of inside that stand in a longer word. A short one counts only at its start, such as "shop" in "shops".
+  const longer = new Map<string, readonly (readonly [string, string])[]>();
+  const partsIn = (word: string) => {
+    const known = longer.get(word);
+    if (known !== undefined) return known;
+    const found = insurers.has(word) || own.has(word) ? [] : parts.filter(([part]) => word.length > part.length && (part.length >= LONG_WORD ? word.includes(part) : word.startsWith(part)));
+    longer.set(word, found);
+    return found;
+  };
   const hitsIn = (text: string): Hit[] => {
     const words = wordsIn(text);
     const hits = lists.flatMap(({ names, longest }) => inWords(words, names, longest));
-    const add = (name: string | undefined, from: number, length: number) => {
-      if (name !== undefined && !hits.some((hit) => hit.name === name && hit.from < from + length && from < hit.to)) hits.push({ name, from, to: from + length });
+    const add = (key: string, name: string | undefined, from: number, length: number) => {
+      if (name !== undefined && !hits.some((hit) => hit.name === name && hit.from < from + length && from < hit.to)) hits.push({ key, name, from, to: from + length });
     };
-    for (const { text: word, from, to } of words) {
-      if (word.length > LONG_WORD && !insurers.has(word) && !own.has(word)) add(parts.find(([part]) => word.includes(part))?.[1], from, to - from);
-    }
+    for (const { text: word, from, to } of words) for (const [part, name] of partsIn(word)) add(part, name, from, to - from);
     codeForms.forEach((form, index) => {
       // Alone, a code counts only in capitals. A number has none.
-      for (const match of text.matchAll(form)) if (index > 0 || /\p{Lu}/u.test(match[1]!)) add(codes.get(match[1]!.toUpperCase()), match.index, match[0].length);
+      for (const match of text.matchAll(form)) if (index > 0 || /\p{Lu}/u.test(match[1]!)) add(match[1]!.toUpperCase(), codes.get(match[1]!.toUpperCase()), match.index, match[0].length);
     });
-    for (const match of text.matchAll(INSURER_ID)) if (!numbers.has(match[1]!)) add(insurerIds.get(match[1]!), match.index, match[0].length);
-    for (const match of text.matchAll(NUMBER)) add(numbers.get(match[0]), match.index, match[0].length);
-    for (const match of text.matchAll(SYSTEM_ID)) add(systemIds.get(match[0]), match.index, match[0].length);
+    for (const match of text.matchAll(INSURER_ID)) if (!numbers.has(match[1]!)) add(match[1]!, insurerIds.get(match[1]!), match.index, match[0].length);
+    for (const match of text.matchAll(NUMBER)) add(match[0], numbers.get(match[0]), match.index, match[0].length);
+    for (const match of text.matchAll(SYSTEM_ID)) add(match[0], systemIds.get(match[0]), match.index, match[0].length);
     return hits.sort((a, b) => a.from - b.from);
   };
   const cache = new Map<string, readonly Found[]>();
@@ -158,10 +168,8 @@ function finder({ own, insurers, items, inside, codes, numbers, insurerIds, syst
   };
 }
 
-const listed = (words: Iterable<string>): string => [...new Set(words)].map(quoted).join(", ");
-
-// The needles of the names of the other insurers. skipped tells the words that the search does not look for.
-function addInsurers(needles: Needles, all: SchemeFacts, insurer: InsurerName, tell: (text: string) => void) {
+// The needles of the names of the other insurers.
+function addInsurers(needles: Needles, all: SchemeFacts, insurer: InsurerName, tell: (text: string) => void, skip: (word: NormalWord) => void) {
   const own = insurerNames(insurer.name);
   const ownWords = new Set(own.words.map(({ word }) => word));
   needles.own = ownWords;
@@ -183,19 +191,20 @@ function addInsurers(needles: Needles, all: SchemeFacts, insurer: InsurerName, t
     if (names.whole.length === 0 || names.whole.some((one) => own.whole.includes(one))) tell(`The name of insurer ${insurerId}, ${quoted(name)}, is the same as the name of this insurer, or Assist cannot read it.`);
     const isSkipped = ({ word }: NameWord) => word.length < MIN_LETTERS || isUsual(word) || ownWords.has(word);
     for (const one of names.words) {
-      if (isSkipped(one)) continue;
+      if (isSkipped(one)) {
+        skip({ word: one.shown, of: label });
+        continue;
+      }
       add(one.word, label);
       if (one.word.length >= LONG_WORD) needles.inside.set(one.word, label);
     }
-    const skipped = names.words.filter(isSkipped).map(({ shown }) => shown);
-    if (skipped.length > 0) tell(`Insurer ${quoted(name)}: Assist did not look for ${listed(skipped)} alone. It is a normal word, a very short word, or a word of the name of this insurer.`);
   }
 }
 
 // The search for the names of the insurers only, for a value that a rule or a trigger tests.
 export function insurerNameSearch(all: SchemeFacts, insurer: InsurerName): (text: string) => boolean {
   const needles = noNeedles();
-  addInsurers(needles, all, insurer, () => undefined);
+  addInsurers(needles, all, insurer, () => undefined, () => undefined);
   const find = finder(needles);
   return (text) => find(text).length > 0;
 }
@@ -203,9 +212,10 @@ export function insurerNameSearch(all: SchemeFacts, insurer: InsurerName): (text
 // fixed has the texts that Assist itself writes in the document (fixedTexts of insurer-document.ts). A name that is also there would match in
 // each document, so the search does not look for it.
 export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<InsurerVersion, "insurer" | "left">, fixed: readonly string[] = []): OtherInsurerSearch {
-  const blind: string[] = [];
+  const unknown: string[] = [];
+  const normal: NormalWord[] = [];
   const needles = noNeedles();
-  addInsurers(needles, all, insurer, (text) => blind.push(text));
+  addInsurers(needles, all, insurer, (text) => unknown.push(text), (word) => normal.push(word));
   const { insurers, items, inside, codes, numbers, systemIds } = needles;
   const out = new Set(left.filter(({ kind, source }) => kind === source.kind).map(({ source }) => sourceKey(source)));
   const isOut = (fact: Fact) => out.has(sourceKey(fact.source));
@@ -216,13 +226,11 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
     if (fact.kind === "endorsement") for (const text of [fact.data.code, fact.data.title]) if (text) items.set(squeeze(text), undefined);
     if (fact.kind === "document" && fact.data.name) items.set(squeeze(fact.data.name), undefined);
   }
-  const shortCodes: string[] = [];
-  const oneWord: string[] = [];
   // A name of one word, such as "Fire" or "Schedule", is a normal word of many texts.
   const addName = (kind: string, name: string) => {
     const key = squeeze(name);
     if (key === "" || items.has(key)) return;
-    if (wordsIn(cleanText(name)).length < 2) oneWord.push(name);
+    if (wordsIn(cleanText(name)).length < 2) normal.push({ word: name, of: `${kind} ${quoted(name)}` });
     else items.set(key, `${kind} ${quoted(name)}`);
   };
   const addCode = (code: string) => {
@@ -233,7 +241,7 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
     else if (key.length >= 4 && /\d/.test(key)) items.set(key, label);
     else {
       codes.set(cleanText(code).trim().toUpperCase(), label);
-      shortCodes.push(code);
+      normal.push({ word: code, of: label });
     }
   };
   for (const fact of all.facts) {
@@ -248,21 +256,41 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
     if (/^\d{4,}$/.test(fact.source.id)) numbers.set(fact.source.id, `id ${fact.source.id} of ${fact.kind === "insurer" ? "an insurer" : "SchemeServe"}`);
   }
 
-  // A name in the words of Assist. The loop ends, because each step takes at least one name away.
-  const inFixed = new Set<string>();
+  // A name in the words of Assist. The loop ends, because each step takes at least one needle away.
   for (let find = finder(needles); ; find = finder(needles)) {
-    const found = new Set(fixed.flatMap((text) => find(text).flatMap(({ hits }) => hits.map(({ name }) => name))));
+    const found = new Map(fixed.flatMap((text) => find(text).flatMap(({ text: read, hits }) => hits.map(({ key, name, from, to }) => [key, { word: squeeze(read.slice(from, to)) === key ? read.slice(from, to) : key, of: name }] as const))));
     if (found.size === 0) break;
-    for (const list of [insurers, items, inside, codes, numbers, systemIds, needles.insurerIds]) for (const [key, name] of list) if (name !== undefined && found.has(name)) list.delete(key);
-    for (const name of found) inFixed.add(name);
+    for (const list of [insurers, items, inside, codes, numbers, systemIds, needles.insurerIds]) for (const key of found.keys()) list.delete(key);
+    normal.push(...found.values());
   }
-  if (inFixed.size > 0) blind.push(`Assist itself writes these words in the document, so it did not look for them: ${[...inFixed].join(", ")}.`);
-  if (shortCodes.length > 0) blind.push(`Assist looked for these endorsement codes only in capitals, or beside a word such as “endorsement”: ${listed(shortCodes)}. It did not look for a short number alone.`);
-  if (oneWord.length > 0) blind.push(`Assist did not look for these names of one word, of endorsements and documents: ${listed(oneWord)}.`);
-  if (all.counts.insurers === null || all.counts.insurers === 0 || all.gaps.some(({ part, source }) => part === "insurers" && source === undefined)) blind.push("Assist does not know all the insurers of the scheme.");
+  if (all.counts.insurers === null || all.counts.insurers === 0 || all.gaps.some(({ part, source }) => part === "insurers" && source === undefined)) unknown.push("Assist does not know all the insurers of the scheme.");
   const partly = (["endorsements", "documents"] as const).filter((part) => all.counts[part] === null);
-  if (partly.length > 0) blind.push(`Assist did not read all the ${partly.join(" and all the ")}, so it does not know each name of them.`);
-  return { find: finder(needles), blind };
+  if (partly.length > 0) unknown.push(`Assist did not read all the ${partly.join(" and all the ")}, so it does not know each name of them.`);
+  return { find: finder(needles), words: normal, unknown };
+}
+
+// The places of the normal words
+
+// places has each place of the word in the document, with the words around it. of has all that the word belongs to.
+export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly string[] }>;
+const NEAR = 40;
+
+// texts has the texts of the document that Assist did not write itself. The name of this insurer does not count as a place.
+export function placesOf({ words }: OtherInsurerSearch, insurer: InsurerName, texts: readonly string[]): WordPlaces[] {
+  const needles = noNeedles();
+  const byKey = new Map<string, { word: string; of: Set<string>; places: string[] }>();
+  for (const { word, of } of words) {
+    const key = squeeze(word);
+    const known = byKey.get(key) ?? { word: word.trim(), of: new Set(), places: [] };
+    byKey.set(key, known);
+    known.of.add(of);
+    needles.insurers.set(key, key);
+    if (key.length >= MIN_LETTERS && !/^\d+$/.test(key)) needles.inside.set(key, key);
+  }
+  for (const name of insurerNames(insurer.name).whole) if (!byKey.has(name)) needles.insurers.set(name, undefined);
+  const find = finder(needles);
+  for (const text of texts) for (const { text: read, hits } of find(text)) for (const { key, from, to } of hits) byKey.get(key)!.places.push(`${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`);
+  return [...byKey.values()].map(({ word, of, places }) => ({ word, of: [...of], places }));
 }
 
 // The matches
@@ -331,6 +359,14 @@ function matchesIn({ facts: { facts }, origins }: Version, all: SchemeFacts, pre
   });
 }
 
+// The items about an insurer. The items of one question have the same names, so the page puts them in one group.
+export const asksIn = ({ asks }: Pick<InsurerVersion, "asks">, all: SchemeFacts): Match[] =>
+  asks.map(({ origin, questions, texts }) => {
+    const { kind, source } = all.facts[origin]!;
+    const names = questions.map((text) => `question ${quoted(text)} about an insurer`);
+    return { key: `asked:${origin}`, removes: String(origin), approval: JSON.stringify([names, texts]), names, texts, source, place: kind };
+  });
+
 const sentencesIn = ({ sentences }: SchemeSummary, prefix: string, read: Read): Match[] =>
   sentences.flatMap(({ key, part, text }) => {
     const found = read(text);
@@ -349,7 +385,7 @@ export const othersInSummary = (summary: SchemeSummary, search: OtherInsurerSear
 const AMOUNT = /\p{Sc}\s*\d|(?<!\p{L})(?:GBP|EUR|USD)\s*\d|\d\s*(?:\p{Sc}|[%\u2030\uFF05]|(?:per\s?cent|percent|pounds?|GBP|EUR|USD)(?!\p{L}))/giu;
 const findAmounts: Read = (given) => {
   const text = cleanText(given);
-  const hits = [...text.matchAll(AMOUNT)].map((match) => ({ name: "amount", from: match.index, to: match.index + match[0].length }));
+  const hits = [...text.matchAll(AMOUNT)].map((match) => ({ key: "amount", name: "amount", from: match.index, to: match.index + match[0].length }));
   return hits.length === 0 ? [] : [{ text, hits }];
 };
 export const amountsIn = (version: Version, all: SchemeFacts): Match[] => matchesIn(version, all, "amount", findAmounts, isFree);

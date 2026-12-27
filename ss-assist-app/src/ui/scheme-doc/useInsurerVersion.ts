@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import type { Specification } from "../../domain/scheme-doc/document";
+import { specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
 import { insurersOf, insurerVersion } from "../../domain/scheme-doc/insurer";
 import { fixedTexts, insurerSpecification } from "../../domain/scheme-doc/insurer-document";
-import { amountsIn, amountsInSummary, decisionOf, keptTexts, LEAVE, leavesOf, othersIn, othersInSummary, otherInsurerSearch, withoutSentences, type Decisions, type Match } from "../../domain/scheme-doc/other-insurer-check";
+import { amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, othersIn, othersInSummary, otherInsurerSearch, placesOf, withoutSentences, type Decisions, type Match } from "../../domain/scheme-doc/other-insurer-check";
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
 import { withSummary } from "../../domain/scheme-doc/summary-section";
 import type { SchemeFacts } from "../../domain/scheme-doc/types";
@@ -38,8 +38,13 @@ export function useInsurerVersion(document: Specification | undefined) {
   const whole = useMemo(() => {
     if (before === undefined || facts === undefined || made === undefined) return undefined;
     const version = leaves === NO_LEAVES ? before : insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave: JSON.parse(leaves) as string[] });
-    const search = otherInsurerSearch(facts, version, fixedTexts(version, made, hasValues));
-    return { version, search, document: insurerSpecification(version, made, hasValues), matches: othersIn(before, facts, search), amounts: hasValues ? [] : amountsIn(before, facts) };
+    const fixed = fixedTexts(version, made, hasValues);
+    const search = otherInsurerSearch(facts, version, fixed);
+    const document = insurerSpecification(version, made, hasValues);
+    // The texts for the places of the normal words, with no text that Assist wrote.
+    const own = new Set(fixed);
+    const texts = markdownTexts(specificationMarkdown(document)).filter((text) => !own.has(text));
+    return { version, search, document, places: placesOf(search, version.insurer, texts), matches: [...asksIn(before, facts), ...othersIn(before, facts, search)], amounts: hasValues ? [] : amountsIn(before, facts) };
   }, [before, facts, made, hasValues, notes, leaves]);
   const own = useMemo(() => {
     if (whole === undefined) return undefined;
@@ -68,11 +73,19 @@ export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, 
     const summary = given && withoutSentences(given, [...matches, ...amounts], decisions);
     return { matches, amounts, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
   }, [own, given, inSummary, decisions]);
+  const words = useMemo(() => {
+    if (own === undefined) return [];
+    const more = given === undefined ? [] : placesOf(own.search, own.version.insurer, given.sentences.map(({ text }) => text));
+    return own.places.map((one, index) => ({ ...one, places: [...one.places, ...(more[index]?.places ?? [])] }));
+  }, [own, given]);
   if (own === undefined || made === undefined) return undefined;
   const open = openFacts + inSummary.matches.filter((match) => decisionOf(match, decisions) === undefined).length;
-  const blind = own.search.blind.join("\n");
-  const hasLooked = blind === "" || looked === blind;
+  // What the person must look at. A new place, or a new word, asks again.
+  const toLook = words.filter(({ places }) => places.length > 0);
+  const { unknown } = own.search;
+  const sight = toLook.length + unknown.length === 0 ? "" : JSON.stringify([unknown, toLook]);
+  const hasLooked = sight === "" || looked === sight;
   const waits: Wait[] = [...(ratingValues === undefined ? ["values" as const] : []), ...(open > 0 ? ["matches" as const] : []), ...(hasLooked ? [] : ["looked" as const])];
-  return { ...made, shown: own.document, search: own.search, open, blind, hasLooked, waits };
+  return { ...made, shown: own.document, search: own.search, open, toLook, unknown, sight, notThere: words.filter(({ places }) => places.length === 0).map(({ word }) => word), hasLooked, waits };
 }
 export type InsurerFile = NonNullable<ReturnType<typeof useInsurerFile>>;

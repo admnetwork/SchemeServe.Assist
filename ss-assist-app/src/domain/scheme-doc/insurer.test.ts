@@ -86,7 +86,7 @@ describe("what stays out", () => {
     expect(leftIds(version, "rating").sort()).toEqual(["9001", "9002", "9002", "9003", "9003"]);
   });
 
-  it("has a rule for each insurer that tests a question about an insurer, or the name of another insurer", () => {
+  it("has a rule and a trigger that test the name of another insurer, and asks about those on a question about an insurer", () => {
     const set = threeSet(({ questionPages: [page] }) => {
       const like = page!.questions.find(({ formName }) => formName === "ShopName")!;
       page!.questions.push({ ...like, formName: "PreferredInsurer", text: "Preferred choice" }, { ...like, formName: "Choice", text: "Which panel do you want?" });
@@ -96,8 +96,14 @@ describe("what stays out", () => {
     const test = (question: string, testValue: string) => [{ type: "Get Answer", values: { QuestionName: question }, testValue }];
     const rules = [[5201, "PreferredInsurer", "Panel B", 0], [5202, "Choice", "B", 0], [5203, "ShopType", "Quillon", 0], [5204, "PreferredInsurer", "Panel A", 7041], [5205, "ShopType", "Retail", 0]] as const;
     const version = versionOf({}, { questionSet: ok(set), publishedSet: ok(set), rules: ok(rules.map(([id, question, value, insurerId]) => rawRule(id, test(question, value), [{ type: "Refer", values: { Reason: "Capacity ends" } }], { insurerId }))) });
-    expect(version.left.filter(({ kind }) => kind === "rule").map(({ source, why }) => [source.id, why])).toEqual([["5201", "names-insurer"], ["5202", "names-insurer"], ["5203", "names-insurer"]]);
-    expect(version.left.filter(({ kind }) => kind === "trigger").map(({ source, why }) => [source.id, why])).toEqual([["Page1/2", "names-insurer"], ["Page1/3", "names-insurer"]]);
+    expect(version.left.filter(({ kind }) => kind === "rule").map(({ source, why }) => [source.id, why])).toEqual([["5203", "names-insurer"]]);
+    expect(version.left.filter(({ kind }) => kind === "trigger").map(({ source, why }) => [source.id, why])).toEqual([["Page1/3", "names-insurer"]]);
+    // 5204 is a rule of this insurer, so it needs no decision.
+    expect(version.asks.map(({ questions, texts }) => [questions, texts])).toEqual([
+      [["Which panel do you want?"], ["Show: the question “Stock items”, when “Which panel do you want?” is “Retail”"]],
+      [["Preferred choice"], ["Refers when the answer to “Preferred choice” is Panel B", "Capacity ends"]],
+      [["Which panel do you want?"], ["Refers when the answer to “Which panel do you want?” is B", "Capacity ends"]],
+    ]);
   });
 
   it("has a rule that is off, and a part of a rating that names an endorsement outside the document", () => {

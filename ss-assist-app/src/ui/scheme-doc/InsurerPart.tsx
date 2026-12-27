@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { itemWords, upperFirst } from "../../domain/scheme-doc/document";
 import type { InsurerName, LeftItem, LeftReason } from "../../domain/scheme-doc/insurer";
-import { decisionOf, LEAVE, type Match } from "../../domain/scheme-doc/other-insurer-check";
+import { decisionOf, LEAVE, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
 import { plural } from "../text";
 import type { InsurerFile, InsurerState, Reader, Wait } from "./useInsurerVersion";
 
@@ -31,7 +31,7 @@ export const INSURER_TEXT = {
   leftNote: "Only you see this list. The document gives the number of the rules that it leaves out, and no reason.",
   nothingLeft: "Nothing stays out.",
   matches: "Data of other insurers, and ids",
-  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each item. A new or changed text asks again. When you leave an item out, the items that need it also stay out.",
+  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each item. A question about an insurer shows with its options, its rules, and its triggers, because they can be for one insurer only. A new or changed text asks again. When you leave an item out, the items that need it also stay out.",
   noMatches: "Assist found no name, code, or id of another insurer in the text of the document.",
   limits: "Assist looks only for the insurers that the items of this scheme name. It does not know an insurer from the past. It does not find a hint, a short form of a name, or a wrong spelling. Look for them in the document.",
   leave: (item: string) => `Leave out ${item}`,
@@ -42,11 +42,15 @@ export const INSURER_TEXT = {
   amounts: "Amounts in the texts",
   amountsNote: "You chose no rating values, and these texts have an amount. Read each one.",
   leaveAmount: (item: string) => `Leave out ${item}`,
+  words: "Words to look at",
+  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. Read the places. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
+  wordPlaces: (word: string, count: number) => `“${word}”: ${plural(count, "place", "places")}`,
+  notThere: (words: readonly string[]) => `Not in the document: ${words.map((word) => `“${word}”`).join(", ")}.`,
   looked: "I looked for these words in the document",
   waitsValues: "Answer “Include rating values?” before the download.",
   waitsMatches: (count: number) => `Decide on ${plural(count, "item", "items")} before the download.`,
   waitsSummary: (count: number) => `Decide on ${plural(count, "item", "items")} above first. The model gets only the items that stay.`,
-  waitsLooked: "Say that you looked for the words that Assist does not look for.",
+  waitsLooked: "Look at the words in the list, and say that you did.",
   ask: (count: number) => `This change drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
   askRun: "The summary runs now. This change stops it and drops the answers that came.",
   askChange: "Make the change and drop the summary",
@@ -59,7 +63,7 @@ const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
   price: "It has a figure of the price, and you did not include the rating values.",
   names: "It names an item that the document does not have.",
   "names-unknown": "It names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.",
-  "names-insurer": "It tests an insurer, or a question about an insurer. So it can be for one insurer only.",
+  "names-insurer": "It tests the insurer of a risk group, or the name of another insurer.",
   "no-text": "It names a question with no text, so its words show a system id.",
   default: "A default insurer shows that the scheme can have more than one insurer.",
   off: "The rule is off in SchemeServe.",
@@ -260,10 +264,35 @@ function partWords({ kind, source, text, why }: LeftItem): string {
   return why === "person" ? `${item}: the ${fieldWords(text)}. ${REASON_TEXT.person}` : `${item}, a part of ${kind === "rating-values" ? "a row" : "the factors"}: ${text}. ${REASON_TEXT.names}`;
 }
 
+const PLACES_AT_ONCE = 5;
+function WordList({ word, of, places }: WordPlaces) {
+  const [isAll, setIsAll] = useState(false);
+  const title = INSURER_TEXT.wordPlaces(word, places.length);
+  return (
+    <div role="group" aria-label={title}>
+      <p>
+        <strong>{title}</strong> ({of.join(", ")})
+      </p>
+      <ul>
+        {(isAll ? places : places.slice(0, PLACES_AT_ONCE)).map((text, index) => (
+          <li key={index} className="spec__text">
+            {text}
+          </li>
+        ))}
+      </ul>
+      {!isAll && places.length > PLACES_AT_ONCE && (
+        <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
+          {INSURER_TEXT.all(places.length)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // What the person must see before the download.
 export function InsurerReview({ state: { choices, change, insurers, own, alters }, file, guard }: { state: InsurerState; file: InsurerFile; guard: Guard }) {
   const { decisions } = choices;
-  const { matches, amounts, blind, hasLooked } = file;
+  const { matches, amounts, toLook, unknown, notThere, sight, hasLooked } = file;
   const decide: Decide = (some, decision) => {
     const next = new Map(decisions);
     for (const { key, approval } of some) {
@@ -292,13 +321,23 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
           <MatchGroup key={names} names={names} matches={some} decisions={decisions} onDecide={decide} />
         ))}
         <p className="compare__note">{INSURER_TEXT.limits}</p>
-        {blind !== "" && (
+        {notThere.length > 0 && <p className="compare__note">{INSURER_TEXT.notThere(notThere)}</p>}
+        {sight !== "" && (
           <div className="spec__ask">
-            {blind.split("\n").map((text) => (
+            {unknown.map((text) => (
               <p key={text}>{text}</p>
             ))}
+            {toLook.length > 0 && (
+              <>
+                <h3>{INSURER_TEXT.words}</h3>
+                <p>{INSURER_TEXT.wordsNote}</p>
+                {toLook.map((one) => (
+                  <WordList key={one.word} {...one} />
+                ))}
+              </>
+            )}
             <label className="spec__choice">
-              <input type="checkbox" checked={hasLooked} onChange={() => change({ looked: hasLooked ? undefined : blind })} /> {INSURER_TEXT.looked}
+              <input type="checkbox" checked={hasLooked} onChange={() => change({ looked: hasLooked ? undefined : sight })} /> {INSURER_TEXT.looked}
             </label>
           </div>
         )}

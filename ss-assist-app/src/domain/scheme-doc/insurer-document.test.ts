@@ -5,7 +5,7 @@ import { rawRule } from "../../../test/chat-reads";
 import { LAYER_TEXT, sectionTitle, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "./document";
 import { insurerVersion, type InsurerChoice } from "./insurer";
 import { fixedTexts, insurerSpecification } from "./insurer-document";
-import { amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
+import { placesOf, type OtherInsurerSearch, amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
 import { buildSummary, summaryInput, summaryUnits, type ModelSentence } from "./summary";
 import { withSummary } from "./summary-section";
 import type { FactReads, SchemeFacts } from "./types";
@@ -40,6 +40,8 @@ function make(choice: Partial<InsurerChoice> = {}, over: Partial<FactReads> = {}
 }
 const bothFiles = (document: Specification) => [...markdownTexts(specificationMarkdown(document)), ...docxTexts(specificationDocx(document)), specificationFileName(document, "docx")].join("\n");
 const found = (over: Partial<FactReads>) => make({}, over).matches;
+// All that the page shows to the person in place of a match.
+const blindOf = ({ words, unknown }: OtherInsurerSearch): string => [...words.map(({ word, of }) => `“${word}” ${of}`), ...unknown].join("\n");
 const nameOf = ({ source, field, place }: Match) => [source ? `${source.kind} ${source.id}` : place, field].filter(Boolean).join(" ");
 const withReason = (Reason: string): Partial<FactReads> => ({ rules: ok([...threeRules(), rawRule(5120, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }])]) });
 
@@ -151,8 +153,8 @@ describe("the search for the other insurers", () => {
   });
 
   it("asks the person to look for each word that it does not look for", () => {
-    const { blind } = make({}, { insurers: ok(HARD_INSURERS) }).search;
-    for (const words of ["“Royal”, “Alliance”", "“Synthetic”, “General”", "“AQ”"]) expect(blind.join("\n")).toContain(words);
+    const { search } = make({}, { insurers: ok(HARD_INSURERS) });
+    for (const word of ["Royal", "Alliance", "Synthetic", "General", "AQ"]) expect(blindOf(search)).toContain(`“${word}”`);
   });
 
   it("has no data of the insurers with names of normal words in the files", () => {
@@ -216,18 +218,32 @@ describe("the search for the other insurers", () => {
     const over = (Reason: string) => ({ ...withReason(Reason), endorsements: ok({ items: [...threeEndorsements(), endorsement(8300, 7005, { identifier, title: "Obsidian terms" })], reported: 6 }) });
     const { matches, search } = make({}, over("The shop had a fire, and an el or a code is there for 101 days"));
     expect(matches).toHaveLength(count);
-    expect(search.blind.join("\n")).toContain(`“${identifier}”`);
+    expect(blindOf(search)).toContain(`“${identifier}”`);
     expect(found(over(`Add endorsement ${identifier.toLowerCase()} first`))).toHaveLength(1);
     if (!/^\d/.test(identifier)) expect(found(over(`Add ${identifier} first`))).toHaveLength(1);
   });
 
   it("says which names it cannot look for", () => {
-    const blind = (over: Partial<FactReads>) => make({}, over).search.blind.join(" ");
+    const blind = (over: Partial<FactReads>) => blindOf(make({}, over).search);
     expect(blind({ insurers: ok([{ ...FABRIKANT, name: "Fabrikant Insurance" }, MUTUAL]) })).toBe("");
     expect(blind({ insurers: ok([{ ...FABRIKANT, name: "" }, MUTUAL]) })).toContain("insurer 7005");
     expect(blind({ insurers: ok([{ ...FABRIKANT, name: "Synthetic Mutual Ltd" }, MUTUAL]) })).toContain("insurer 7005");
     expect(blind({ endorsements: http(500) })).toContain("endorsements");
     expect(blind({ endorsements: ok({ items: [...threeEndorsements(), endorsement(8109, 7005, { identifier: "7" })], reported: 6 }) })).toContain("“7”");
+  });
+});
+
+describe("the places of the normal words", () => {
+  const words = [{ word: "Fire", of: "insurer “Fire Shop”" }, { word: "SHOP", of: "endorsement “SHOP”" }, { word: "Shop", of: "insurer “Fire Shop”" }, { word: "AQ", of: "insurer “AQ”" }, { word: "101", of: "endorsement “101”" }, { word: "Synthetic", of: "insurer “Synthetic General”" }];
+  const count = (...texts: string[]) => Object.fromEntries(placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, texts).map(({ word, places }) => [word, places.length]));
+
+  it("have each place, in each form of the word, and not the name of this insurer", () => {
+    expect(count("A shop, or shops, and a bookshop", "FIRE&amp;shop", "Synthetic Mutual Limited", "Synthetic terms for 101 aq", "1010 aqua")).toEqual({ Fire: 1, SHOP: 3, AQ: 1, 101: 1, Synthetic: 1 });
+  });
+
+  it("have the words around the place", () => {
+    const [fire] = placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, [`${"a ".repeat(60)}fire ${"b ".repeat(60)}`]);
+    expect(fire!.places[0]).toMatch(/^…[a ]{40}fire [b ]{39}…$/);
   });
 });
 
@@ -245,10 +261,10 @@ describe("the last look at the file", () => {
   });
 
   // The words of Assist cannot stop the file, because the search does not look for a name that they have.
-  it.each([["a document Document templates", { documents: ok({ items: [...threeDocuments(), { ...template(8400), name: "Document templates", insurerId: 7005 }], reported: 5 }) }], ["an insurer Model Summary", { insurers: ok([MUTUAL, { insurerId: 7005, name: "What The Product Covers" }]) }]])("does not stop at the words of Assist: %s", (_name, over) => {
+  it.each([["a document Document templates", { documents: ok({ items: [...threeDocuments(), { ...template(8400), name: "Document templates", insurerId: 7005 }], reported: 5 }) }, "Document templates"], ["an insurer Model Summary", { insurers: ok([MUTUAL, { insurerId: 7005, name: "What The Product Covers" }]) }, "What the product covers"]])("does not stop at the words of Assist: %s", (_name, over, words) => {
     const { document, search, kept } = make({}, over, { text: "It covers shops." });
     expect(notShown(search, kept, [...markdownTexts(specificationMarkdown(document)), ...docxTexts(specificationDocx(document))])).toEqual([]);
-    expect(search.blind.join("\n")).toContain("Assist itself writes these words");
+    expect(search.words.map(({ word }) => word)).toContain(words);
   });
 });
 

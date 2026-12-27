@@ -3,6 +3,8 @@ import { LEFT_OUT } from "../chat/tools/question-set";
 import { readReference } from "../formula/parse";
 import { foldKey } from "../notes/note";
 import { DELETED_CONDITIONS, WHAT } from "./facts";
+import type { ComparisonType } from "../question-set/types";
+import { COMPARISON_TEXT } from "./document";
 import { insurerNameSearch } from "./other-insurer-check";
 import { sourceKey, type Fact, type FactOf, type FactSource, type LeftOut, type PartName, type RatingFactor, type SchemeFacts, type TriggerCondition } from "./types";
 
@@ -25,7 +27,7 @@ export type InsurerChoice = Readonly<{ insurerId: number; notes: ReadonlySet<str
 // - price: it has a figure of the price, and the person did not ask for the rating values.
 // - names: it names an item that is not in the document, such as an endorsement of another insurer.
 // - names-unknown: it names a lookup, a file, or an email template. Assist does not know which insurer that belongs to.
-// - names-insurer: it tests an insurer, or a question about an insurer. So it can be for one insurer.
+// - names-insurer: it tests the insurer of a risk group, or the name of another insurer. So it is for one insurer.
 // - no-text: its words need a system id of SchemeServe, because a question has no text.
 // - default: a default insurer says that the scheme can have more than one insurer.
 // - off: the rule is off in SchemeServe.
@@ -40,12 +42,18 @@ export type NoteChoice = Readonly<{ key: string; source: FactSource; name: strin
 
 export type InsurerName = Readonly<{ insurerId: number; name: string; onScheme: boolean | null }>;
 
+// A question about an insurer with its options, or a rule or a trigger for each insurer that tests such a question. It can be for one insurer
+// only, and no mark says so. origin is the place in the list of all facts. questions has the texts of the questions.
+export type InsurerAsk = Readonly<{ origin: number; questions: readonly string[]; texts: readonly string[] }>;
+
 export type InsurerVersion = Readonly<{
   insurer: InsurerName;
   facts: SchemeFacts;
   // The place of each fact of facts in the list of all facts.
   origins: readonly number[];
   left: readonly LeftItem[];
+  // The items that go in and that the person must decide on, because they are about an insurer.
+  asks: readonly InsurerAsk[];
   // What stays out of an item that goes in: a text that the person left out, or a part of a rating that names an item outside the document.
   parts: readonly LeftItem[];
   notes: readonly NoteChoice[];
@@ -114,33 +122,40 @@ function hasSystemId(words: string, parts: readonly AnyPart[]): boolean {
   return names.some((name) => new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u").test(bare));
 }
 
-// A question about an insurer, such as "Preferred insurer". Its rules can be for one insurer, and a value such as "Panel B" does not say so.
-const INSURER_WORD = /(?<!\p{L})(?:insurers?|underwriters?|carriers?|panel)(?!\p{L})/iu;
+// A question about an insurer, such as "Preferred insurer". A question such as "Has an insurer refused you?" is also one, and so is one on
+// solar panels. So the person decides.
+const INSURER_WORD = /(?<!\p{L})(?:insurer|underwriter|carrier|panel)s?(?!\p{L})/iu;
 const isAboutInsurer = (text: string): boolean => INSURER_WORD.test(text.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/_/g, " "));
+
+const quotedName = (name: string | null | undefined): string => (name ? `“${name}”` : "no value");
 
 const FILE_OPERATORS: ReadonlySet<string> = new Set(["In_File", "Not_In_File"]);
 
-type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; questionsOut: ReadonlySet<string>; aboutInsurer: ReadonlySet<string>; namesInsurer: (text: string) => boolean }>;
-// name can be that of a question, or of a column of it.
-const isInsurerQuestion = (name: string, { aboutInsurer }: Inside): boolean => {
-  const plain = name.replace(ROW, "");
-  return isAboutInsurer(plain) || [plain, plain.split("_")[0]!].some((one) => aboutInsurer.has(fold(one)));
-};
+type Inside = Readonly<{ endorsements: ReadonlySet<string>; documents: ReadonlySet<string>; questionsOut: ReadonlySet<string>; aboutInsurer: ReadonlyMap<string, string>; namesInsurer: (text: string) => boolean }>;
+// The texts of the questions about an insurer in a list of names. A name can also be that of a column.
+const insurerQuestions = (names: readonly string[], { aboutInsurer }: Inside): string[] => [
+  ...new Set(
+    names.flatMap((name) => {
+      const plain = name.replace(ROW, "");
+      return aboutInsurer.get(fold(plain)) ?? aboutInsurer.get(fold(plain.split("_")[0]!)) ?? (isAboutInsurer(plain) ? plain : []);
+    }),
+  ),
+];
+const testedQuestions = (parts: readonly AnyPart[]): string[] => [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...referencesOf(parts).map(questionOf)];
 
-function ruleLeft(data: RuleData, isForEach: boolean, inside: Inside): LeftReason | undefined {
+function ruleLeft(data: RuleData, inside: Inside): LeftReason | undefined {
   const parts = partsOf(data);
   const references = referencesOf(parts);
-  const questions = [...valuesOf(parts, (name) => /^QuestionName\d*$/i.test(name)), ...references.map(questionOf)];
   if (!data.on) return "off";
   if (data.words === null) return "unknown";
   // The reason of the rule is a text for the person, so other-insurer-check.ts looks there.
   const values = [...parts.map(({ testValue }) => testValue ?? ""), ...valuesOf(parts, (name) => name !== "Reason")];
-  if (values.some(inside.namesInsurer) || (isForEach && questions.some((name) => isInsurerQuestion(name, inside)))) return "names-insurer";
+  if (values.some(inside.namesInsurer)) return "names-insurer";
   if (references.some((name) => /insurer/i.test(name))) return "names-insurer";
   if (parts.some(({ operator }) => FILE_OPERATORS.has(operator ?? "")) || valuesOf(parts, (name) => /template|lookup|file/i.test(name)).length > 0) return "names-unknown";
   if (codesOf(parts).some((code) => !inside.endorsements.has(fold(code)))) return "names";
   if (valuesOf(parts, (name) => name === "DocumentName").some((name) => !inside.documents.has(fold(name)))) return "names";
-  if (questions.some((name) => inside.questionsOut.has(fold(name.replace(ROW, ""))))) return "names";
+  if (testedQuestions(parts).some((name) => inside.questionsOut.has(fold(name.replace(ROW, ""))))) return "names";
   return hasSystemId(data.words, parts) ? "no-text" : undefined;
 }
 
@@ -156,7 +171,7 @@ const LOOKUP_TESTS: ReadonlySet<string> = new Set(["LOOKUP_EQUAL", "LOOKUP_NOT_E
 
 function publicCondition(condition: TriggerCondition, names: PublicNames, inside: Inside): TriggerCondition | LeftReason {
   const { question, comparison, value, valueType, parameter } = condition;
-  if ([question ?? "", valueType === "Field" ? (value ?? "") : ""].some((name) => name !== "" && isInsurerQuestion(name, inside)) || inside.namesInsurer(value ?? "")) return "names-insurer";
+  if (inside.namesInsurer(value ?? "")) return "names-insurer";
   // The parameter is the name of a data lookup (figures.ts).
   if (LOOKUP_TESTS.has(comparison) || valueType === "Lookup" || parameter) return "names-unknown";
   const tested = question === null ? undefined : names.of(question);
@@ -305,13 +320,18 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
     endorsements: new Set(goesIn("endorsement").flatMap(({ data }) => (data.code?.trim() ? [fold(data.code)] : []))),
     documents: new Set(goesIn("document").flatMap(({ data }) => (data.name?.trim() ? [fold(data.name)] : []))),
     questionsOut: new Set(ofKind(all.facts, "question").flatMap(({ source, data }) => (numbers.has(source.id) || !data.name ? [] : [fold(data.name)]))),
-    aboutInsurer: new Set(ofKind(all.facts, "question").flatMap(({ data }) => (data.name && [data.text, ...(data.columns ?? []).map((column) => column.text)].some((text) => isAboutInsurer(text ?? "")) ? [fold(data.name)] : []))),
+    aboutInsurer: new Map(ofKind(all.facts, "question").flatMap(({ data }) => (data.name && [data.name, data.text, ...(data.columns ?? []).map((column) => column.text)].some((text) => isAboutInsurer(text ?? "")) ? [[fold(data.name), data.text?.trim() || data.name] as const] : []))),
     namesInsurer: insurerNameSearch(all, insurer),
   };
   const riskGroups = new Set(goesIn("risk-group").flatMap(({ data }) => data.name ?? []));
 
   const facts: Fact[] = [];
   const origins: number[] = [];
+  const asks: InsurerAsk[] = [];
+  const ask = (fact: Fact, names: readonly string[], texts: readonly (string | undefined)[]) => {
+    const questions = insurerQuestions(names, inside);
+    if (questions.length > 0) asks.push({ origin: places.get(fact)!, questions, texts: texts.filter((text): text is string => Boolean(text?.trim())) });
+  };
   const goIn = (fact: Fact, from: Fact) => {
     facts.push(fact);
     origins.push(places.get(from)!);
@@ -378,6 +398,9 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
           options: given.options?.map((option) => (typeof option === "object" && option !== null ? (option.value ?? null) : option)),
           lookup: given.lookup === undefined ? undefined : NO_LIST,
         });
+        const optionsOf = ({ text, options }: Control & { text?: string | null }) => (options?.length ? `${text ?? ""}: ${options.map((option) => (typeof option === "object" ? option?.value : option) ?? "").join("; ")}` : undefined);
+        const lists = [data, ...(data.columns ?? [])].map(optionsOf).filter((text) => text !== undefined);
+        if (lists.length > 0) ask(fact, [data.name ?? ""], lists);
         add(fact, number, {
           ...control(data),
           name: number,
@@ -397,6 +420,10 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
           out(fact, reason ?? "names");
           break;
         }
+        const textOf = (name: string | null) => quotedName(ofKind(all.facts, "question").find(({ data }) => data.name === name)?.data.text || name);
+        ask(fact, conditions.flatMap(({ question, value, valueType }) => [question ?? "", valueType === "Field" ? (value ?? "") : ""]), [
+          `${action}: the ${targetKind} ${targetKind === "question" ? textOf(target) : quotedName(ofKind(all.facts, "page").find(({ source }) => source.id === target)?.data.title || target)}, when ${conditions.map(({ question, comparison, value }) => `${textOf(question)} ${COMPARISON_TEXT[comparison as ComparisonType] ?? comparison} ${quotedName(value)}`).join(" and ")}`,
+        ]);
         const place = page === undefined ? "pages" : pages.get(page)!;
         triggers.set(place, (triggers.get(place) ?? 0) + 1);
         add(fact, `${place}/${triggers.get(place)}`, { action, targetKind, target: goal, ...(page === undefined ? {} : { page: place }), conditions: tests as TriggerCondition[], ...(hidden ? { hidden } : {}) });
@@ -413,12 +440,13 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
         else add(fact, "", { ...fact.data, name: fact.data.name?.trim() ? fact.data.name : "No name", systemId: null, coverColumn: undefined, insurer: fact.data.insurer === undefined ? undefined : insurer.name });
         break;
       case "rule": {
-        const reason = ruleLeft(fact.data, fact.mark.insurer === "any", inside);
+        const reason = ruleLeft(fact.data, inside);
         if (reason !== undefined) {
           out(fact, reason);
           break;
         }
         const { data } = fact;
+        if (fact.mark.insurer === "any") ask(fact, testedQuestions(partsOf(data)), [data.words ?? undefined, ...valuesOf(data.actions, (name) => name === "Reason")]);
         const ruleId = next("rule");
         add(fact, String(ruleId), { ...data, ruleId, insurer: insurer.name, conditions: data.conditions.map(publicPart), actions: data.actions.map(publicPart) });
         break;
@@ -504,6 +532,7 @@ export function insurerVersion(given: SchemeFacts, { insurerId, notes: picked, r
       cautions: all.cautions.filter(({ part, text }) => part === "scheme" || (text === DELETED_CONDITIONS && own.rules > 0)),
     },
     origins,
+    asks,
     left,
     parts,
     notes,
