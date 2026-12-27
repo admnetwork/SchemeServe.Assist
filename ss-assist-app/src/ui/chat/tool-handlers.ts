@@ -487,6 +487,7 @@ const VIEW_OF: Readonly<Record<PagePanel, Loop["view"]["kind"]>> = {
   export: "export",
   "answer-sets": "synthetic",
   specification: "specification",
+  tables: "tables",
   import: "import",
   build: "build",
   submission: "ingest",

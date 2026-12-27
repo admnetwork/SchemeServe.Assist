@@ -107,6 +107,14 @@ describe("the options", () => {
     expect(row("Dropdown: Short, Long")).toMatchObject({ type: "Dropdown: Short, Long", options: ["Short", "Long"] });
     expect(row("Radio (Short, Long)").options).toEqual(["Short", "Long"]);
   });
+
+  it.each(["Standard", "Rough coat", "£1,000,000", "Walks and grooming"])("reads one option in the cell of the type: %s", (option) => {
+    expect(one(["Question", "Type"], ["Coat", `Dropdown: ${option}`])).toMatchObject({ options: [option] });
+  });
+
+  it.each(["Dropdown: see the list below", "Dropdown: list to follow", "Dropdown: one answer only", "Dropdown: searchable", "Dropdown: Short or long", "Dropdown: Wire/curly", "Dropdown: to be confirmed", "Dropdown: Please select", "Dropdown (single choice)", "Dropdown (Standard)", "Text: Standard", "Dropdown:"])("takes no option from a note: %s", (type) => {
+    expect(one(["Question", "Type"], ["Coat", type]).options).toBeNull();
+  });
 });
 
 describe("the text of a condition", () => {

@@ -2043,6 +2043,44 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 
 Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not use a part of such a reply, because its JSON is not complete.
 
+### Eighteen builds at the effort high: 2026-12-27
+
+All steps ran at `high`: the sections, the list, the plan, the pages, the corrections, and the suggestions. The model is GLM 5.3. No call of the 18 builds had an endless reply.
+
+The code changed between the groups, so the groups do not compare as equal runs. L is `34033aee`, M is `da8eef8b`, N is `fa6ce3ea`, and O is `29ab688a`. The motor trade specification has a draft key that no expert approved. The author of the code never read that specification.
+
+| Run | Specification | Minutes | Result |
+| --- | --- | --- | --- |
+| `tablesL6` | Tables | 1.3 | Passes each mark |
+| `tablesM5` | Tables | 1.5 | Fails: 11 changed wordings. The mark is at most 3. |
+| `tablesN1` | Tables | 2.4 | Passes each mark |
+| `plainL1` | Plain language | 3.8 | Fails: two basic questions on the policy page, not on each property |
+| `plainL3` | Plain language | 4.2 | No failed mark |
+| `plainL5` | Plain language | 6.0 | Fails: one basic question on the policy page, with no message |
+| `plainM2` | Plain language | 3.7 | No failed mark |
+| `plainM4` | Plain language | 6.5 | Fails: the name of the contact became "Who should receive the documents?" |
+| `plainN2` | Plain language | 4.0 | Fails: the build adds a condition to the two totals of the claims, with no message |
+| `plainN4` | Plain language | 5.4 | Fails: two basic questions on the policy page, not on each property |
+| `plainO1` | Plain language | 3.6 | No failed mark |
+| `plainO2` | Plain language | 3.3 | No failed mark |
+| `motorL2` | Motor trade | 6.7 | No failed mark. It has a second box for notes, with a message. |
+| `motorL4` | Motor trade | 6.7 | No basic question is missing. One section failed, and the view names its question. |
+| `motorM1` | Motor trade | 6.1 | No failed mark |
+| `motorM3` | Motor trade | 5.1 | No failed mark |
+| `motorN3` | Motor trade | 6.2 | No failed mark |
+| `motorO3` | Motor trade | 5.6 | Wrong meaning, see below |
+
+"No failed mark" is the result of the scorer. For a specification in plain language, the scorer lists each changed wording for a person to read. One session read the wording of the basic questions in the three O builds. In the other builds, only the questions with doubtful words had such a look.
+
+**What each fault led to:**
+
+- **Basic questions in the wrong place (L1, L5, N4):** code now moves a question and its followers when its words are about one item. When code sees a doubt, a line tells the person.
+- **Changed wording (M5):** a second build call made sentences of the given questions. Code now puts the given wording back.
+- **An added condition (N2):** the page now says that the specification has no words for it.
+- **A wrong meaning (motor trade):** the specification says "the most we will pay", and the build asks for the most that "you" will pay. Five of the 14 saved motor trade builds ask this question, and `motorO3` is the only one in this table. The rule in the prompt does not stop it each time, and the scorer does not find it. A check by code is in work.
+
+**A scan (2026-12-27):** the page reader of slice 5 read three pages with no text layer, turned by 0.6 degrees, with noise. Two pages of the plain specification had no wrong word in 1,415 words. A made-up page with a table kept its rows, its columns, and its empty cells. A page took 5 to 29 s. This is one clean scan. Nobody measured a bad copy or handwriting.
+
 ## The summary of a scheme (slice 13 Task 33): 2026-12-27
 
 `pnpm eval:summary`, on GLM 5.3 at the default effort. The two schemes are made up. The normal scheme is one unit and one call. It had 36 items with the first prompt. It had 37 with the second prompt, because it got an endorsement with an exclusion. The large scheme has 3,607 items in 12 units, and 4 calls run at the same time.
@@ -2066,3 +2104,138 @@ Assist makes a stopped call one more time. When the second try also repeats itse
 One more run of the usual scheme used the final prompt. It gave 8 sentences, with none refused and no warning, in 120 s for 0.077 USD.
 
 The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, `2026-12-27-summary-3-large`, and `2026-12-27-summary-4`.
+
+## The build version of the specification (slice 13 Task 35): 2026-12-27
+
+The layout test gives the specification of each made-up scheme to the reader of slice 11. It uses no model. A column of a table counts as a question, and the table itself does not count.
+
+| Scheme | Questions found | Tables | Conditions | Not in the file |
+|---|---|---|---|---|
+| The shop of the reads | 5 of 5 | 1 | 0 | None |
+| Three insurers | 6 of 7 | 1 | 0 | 1 with no text (`HiddenCode`) |
+| Property owners | 11 of 17 | 1 | 2 | 3 lookups, 2 titles, 1 total |
+| Hard texts | 16 of 19 | 1 | 2 | 1 hidden value, 1 with no text, 1 second place |
+| The normal scheme of the summary | 14 of 14 | 1 | 0 | None |
+| The large scheme of the summary | 1,500 of 1,500 | 0 | 0 | None |
+| The round trip | 42 of 42 | 2 | 9 | None |
+
+- The page names each question that is not in the file.
+- The reader found no table and no row that it could not read. No section with questions needs an extra call to list them.
+- The command of the round trip is `pnpm eval:round-trip`.
+- The file does not have the validators and the default values, and the page names them. The round trip shows the default values as differences, and it does not compare the validators. They are not a fault of the document.
+- The layout test compares the required marks, the options, and the conditions with the facts of the scheme.
+- In the round trip scheme, 2 of the 13 triggers are not in the file: one hides a question, and one tests two questions. So "Percentage of work on the slipway" and "Wages in the last financial year" show in more cases. The file makes the second one optional, and the report will show that change.
+- The report of the round trip lists the risk groups apart. It divides the missing triggers into those that the build lost and those that are not in the file.
+
+### The first round trip on the real model
+
+GLM 5.3 built the made-up scheme of `test/round-trip-scheme.ts` from its specification. This is one run of one made-up scheme of 42 questions, columns, and tables. It does not prove a real scheme or a large scheme. The code is commit `1127d2dc`.
+
+| Measure | Result |
+|---|---|
+| Questions found | 42 of 42, all by the system ID |
+| Questions that the build added | 0 |
+| Changed types and changed options | 0 |
+| Triggers | 11 of 13 built, with the right answers. The file does not have the other 2. |
+| Calls | 8, with no second try and no correction |
+| Time from the first call to the last reply | 172 s |
+| Tokens in | 45,958, of which 41,472 came from the cache |
+| Tokens out | 43,830 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.21 USD |
+
+These parts of the build are different from the scheme:
+
+| Part | Change | Cause |
+|---|---|---|
+| The tables Boats and Losses | Optional became required | The file said nothing about an optional table. After the run, the file got a sentence for it. The second run proves that it works. |
+| 4 columns of Losses | Required became optional | A known limit. SchemeServe refuses a quote when a TableControl has a required column and no row. |
+| Wages in the last financial year | Required became optional | On purpose. The file does not have its trigger with two conditions. |
+| The text of the table Losses | "Losses" became "Losses in the last five years" | The model |
+| Two page titles | "The client" became "Client Details", and "The yard" became "General Questions" | The model |
+| The table Losses | It is on a page of its own, and not on "Covers and history" | The model |
+| The risk group Contents | It is not in the build | A known limit. The build makes no risk group. |
+
+The other fields also have differences. "Reset if hidden" is different for 10 questions. One default value and one help text are not in the build, because the file does not have them.
+
+The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-1`.
+
+### The second round trip on the real model
+
+This run used the same scheme and the file with the sentence "The table is optional." The code is commit `6f654efd`. It is again one run of one made-up scheme.
+
+| Measure | Result |
+|---|---|
+| Questions found | 42 of 42, all by the system ID |
+| Questions that the build added | 0 |
+| Changed types, texts, and options | 0 |
+| Changed required marks | 5: the 4 columns of Losses, and "Wages in the last financial year" |
+| Triggers | 11 of 13 built, with the right answers. The file does not have the other 2. |
+| Calls | 8, with no second try and no correction |
+| Time from the first call to the last reply | 251 s |
+| Tokens in | 45,968, of which 44,352 came from the cache |
+| Tokens out | 45,917 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.22 USD |
+
+- The tables Boats and Losses stay optional, as in the scheme.
+- The 5 changed required marks have the same causes as in the first run.
+- Three page titles changed. "The client" became "Client Details", "The yard" became "General Questions", and "Covers and history" became "Covers and History".
+- The table Losses is on a page of its own again, and the risk group Contents is not in the build.
+
+The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-2`.
+
+### The third round trip on the real model
+
+The scheme has two more questions in this run: a list with one option, and a question that starts with "If". The code is commit `5a8f91e5`. It is again one run of one made-up scheme.
+
+| Measure | Result |
+|---|---|
+| Questions found | 44 of 44, all by the system ID |
+| Questions that the build added | 0 |
+| Changed types and options | 0 |
+| Changed texts | 1: the table "Losses" became "Losses in the last five years" |
+| Changed required marks | 5: the 4 columns of Losses, and "Wages in the last financial year" |
+| Triggers | 10 of 13 built, with the right answers. The build lost 1, and the file does not have the other 2. |
+| Calls | 8, with no second try and no correction |
+| Time from the first call to the last reply | 195 s |
+| Tokens in | 45,993, of which 44,288 came from the cache |
+| Tokens out | 50,981 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.24 USD |
+
+- The two new questions are right in the build.
+- The build lost the trigger "Show Losses when HadLosses is Yes". So the table Losses shows in each case. The table is optional, so it does not stop the quote.
+- The cause: the plan call named no other section for the section of the table. In the first two runs, it named the section with the question HadLosses. In this run, the call of the table did not see that question, and the file did not give its system ID in the condition.
+- The build said so. Its words name the condition, and they ask for the form name of the question. The report of this run did not show these words.
+- No code found the loss. Slice 11 does not compare the condition of a table with the specification.
+- The 5 changed required marks have the same causes as in the first run.
+- The same three page titles changed as in the second run.
+- The table Losses is on a page of its own again, and the risk group Contents is not in the build.
+
+After this run, the file gives the system ID of each question of another section that a condition tests. The report now has the words of the build about the parts that it did not build. This run does not measure these two changes.
+
+The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-3`.
+
+### The fourth and the fifth round trip on the real model
+
+The file now gives the system ID of a question of another section that a condition tests. The scheme has one more question, `RepairWarranty`. Its condition tests the main use of the yard, which is in another section. The code is commit `b0937ca4`.
+
+| Measure | Run 4 | Run 5 |
+|---|---|---|
+| Questions found | 45 of 45, all by the system ID | 45 of 45, all by the system ID |
+| Questions that the build added | 0 | 0 |
+| Changed types, texts, and options | 0 | 0 |
+| Changed required marks | 5, the same as before | 5, the same as before |
+| Triggers built | 11 of 14 | 12 of 14 |
+| Triggers that the build lost | 1 | 0 |
+| Triggers that the file does not have | 2 | 2 |
+| Calls | 7 | 9 |
+| Time from the first call to the last reply | 234 s | 368 s |
+| Tokens in | 43,903, of which 38,784 came from the cache | 52,471, of which 49,984 came from the cache |
+| Tokens out | 60,348 | 65,203 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.28 USD | 0.30 USD |
+
+- The system ID alone does not solve the loss. In both runs, the model saw the system ID of the question about the yard. It did not make the condition. Rules 18 and 19 of `src/worker/prompts/build-page.ts` permit a condition only on two kinds of question: one of the section, or one of the set so far.
+- Code found that the condition of the new question was missing, and one correction call built it in both runs. Code has no such check for the condition of a table.
+- Run 4 lost "Show Losses when HadLosses is Yes", as run 3 did. The plan call named no other section for the table in runs 3 and 4. It named the section in runs 1, 2, and 5, and these runs built the condition.
+- So the correction is in the build of slice 11: the call of a section must see each question that its conditions test. The work on it started on 2026-12-27.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-round-trip-4` and `2026-12-27-round-trip-5`.

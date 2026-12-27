@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: "R15: A choice default stored with an HTML entity fails Core's own options check"
-description: A Core request stub. The 2313 set on labs stores the default of two DropDown questions as "&#163;2,500", while the options are "£2,500". :initialise sends the stored default, and :validate-all refuses it.
+description: A Core request stub. The 2313 set on labs stores the default of two DropDown questions with an HTML entity in place of the pound sign. The options have the sign itself, as in "£2,500". :initialise sends the stored default, and :validate-all refuses it.
 tags: [api, reference]
 timestamp: 2026-11-30T00:00:00Z
 ---

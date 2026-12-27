@@ -63,6 +63,8 @@ export const FIELD_USE = {
 
 type QuoteTypes = Pick<QuestionPage, "showOnFirstPremiumQuote" | "showOnMtaQuote" | "showOnRenewalQuote">;
 
+export const ALL_QUOTES = ["new business", "adjustment", "renewal"] as const;
+
 // The quote types that show the part, or undefined when each one shows it.
 function quoteTypesOf({ showOnFirstPremiumQuote, showOnMtaQuote, showOnRenewalQuote }: QuoteTypes): string[] | undefined {
   if (showOnFirstPremiumQuote && showOnMtaQuote && showOnRenewalQuote) return undefined;

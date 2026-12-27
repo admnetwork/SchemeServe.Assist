@@ -300,6 +300,11 @@ function causeOf(error: unknown): string {
   return [message, cause?.code ?? cause?.message].filter((part) => part !== undefined).join(", ");
 }
 
+// One or more calls of a specification build. The lines have the format of E1Line. The round trip uses it (eval/round-trip/run.ts).
+export function runE4Calls(options: RunOptions): Promise<E1Line[]> {
+  return runSet("e4", options);
+}
+
 async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;

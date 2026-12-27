@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Contract Questions
-description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
+description: SchemeServe API contract questions that the experiment could only probe or guess. The SchemeServe.Core source now answers them. The page groups them by the slice that needs them.
 tags: [api, reference]
 timestamp: 2026-12-02T00:00:00Z
 ---

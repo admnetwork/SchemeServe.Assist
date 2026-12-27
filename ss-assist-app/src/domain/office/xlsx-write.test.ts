@@ -84,6 +84,15 @@ describe("writeXlsx: the round trip through the reader of slice 11", () => {
   });
 });
 
+// A long wording made a row of some screens. The cell still has the whole text.
+describe("writeXlsx: the height of a row", () => {
+  const heights = (rows: XlsxCell[][]) => all(partsOf([{ name: "Rules", head: rows[0]!.map((_, index) => `C${index}`), rows }])["xl/worksheets/sheet1.xml"], "row").slice(1).map((row) => [row.getAttribute("ht"), row.getAttribute("customHeight")]);
+
+  it("has a limit for a long text and for many lines, and none for a short text", () => {
+    expect(heights([["id", "word ".repeat(2_000)], ["id", "line\n".repeat(30)], ["id", "short"], [1, "two\nlines"]])).toEqual([["120", "1"], ["120", "1"], [null, null], [null, null]]);
+  });
+});
+
 describe("writeXlsx: text and numbers", () => {
   it.each(["=1+1", "+44 1", "-5", "@SUM(A1)", '=HYPERLINK("http://example.test","x")', "=cmd|' /C calc'!A0"])("keeps %s as text", (text) => {
     const parts = partsOf([{ name: "Rules", head: [text], rows: [[text]] }]);

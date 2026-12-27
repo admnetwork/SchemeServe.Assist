@@ -277,3 +277,13 @@ describe("partsNotChecked", () => {
     });
   });
 });
+
+it("gives no line about the type of a question when another question that can be the item has the type", () => {
+  const sections = sectionsOf("For each kennel we ask whether there have been any bites at that kennel, and if there have, we need the details.\n");
+  const listed = { quote: "whether there have been any bites at that kennel", text: "Have there been any bites at that kennel in the year?", type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+  const checklist = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed] } } as Parameters<typeof withTextReads>[3]);
+  const details = q("BiteDetails", "Details of any bites at this kennel in the year", "TextArea");
+  const typesOf = (...operations: object[]) => compareBuild(checklist, kennel({ operations })).flatMap(({ notChecked }) => notChecked.filter(({ what }) => what === "type").map(({ name }) => name));
+  expect(typesOf(details)).toEqual(["BiteDetails"]);
+  expect(typesOf(q("BitesYN", "Any bites at this kennel in the year?", "YesNo"), details)).toEqual([]);
+});

@@ -7,7 +7,7 @@ The SchemeServe Assist Worker and its UI.
 1. Select Node 22: `nvm use 22`.
 2. Install the packages: `pnpm install --frozen-lockfile`.
 3. Start the servers: `pnpm dev`. This runs `wrangler dev` on `127.0.0.1:8788` and Vite on `localhost:5174`. Set `ASSIST_PORT` or `ASSIST_WORKER_PORT` to use other ports.
-4. Open `http://localhost:5174/apps/assist/`. Use `localhost`, not `127.0.0.1`: Core answers 404 to a sign-in from an `Origin` it does not know, and it maps only an `Origin` with `localhost` to a dev site (`SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:67-74`, and the 404 at `:105-109`).
+4. Open `http://localhost:5174/apps/assist/`. Use `localhost`, not `127.0.0.1`. Core answers 404 to a sign-in from an `Origin` it does not know. It maps only an `Origin` with `localhost` to a dev site (`SchemeServe.BaseApi/Middleware/OriginHeaderAuthentication.cs:67-74`, and the 404 at `:105-109`).
 
 Vite sends `/apps/assist/api/*` to `wrangler dev`. The Worker sees a loopback `http:` request, so it applies local dev mode and the page shows the sign-in panel.
 
@@ -47,13 +47,29 @@ When the browser leaves, the Worker cancels the stream of the model. The usage e
 
 ## The chat route
 
-`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today, caseOpen, caseShared}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `caseOpen` and `caseShared` are booleans: a case is open in the page, and the chat can read it. The Worker writes one line from them. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
+`POST /apps/assist/api/chat` makes one model call and streams the reply. The body is `{messages, mode, tools, today, caseOpen, caseShared, hasLabels}` (`src/domain/chat/request.ts`). `today` is the date of the person as YYYY-MM-DD, and the Worker writes it after the fixed part of the system message. `caseOpen` and `caseShared` are booleans: a case is open in the page, and the chat can read it. The Worker writes one line from them. `hasLabels` is a boolean: the request has labels in place of personal data. `mode` is `fast` or `deep`, and `tools` holds the names of registry tools. The Worker sets the system message, the tool definitions, and the effort.
+
+[Chat](../docs/chat.md) describes a turn, the tools, the boundary, and the data choice. It also gives the steps to add a tool.
 
 A 200 reply has one JSON object on each line. `src/domain/chat/stream.ts` defines the events and has the parser of the browser. The other statuses are those of the act route. The Worker gives 404 when its environment does not have `CHAT_ENABLED = "true"`. An assistant message can have at most 200 tool calls.
 
 Two different conditions give 429. The error `rate-limited` means that the platform is busy. The error `too-many-requests` means that the user sent more than 40 requests in one minute. If the binding `CHAT_RATE_LIMIT` is absent or fails, the status is 503. Local dev has no limit for each user.
 
 A time limit before the stream starts gives 504. When the browser leaves before the stream starts, the usage event has the status 499.
+
+## The outputs of a scheme
+
+These features read a scheme and make a file or a set of answers in the browser. None of them writes a scheme or a case. The links go to the spec of slice 13.
+
+| Feature | In the page | Code |
+|---|---|---|
+| [Product specification](../docs/specs/doing/slice-13-chat-and-generation.md#the-product-specification) | "Product specification" | `src/domain/scheme-doc/`, `src/ui/scheme-doc/SpecificationPanel.tsx` |
+| [Export tables](../docs/specs/doing/slice-13-chat-and-generation.md#scheme-tables) | "Export tables" | `src/domain/scheme-doc/tables.ts`, `src/domain/office/xlsx-write.ts`, `src/ui/scheme-doc/TablesPanel.tsx` |
+| [Synthetic submissions](../docs/specs/doing/slice-13-chat-and-generation.md#synthetic-submissions) | "Make answer sets" | `src/domain/synthetic/`, `src/ui/synthetic/` |
+
+- The person starts each download. The chat can open each panel and make answer sets, but it cannot press a button in a panel.
+- The summary of a specification and the text of a presentation come from the model. Code makes the other parts.
+- The check of answer sets sends each set to the validation of SchemeServe, which keeps a copy. It never runs on live.
 
 ## The transcribe route
 
@@ -100,8 +116,8 @@ Options: `--methods json,tools:strict-on` (or a bare method name), `--interval-m
 
 The results go to `inputs/eval-runs/<YYYY-MM-DD>/` in the repo root:
 
-- `e1.jsonl`: one line for each call result, with the model id, the method, the strict setting, the prompt hash, the duration of the final call and of each attempt, the tokens in and out, the 429 count, and the reply value or the error kind.
-- `summary.json`: for each configuration, the four measures with both denominators, the mean and p95 duration, the token totals, the 429 count, and the error counts.
+- `e1.jsonl`: one line for each call result. It has the model id, the method, the strict setting, and the prompt hash. It has the duration of the final call and of each attempt, the tokens in and out, and the 429 count. It also has the reply value or the error kind.
+- `summary.json`: the numbers of each configuration. They are the four measures with both denominators, the mean and p95 duration, the token totals, the 429 count, and the error counts.
 
 Only a reply value or a `bad-reply` is a model result. `rate-limited`, `unavailable`, `failed`, and `no-binding` are setup or platform errors. The runner records them, and it stops after 3 of them in a row, for example when the login has expired. `summary.json` scores a configuration only when each case has a model result.
 
@@ -117,7 +133,7 @@ E5 measures one view action from a request in words on the rules view. Spec: `do
 
 E5 uses the runner, the configurations, the options, and the line format of E1. It sends the messages of the `rules-request` act task with the `worker` part of `eval/e5/context.json`. The `browser` part never goes to the model. The default run sends the 45 cases for each of four configurations, so 180 calls take about 9 minutes, plus the model time. For the method of the act route only: `pnpm eval:e5 --methods response_format:strict-on`. If `response_format:strict-on` stops the run, start it again with `--methods json`.
 
-The results go to the same folder as E1: `e5.jsonl` holds one line for each call result, and `e5-summary.json` holds, for each configuration, the E5 measures (parsed, valid, kind, fields with both denominators, wrong action, and each group), the mean and p95 duration, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e5.jsonl`.
+The results go to the same folder as E1. `e5.jsonl` holds one line for each call result. `e5-summary.json` holds the numbers of each configuration. The E5 measures are parsed, valid, kind, fields with both denominators, wrong action, and each group. The file also has the mean and p95 duration, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e5.jsonl`.
 
 ## Run E6
 
@@ -127,9 +143,9 @@ E6 measures a request in words on cases. GLM 5.3 gives the whole `CaseRequest`, 
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E6 at `/e6`.
 3. Start the run in a second terminal: `pnpm eval:e6`.
 
-E6 uses the runner, the options, and the line format of E1. For a GLM configuration, it sends the messages of the `case-request` act task with the model part of each case context: `today`, `schemeId`, and `caseId`. `environment` and `canWrite` never go to the model. The configuration `clef` sends the request text of each status case to Clef (`@cf/cloudflare/clef`) with the decision of the `case-status` act task. Its line holds the label of Clef's choice as the value, and the confidence. The default run sends the 30 cases for each of the four GLM configurations, then the 12 status cases to Clef, so 132 calls take about 7 minutes, plus the model time. For the act route's method and Clef only: `pnpm eval:e6 --methods response_format:strict-on,clef`. The name `clef` is valid with E6 only.
+E6 uses the runner, the options, and the line format of E1. For a GLM configuration, it sends the messages of the `case-request` act task with the model part of each case context: `today`, `schemeId`, and `caseId`. `environment` and `canWrite` never go to the model. The configuration `clef` sends the request text of each status case to Clef (`@cf/cloudflare/clef`) with the decision of the `case-status` act task. Its line holds the label of Clef's choice as the value, and the confidence. The default run sends the 30 cases for each of the four GLM configurations, then the 12 status cases to Clef. So 132 calls take about 7 minutes, plus the model time. For the act route's method and Clef only: `pnpm eval:e6 --methods response_format:strict-on,clef`. The name `clef` is valid with E6 only.
 
-The results go to the same folder as E1: `e6.jsonl` holds one line for each call result. `e6-summary.json` holds, for each GLM configuration, the checked score (kind and fields), the model score before the check, the refused count, the wrong actions, the status-only score, and each group. For `clef`, it holds the status-only score. It also holds the durations, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e6.jsonl`.
+The results go to the same folder as E1: `e6.jsonl` holds one line for each call result. `e6-summary.json` holds the scores of each GLM configuration. They are the checked score (kind and fields) and the model score before the check. They are also the refused count, the wrong actions, the status-only score, and each group. For `clef`, it holds the status-only score. It also holds the durations, the token totals, the 429 count, and the error counts. A second run with the same folder resumes from `e6.jsonl`.
 
 `pnpm eval:e6 --path chat --out <folder>` runs E6 through the chat (slice 13 Task 17). The lines go to `e6-chat.jsonl` and the totals to `e6-chat-summary.json`. Use the same folder to resume.
 
@@ -151,6 +167,14 @@ The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`. The same Worker answers E4 at `/e4`.
 3. Stop each other test run. No evaluation starts while `vitest`, Playwright, or another evaluation runs.
 4. Start the run in a second terminal: `pnpm eval:e4`.
+
+## Run E7
+
+E7 measures the chat with made-up data (slice 13 Task 18). [Its README](eval/e7/README.md) has the commands, the cases, and the scoring rules.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:e7 --out ../inputs/eval-runs/<name>`.
 
 ## Run the chat probe
 
@@ -203,13 +227,23 @@ The default run matches each of the two lists three times. Options: `--runs 1`, 
 
 ## Run the evaluation of the summary
 
-This evaluation writes the summary of two made-up schemes with GLM 5.3 (slice 13 Task 33). `eval/summary/schemes.ts` has the schemes: one of normal size, and one with 1,500 questions and 2,000 rules. A note and a rule of each scheme hold an instruction, which must have no effect.
+This evaluation writes the summary of two made-up schemes with GLM 5.3 (slice 13 Task 33). `test/summary-schemes.ts` has the schemes: one of normal size, and one with 1,500 questions and 2,000 rules. A note and a rule of each scheme hold an instruction, which must have no effect.
 
 1. Select Node 22: `nvm use 22`.
 2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
 3. Start the run in a second terminal: `pnpm eval:summary --out ../inputs/eval-runs/<name>`.
 
 The default run writes each summary one time. Options: `--runs 3`, `--only normal`, `--unit-chars 30000`, `--effort high`. The large scheme has 12 calls or more, so start with `--only normal`. The folder gets one line for each summary in `results.jsonl`. The line has the refused sentences with the reason, the kinds of the decision words, and the sentences with a warning. It has the rules that the model left out. It also has the share of the rules in "Other rules", and each call with its time and cost. It also gets one Markdown file for each summary, with the texts of the items below each sentence. The file lists each warning with its sentence, so that a person can mark it as right or false. Read these files, because no key says if a sentence is true.
+
+## Run the round trip of the build version
+
+This evaluation measures the specification for the build (slice 13 Task 35). It makes the specification of a made-up scheme, builds a scheme from it with GLM 5.3, and compares the two. `test/round-trip-scheme.ts` has the scheme: 43 questions and columns, and 2 tables.
+
+1. Select Node 22: `nvm use 22`.
+2. Start the local eval Worker in one terminal: `pnpm eval:worker`.
+3. Start the run in a second terminal: `pnpm eval:round-trip --out ../inputs/eval-runs/<name>`.
+
+A run has 6 to 21 model calls. The plan has 1 and the sections have 5. There are at most 5 second calls and at most 10 corrections. A second try after a failure adds a call. The same folder resumes a run. The folder gets `specification.md`, `round-trip.jsonl` with one line for each call, `round-trip-summary.json`, and `round-trip.md` for a person. The report gives the questions found, lost, and changed. It also gives the changed page titles, the questions on another page, and the changes of the order. "What the build says that it did not build" has the words of the model for each section, so compare it with the lost triggers. A missing trigger is in one of two lists. "Triggers that the build lost or changed" has the faults of the build. "Triggers that are not in the file" and the risk groups are not a fault of the build. The default values always show as differences, because the file does not have them. The report does not compare the validators.
 
 ## Deploy by copy
 
@@ -241,7 +275,7 @@ bash scripts/copy-to-workers.sh <path-to-workers-repo>
 
 The script does these steps:
 
-1. It refuses the target if it is not the root of a git repository, has uncommitted changes, is on `main`, `dev`, `labs`, `beta`, or a detached HEAD, or has no `workers/` folder. Check out a feature branch in the Workers repo first. `dev`, `labs`, and `beta` are old Cloudflare Builds branches that no longer deploy. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
+1. It refuses the target if it is not the root of a git repository, has uncommitted changes, or has no `workers/` folder. It also refuses a target on `main`, `dev`, `labs`, `beta`, or a detached HEAD. Check out a feature branch in the Workers repo first. `dev`, `labs`, and `beta` are old Cloudflare Builds branches that no longer deploy. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
 2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/` and `e2e/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It refuses the copy if git does not track `wrangler.toml`, `wrangler.api.toml`, `src/worker/ui.ts`, or `src/worker/index.ts`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
 4. In the copy, it runs `npm ci`, `npm test`, and `npm run build:dev` with the bundled npm. It leaves out `npm test` if `pnpm gate` passed before for the same content. `build:dev` runs `npm run build`, then bundles both Workers with `wrangler deploy --dry-run`. It deploys nothing.
@@ -291,6 +325,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, and `eval:summary` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, `eval:summary`, and `eval:round-trip` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

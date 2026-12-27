@@ -61,7 +61,7 @@ describe("the scheme in the result of a view or work tool", () => {
   const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.class !== "generate" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
   it("is a rule for each tool that needs an open scheme", () => {
-    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "open_specification", "compare_versions", "propose_scheme_change", "map_submission", "propose_quote"]);
+    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "open_specification", "open_export_tables", "compare_versions", "propose_scheme_change", "map_submission", "propose_quote"]);
   });
 
   it.each(names)("%s names it when the view does not open", async (name) => {

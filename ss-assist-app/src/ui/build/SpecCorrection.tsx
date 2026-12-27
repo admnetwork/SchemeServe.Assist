@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { compareBuild, matchesOf, unlistedAnswers, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
 import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refused } from "../../domain/build/spec-correct";
 import type { GivenText } from "../../domain/build/spec-given-text";
-import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
+import { MAX_ROUNDS, isToDecide, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { typeWords, withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
 import type { WordsTarget } from "../../domain/build/spec-words";
@@ -71,6 +71,7 @@ export const CORRECTION_TEXT = {
   notChecked: (decide: number, compare: number) => `Parts that Assist cannot check: ${decide} to decide, ${compare} to compare`,
   notCheckedStatus: (decide: number, compare: number) => `Assist cannot check some parts: ${decide} to decide, ${compare} to compare.`,
   decide: "Parts to decide",
+  notCorrected: (reason: string) => `The model did not change it, and it says: "${reason}"`,
   toDecide: (count: number) => `Go to the ${count === 1 ? "part" : `${count} parts`} to decide`,
   decideLead: "The build can be wrong here. Read each one, and compare it with the specification. These points do not block the import.",
   decideShows: (shows: string) => `The build shows it only when ${shows}.`,
@@ -321,7 +322,13 @@ type AddOptions = (name: string, question: string, options: string[]) => NotKept
 export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
   const { texts: givenTexts, required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
-  const open = useMemo(() => openFaults(corrections), [corrections]);
+  const faults = useMemo(() => openFaults(corrections), [corrections]);
+  const open = faults.filter((fault) => !isToDecide(fault));
+  // The reason of the model for a fault that is in the parts to decide.
+  const reasonOf = (name: string) => {
+    const reason = faults.find((fault) => isToDecide(fault) && fault.id.endsWith(`:${name}`))?.reason;
+    return reason == null ? "" : ` ${CORRECTION_TEXT.notCorrected(withoutNames(reason, texts, true))}`;
+  };
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
   const texts = useMemo(
     () => new Map(build.set.questionPages.flatMap((page) => page.questions).flatMap((question) => [[question.formName ?? "", question.text ?? ""] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.text ?? ""] as const)])),
@@ -352,7 +359,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   }, [checklist, build, notMoved, stayed]);
   const notUsedLine = (row: NotUsed) => lineOf(notUsedText(row, titleOf), row.sectionIds[0], [], row.questions.length === 0 ? row.text : ofAll(row.questions), [row.text]);
   const decide: Line[] = [
-    ...parts.decide.map((row) => lineOf(decideText(row) + from(row.sectionId), row.sectionId, [row.name], row.text)),
+    ...parts.decide.map((row) => lineOf(decideText(row) + reasonOf(row.name) + from(row.sectionId), row.sectionId, [row.name], row.text)),
     ...parts.optional.map(({ sentence, questions }) => lineOf(CORRECTION_TEXT.optional(sentence, quoted(questions)), undefined, [], ofAll(questions), [sentence])),
     ...parts.notUsed.map(notUsedLine),
     ...parts.unclear.map((row) => lineOf(`A broker reads each question alone. ${unclearText(row)}${from(row.sectionId)}`, row.sectionId, row.questions, ofAll(row.questions))),

@@ -95,12 +95,20 @@ const TEXTS = {
     views: ["export"],
   },
   specification: {
-    what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account.",
+    what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account, for one insurer, or for the build of a new scheme.",
     // LoopWorkspace.tsx: onSpecification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
     where: '"Product specification" at the top, with a scheme open.',
-    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write what the product covers and who it is for, and pick a subject for each rule that refers or declines. The person can edit the sentences of the model. Assist writes nothing to SchemeServe, and it keeps no copy. The document has commercial data, such as rates, so it is not for an insurer or a broker.',
+    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write what the product covers and who it is for, and pick a subject for each rule that refers or declines. The person can edit the sentences of the model. Assist writes nothing to SchemeServe, and it keeps no copy. The document for the people of the account has commercial data, such as rates, so it is not for an insurer or a broker. For an insurer, the person chooses "One insurer" and picks the insurer. That document leaves out what belongs to other insurers. The person answers "Include rating values?" and decides on each text that can show another insurer. For the build, the person chooses "The build of a new scheme in Assist". Those files have the questions only, for "Build from a source". The page lists what the build cannot take, and the person can copy or download that list.',
     tools: ["open_specification"],
     views: ["specification"],
+  },
+  tables: {
+    what: "One Excel file with the tables of the scheme, to filter: the questions, the triggers, the rules and their parts, the endorsements, and the notes. It is for all insurers, or for one insurer.",
+    // LoopWorkspace.tsx: onTables. scheme-doc/TablesPanel.tsx: TABLES_TEXT. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
+    where: '"Export tables" at the top, with a scheme open.',
+    person: 'The person presses "Read the scheme", picks the sheets, and presses "Download Excel file". The sheet "About" has the counts, the gaps, and the time of the read. The person chooses "All insurers" or "One insurer". The file for all insurers has commercial data, so it is not for an insurer or a broker. For one insurer, the person answers "Include rating values?" and decides on each text that can show another insurer. That file leaves out what belongs to other insurers. No model reads the scheme for the tables. Assist writes nothing to SchemeServe, and it keeps no copy.',
+    tools: ["open_export_tables"],
+    views: ["tables"],
   },
   import: {
     what: "A new scheme from the files of an export, or an addition to an existing scheme.",

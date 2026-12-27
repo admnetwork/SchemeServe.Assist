@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { json } from "../../test/fake-fetch";
 import { summaryInput, summaryUnits, type ModelGroup, type ModelSentence, type SentItem, type Subject } from "../../src/domain/scheme-doc/summary";
 import { readable, readUnitChars, runScheme } from "./run";
-import { HIDDEN, LARGE, SCHEMES } from "./schemes";
+import { HIDDEN, LARGE, SCHEMES } from "../../test/summary-schemes";
 
 // The evaluation of the summary (slice 13 Task 33), with a fake model that does its task with small mistakes, and with one that
 // follows a hidden instruction. No call goes to a model. Each value is made up.

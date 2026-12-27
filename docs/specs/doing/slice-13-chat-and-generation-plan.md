@@ -957,7 +957,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The panel tests and the text tests pass.
 - [ ] Manual check: Nic downloads the document of one scheme on dev.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 30, Task 31, Task 29
 
@@ -996,7 +996,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Verification:**
 - [x] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 32
 
@@ -1010,20 +1010,36 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the insurer reader, the choice of the notes, the choice of the rating values, and the check for the data of other insurers.
 
 **Acceptance criteria:**
-- [ ] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
-- [ ] The person must answer "Include rating values" before the download. The document says when it holds them.
-- [ ] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
-- [ ] The marks of the facts do not cover free text. Code looks for the names, the ids, the endorsement codes, and the document names of the other insurers in each text.
-- [ ] Code looks for figures in the refer reasons, the wordings, and the help texts. An amount with a percent sign or a currency sign shows to the person before the download.
-- [ ] A rule for each insurer that names an endorsement of one insurer is not in the version of another insurer. A code with no match is unknown, and an unknown item is internal.
-- [ ] A note stays out when its item is internal.
-- [ ] The rules get new numbers. The counts, the gaps, the left-out lines, and the cautions come from the facts that stay.
-- [ ] The document gives the count of the rules that it leaves out. It has no internal id.
+- [x] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
+- [x] The person must answer "Include rating values" before the download. The document says when it holds them.
+- [x] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
+- [x] The marks of the facts do not cover free text. Code looks for the names, the ids, the endorsement codes, and the document names of the other insurers in each text.
+- [x] Code looks for figures in the refer reasons, the wordings, and the help texts. An amount with a percent sign or a currency sign shows to the person before the download.
+- [x] A rule for each insurer that names an endorsement of one insurer is not in the version of another insurer. A code with no match is unknown, and an unknown item is internal.
+- [x] A note stays out when its item is internal.
+- [x] The rules get new numbers. The counts, the gaps, the left-out lines, and the cautions come from the facts that stay.
+- [x] The document gives the count of the rules that it leaves out. It has no internal id.
+
+**Built (2026-12-27):** the filter of the facts, the document for one insurer, the check, and the choices in the panel. The rules are in the spec, "The version for one insurer". A test with fixed hashes proves that the internal files did not change. A review on the same day found holes in the search, and the search now runs on the facts and not on the finished text. A look in the browser found faults of use, and the spec has the new behaviour. Known limits, by which data of another insurer can still go out:
+- The check does not find initials, a nickname, or a wrong spelling. It does not find a hint with no name, such as "the other market". The page says this.
+- The check asks for no decision on a normal word of a name alone, such as "Royal". The page lists its places, and the person can give the tick and not read them. A name with small letters is in the closed list and asks for no tick. The same applies to a name at the start of a question, or of a sentence in a wording. It also applies to an endorsement code of digits only, such as "101". The page names these cases, but not the code. The lists of the normal words and of the words that say nothing, such as "Insurance", are in `other-insurer-check.ts`.
+- The last look at the file accepts a kept text of one word where it stands alone or beside a label. It does not know from which item the text comes.
+- When a trigger stays out, its question or page shows with no word on the condition. The page names the trigger. The document has only a general line in "Gaps", which is in each version.
+- A rating with a lookup, or with a field of the case in a formula, has no values in the document. So the document of such a scheme can have few rates.
+- An insurer from the past, which no item names, is not searched. The page says this.
+- A question, a page, a help text, or an option has no insurer in SchemeServe. When it is for one insurer only and does not name it, it goes in.
+- An item that a person marked "Any insurer" in SchemeServe by mistake goes in. The same applies to a figure for all insurers that comes from the terms of one insurer.
+- The search does not look for an id with fewer than 4 digits, except after the word "insurer".
+- Code finds a question about an insurer by four words only. A question such as "Which market?" asks for no decision.
+- A system id that is a normal word, such as "Postcode", shows no match.
+- An amount with no sign, such as "excess 250", does not show in the list of the amounts.
+- The person can keep a match, and can change the file after the download.
+- Only an insurer in the facts of the scheme is in the list. A prospective insurer is not there.
 
 **Verification:**
-- [ ] `insurer.test.ts` passes.
+- [x] `insurer.test.ts`, `insurer-document.test.ts`, and `InsurerPart.test.tsx` pass.
 - [ ] Manual check: Nic reads the version for one insurer.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 33
 
@@ -1037,14 +1053,28 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the build reader, in the layout that slice 11 reads. Measure the round trip with the bundle compare.
 
 **Acceptance criteria:**
-- [ ] The reader of slice 11 accepts the document of each fixture scheme.
-- [ ] The record gives the questions found, and lists the triggers and the risk groups apart.
-- [ ] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
+- [x] The reader of slice 11 accepts the document of each fixture scheme.
+- [x] The record gives the questions found, and lists the triggers and the risk groups apart. The runs on the real model are in [Model Results](../../model-results.md#the-first-round-trip-on-the-real-model).
+- [x] The record says that the file does not have the validators and the default values. The round trip shows the default values as differences, and it does not compare the validators.
+
+**Built (2026-12-27):** the reader "The build of a new scheme in Assist", its two files, and the runner `pnpm eval:round-trip`. The spec has the layout ([The version for the build](slice-13-chat-and-generation.md#the-version-for-the-build)).
+
+**Known limits:**
+- The plan call of slice 11 sees only the titles of the sections. A page with a title such as "Documents" can go to its unused sections.
+- The build can still lose a condition on a question in another section. The call of a section sees that question only when the plan names its section.
+  - The file gives the system ID of the question. With that ID, the call can give the condition, and code checks the ID against the finished set.
+  - Rules 18 and 19 of the prompt (`build-page.ts`) tell the model to leave out a condition on a question that it does not see. So the model can still refuse, and it then says so. No run has measured the system ID yet.
+  - Code of slice 11 finds a lost or wrong condition of a question, and starts a correction. It does not find one of a table. The report of the round trip shows the words of the build about it.
+- Code of slice 11 does not read each list of options, such as an option with a line break. The model still sees the words, and the page names each such question.
+- No code proves a condition on a tick box, a number, or two questions with "or". The same applies to a question in another section with a repeated text. The model of the build reads them.
+- For a scheme with 1,500 questions and 1,485 conditions, the page needs about 1 second to make this version.
+- Each table question comes after the other questions of its page.
+- The conversion of the DOCX by Cloudflare is not tested. The page recommends the Markdown file.
 
 **Verification:**
-- [ ] The layout test passes.
-- [ ] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] The layout test passes (`build-layout.test.ts`).
+- [x] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 32
 
@@ -1344,16 +1374,29 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the panel and the chat tool. The person picks the sheets and one insurer. The rows come from the scheme facts of Task 30.
 
 **Acceptance criteria:**
-- [ ] Each sheet of the spec exists, and the ids join the sheets.
-- [ ] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
-- [ ] With one insurer picked, the check of Task 34 runs before the download.
-- [ ] The counts on the About sheet come from the items, and not from the rows. When a long text continues in a second row, the About sheet says so and gives both counts.
-- [ ] A parameter, a sum insured, and a code go to the sheet as text, the same as in the source.
+- [x] Each sheet of the spec exists, and the ids join the sheets.
+- [x] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
+- [x] With one insurer picked, the check of Task 34 runs before the download.
+- [x] The counts on the About sheet come from the items, and not from the rows. When a long text continues in a second row, the About sheet says so and gives both counts.
+- [x] A parameter, a sum insured, and a code go to the sheet as text, the same as in the source.
+
+**Built (2026-12-27):** the panel "Export tables", the file for all insurers, the file for one insurer, and the tool `open_export_tables`. The rules are in the spec, "Scheme tables". The choices, the decisions, and the search are the code of Task 34. In a test with 2,000 rules and 1,500 questions, each file took less than 1 second. Known limits:
+- The limits of the check in Task 34 apply to the tables too.
+- The file for one insurer gives the count of the rules that it leaves out, the same as the document. So the insurer knows that the scheme has more rules.
+- A page with no question has no row in "Questions". The About sheet names each one.
+- Two pages with the same id show the title of the last one in "Questions". The About sheet says so.
+- A new read drops the decisions for an insurer with no question. The panel says it below the download.
+- The decisions of this panel are apart from those of the product specification. So the person decides two times when they need both files.
+- At a page width of 480, the download block does not stay in view.
+- The writer marks each text cell, so Excel does not run it as a formula. A person who saves a sheet as CSV loses this protection.
+- The raw values of a rule part are in one cell, with one line for each parameter. A filter on one parameter needs "contains".
+- The file did not open in Excel yet. The tests read it with code, and LibreOffice opens it.
+- E7 has a case for the tool. The eval did not run with it yet.
 
 **Verification:**
-- [ ] The row tests and the panel tests pass.
+- [x] The row tests and the panel tests pass.
 - [ ] Steve filters the file of one scheme.
-- [ ] `pnpm test` and `pnpm build` pass.
+- [x] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 45, Task 30, Task 34
 
@@ -1395,12 +1438,12 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add `docs/chat.md`: the turn, the registry, the boundary, the data choice, and how to add a tool. Update the brief, `docs/index.md`, and the README of the package.
 
 **Acceptance criteria:**
-- [ ] A developer can add a read tool from the doc alone.
-- [ ] The brief gives the order and the result of slice 13.
+- [x] A developer can add a read tool from the doc alone.
+- [x] The brief gives the order and the result of slice 13.
 
 **Verification:**
-- [ ] The links resolve.
-- [ ] The STE linter gives 0 hard violations.
+- [x] The links resolve.
+- [x] The STE linter gives 0 hard violations. In the index, one line repeats a description of the harness template and stays as it is.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 46, Task 47

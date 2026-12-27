@@ -884,7 +884,7 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 
 #### Task 35: A specification in plain language
 
-Status: the code of Parts A, B, and C is complete on 2026-12-27. Part D is open. Real builds of the plain E4 specification ran on 2026-12-26. [Model results](../../model-results.md), "Endless replies", has the results. Nic's final approval of the basic questions and his look at a build in the UI are also open.
+Status: the code of Parts A to D is on `main` since 2026-12-27. [Model results](../../model-results.md#eighteen-builds-at-the-effort-high-2026-12-27) has the last 18 builds. A check of "we" that became "you" is in work. Nic's final approval of the basic questions and his look at a build in the UI are also open.
 
 Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
 
@@ -1001,7 +1001,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
         - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, has the same 63 requirements. A judge gives the pass marks of this form.
-- **Part D, the view (open).** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
+- **Part D, the view (built).** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 
 Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
 
@@ -1030,6 +1030,8 @@ Nic decided this on 2026-12-24: "This needs to be the way we do it." It comes be
 
 #### Task 37: Reverse the choices that came from the time limit only
 
+Status: done on 2026-12-27. The split of the work after an output limit is a follow-up.
+
 Nic decided this on 2026-12-24. When the time limit was the only reason for a choice, reverse the choice in the code. When it has another good reason, such as parallel work, keep it. Measure quality, time, and cost before and after, and merge a reversal only with its measure. On the branch, the choices go back first, and the measure follows before the merge.
 
 **The split of the work:** the session of slice 13 does the rows of the effort, the mapping units, personal data, and made-up sections. It also takes out the limit of 240 s for a page read. This slice does the other rows.
@@ -1056,7 +1058,7 @@ Nic decided this on 2026-12-24. When the time limit was the only reason for a ch
 - About 100 to 150 lines for the mapping and the E3 runner.
 
 **Acceptance criteria:**
-- [ ] Each row has a measure and a decision in Model Results.
+- [x] Each row has a decision, and each row that can change a result has a measure in Model Results. Nobody measured `tools` with `strict: true`, because `response_format` works and a change gives nothing.
 - [x] Nic decides each change of effort. Ingestion stays at `high` (Nic, 2026-12-26).
 
 **Dependencies:** Task 36. The rows of ingestion, personal data, and made-up submissions belong to slices 5 and 13. Agree each one with the session of that slice.
@@ -1150,6 +1152,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
   - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
   - A question of a page that names no subject, such as "What happened?", also has a line. The 28 saved runs have none. A column has no such line, because its table names the subject.
+- Code finds a question that gives the role of the insurer to the person who answers (`spec-insurer.ts`). An example is "the most we will pay" that became "the most that you will pay".
+  - The same verb or noun must follow the two words, and another word near it must be the same. A noun such as "limit" is enough alone.
+  - It is a fault of the wording. The correction call gets the two texts, and it can change only the text.
+  - When the correction does not change it, the line is in the parts to decide, with the reason of the model.
+  - Words with "you" or "your" in the specification give no fault. "We have" and "we are" give none, because they can be about the client.
 - From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
   - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
   - It is also on each built item of a section.

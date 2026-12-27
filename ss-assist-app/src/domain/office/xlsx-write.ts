@@ -48,6 +48,10 @@ const MIN_WIDTH = 10;
 const MAX_WIDTH = 60;
 // The space for the filter button in the head, and for the cell margins.
 const FILTER_BUTTON = 4;
+// The height of a row for a long text, in points. A line of the font has 15. Without a limit, one wording makes a row of some screens. The cell
+// still has the whole text.
+const MAX_LINES = 8;
+const LINE_HEIGHT = 15;
 const MARGIN = 2;
 
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -75,6 +79,11 @@ function lineFeedEnd(text: string, start: number, count: number): number {
   }
   return end;
 }
+
+const PART_START = /^\[Part \d+ of \d+\]\n/;
+const PART_END = /\n\[Part \d+ of \d+\. The text continues in the next row\.\]$/;
+// A cell of a finished file with no marks. The two flags say if the text comes from the row before, and if it goes on in the next one.
+export const withoutMarks = (cell: string) => ({ text: cell.replace(PART_START, "").replace(PART_END, ""), isNext: PART_START.test(cell), goesOn: PART_END.test(cell) });
 
 // The cells for one text. A text that Excel cannot hold in one cell gets more than one, and each has a mark. With the marks
 // removed, the parts give the same text. A cut is never inside a surrogate pair or inside a CR LF pair.
@@ -105,6 +114,9 @@ function continuedRows(row: readonly XlsxCell[]): (readonly XlsxCell[])[] {
   return Array.from({ length: count }, (_, index) => cells.map((parts) => (parts.length === 1 ? parts[0] : (parts[index] ?? ""))));
 }
 
+// The number of the rows that the sheet gets below its head. It is more than the rows of the caller when a text continues.
+export const xlsxRowCount = ({ rows }: Pick<XlsxSheet, "rows">): number => rows.reduce((sum, row) => sum + continuedRows(row).length, 0);
+
 // A cell of the type inlineStr is always text, and never a formula. But when a person edits the cell, Excel reads the text
 // again. Then "=1+1" becomes a formula, "007" becomes 7, and "1/2" becomes a date. So each text of the body has quotePrefix,
 // the apostrophe that a person types to prevent that. It is not part of the text.
@@ -114,6 +126,9 @@ function cellXml(cell: XlsxCell, reference: string, format = FORMAT.text): strin
   if (typeof cell === "number") return `<c r="${reference}" s="${FORMAT.number}"><v>${cell}</v></c>`;
   return `<c r="${reference}" s="${format}" t="inlineStr"><is><t xml:space="preserve">${excelText(cell)}</t></is></c>`;
 }
+
+// The lines of a cell in a column of this width. It is an estimate, because a wrap at a word gives some more.
+const linesIn = (cell: XlsxCell, width: number) => (typeof cell === "number" ? 1 : cell.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / width)), 0));
 
 const lineWidth = (cell: XlsxCell) => String(cell).split("\n").reduce((most, line) => Math.max(most, line.length), 0);
 
@@ -139,18 +154,15 @@ function sheetPart({ name, head, rows }: XlsxSheet, isFirst: boolean): { xml: st
 
   const columns = head.map((_, index) => columnName(index));
   const widths = head.map((text) => lineWidth(text) + FILTER_BUTTON);
+  for (const row of body) row.forEach((cell, column) => (widths[column] = Math.max(widths[column], lineWidth(cell) + MARGIN)));
+  const fitted = widths.map((width) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)));
   const rowsXml = body.map((row, index) => {
     const number = index + 2;
-    const cells = row.map((cell, column) => {
-      widths[column] = Math.max(widths[column], lineWidth(cell) + MARGIN);
-      return cellXml(cell, `${columns[column]}${number}`);
-    });
-    return `<row r="${number}">${cells.join("")}</row>`;
+    const cells = row.map((cell, column) => cellXml(cell, `${columns[column]}${number}`));
+    const isHigh = row.some((cell, column) => linesIn(cell, fitted[column]) > MAX_LINES);
+    return `<row r="${number}"${isHigh ? ` ht="${MAX_LINES * LINE_HEIGHT}" customHeight="1"` : ""}>${cells.join("")}</row>`;
   });
-  const cols = widths.map((width, index) => {
-    const fitted = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
-    return `<col min="${index + 1}" max="${index + 1}" width="${fitted}" customWidth="1"/>`;
-  });
+  const cols = fitted.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`);
   const range: [string, string] = [columns[0], columns[columns.length - 1]];
   const xml =
     `<worksheet xmlns="${MAIN}"><sheetViews><sheetView${isFirst ? ' tabSelected="1"' : ""} workbookViewId="0">` +

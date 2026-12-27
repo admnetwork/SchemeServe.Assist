@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Usage Logging
-description: How Assist measures the cost of each model call and conversion, sends it to Arden, and shows it on the usage page. It gives the rules of the one outbound call of the Worker, the source of each figure, and the way to count lost records.
+description: How Assist measures the cost of each model call and conversion. Assist sends it to Arden and shows it on the usage page. It gives the rules of the one outbound call of the Worker. It also gives the source of each figure, and the way to count lost records.
 tags: [usage, cost, arden, architecture]
 timestamp: 2026-12-24T00:00:00Z
 ---

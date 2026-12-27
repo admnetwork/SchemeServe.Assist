@@ -175,7 +175,7 @@ This phase changes the code only. A deployment to live still needs its enrolment
 ### One turn
 
 1. The person sends a message, by text or by voice.
-2. The browser sends the conversation, the chosen sources, the mode, and the names of the tools to `POST /apps/assist/api/chat`. The Worker builds the tool list and the system message from its own registry.
+2. The browser sends the conversation, the mode, and the names of the tools to `POST /apps/assist/api/chat`. The conversation has the results of the chosen sources only. The Worker builds the tool list and the system message from its own registry.
 3. The Worker makes one model call and streams the reply. The Worker stores nothing.
 4. If the reply has tool calls, the browser checks each one and runs it with the person's session.
 5. The browser sends the results back, and step 3 repeats.
@@ -684,8 +684,98 @@ The person makes this choice before the download, and neither answer is preselec
 
 A check scans the insurer version for the names and ids of the other insurers. A match blocks the download until the person decides on it.
 
+### The version for one insurer
+
+The person makes this document for one insurer and sends it out of the company (Task 34).
+
+What goes in:
+
+- The person chooses "One insurer" and then picks the insurer. Assist picks none, also when the scheme has only one. When Assist knows the name of no insurer, it makes no document.
+- An item goes in only when code knows that it belongs to this insurer or to all insurers. All other items are internal and stay out. The page lists them with the reason, and only the person sees that list.
+- An item that names an item outside the document also stays out. An example is a rule that adds an endorsement of another insurer. The same applies to a rule that names a lookup, a file, or an email template.
+- A rule or a trigger that tests the name of another insurer stays out.
+- A question about an insurer needs a decision of the person, because its items can be for one insurer only. Code finds the words insurer, underwriter, carrier, and panel in the name or the text of the question. The page shows the question with its options and help texts, and each rule and trigger for each insurer that tests it. "Are there solar panels?" is also such a question, and the person keeps it.
+- A rule that is off stays out. SchemeServe has no such state for an endorsement or a trigger.
+- No item shows with a part of its conditions missing, because a rate with one condition less is a false rate. When a row of a rating names an item outside the document, the document has none of the values of that rating. The same applies to a row that names a lookup. The document says "This document does not have the values of this rating." It also leaves out each factor that only such items have. The page names the rating, the row, and the item.
+- A name that code cannot place never shows. A rule, a trigger, or a charge that needs a question, a column, or a risk group outside the document stays out as a whole.
+- "Gaps" has one general line in each version, also when no trigger stays out. So it tells nothing about this scheme. The text is "A question or a page can have a condition that this document does not show."
+- When the risk group of a rating stays out or has no name, the heading of the rating says "One part of the scheme".
+- The document never has the default insurers or the lookups. A default insurer shows that the scheme can have more than one insurer.
+- An item for all insurers shows with no mark. No text of Assist in the document says that the scheme can have other insurers.
+- The rules, questions, pages, endorsements, and ratings get new numbers. The document and its file name have no id of SchemeServe.
+- The counts, gaps, cautions, and left-out lines come from the facts that stay. The document gives the number of the rules that it leaves out, and no reason. When Assist did not read an item that can belong to this insurer, the gaps name its part.
+- The document does not give the environment, and no type name of SchemeServe. The record types and the rating factors show in words.
+- No note goes in before the person picks it. A note about an internal item stays out. The document leaves out the name of the author, because it is personal data of a colleague.
+- In a rating, a plain value is an option. Only a name in square brackets, or in a place that SchemeServe reads as a question, shows as a question.
+- The document says that it holds rating values only when a rating has them. Without them, it always says that a rating can have a factor that the document does not show. With the answer No, it also says that a text can have an amount.
+- The summary speaks of the rules and endorsements "in this document", because others can stay out.
+- The files have no text for the person who makes them. They have no warning, no mark of a check, and no count of the refused sentences. They say that a model wrote the sentences from the items, and that the reader must read the items. The page still shows the warnings and the counts.
+- In the summary, the text of a question or a page stands beside its number. A heading of the DOCX stays on the page of the text that follows it.
+- With "Include rating values", the document has the values of this insurer and the values for all insurers.
+- The summary comes from these facts and the picked notes only. It can start only after a decision on each match in the facts. A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out drops it. The panel asks the person first.
+
+The check before the download:
+
+- Code looks in each text of the facts that go in, and in each sentence of the summary, also after an edit. It looks for the names of the other insurers. It takes the last words of a name away one at a time. A shorter name stays when it has one word that is not a normal word, or two normal words, such as "Legal & General". Code also looks for each word that is not a normal word.
+- A name after "T/A" or "trading as" counts too. Case, accents, hyphens, line ends, and HTML make no difference. A long word also counts inside a longer word, such as an email address.
+- Code also looks for the codes and titles of the endorsements that stay out, and for the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
+- A normal word, such as "Fire", would match in too many texts. The same applies to a name of one word and to a word with fewer than 3 letters. Code does not look for these words alone. It looks for a code of letters or a short number only as a code. The page lists each of these words with its places in the document. Equal places are one line with a count. The page shows 5 lines at first.
+- The kind of a text decides if a word with a capital letter can be a name. The places that can be a name come first, and only they need the tick. The other places are closed under "N places in normal use".
+  - The name of a page, a risk group, an endorsement, a document, a charge, or an excess. Each capital letter counts, also the first one.
+  - A reason, a note, a help text, and a sentence that a person changed: the same rule applies. A colleague writes about another insurer there.
+  - An option or a column: the same rule applies, but not when most other words of the title have a capital letter.
+  - A question: as for an option, but the first word does not count.
+  - A wording: only a capital letter inside a sentence counts.
+  - Each place of a name that starts with a digit counts.
+- Equal places are one line. When no place can be a name, the word needs no tick. The page then says what the closed list can still hold.
+- The list also has the words insurer, underwriter, carrier, and panel from the reasons, help texts, wordings, notes, and the summary. The person must look at each place of these four words, because "Panel B has no capacity" starts a sentence. A new place asks again. The page then says how many places are new, and shows them first. A place that goes away asks for nothing. One line gives the words with no place, and they need no tick. When Assist does not know a name or a list, the person always gives the tick.
+- The page groups the matches by name, and shows each place of a name with the words around it. The person leaves the item out or keeps it. One decision for a whole group is there only when all its texts are in view. A new or changed text asks again. Code also searches the facts after the decisions, so a text that a decision changes is searched too.
+- An item that the person leaves out goes as a whole, and so do the items that need it. The numbers and the counts follow. Three texts go alone, because other items need their item. They are the help of a question, the title of a page, and the name of the scheme. The document does not say that something is missing there.
+- Without rating values, the page shows each amount in the reasons, wordings, help texts, and notes. This does not stop the download, and the person can leave the item out.
+- Each sentence with a warning needs a decision: "Keep the sentence" or "Leave the sentence out". The choice stands at the sentence.
+- An item that the person left out in another block stays in view, and names that block.
+- After the answer Yes, the page says how many ratings have no values in the document, with the reason for each one.
+- The words are the last step, after the summary and directly above the downloads. Each reason that holds back the download is a link to its first open item. On a large screen, the reasons and the downloads stay in view. An open item has the mark "Open", and the title of its block has the count.
+- The question before the loss of a summary stands beside the control that asks, also when the summary has no edits. It takes the focus, and the answer gives the focus back. The question stays until the person answers, also when the run ends. After the change, the page says that the document has no summary now.
+- A sentence that the person left out shows as left out in the summary.
+- Before the file leaves the page, code reads the text of the finished file again. A name that the person did not keep stops the file. A kept text of one word counts only where it stands alone or beside its label. The search does not look for a name that is also in the fixed words of Assist, and the page lists it.
+- Assist looks only for the insurers that the items of the scheme name. The page says that it does not know an insurer from the past.
+
+### The version for the build
+
+The person makes this document to build a new scheme with the same questions (Task 35). It goes to "Build from a source" as a written specification.
+
+- The files have the questions only. A list of the other parts in the file would give the build more text to read. So only the page has that list.
+- Each page of the scheme is a section with a number and one table of questions. Each table question has a section of its own, with the words "repeated for each item".
+- The table has the headings Ref, Question, Answer type, Required, Condition, System ID, and SchemeServe type. The options stand in the cell of the answer type. Two more headings are there only when a question of the section needs them. "Quote types" is for a limit, and "System ID that the condition tests" is for a condition on a question of another section.
+- The question text stays word for word. The title of a page changes when slice 11 cannot read it as a heading. A sentence then gives the real title.
+- The file has a condition when each Show trigger of the question tests one answer of one other question. The other triggers are in the list of the page.
+- Code reads each condition back with the reader of slice 11. When the question or the answers are different, the file does not have the condition, and the page lists the trigger.
+- The reader gives no result for three forms: a tick box, a number, and two questions with "or". The same applies to a question in another section that has the text of a third question. The condition then gives the system ID. The model of the build reads these conditions, so code cannot prove them.
+- The call of a section can miss the question of another section that a condition tests. So the file gives the system ID of that question, and the joined name for a column of a table.
+  - For a question, the system ID has a column of its own. With the ID in the condition, slice 11 could not read the condition, and it would not find a wrong one in the build.
+  - For a table, the ID stands in the sentence of the condition, after the text of the question: “(system ID HadLosses)”. Slice 11 does not compare that sentence with the build, so the ID takes no check away.
+- SchemeServe gives a question only the triggers of its own page (`TemplateParser.cs:114`, `:485-509`, and `:559-583` of QuestionSetsApi at `8274e3ec7`). So a trigger with a target on another page gives no condition, and the page lists it.
+- For a question on more than one page, SchemeServe joins the Show triggers of these pages with "or" (`ValidationData.cs:203-226` and `InternalValidationServiceDataProcessor.cs:215-226` of QuoteApi). The file has a condition with all of them, or none. When the places have different quote types, it has none.
+- Above the rows of a table question, one sentence has its type, its system ID, its link text, and its row limit. Below the rows, sentences give its quote types, its condition, and if it is required or optional. When one of the two texts has more than 200 characters, slice 11 makes one more model call.
+- A question that loses a trigger is optional in the file, and the page lists it. A required question would stop the quote in the cases where the scheme hides it.
+- A question that is hidden at all times is not in the file, and the page lists it.
+- The page lists each question whose options the reader does not give back as they are.
+- The page says what the version is for, and what the build cannot take. It lists the triggers, the risk groups, the charges, the types with no words in slice 11, and the questions with no text. It also lists the pages of SchemeServe and the settings, such as help texts and date limits.
+- The page names each page with validators and each question with a default value. It does not have their values. It says that it cannot name the questions with settings of the layout.
+- Each trigger in the list has its reason, such as "“Retail” is not an option of “Shop type”".
+- The person can copy the list or download it as a Markdown file of its own. The specification does not have the list, and the person needs it after the import.
+- The list also names each part that Assist did not read in full, with the words of the page.
+- The page lists each question with a link to a document template. It says when the question is not in the file.
+- The page gives the steps from the download to the import, and it says which parts the person can add in Assist.
+- The page names a gap only in a part that this version uses: pages, questions, triggers, and risk groups.
+- The DOCX has wide pages, so that fewer words break in the narrow columns.
+- This version has no summary and no authors' notes. A change to this reader drops a summary, and the panel asks the person first.
+- With no question in the file, there is no download.
+
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
-Slice 11 cannot build triggers and risk groups from a specification today. So the measure reports them separately, and does not count them as a fault of the document.
+Slice 11 builds simple Show triggers only, and no risk groups. So the measure reports the triggers and the risk groups separately, and does not count them as a fault of the document.
+The report compares the answers of each trigger, and it counts repeated triggers. It divides the missing triggers into two lists. The build lost the triggers of the first list. The file does not have the triggers of the second list. It also gives the changed page titles, the questions on another page, and the changes of the order. One part has the words of the build about what it did not build, for each section.
 
 ## Synthetic submissions
 
@@ -802,6 +892,23 @@ The mapping of a clean copy (Task 44):
 - A read that fails stops the file, or the About sheet lists the gap. A partial file never looks complete.
 - Each cell is typed text or a number, never a formula. So a value that starts with `=` stays text.
 - A value over Excel's limit for a cell continues in the next row, with a mark.
+- An id, a code, and a value of the source are text. A count, a priority, and a place in an order are numbers. A new number of the file for one insurer is also a number, so a sort gives 1, 2, 10.
+- A rule part that names more than one question has a list of the numbers or ids in the cell. The list is a text.
+- The counts come from the items. For each sheet, About gives the rows before and after the cut of a long text. It says so when a text continues.
+- "Complete: Yes" says when Assist held back a part of an item. About also names an id that more than one page has.
+- A row with a long text has a height of 8 lines at most. The cell has the whole text.
+- When the panel closes, or a choice changes while Assist makes the file, there is no file.
+- When the facts do not have each item that Assist counted, there is no file.
+
+The file for one insurer:
+
+- It uses the filter, the decisions, the words list, and the last look of [the version for one insurer](#the-version-for-one-insurer). The check reads each sheet, also a sheet that the person did not pick.
+- Another insurer drops the answers, the notes, and the decisions. So the page asks first. This is the same for the product specification.
+- The name of a risk group gives one decision, on the group. "Leave out" takes the name away and keeps the questions. This is the same for the product specification.
+- It has new numbers in place of the ids of SchemeServe. The numbers join the sheets and have no hole. An id of SchemeServe has holes, and a hole shows that an item stays out.
+- It has no priority, no insurer column, no on or off flag, no raw values, no authority level, no author, and no environment. A priority has holes too.
+- The Notes sheet is there only when the person picked a note.
+- "Complete" on the About sheet is always "No". The sheet names the part of a gap, and not the reason.
 - The JSON of the same data is the slice 7 bundle.
 
 

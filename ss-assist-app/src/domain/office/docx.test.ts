@@ -49,6 +49,17 @@ const FULL: DocxDocument = {
 };
 
 describe("writeDocx: the parts", () => {
+  it("turns the page for a wide table, and the table then has the wide text width", () => {
+    const table: DocxBlock = { kind: "table", head: ["Name", "Type"], rows: [], widths: [1, 1] };
+    const sizes = (landscape?: boolean) => {
+      const body = bodyOf(partsOf({ title: "Synthetic shop", ...(landscape ? { landscape } : {}), blocks: [table] }));
+      const size = all(body, "pgSz")[0]!;
+      return { page: ["w", "h", "orient"].map((name) => size.getAttributeNS(W, name)), columns: all(body, "gridCol").reduce((sum, one) => sum + Number(one.getAttributeNS(W, "w")), 0) };
+    };
+    expect(sizes()).toEqual({ page: ["11906", "16838", null], columns: 9026 });
+    expect(sizes(true)).toEqual({ page: ["16838", "11906", "landscape"], columns: 13958 });
+  });
+
   it("shows the header text on each page", () => {
     const parts = partsOf({ ...FULL, header: "Synthetic & made up" });
     expect(textOf(parts["word/header1.xml"].documentElement)).toBe("Synthetic & made up");

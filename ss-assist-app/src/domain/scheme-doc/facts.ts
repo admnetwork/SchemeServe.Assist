@@ -63,6 +63,11 @@ const notRead = (what: string, failure: ToolFailure): string => `Assist could no
 // The reason of a part that is left out on purpose. The document does not show it, because it only repeats the line.
 export const IN_SPEC = "The product specification and the scheme tables do not have it.";
 
+// What the facts leave out, in words that the version of an insurer also uses.
+// The words for the links in leftOut. The build version names the questions that have one.
+export const TEMPLATE_LINKS = "links from a question to a document template";
+export const WHAT = { warnings: "the warning texts of the conditions", formatting: "the formatting, images, and links of the wording", files: "the file and the settings of each document template" } as const;
+
 // The line for the fields that Assist does not know, or nothing. items has each item with such a field.
 const newFields = (part: PartName, fields: readonly string[], items: readonly FactSource[]): LeftOut[] => {
   const names = [...new Set(fields)].sort();
@@ -260,9 +265,9 @@ function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, str
   made.leftOut.push(
     { part: "questions", what: LEFT_OUT.validators, count: summary.validators, reason: IN_SPEC, items: set.questionPages.flatMap(({ validators }, index) => (validators.length > 0 ? [pageSource(index)] : [])) },
     { part: "questions", what: LEFT_OUT.defaults, count: defaults.length, reason: IN_SPEC, items: once(defaults.map(({ source }) => source)) },
-    { part: "questions", what: "links from a question to a document template", count: templates.length, reason: IN_SPEC, items: once(templates.map(({ source }) => source)) },
+    { part: "questions", what: TEMPLATE_LINKS, count: templates.length, reason: IN_SPEC, items: once(templates.map(({ source }) => source)) },
     { part: "questions", what: `${LEFT_OUT.cancellation}; ${LEFT_OUT.display}; the coverage flag; the question that a percentage uses`, count: null, reason: IN_SPEC },
-    { part: "triggers", what: "the warning texts of the conditions", count: warned.reduce((sum, { count }) => sum + count, 0), reason: IN_SPEC, items: warned.map(({ id }) => ({ kind: "trigger", id })) },
+    { part: "triggers", what: WHAT.warnings, count: warned.reduce((sum, { count }) => sum + count, 0), reason: IN_SPEC, items: warned.map(({ id }) => ({ kind: "trigger", id })) },
     { part: "riskGroups", what: "the id, the position, the colour, and the report settings of each risk group", count: groups.length, reason: IN_SPEC, items: groups },
     ...newFields("questions", unknown.map((path) => path.slice(path.lastIndexOf(".") + 1)), once(unknownItems)),
   );
@@ -302,7 +307,7 @@ function newRuleFields(raw: unknown): LeftOut[] {
 }
 
 // Reading NO_DELETED_MARKER of rules/readings.ts, in words for the reader of the document.
-const DELETED_CONDITIONS = "SchemeServe does not mark a deleted condition. So a rule here can show a condition that a person deleted.";
+export const DELETED_CONDITIONS = "SchemeServe does not mark a deleted condition. So a rule here can show a condition that a person deleted.";
 
 function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: QuestionSet | null, set: QuestionSet | null, insurerNames: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
   const questionTexts: QuestionTexts = published ? questionTextIndex(published, plain) : new Map();
@@ -356,7 +361,7 @@ function endorsementFacts({ endorsements }: FactReads, names: ReadonlyMap<number
   if (items.length !== reported) made.gaps.push({ part: "endorsements", text: notInFull("endorsement", reported, items.length) });
   else if (reported === 0) made.cautions.push(emptyList("endorsements", "endorsement"));
   made.leftOut.push({ part: "endorsements", what: Object.values(ENDORSEMENT_LEFT_OUT).join("; "), count: null, reason: IN_SPEC });
-  made.leftOut.push({ part: "endorsements", what: "the formatting, images, and links of the wording", count: null, reason: "The facts hold the wording as plain text." });
+  made.leftOut.push({ part: "endorsements", what: WHAT.formatting, count: null, reason: "The facts hold the wording as plain text." });
   const known = new Set(Object.keys(ENDORSEMENT_USE.endorsement).map((name) => name.toLowerCase()));
   const isNew = (name: string) => !known.has(name.toLowerCase());
   const withNew = items.filter((raw) => Object.keys(raw).some(isNew));
@@ -376,7 +381,7 @@ function documentFacts({ documents }: FactReads, names: ReadonlyMap<number, stri
   made.counts.documents = items.length === reported ? items.length : null;
   if (items.length !== reported) made.gaps.push({ part: "documents", text: notInFull("document template", reported, items.length) });
   else if (reported === 0) made.cautions.push(emptyList("documents", "document template"));
-  made.leftOut.push({ part: "documents", what: "the file and the settings of each document template", count: null, reason: "The facts hold the name and the insurer only." });
+  made.leftOut.push({ part: "documents", what: WHAT.files, count: null, reason: "The facts hold the name and the insurer only." });
   return items.map(({ documentTemplateId: id, name, insurerId }): Fact => ({ kind: "document", source: { kind: "document", id: String(id) }, mark: markOf(insurerId), data: { id, name, insurer: insurerLabel(insurerId, names) } }));
 }
 

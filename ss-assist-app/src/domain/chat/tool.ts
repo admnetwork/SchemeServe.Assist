@@ -159,8 +159,8 @@ export type ListShown = Readonly<{ shown: number; total: number; notReadable: nu
 // The panels that a tool can open. Each one is a control of the page.
 export const PANELS = ["export", "import", "build", "submission", "endorsements", "case", "answer-sets"] as const;
 export type Panel = (typeof PANELS)[number];
-// The panels of the page that a tool opens. open_specification has a tool of its own, so open_panel does not offer it.
-export type PagePanel = Panel | "specification";
+// The panels of the page that a tool opens. The specification and the export tables each have a tool, so open_panel does not offer them.
+export type PagePanel = Panel | "specification" | "tables";
 
 // The view actions that a tool can use. The UI gives them (src/ui/chat/tool-handlers.ts). They write nothing.
 // open: it waits for the person. saved: its save is done. held: SchemeServe accepted the write, and the record then had another status. not-saved: the save failed, or its end is not known. closed: another
