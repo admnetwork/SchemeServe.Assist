@@ -250,7 +250,7 @@ describe("the panel for answer sets", () => {
     fireEvent.click(panel().getByRole("button", { name: "Read the scheme" }));
     await waitFor(() => expect(documents()).toBe(1), { timeout: 15_000 });
     await send("Show the rules");
-    expect(resultOf(api, "c2")).toContain("the read then stops");
+    expect(resultOf(api, "c2")).toContain("that work is then lost");
     fireEvent.click(panel().getByRole("button", { name: "Cancel" }));
     await send("Show the rules now");
     expect(panel().getByRole("heading", { name: "Rules of Synthetic cargo: no proposal open" })).toBeTruthy();

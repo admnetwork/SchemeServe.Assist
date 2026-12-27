@@ -8,13 +8,21 @@ import { fakeLookups, type FakeLookups } from "../../../test/fake-lookups";
 import { endorsement, noteFor, notesLookup, ratingEntry, rawRating, refer, template } from "../../../test/scheme-facts";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
 import * as docx from "../../domain/office/docx";
-import { ENTRIES_AT_ONCE, SPEC_TEXT, SpecificationPanel, type SpecificationPanelProps } from "./SpecificationPanel";
-import { SPEC_ERROR } from "./useSpecification";
+import { ENTRIES_AT_ONCE, LINES_AT_ONCE, nextPart, SPEC_TEXT, SpecificationPanel, type SpecificationPanelProps } from "./SpecificationPanel";
+import { NOTE_SAVED_GAP, SPEC_ERROR } from "./useSpecification";
 
 // The panel "Product specification" (slice 13 Task 32), with a fake SchemeServe. All data is made up.
+// Each queue of the panel, with its pace.
+const queues = vi.hoisted(() => ({ paces: [] as unknown[] }));
 vi.mock("../../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/retry")>();
-  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+  return {
+    ...actual,
+    pacedReads: (...[api, options]: Parameters<typeof actual.pacedReads>) => {
+      queues.paces.push(options?.pace);
+      return actual.pacedReads(api, { ...options, pauseMs: 0 });
+    },
+  };
 });
 vi.mock("../../domain/office/docx", { spy: true });
 
@@ -48,7 +56,7 @@ function core(extra: Record<string, FetchHandler> = {}, notes = notesCore()) {
 
 type Api = ReturnType<typeof core>;
 function show(api: Api, over: Partial<SpecificationPanelProps> = {}) {
-  const props: SpecificationPanelProps = { session: boundSession(), fetch: api.fetch, onSessionEnded: vi.fn(), scheme: SCHEME, off: false, ...over };
+  const props: SpecificationPanelProps = { session: boundSession(), fetch: api.fetch, onSessionEnded: vi.fn(), scheme: SCHEME, ...over };
   const view = render(<SpecificationPanel key="1" {...props} />);
   return { props, ...view, again: (next: Partial<SpecificationPanelProps>, key = "1") => view.rerender(<SpecificationPanel key={key} {...props} {...next} />) };
 }
@@ -59,6 +67,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   files = [];
+  queues.paces = [];
   URL.createObjectURL = vi.fn((blob: Blob) => ((last = blob), "blob:assist/1"));
   URL.revokeObjectURL = vi.fn();
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
@@ -118,19 +127,58 @@ describe("the panel of the specification", () => {
     expect(shown()).toBe(0);
     press(`Rules (${ENTRIES_AT_ONCE + 7})`);
     expect(shown()).toBe(ENTRIES_AT_ONCE);
-    press(SPEC_TEXT.more(7, 7));
+    press(SPEC_TEXT.more(7, ENTRIES_AT_ONCE + 7));
     expect(shown()).toBe(ENTRIES_AT_ONCE + 7);
   });
 });
 
+it("shows about 1,000 lines at a time, and never less than one entry", () => {
+  const table = (rows: number) => ({ items: rows, blocks: [{ kind: "table" as const, head: ["Id"], rows: Array.from({ length: rows }, () => ["1"]) }] });
+  expect(nextPart(Array.from({ length: 40 }, () => table(100)), 0)).toBe(LINES_AT_ONCE / 100);
+  expect(nextPart([table(5_000), table(1)], 0)).toBe(1);
+  expect(nextPart([table(5_000), table(1)], 1)).toBe(2);
+});
+
 describe("the files", () => {
+  it("say that the page is no document to print", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    expect(screen.getByText("To print, or to make a PDF, download the DOCX. This page shows only a part.")).toBeTruthy();
+  });
+
+  it("keep the document from the chat until the first download, and again after a new read", async () => {
+    const onUnsent = vi.fn();
+    show(core(), { onUnsent });
+    press(SPEC_TEXT.read);
+    await ready();
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+    press(SPEC_TEXT.markdown);
+    await screen.findByText(/^Assist made the file/);
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    press(SPEC_TEXT.again);
+    await ready();
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+  });
+
+  it("end also when other work starts while Assist makes one", async () => {
+    const { again } = show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    press(SPEC_TEXT.docx);
+    again({ off: "work" });
+    await screen.findByText(/^Assist made the file .*\.docx/);
+    expect((screen.getByRole("button", { name: SPEC_TEXT.markdown }) as HTMLButtonElement).disabled).toBe(false);
+    expect(files).toHaveLength(1);
+  });
+
   it("give the document as Markdown and as a Word file", async () => {
     show(core());
     press(SPEC_TEXT.read);
     fireEvent.click(await ready());
-    await screen.findByText(/^Assist gave .*\.md\.$/);
+    await screen.findByText(/^Assist made the file .*\.md\. Look in your downloads\.$/);
     press(SPEC_TEXT.docx);
-    await screen.findByText(/^Assist gave .*\.docx\.$/);
+    await screen.findByText(/^Assist made the file .*\.docx\. Look in your downloads\.$/);
     expect(files.map(({ name }) => name.replace(/\d{4}-\d\d-\d\d/, "DATE"))).toEqual(["product-specification-internal-dev-40001-saved-DATE.md", "product-specification-internal-dev-40001-saved-DATE.docx"]);
     expect(await textOf(files[0].blob)).toContain("> Made-up reason of the author.");
     expect((await textOf(files[1].blob)).slice(0, 2)).toBe("PK");
@@ -144,10 +192,10 @@ describe("the files", () => {
       throw new Error("Made-up limit of Word.");
     });
     press(SPEC_TEXT.docx);
-    expect((await screen.findByRole("alert")).textContent).toBe(SPEC_ERROR.file("Made-up limit of Word."));
+    expect((await screen.findByRole("alert")).textContent).toBe(SPEC_ERROR.docx("Made-up limit of Word."));
     expect(files).toEqual([]);
     press(SPEC_TEXT.markdown);
-    await screen.findByText(/^Assist gave .*\.md\.$/);
+    await screen.findByText(/^Assist made the file .*\.md\. Look in your downloads\.$/);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(files).toHaveLength(1);
   });
@@ -212,12 +260,60 @@ describe("a read that does not end", () => {
     const { again } = show(api);
     press(SPEC_TEXT.read);
     await started();
-    again({ off: true });
+    again({ off: "work" });
     expect(screen.getByRole("alert").textContent).toBe(SPEC_ERROR.otherWork);
     expect((screen.getByRole("button", { name: SPEC_TEXT.read }) as HTMLButtonElement).disabled).toBe(true);
     await end();
     await settle();
     expect(screen.queryByRole("button", { name: SPEC_TEXT.markdown })).toBeNull();
+  });
+
+  it.each(["export", "note"] as const)("goes on when the reason is %s, and no new read can start", async (off) => {
+    const { api, end, started } = slow();
+    const { again } = show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    again({ off });
+    expect(screen.getByText(SPEC_TEXT.off[off])).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await end();
+    await ready();
+    expect(screen.getByRole("button", { name: "Rules (9)" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: SPEC_TEXT.again }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("gives a gap when a person saved a note during the read, and not after the next read", async () => {
+    const { api, end, started } = slow();
+    const { again } = show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    again({ off: "note" });
+    again({ off: undefined });
+    await end();
+    await ready();
+    const gaps = () => screen.getByRole("region", { name: "Gaps" }).textContent;
+    expect(gaps()).toContain(NOTE_SAVED_GAP);
+    expect(screen.getByRole("region", { name: "The scheme" }).textContent).toContain("Author's notesNot read in full.");
+    press(SPEC_TEXT.again);
+    await ready();
+    expect(gaps()).not.toContain(NOTE_SAVED_GAP);
+  });
+
+  it("keeps one queue, and takes a new one with the same pace only when a GET is still open", async () => {
+    const { api, end, started } = slow();
+    show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    press(SPEC_TEXT.cancel);
+    press(SPEC_TEXT.read);
+    await ready();
+    expect(queues.paces).toHaveLength(2);
+    expect(queues.paces[0]).toBeTruthy();
+    expect(queues.paces[1]).toBe(queues.paces[0]);
+    press(SPEC_TEXT.again);
+    await ready();
+    expect(queues.paces).toHaveLength(2);
+    await end();
   });
 
   it("tells the page when the session ends", async () => {
