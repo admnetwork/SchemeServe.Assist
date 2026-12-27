@@ -73,12 +73,13 @@ describe("suggestionsText", () => {
 
 describe("the hashes", () => {
   it("changes the prompt hash of the build only on purpose, so the saved runs stay comparable", async () => {
+    // Changed on 2026-12-27 from 23ce64c3. The rule for the text of a question keeps a row that is not a full sentence.
     // Changed on 2026-12-27 from 794588f4. The strict schema of the section call always has "needs", and its rule asks for an empty list.
     // Changed on 2026-12-26 from fef42876. The rule about conditions now says to give two conditions when an answer of either of two questions
     // shows a question. A run from before it stays comparable, apart from that rule.
-    expect(await e4PromptHash()).toBe("c76d3645eb6ba0001e66c7d9cca246800ac1510e08957ea77981ea2179bce68a");
+    expect(await e4PromptHash()).toBe("a2690e5fe537c6f965a779c837b724d7482771842ef2ce9792c669e45e910b64");
     // This hash includes the prompts. It was 38a471db.
-    expect(await e4InputHash(loadE4())).toBe("e9fbfd91b5e5b512603579b1dfce7ed03a31b2791c5098c87c5505704cc8ff14");
+    expect(await e4InputHash(loadE4())).toBe("0bb04bf400e704e66612a0c51528eefc32ef3cb122bacbfbf7af1d9964b90092");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());

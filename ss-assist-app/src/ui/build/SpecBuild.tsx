@@ -20,10 +20,12 @@ import type { Stage } from "../Proposal";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { BuiltSetView } from "./BuiltSetView";
+import { SpecPicturesProvider } from "./SpecPictures";
+import { SpecWords, SpecWordsProvider } from "./SpecWords";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
-import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
+import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, type Line } from "./SpecCorrection";
 import type { ModelProgress } from "../parts/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
@@ -184,7 +186,19 @@ type Props = {
   progress?: ModelProgress;
 };
 
-export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
+// The lists use the names of the questions of the build with its corrections.
+export function SpecBuild(props: Props) {
+  const { sections, corrections, asked, build } = props.spec;
+  return (
+    <SpecPicturesProvider pictures={props.source.read.pictures}>
+      <SpecWordsProvider sections={sections} checklist={corrections?.checklist ?? asked} build={corrections?.build ?? build}>
+        <BuildSteps {...props} />
+      </SpecWordsProvider>
+    </SpecPicturesProvider>
+  );
+}
+
+function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
@@ -236,7 +250,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
   const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
-      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
       <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -312,17 +326,18 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onSuggestions: () => void; onCallAgain: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void };
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onSuggestions, onCallAgain }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
   const canGoTo = build !== undefined && !off;
+  const hasToDecide = build !== undefined && spec.notCheckedCounts.decide > 0;
   const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
   return (
     <div ref={focus} tabIndex={-1} className="build-status">
-      <div className={`banner spec-status ${work !== undefined || (plan === undefined && planProblems.length === 0) ? "spec-status--working" : isStop ? "banner--stop" : "banner--all-done"}`}>
+      <div className={`banner spec-status ${work !== undefined || (plan === undefined && planProblems.length === 0) ? "spec-status--working" : isStop ? "banner--stop" : hasToDecide ? "banner--unknown-outcome" : "banner--all-done"}`}>
         <div role="status" aria-label={SPEC_BUILD_TEXT.statusLabel}>
           {work !== undefined ? (
             <WorkingLine
@@ -354,6 +369,11 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
           {canGoTo && reasons !== undefined && reasons > 0 && (
             <button type="button" className="small-button" onClick={onProblem}>
               {SPEC_BUILD_TEXT.toProblem(reasons)}
+            </button>
+          )}
+          {canGoTo && hasToDecide && (
+            <button type="button" className="small-button" onClick={onDecide}>
+              {CORRECTION_TEXT.toDecide(spec.notCheckedCounts.decide)}
             </button>
           )}
           {canGoTo && openSuggestions(spec) > 0 && (
@@ -426,7 +446,10 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const parts = spec.notCheckedCounts;
   const toCheck = parts.decide + parts.compare === 0 ? "" : ` ${CORRECTION_TEXT.notCheckedStatus(parts.decide, parts.compare)}`;
   const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
-  return `${added}${leadText(spec, counts)} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
+  const importWords = ` ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
+  // What the person must decide comes before the fact that nothing blocks the import.
+  const isFirst = reasons === 0 && parts.decide > 0;
+  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
 }
 
 // How far the build is, for the compare view (Task 17).
@@ -454,7 +477,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
   const leftOutLines = spec.leftOutConditions;
-  const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
+  const changed = new Set([...(spec.corrections?.texts ?? []), ...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -542,7 +565,7 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
       </div>
       {!running && state.state === "failed" && <FailureText failure={state.failure} />}
-      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked} />}
+      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked.map((text) => ({ text, words: { sectionId: section.id, about: [text] }, of: text }))} />}
       {state.state === "built" && state.skipped !== undefined && <NoteList lead={SPEC_BUILD_TEXT.skipped} texts={state.skipped.map(skippedText)} />}
       {!running && firstStays !== undefined && <p className="error">{firstStays}</p>}
       {!off && isInPart && cannotRun && <p className="compare__note">{SPEC_BUILD_TEXT.goOnFirst}</p>}
@@ -566,13 +589,16 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
           {recordText(record)}
         </p>
       ))}
-      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ text, words }) => SPEC_BUILD_TEXT.leftOutCondition(text, words))} />}
+      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ itemId, text, words }) => ({ text: SPEC_BUILD_TEXT.leftOutCondition(text, words), words: { sectionId: section.id, about: [itemId], quotes: [words] }, of: text }))} />}
       {items.length > 0 && (
         <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
           {() => (
             <ul className="build-limits">
               {items.map((item, index) => (
-                <li key={index}>{itemText(item, set, withOptions)}</li>
+                <li key={index}>
+                  {itemText(item, set, withOptions)}
+                  {item.kind !== "page" && <SpecWords target={{ sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] }} of={itemText(item, set, withOptions)} />}
+                </li>
               ))}
             </ul>
           )}
@@ -617,6 +643,7 @@ function failureTexts(failure: SectionFailure): string[] {
     case "check-failed":
       return [SPEC_BUILD_TEXT.checkFailed(failure.checkIds.map((id) => ALL_CHECKS.find((check) => check.id === id)?.title ?? id))];
     case "not-applied":
+      if (failure.skipped !== undefined && failure.skipped.length > 0) return failure.skipped.map(skippedText);
       return failure.operations.map(({ index, problems }) => `Change ${index + 1}: ${problems.map(problemText).join(" ")}`);
   }
 }
@@ -628,14 +655,14 @@ function skippedText({ what, text, problems, checkIds }: SkippedPart): string {
   return `${PART_WORDS[what]} "${text}". ${[...new Set(why)].join(" ")}`;
 }
 
-function NoteList({ lead, texts }: { lead: string; texts: readonly string[] }) {
+function NoteList({ lead, texts }: { lead: string; texts: readonly (string | Line)[] }) {
   return (
     <>
       <p className="compare__note">{lead}</p>
       {texts.length > 0 && (
         <ul className="build-limits" aria-label={lead}>
-          {texts.map((text, index) => (
-            <li key={index}>{text}</li>
+          {texts.map((line, index) => (
+            <LineItem key={index} line={line} />
           ))}
         </ul>
       )}

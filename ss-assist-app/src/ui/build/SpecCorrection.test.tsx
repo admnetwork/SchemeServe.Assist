@@ -17,6 +17,7 @@ import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SECTION_NOTE_TEXT } from "./SpecSectionNotes";
 import { specChecklist } from "../../domain/build/spec-checklist";
 import { withTextReads } from "../../domain/build/spec-checklist-text";
+import { SpecWordsProvider } from "./SpecWords";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
@@ -284,6 +285,15 @@ it("names the questions beside a table of the model in one closed line for each 
   expect(screen.getByText(/But it asks this question one time for the policy: "Flares"\./)).toBeTruthy();
 });
 
+it("names the questions that a broker cannot read alone: open, or closed when the specification gives the text", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Is it heated? | Yes/No | Yes | ");
+  show(body, q("KennelName", "Kennel name"), q("HeatedYN", "Is it heated?", "YesNo"), q("OwnYN", "Do you own it?", "YesNo"));
+  expect(items(CORRECTION_TEXT.decide).join("\n")).toContain('A broker reads each question alone. This question does not say who or what "you" and "it" mean: "Do you own it?".');
+  expect(screen.queryByText(/Is it heated/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText(/The specification gives the text, so Assist did not change it. This question does not say who or what "it" means: "Is it heated\?"\./)).toBeTruthy();
+});
+
 it("names the covers without an amount in one closed line, and never in the open list", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
@@ -328,7 +338,7 @@ it("shows the parts to decide open, and the parts to compare closed, with both c
   fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
   const row = items('Parts to compare of "1. Part"')[0];
   expect(row).toContain('"Licence number"');
-  expect(row).toContain("Specification: Required where many dogs stay");
+  expect(row).toContain('The words of the specification for the condition: "Required where many dogs stay"');
   expect(row).toContain('Build: it shows only when "Kennel size" is big.');
 });
 
@@ -417,4 +427,121 @@ it("says under the note of a section that Assist changed the section after it", 
   expect(noteOf("1. Kennel").getByText(NOTE)).toBeTruthy();
   expect(noteOf("1. Kennel").getByText('Assist also changed this section. See "Changed by Assist to follow the specification".')).toBeTruthy();
   expect(noteOf("2. Alarm").queryByText(SPEC_BUILD_TEXT.changedLater)).toBeNull();
+});
+
+it("names the texts of the specification that code put back, in one line for each section", () => {
+  const body = rows("K1 | Vet cover required? | Yes/No | Yes | ", "K2 | Walks required? | Yes/No | Yes | ");
+  const built = kennel({ operations: [q("VetYN", "Is vet cover required?", "YesNo"), q("WalksYN", "Is walks cover required?", "YesNo")] });
+  const own = sectionsOf(body);
+  render(<SpecCorrection corrections={startCorrections(built, checklistOf(body))} sections={own} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  const lines = within(screen.getByRole("list", { name: CORRECTION_TEXT.changed })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(lines).toEqual([`The specification gives the text of these questions, so Assist put it back: "Vet cover required?" in place of "Is vet cover required?", "Walks required?" in place of "Is walks cover required?". Section "${own[0]!.title}".`]);
+});
+
+it("says that a question names no subject", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const built = kennel({ operations: [q("KennelName", "Kennel name"), q("Story", "What happened?", "TextArea")] });
+  render(<SpecCorrection corrections={startCorrections(built, checklistOf(body))} sections={sectionsOf(body)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  expect(screen.getByRole("list", { name: CORRECTION_TEXT.decide }).textContent).toContain('This question does not say what it is about: "What happened?".');
+});
+
+it("says which words ask about one item, for a question that moved because of them", () => {
+  const listed = { quote: "We ask whether the boat is laid up", text: "Is the boat laid up?", type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" } as const;
+  const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), "We ask whether the boat is laid up.\n");
+  const list = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [{ ...listed, options: [], conditionAnswers: [] }] } });
+  const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] });
+  const build = kennel({ operations: [boats] }, { operations: [q("LaidUpYN", "Is the boat laid up?", "YesNo")] });
+  render(<SpecCorrection corrections={startCorrections(build, list)} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Is the boat laid up?" is now asked for each item of "Boats", because the specification asks about one item: "We ask whether the boat is laid up".');
+});
+
+const readItem = (quote: string, text: string, fields: object = {}) => ({ quote, text, type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...fields });
+// The view of a build of one section that a model read in a text.
+function showRead(body: string, questions: object[], build: ReturnType<typeof kennel>, change: Partial<CorrectionState> = {}) {
+  const sections = sectionsOf(body);
+  const checklist = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions } } as Parameters<typeof withTextReads>[3]);
+  const state = { ...startCorrections(build, checklist), ...change };
+  render(
+    <SpecWordsProvider sections={sections} checklist={checklist} build={state.build}>
+      <SpecCorrection corrections={state} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />
+    </SpecWordsProvider>,
+  );
+  return state;
+}
+
+it("shows the whole sentence for words such as \"If it is\", and never the words of another sentence as the condition", () => {
+  const build = kennel({ operations: [q("RunYN", "Is there a dog run?", "YesNo"), q("RunLength", "Length of the run", "Number")], conditions: [when("RunYN", ["Yes"], "RunLength")] });
+  showRead("Is there a dog run? We visit a kennel where we can. If there is, give us the length of the run.\n", [readItem("Is there a dog run", "Is there a dog run?"), readItem("give us the length of the run", "Length of the run", { type: "number", conditionQuote: "If there is" })], build);
+  const toCompare = screen.queryByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) });
+  if (toCompare !== null) fireEvent.click(toCompare);
+  const page = document.body.textContent!;
+  expect(page).toContain('"If there is, give us the length of the run."');
+  expect(page).not.toContain("We visit a kennel where we can");
+});
+
+it("says that only the place is open for a question with the text of the specification, and says nothing when code moved it", () => {
+  const build = kennel({ operations: [addTable("PageKennel", "Dogs", [], { text: "Dogs", columns: [item("Name", { text: "Dog name" }), item("ChipYN", { text: "Is the dog chipped?", controlType: "YesNo" })] })] });
+  const body = "Is the dog chipped? We think about the policy here.\n";
+  const questions = [readItem("Is the dog chipped", "Is the dog chipped?")];
+  showRead(body, questions, build);
+  expect(document.body.textContent).toContain('"Is the dog chipped?" has the same text in the specification and in the build. Assist is not certain of its place: the build asks it for each item of "Dogs".');
+  expect(document.body.textContent).not.toContain('The build has "Is the dog chipped?"');
+  cleanup();
+  const move = { sectionId: "section-1", name: "Dogs_ChipYN", text: "Is the dog chipped?", table: "Dogs" } as unknown as CorrectionState["moves"][number];
+  showRead(body, questions, build, { moves: [move] });
+  expect(document.body.textContent).not.toContain("Assist is not certain of its place");
+});
+
+it("gives each line to decide a lead and quotation marks, with the types in the words of the screen", () => {
+  const body = rows("K1 | Kennel fact | Slider | Yes | ");
+  showState(startCorrections(kennel({ operations: [q("Fact", "Kennel fact")] }), checklistOf(body)), body);
+  expect(items(CORRECTION_TEXT.decide)[0]).toContain('"Kennel fact": The specification says: "Slider".');
+  cleanup();
+  showRead("Tell us of the opening hours.\n", [readItem("the opening hours", "Opening hours")], kennel({ operations: [q("Hours", "Opening hours", "TextArea")] }));
+  expect(items(CORRECTION_TEXT.decide)[0]).toContain('The specification gives the type "yes/no", and the build has a box of text.');
+});
+
+it("has the button for the words at a question that code moved", () => {
+  const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), "We ask whether the boat is laid up.\n");
+  const list = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [readItem("We ask whether the boat is laid up", "Is the boat laid up?")] } } as Parameters<typeof withTextReads>[3]);
+  const build = kennel({ operations: [addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] })] }, { operations: [q("LaidUpYN", "Is the boat laid up?", "YesNo")] });
+  const state = startCorrections(build, list);
+  render(
+    <SpecWordsProvider sections={sections} checklist={list} build={state.build}>
+      <SpecCorrection corrections={state} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />
+    </SpecWordsProvider>,
+  );
+  fireEvent.click(within(screen.getByRole("list", { name: CORRECTION_TEXT.changed })).getByRole("button", { name: /^Show the words in the specification of Is the boat laid up/ }));
+  expect(document.querySelector("mark")?.textContent).toContain("the boat is laid up");
+});
+
+it("names no count of zero for what Assist refused", () => {
+  expect(CORRECTION_TEXT.refused(0, 46)).toMatch(/^Assist refused 46 parts of a question that the model/);
+  expect(CORRECTION_TEXT.refused(2, 0)).toMatch(/^Assist refused 2 questions that the model/);
+  expect(CORRECTION_TEXT.refused(2, 1)).toMatch(/^Assist refused 2 questions and 1 part of a question that the model/);
+});
+
+it("shows the sentence of the question, and says so, when the words for the condition only give a place", () => {
+  const build = kennel({ operations: [q("RunYN", "Is there a dog run?", "YesNo"), q("RunLength", "Length of the run", "Number")], conditions: [when("RunYN", ["Yes"], "RunLength")] });
+  showRead("Is there a dog run? For each kennel give us the length of the run.\n", [readItem("Is there a dog run", "Is there a dog run?"), readItem("give us the length of the run", "Length of the run", { type: "number", conditionQuote: "For each kennel" })], build);
+  const toCompare = screen.queryByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) });
+  if (toCompare !== null) fireEvent.click(toCompare);
+  expect(document.body.textContent).toContain(CORRECTION_TEXT.askedSentence(["For each kennel give us the length of the run."]));
+});
+
+it.each(["", "For each kennel"])("never gives a section title, or a place of the other question (%j), as the words of a condition", (placeQuote) => {
+  const body = "For each kennel, tell us this. Is there a dog run? Large kennels also have to tell us the length of the run.\n";
+  const sections = sectionsOf(body).map((section) => ({ ...section, title: "For each kennel" }));
+  const checklist = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [readItem("Is there a dog run", "Is there a dog run?", { placeQuote }), readItem("the length of the run", "Length of the run", { type: "number" })] } } as Parameters<typeof withTextReads>[3]);
+  const build = kennel({ operations: [q("RunYN", "Is there a dog run?", "YesNo"), q("RunLength", "Length of the run", "Number")], conditions: [when("RunYN", ["Yes"], "RunLength")] });
+  showState(startCorrections(build, checklist), body);
+  const text = document.body.textContent!;
+  expect(text).not.toContain('says: "For each kennel"');
+  expect(text).toContain("Large kennels also have to tell us the length of the run.");
+});
+
+it("gives a fault of the type in the words of the screen", () => {
+  const body = rows("K1 | Count of dogs | Number | Yes | ");
+  showState(startCorrections(kennel({ operations: [q("Dogs", "Count of dogs", "DatePicker")] }), checklistOf(body)), body);
+  expect(document.body.textContent).toContain('"Count of dogs" has a date as its answer. The specification asks for "Number".');
 });

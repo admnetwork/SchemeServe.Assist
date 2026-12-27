@@ -64,6 +64,19 @@ const reservedNames = (shape: RegExp): string =>
 export const RESERVED_SINGLE = reservedNames(/^[a-z][a-z0-9]*$/i);
 export const RESERVED_JOINED = reservedNames(/^[a-z][a-z0-9]*_[a-z][a-z0-9]*$/i);
 
+// The rule for the text of a question, in the section call and in the correction call. A broker reads each question alone, but a specification speaks to
+// the underwriter with "we", "it", and "those". spec-alone.ts finds some of the texts that do not follow the rule. The wording that the specification
+// gives as a question stays (Nic).
+export const QUESTION_TEXT_RULE = [
+  "A broker reads each question alone and does not see the specification.",
+  'When the specification gives the text of a question, use that text and do not change a word. It gives the text in a row of a list of questions, in a complete question that ends with a question mark, or in quotation marks as the words to show. Never make a full sentence of a short row: "Mooring fee paid?" stays "Mooring fee paid?".',
+  "In each other case, write the text with the words of the specification, and make it clear alone:",
+  '(a) Name who or what the question is about, such as "the skipper" or "the boat". Do not use "you", "they", "it", "these", "those", or "the same" for a person or a thing that the same question does not name. In a list of people, name the person of the row. A question that follows another one also says what it is about: "What happened in the collision?", and not "What happened?".',
+  '(b) "We", "us", and "our" are the insurer: "our limit for salvage" is a limit of the insurer. Never change them into "you". In a sentence about events of the client, they can mean the client. Then name the client or the business.',
+  '(c) Keep the tense, the period, and each limit. "Held a certificate" is about an earlier time. Joined parts keep their own tense: "has been stranded, or has a cracked hull".',
+  '(d) Keep the meaning, and add no fact. When the text names the thing to ask for, keep that name: "Give a berth number, so that we can find the boat" asks for the berth number, and not where the boat is.',
+].join(" ");
+
 const TASK = [
   "You build one section of a page of an insurance question set in SchemeServe Assist from a specification.",
   "A question set has pages. Each page holds questions. A plan gave this page and the sections of the specification that it reads. Each section has its own call, and calls for other sections can run at the same time. The set so far shows the questions of the sections that this section needs. It does not show each question of the other sections.",
@@ -87,7 +100,7 @@ const RULES = [
   "11. A new form name is PascalCase: letters and digits only, it starts with a capital letter, and it has no white space. It must not equal a form name of the set so far or of an earlier change. The name of a column must only differ from the other columns of its table. Two names that differ only in case are equal.",
   `12. SchemeServe keeps these names for its own use, so a new question or a new table must not have one of them: ${RESERVED_SINGLE}. The joined name of a column must not be one of these: ${RESERVED_JOINED}. Upper case and lower case do not matter. A column can have a name of the first list, because only its joined name counts.`,
   '13. When the natural form name of a question is a reserved name, keep the question, its text, and the control type that fits. Give it another form name: add a word that says what the question is about. For example, use SurveyNotes when Notes is reserved. The same applies to a question about the client. For a control type that starts with "Client.", SchemeServe can use the answer for the details of the client, but not in each case. It finds the answer by the control type, so the form name has no effect on this. When a control type has parts, such as an address or a contact name, SchemeServe makes the name of each part from the form name of the question. So do not add a question for a part, unless the specification asks for that part separately.',
-  "14. Use the words of the specification for the text of a question or a column, but leave out what a SchemeServe rule above says to leave out. Choose the control type that fits the answer that the specification asks for.",
+  `14. The text of a question or a column: ${QUESTION_TEXT_RULE} In each case, leave out a note only when a SchemeServe rule above says to leave it out. Choose the control type that fits the answer that the specification asks for.`,
   '15. Give options only for a Radio or DropDown question or column, with the answers that the specification lists, except a prompt such as "- Select -". Give an empty list of options for any other control type. A Radio or DropDown column must have options, so use Text when the specification lists no answers. Each option has its own key and its own value.',
   '16. "add-option" adds one option to a Radio or DropDown question. Use it only for a question that the set so far has.',
   "17. For a new page, a new question, and a new column, set each quote-type flag to true, unless the specification limits it to some quote types. showOnFirstPremiumQuote is for a new business quote. showOnMtaQuote is for a mid-term adjustment. showOnRenewalQuote is for a renewal.",

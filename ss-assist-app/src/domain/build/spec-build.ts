@@ -83,12 +83,13 @@ export type BuiltItem =
 //   route. message is the fixed text of the route, and code is the Workers AI error code, when the route gave them.
 // - unreadable: the reply does not parse.
 // - empty-reply: the reply builds nothing (buildsNothing) and has no reason.
-// - not-applied: each operation that does not apply, by its place in the reply from 0, with all its problems.
+// - not-applied: each operation that does not apply, by its place in the reply from 0, with all its problems. skipped names
+//   the same parts for a person, as in a built section.
 export type SectionFailure =
   | { kind: "call-failed"; error: string; message?: string; code?: number }
   | { kind: "unreadable" }
   | { kind: "empty-reply" }
-  | { kind: "not-applied"; operations: { index: number; problems: ApplyProblem[] }[] }
+  | { kind: "not-applied"; operations: { index: number; problems: ApplyProblem[] }[]; skipped?: SkippedPart[] }
   | { kind: "check-failed"; checkIds: string[] };
 
 // The state of one section of a build. notBuilt of a built section is the reason for the part that it does not build.
@@ -764,7 +765,7 @@ export function recordSection(build: SpecBuild, sectionId: string, outcome: Sect
   const usable = applyUsable(build.set, buildsNothing(operations) ? [] : operations, conditions, sectionId, itemsAfter(build, sectionId), (set) => newFailures(checksOf(build.set, options), checksOf(set, options)));
   const applied = withoutEmptyPages(usable);
   // Nothing is left of the operations.
-  if (applied.items.length === 0 && usable.failed.length > 0) return fail({ kind: "not-applied", operations: usable.failed.map((one) => ({ ...one, index: places[one.index]! })) });
+  if (applied.items.length === 0 && usable.failed.length > 0) return fail({ kind: "not-applied", operations: usable.failed.map((one) => ({ ...one, index: places[one.index]! })), skipped: usable.skipped });
   const skipped = usable.skipped.length === 0 ? {} : { skipped: usable.skipped };
   const asked = askedConditions(usable.conditions, namesOf(applied.items), options.seen ?? namesOf(build.pages.flatMap((page) => page.sections).flatMap(itemsOf)), applied.set);
   // A section with no change can still give the condition of an earlier question. It then changes the set, so it is built.

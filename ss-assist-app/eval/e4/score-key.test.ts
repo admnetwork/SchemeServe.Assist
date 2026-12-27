@@ -469,7 +469,7 @@ describe("the claims of a property", () => {
   });
 
   // The claims of a property have a table, and its column says at which property the claim was.
-  it.each(["Which property did the claim or loss occur at?", "At which property did the loss happen?", "Which premises does the claim belong to?"])("takes a table with the column %s for the claims of a property", (text) => {
+  it.each(["Which property did the claim or loss occur at?", "At which property did the loss happen?", "Which premises does the claim belong to?", "Address of the property where the claim or loss happened", "The property that had the loss"])("takes a table with the column %s for the claims of a property", (text) => {
     const set = perfectBuild();
     (find(set, "P30") as Question).columns.find(({ formName }) => formName === "Where")!.text = text;
     expect(scoreKey(set, PERFECT_REASONS).matches.filter(({ ref }) => ref === "P30" || ref === "CL2").map(({ ref, built }) => [ref, built])).toEqual([["P30", "FP30"], ["CL2", "FCL2"]]);

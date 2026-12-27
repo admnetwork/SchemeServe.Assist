@@ -914,8 +914,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 - [x] Nic decides the effort of the reading calls. On 2026-12-26 he chose `high` for `build-sections`, `build-checklist`, and `build-suggest`. Each other build call keeps the default. The runner of E4 can measure the plan, the section, and the correction calls at other efforts. The [record](../../model-results.md#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26) has the two runs.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
-- [ ] From a question or a reason, the underwriter can go to its words in the specification.
-- [ ] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
+- [x] From a question or a reason, the underwriter can go to its words in the specification.
+- [x] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
 
 **Verification:**
 - [ ] Offline tests with the fake AI, and real runs on the plain-language specification.
@@ -1126,14 +1126,57 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Each clause of such a sentence must be a rule or a condition. "We decline a dog that bites, date of each bite required" keeps its question.
 - The questions that code leaves out give no fault and no correction. The person sees them with their sentences, in a closed list.
 - The list is open for a part of which nothing is built.
-- Follow-up, not built: a clearer line when one table shows for two questions, and another table shows for one of them. The condition of the first table can be too wide.
+- One table can show for two questions while another table shows for only one of them. The line of the first table then says that its condition can be too wide. In 28 saved runs, one run has this line, and it is right.
 - When some questions of a section are in a table and others stay on the page, one line names the ones that stay. It does not matter if code or the model put them in the table.
 - The line is open when code moved a question of the section. It is also open when the table has more questions of the section than the page.
 - In each other case the line is in the closed parts to compare. An example is a section with 1 question for each property and 5 for the proposer.
 - A cover of the policy does not count in this limit, because it has its own closed line.
+- A broker reads each question alone. The section call and the correction call have one rule for the text of a question (`QUESTION_TEXT_RULE` in `build-page.ts`).
+  - The question names who or what it is about. It keeps the tense, the period, and the meaning. "We" in the specification is the insurer.
+  - The text that the specification gives as a question stays the same (Nic). Such a text is a row of a list, a complete question, or words in quotation marks.
+  - The first builds with the rule changed 11 texts of rows in one tables build. The rule now says that a short row stays as it is.
+  - The new rule also covers the name of the thing to ask for, and "our" for the client.
+  - It also covers the tense of joined parts, and a question that follows another one.
+  - The rule changes the prompt, so real builds must prove it. No real build used the new rule yet.
+- Code puts the given text of a question or a column back (`spec-given-text.ts`). It does so when the model only added words such as "Is", "the", or "cover".
+  - Exactly one given text and one built question of the section must fit. A later sentence that changes the question stops it.
+  - The answer types must agree, and the compare must have no other candidate. The row "Dogs" with a number is not "Are there any dogs?".
+  - It changes the text only. A note that the build left out stays out. The text that code writes has no Markdown signs.
+  - The compare also accepts the given text of a question that a model read. In 28 saved runs, this gives 4 more certain matches and no new fault.
+  - "Changed by Assist" has one line for each section. The E4 report lists each text.
+  - In 28 saved runs it changes 13 texts in 3 runs, and each change is right. Ten of them are in the build with the 11 changed texts, which now has 1.
+- Code finds a question with a word such as "you", "it", or "those" that names nothing in the same question (`spec-alone.ts`).
+  - Its line is in the parts to decide. The line is in the closed parts to compare when the specification gives the text.
+  - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
+  - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
+  - A question of a page that names no subject, such as "What happened?", also has a line. The 28 saved runs have none. A column has no such line, because its table names the subject.
+- From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
+  - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
+  - It is also on each built item of a section.
+  - Code finds each place in the text of the specification. A mark is never text of the model.
+  - The view says when the place is not certain, and when Assist did not find the words. It then shows the whole section with no mark.
+- The page reader of slice 5 reads each page of a PDF that code cannot read, such as a scan (`spec-pages.ts`, `SpecPages.tsx`).
+  - The pictures of the pages go to the model only after the person starts the step. The step names each page and shows its progress.
+  - Assist goes on by itself only when each page has text. Else the person reads the open pages again, or goes on without them.
+  - A page for which the model gives no text counts as not read.
+  - Each section with text from a picture says so and names the page. The list of the sections says if Assist checked the tick boxes.
+  - A page of a specification uses the prompt of a submission, and it counts in the usage of the build. The two text pages of a scan gave 0 wrong words of 1,415.
+  - The page reader writes no line under the header of a table. Code adds it to the text of a picture only, so the table is a list of questions.
+  - A question whose words ask about one item, such as "whether the boat is laid up", moves to the only table with these items. The questions that only its answer shows move with it.
+  - On 39 saved runs, that moved 8 questions in 4 runs. Each move was right.
+  - "One box for the name, the size, and the colour" is one question in the list. Code joins the parts only when the words are clear. No saved run that code could count has such words.
+  - A condition can have only words of another sentence near it. The line for the person now says that the specification has no words for it. It adds no line.
+  - Open: a build can make the one box with only a part of its things. The compare gives no fault for that.
+  - Open: a section title such as "Questions about the policy" does not stop the move of a question about one item.
+  - Open: a table can go on at the next scanned page. Code then adds the line under its first row there, so that row counts as a header.
+  - The words of a place, such as "For each property", never count as the words of a condition. The person then gets the sentence of the question, and the line says so.
+  - Lines to decide put the words of the specification in quotation marks. Columns of one table with the same doubt are one line.
+  - With parts to decide, the status is not green, and its first button goes to them. They do not block the import.
+  - Open: 29 lines to compare were too many in one build. Texts that differ only in words such as "wanted" and "required" could close.
+  - Open: the text that Assist read from pictures is not sorted by page.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
-- Follow-up, not built: when that question is the only one of its section, the section fails.
+- When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.
 - The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.

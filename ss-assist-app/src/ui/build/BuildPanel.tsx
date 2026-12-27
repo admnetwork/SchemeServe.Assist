@@ -19,7 +19,9 @@ import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type 
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
-import { readSpecification, specKind, type SpecReadRefusal } from "./spec-read";
+import { SpecPages } from "./SpecPages";
+import { pagesToRead, useSpecPages, type PagesToRead } from "./spec-pages";
+import { readSpecification, specKind, specReadOf, type SpecReadRefusal } from "./spec-read";
 import type { Jobs } from "../usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
@@ -43,7 +45,7 @@ export const BUILD_TEXT = {
   title: "Build from a source: no proposal open",
   dropTitle: "Drop an Acturis workbook or a written specification here",
   dropLead:
-    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. When the specification has no heading, the model first gets the whole text, to find the sections. It gets each of these only after you start the step. A DOCX goes to the Assist Worker, which gives its text. Nothing is stored, and nothing is written to SchemeServe.",
+    "Assist reads a workbook in this browser and sends nothing. For a specification, the model gets the section titles, then the text of each section, and then the whole text with the questions of the build. When the specification has no heading, the model first gets the whole text, to find the sections. It gets each of these only after you start the step. A DOCX goes to the Assist Worker, which gives its text. When Assist cannot read a page of a PDF, the model can read a picture of the page. Nothing is stored, and nothing is written to SchemeServe.",
   choose: "Choose a workbook",
   chooseSpec: "Choose a specification",
   kinds: "An Acturis data-capture workbook (.xlsx), or a written specification (.txt, .md, .docx, or .pdf).",
@@ -108,6 +110,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   // A newer drop replaces the read of an older one that is still in progress.
   const token = useRef(0);
   const usage = useBuildJob(jobs);
+  const pages = useSpecPages(onSessionEnded);
 
   const [reference, setReference] = useState<ReferenceState>({ reading: false });
   const referenceToken = useRef(0);
@@ -131,6 +134,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     // A drop of more than one file reads the first file only, and says so.
     const mine = ++token.current;
     const isSpec = specKind(file.name) !== null;
+    pages.close();
     setReading({ spec: isSpec });
     setRefused(undefined);
     const end = (result: { next: Loaded } | { reason: string }) => {
@@ -144,10 +148,23 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
       const drop = usage.drop(file);
       const result = await readSpecification(drop.send, file).catch(() => ({ ok: false as const, reason: "failed" as const }));
       if (mine !== token.current) return drop.refused("not-confirmed");
-      if (result.ok) drop.accepted(result.text.length);
-      else drop.refused("failed");
-      end(result.ok ? { next: { status: "spec", n: mine, source: { file: file.name, read: result } } } : { reason: SPEC_REFUSAL[result.reason] });
-      if (!result.ok && result.reason === "session-ended") onSessionEnded();
+      const accept = (read: SpecSource["read"]) => {
+        drop.accepted(read.text.length);
+        end({ next: { status: "spec", n: mine, source: { file: file.name, read } } });
+      };
+      const missing = pagesToRead(file, result);
+      if (missing !== undefined) {
+        setReading(undefined);
+        const onDone = ({ text, unread, pictures }: PagesToRead) => {
+          accept(specReadOf("pdf", text, unread, pictures));
+          heading.current?.focus();
+        };
+        return pages.open({ pages: missing, send: drop.send, onDone, onClosed: () => drop.refused("not-confirmed") });
+      }
+      if (result.ok) return accept(result);
+      drop.refused("failed");
+      end({ reason: SPEC_REFUSAL[result.reason] });
+      if (result.reason === "session-ended") onSessionEnded();
       return;
     }
     let read: SourceRead;
@@ -181,7 +198,8 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
   const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
   const activity = useSpecActivity(spec, actions, usage.handedOver);
-  useEffect(() => onActivity?.(activity.now), [onActivity, activity.now]);
+  const readsPages = pages.state?.busy === true;
+  useEffect(() => onActivity?.(readsPages ? { ...activity.now, running: true } : activity.now), [onActivity, activity.now, readsPages]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const compared = comparedBuild();
@@ -197,7 +215,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   const stages: Stage[] = specSource !== undefined ? specStages(spec) : [
     {
       name: "Load",
-      status: reading ? "reading" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
+      status: reading ? "reading" : pages.state?.busy ? "in progress, reading pages" : source ? `${plural(source.units.length, "unit", "units")} read` : "not started",
       done: source !== undefined,
       current: source === undefined,
     },
@@ -221,6 +239,19 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
       </header>
       {reading && <p className="compare__note">{reading.spec ? BUILD_TEXT.readingSpec : BUILD_TEXT.reading}</p>}
       {firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
+      {pages.state && (
+        <SpecPages
+          state={pages.state}
+          progress={jobs.progress}
+          onRead={() => void pages.read()}
+          onSkip={pages.skip}
+          onGoOn={pages.goOn}
+          onCancel={() => {
+            pages.close();
+            heading.current?.focus();
+          }}
+        />
+      )}
       {state.status === "read" && <ActurisReadView key={`read-${state.n}`} source={state.source} />}
       {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference(({ reading }) => ({ reading }))} />}
       {state.status === "spec" && (

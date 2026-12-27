@@ -561,9 +561,9 @@
 }
 
 .submission-source__text mark {
-  background: var(--selected);
-  color: var(--text-strong);
-  outline: 1px solid var(--accent);
+  background: var(--warning-surface);
+  color: var(--text);
+  outline: 1px solid var(--warning-text);
 }
 
 @media (max-width: 640px) {

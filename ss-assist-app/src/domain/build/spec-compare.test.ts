@@ -86,7 +86,7 @@ describe("a missing or an invented question", () => {
     const columns = [item("When", { text: "Date", controlType: "DatePicker" }), item("What", { text: "What happened" })];
     const { faults, notChecked } = compare(rows("K1 | Bite incidents | Table | No | Date, description"), { operations: [addTable("PageKennel", "Bites", [], { controlType: "TableControl", text: "Bite incidents", columns })] });
     expect(faults).toEqual([]);
-    expect(notChecked).toEqual([{ itemId: "section-1/item:1", name: "Bites", what: "columns", text: "Date, description" }]);
+    expect(notChecked).toEqual([{ itemId: "section-1/item:1", name: "Bites", what: "columns", text: "Date, description", isWords: true }]);
   });
 });
 
@@ -133,7 +133,7 @@ describe("the type and the options", () => {
   it("gives no fault for words with no mapping, and names them", () => {
     const { faults, notChecked } = compare(rows("K1 | Kennel fact | Slider | Yes | "), { operations: [q("Fact", "Kennel fact")] });
     expect(faults).toEqual([]);
-    expect(notChecked).toEqual([{ itemId: "section-1/item:1", name: "Fact", what: "type", text: "Slider" }]);
+    expect(notChecked).toEqual([{ itemId: "section-1/item:1", name: "Fact", what: "type", text: "Slider", isWords: true }]);
   });
 
   const options = (notes: string, ...built: string[]) => compare(rows(`K1 | Coat | Dropdown | Yes | ${notes}`), { operations: [q("Coat", "Coat", "DropDown", list(...built))] });
@@ -147,7 +147,7 @@ describe("the type and the options", () => {
   });
 
   it("does not judge an option with more words, or a list that code cannot read", () => {
-    expect(options("Short, wire", "Short", "Wire coat")).toMatchObject({ faults: [], notChecked: [{ what: "options", text: '"wire" and "Wire coat"' }] });
+    expect(options("Short, wire", "Short", "Wire coat")).toMatchObject({ faults: [], notChecked: [{ what: "options", text: 'These answers can be the same: "wire" of the specification and "Wire coat" of the build.' }] });
     expect(options("Short is usual", "Short")).toMatchObject({ faults: [], notChecked: [{ what: "options", text: "Short is usual" }] });
   });
 
@@ -165,7 +165,7 @@ describe("the required setting", () => {
       { kind: "required", itemId: "section-1/item:1", name: "Name1", asked: "required", expected: true, built: false },
       { kind: "required", itemId: "section-1/item:2", name: "Alias", asked: "optional", expected: false, built: true },
     ]);
-    expect(notChecked).toEqual([{ itemId: "section-1/item:3", name: "Visits", what: "required", text: "Entered by staff" }]);
+    expect(notChecked).toEqual([{ itemId: "section-1/item:3", name: "Visits", what: "required", text: "Entered by staff", isWords: true }]);
   });
 });
 
@@ -199,7 +199,7 @@ describe("the condition", () => {
   it.each(["Required for outdoor kennels", "Required where kennel type is not outdoor", "If kennel type is outdoor and it is heated", ""])("does not guess the condition of %j", (notes) => {
     const found = check(notes, [when("KennelType", ["Outdoor"], "Licence")]);
     expect(found.faults).toEqual([]);
-    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", ...(notes === "" ? { text: expect.stringContaining("no words") } : { text: notes, isOnlyWords: true }) }]);
+    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", ...(notes === "" ? { text: expect.stringContaining("no words") } : { text: notes, isWords: true, isOnlyWords: true }) }]);
   });
 
   it("gives the reason of a condition that Assist could not build", () => {

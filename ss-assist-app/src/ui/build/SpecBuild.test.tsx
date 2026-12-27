@@ -302,7 +302,7 @@ describe("the section calls", () => {
   it.each([
     ["not readable", null, "act:unreadable-build-page", /cannot read/],
     ["empty", null, "act:build-page-empty", /gave no reason/],
-    ["with a change that does not apply", { operations: [addQuestion("PageNone", "Lost")], notBuilt: null }, undefined, /Change 1: .*PageNone/],
+    ["with a change that does not apply", { operations: [addQuestion("PageNone", "Lost")], notBuilt: null }, undefined, /The question "Text of Lost"\. .*PageNone/],
   ])("show the reason for a reply that is %s", async (_name, reply, issue, text) => {
     await toBuild(specAct({ section: (body) => (body.section.title === "1. Proposer" ? sectionReply(reply, issue === undefined ? [] : [{ id: issue, title: "t", reason: "r", blocking: true }]) : sectionReply(REPLIES[body.section.title])) }));
     await finished();

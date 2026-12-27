@@ -20,9 +20,10 @@ export type ChatMode = (typeof CHAT_MODES)[number];
 // calls are the tool calls of an earlier reply. A tool message has the result of the call with the id callId.
 // The caller leaves out an assistant message with no text and no calls. It comes from a Stop, a cut, or an error before
 // the first text. Two user messages in sequence are accepted.
+// endedEarly is a mark of the page only: the reply stopped before its end. outgoingText takes it out, and the Worker refuses it.
 export type ChatTurnMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; calls?: readonly ToolCall[] }
+  | { role: "assistant"; content: string; calls?: readonly ToolCall[]; endedEarly?: true }
   | { role: "tool"; callId: string; content: string };
 
 // The facts of the open case that go with each request. They hold no data of the case, because the person can have "Open case" off.

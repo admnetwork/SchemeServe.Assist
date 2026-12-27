@@ -92,7 +92,7 @@ describe("the calls that list questions before the plan", () => {
     expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [] });
     expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).toBeNull();
     // Nothing of the part is built, so the list is open.
-    const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.firstChild?.textContent);
     expect(items()).toEqual(['"Team": "What the team knows this year", from "The certificate states whether the team knows this year."']);
     await confirm();
     await finished();
@@ -112,7 +112,7 @@ describe("the calls that list questions before the plan", () => {
     await confirm();
     await finished();
     fireEvent.click(isClosed());
-    expect(within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent)).toEqual([`"Dogs": "Is there a dog that bites?", from "${rule}"`]);
+    expect(within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.firstChild?.textContent)).toEqual([`"Dogs": "Is there a dog that bites?", from "${rule}"`]);
   });
 
   it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {

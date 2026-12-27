@@ -12,6 +12,7 @@ import {
   buildPageRequest,
   readBuildPageInput,
   type BuildPageInput,
+  QUESTION_TEXT_RULE,
 } from "./build-page";
 
 // The prompt of the section call of a specification build (slice 11 Tasks 21 and 28). All values are synthetic.
@@ -192,10 +193,23 @@ describe("buildPageFixedPart", () => {
   it.each([
     ["2. ", "or when a SchemeServe rule above says to leave it out, such as a value that SchemeServe calculates"],
     ["7. ", "except that a question with more than one answer can give one column for each answer, as a SchemeServe rule above says"],
-    ["14. ", "but leave out what a SchemeServe rule above says to leave out"],
+    ["14. ", "leave out a note only when a SchemeServe rule above says to leave it out"],
     ["15. ", 'except a prompt such as "- Select -"'],
   ])("names the exception in the numbered rule %s", (start, text) => {
     expect(fixed.split("\n").find((line) => line.startsWith(start))).toContain(text);
+  });
+
+  it("asks for a question that a broker can read alone, and keeps the text that the specification gives", () => {
+    const line = fixed.split("\n").find((item) => item.startsWith("14. "))!;
+    expect(line).toContain(QUESTION_TEXT_RULE);
+    expect(line).toMatch(/reads each question alone/);
+    expect(line).toMatch(/gives the text of a question.*do not change a word/);
+    expect(line).toMatch(/who or what/);
+    expect(line).toMatch(/Never make a full sentence of a short row/);
+    expect(line).toMatch(/follows another one also says what it is about/);
+    expect(line).toMatch(/"We", "us", and "our" are the insurer.*about events of the client, they can mean the client/);
+    expect(line).toMatch(/Keep the tense, the period.*Joined parts keep their own tense/);
+    expect(line).toMatch(/names the thing to ask for, keep that name/);
   });
 
   it("has no token cap or reasoning setting", () => {

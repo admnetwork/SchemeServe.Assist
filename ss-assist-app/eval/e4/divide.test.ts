@@ -24,14 +24,22 @@ const PLAN = step({ pages: [{ title: "Client Details", sections: [{ id: "section
 const NO_LIST = step({ questions: [] });
 const NOTHING = step({ operations: [], notBuilt: "It holds no question.", conditions: [], needs: [] });
 
-// lists are the steps of the calls that list the questions in a text. They run at the same time, so they are apart.
-function harness(steps: FakeAiStep[], files = new Map<string, string>(), lists: FakeAiStep[] = [NO_LIST, NO_LIST]) {
-  const [ai, texts] = [new FakeAi(steps), new FakeAi(lists)];
+// listStep gives the reply for one call that lists the questions in a text, by its case id. These calls run at the same time, and each one waits for
+// its hash first. So their order can change, and it has no meaning: the build reads each line by its case id.
+function harness(steps: FakeAiStep[], files = new Map<string, string>(), listStep: (caseId: string) => FakeAiStep = () => NO_LIST) {
+  const ai = new FakeAi(steps);
+  const texts = new Map<string, unknown>();
   const nameOf = (inputs: Record<string, unknown>) => (inputs.response_format as { json_schema: { name: string } }).json_schema.name;
-  const binding = { run: (model: string, inputs: Record<string, unknown>) => (nameOf(inputs) === BUILD_CHECKLIST_OUTPUT_NAME ? texts : ai).run(model, inputs) };
+  const bindingOf = (caseId: string) => ({
+    run: (model: string, inputs: Record<string, unknown>) => {
+      if (nameOf(inputs) !== BUILD_CHECKLIST_OUTPUT_NAME) return ai.run(model, inputs);
+      texts.set(caseId, structuredClone(inputs.messages));
+      return new FakeAi([listStep(caseId)]).run(model, inputs);
+    },
+  });
   let clock = 0;
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: binding, AI_MODEL: "@cf/zai-org/glm-5.3" }),
+    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: bindingOf((JSON.parse(String(init.body)) as { caseId: string }).caseId), AI_MODEL: "@cf/zai-org/glm-5.3" }),
     now: () => clock,
     sleep: async (ms) => void (clock += ms),
     progress: () => {},
@@ -52,7 +60,8 @@ it("finds the sections with the request of the act route, and builds them", asyn
   await run();
   expect(ai.calls[0]!.inputs.messages).toEqual(buildSectionsMessages({ text: TEXT }));
   expect(contentOf(ai, 1)).toContain('{"id":"section-1","title":"Owner","questions":[]}\n{"id":"section-2","title":"Dogs","questions":[]}');
-  expect(lines().slice(0, 4).map(({ caseId }) => caseId)).toEqual([E4_SECTIONS_ID, "list~section-1", "list~section-2", "plan"]);
+  const ids = lines().map(({ caseId }) => caseId);
+  expect([ids[0], ids.slice(1, 3).sort(), ids[3]]).toEqual([E4_SECTIONS_ID, ["list~section-1", "list~section-2"], "plan"]);
   expect(summary()).toMatchObject({ division: { by: "model", notPlaced: 0 }, plan: { state: "ok", sections: 2 } });
   expect(new Set(lines().map(({ promptHash }) => promptHash))).toEqual(new Set([await e4InputHash(loadE4(), PRODUCT_EFFORTS)]));
   expect(await scoreSavedRun(files.get("/out/e4.jsonl")!)).toMatchObject({ sameInputs: true });
@@ -75,29 +84,29 @@ const BREED = step({ questions: [listed("Each dog needs a breed", "Breed of the 
 const FIXED = step({ questions: [], remove: [], operations: [], conditions: [], reasons: [{ fault: "missing:section-2/item:1", reason: "It is not a question." }] });
 
 it("reads the questions in the text with the request of the act route, and corrects the build with them", async () => {
-  const { ai, texts, run, lines, summary, files } = harness([STARTS, PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] })], new Map(), [NO_LIST, BREED]);
+  const { ai, texts, run, lines, summary, files } = harness([STARTS, PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] })], new Map(), (caseId) => (caseId === "list~section-2" ? BREED : NO_LIST));
   await run();
-  expect(lines().map(({ caseId }) => caseId).filter((id) => id.startsWith("list~"))).toEqual(["list~section-1", "list~section-2"]);
+  expect(lines().map(({ caseId }) => caseId).filter((id) => id.startsWith("list~")).sort()).toEqual(["list~section-1", "list~section-2"]);
   const { sections } = dividedInput(loadE4(), lines());
-  expect(texts.calls[1]!.inputs.messages).toEqual(buildChecklistMessages({ section: { title: "Dogs", text: sections[1]!.text }, known: [] }));
+  expect(texts.get("list~section-2")).toEqual(buildChecklistMessages({ section: { title: "Dogs", text: sections[1]!.text }, known: [] }));
   expect(contentOf(ai, 4)).toContain("Breed of the dog");
   expect(summary()).toMatchObject({ complete: true, textReads: { calls: 2, questions: 1, refused: 1, dropped: 0, failed: [] } });
   expect((await scoreSavedRun(files.get("/out/e4.jsonl")!)).correction).toEqual(summary().correction);
   // The answer key is not in a call.
-  expect(JSON.stringify([...ai.calls, ...texts.calls].map(({ inputs }) => inputs.messages))).not.toContain("questionPages");
+  expect(JSON.stringify([...ai.calls.map(({ inputs }) => inputs.messages), ...texts.values()])).not.toContain("questionPages");
 });
 
 it("makes a failed call again on a resume, and a good one only one time", async () => {
-  const first = harness([STARTS], new Map(), [NO_LIST, { error: platformError(504) }]);
+  const first = harness([STARTS], new Map(), (caseId) => (caseId === "list~section-2" ? { error: platformError(504) } : NO_LIST));
   await expect(first.run()).rejects.toThrow(/1 of the calls that list questions/);
   expect(first.summary()).toMatchObject({ complete: false, plan: { state: "failed", error: "no-call" } });
-  const second = harness([PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] }), step({ suggestions: [], notes: [] })], first.files, [BREED]);
+  const second = harness([PLAN, NOTHING, NOTHING, FIXED, step({ suggestions: [], notes: [] }), step({ suggestions: [], notes: [] })], first.files, () => BREED);
   await second.run();
   expect(second.lines().filter(({ caseId }) => caseId === "list~section-2")).toHaveLength(2);
   expect(second.summary()).toMatchObject({ textReads: { questions: 1, failed: [] } });
-  const third = harness([], second.files, []);
+  const third = harness([], second.files);
   await third.run();
-  expect([...third.ai.calls, ...third.texts.calls]).toHaveLength(0);
+  expect(third.ai.calls.length + third.texts.size).toBe(0);
 });
 
 it("has the version of the cut in the hash of a divided text only", async () => {

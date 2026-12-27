@@ -33,6 +33,7 @@ const FAILURE_TEXT: Readonly<Record<Exclude<VisionFailure, "box-check">, string>
   "too-long": "Its text would take the submission past the character limit.",
   "session-ended": "Your session ended.",
   forbidden: "Assist is not allowed to send the page.",
+  "no-page-text": "The vision model gave no text for the page.",
   skipped: "You went on without it.",
   "file-header": "Its text holds a line that looks like the header of a file of the bundle.",
 };
@@ -96,7 +97,7 @@ function pageName(read: PageRead): string {
   return read.file === undefined ? `Page ${read.page}` : `${read.file} page ${read.page}`;
 }
 
-function lineOf(read: PageRead): string {
+export function pageReadLine(read: PageRead): string {
   const page = pageName(read);
   switch (read.status) {
     case "waiting":
@@ -135,7 +136,7 @@ function VisionNote({ reads, progress, onSkip }: { reads: readonly PageRead[]; p
             key={`${index}-${pageName(item)}`}
             className={item.status === "not-read" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}
           >
-            {lineOf(item)}
+            {pageReadLine(item)}
           </li>
         ))}
       </ul>

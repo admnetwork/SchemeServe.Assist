@@ -160,6 +160,12 @@ describe("parseSectionReply", () => {
     expect(state).toMatchObject({ state: "built", items: [{ kind: "page" }, { formName: "YearBuilt" }], skipped: [{ what: "question", text: "Synthetic LiftYN", problems: [{ kind: "field-not-allowed", field: "options" }] }] });
   });
 
+  it("names the question when it is the only one of its section, and the section fails", () => {
+    const question = addQuestion("LiftYN", "YesNo");
+    const wrong = { ...question, question: { ...question.question, options: [{ key: "Not known", value: "Not known" }] } };
+    expect(outcomeOf(reply(addPage(), wrong))).toMatchObject({ state: "failed", failure: { kind: "not-applied", skipped: [{ what: "question", text: "Synthetic LiftYN", problems: [{ kind: "field-not-allowed", field: "options" }] }] } });
+  });
+
   it("reads the reason for the part that the section does not build, also beside operations", () => {
     expect(parseSectionReply({ operations: [], notBuilt: " The section is a cover note. " })).toEqual({ ok: true, reply: { operations: [], notBuilt: "The section is a cover note." } });
     const value = { operations: [LABELLED_OPTION], notBuilt: "A trigger." };
@@ -363,7 +369,7 @@ describe("recordSection", () => {
     build = record(build, D, reply(addQuestion("Four")));
     expect(namesOf(build.set)).toEqual(["One", "Three", "Four"]);
     expect(build.pages[0]!.sections.map(({ state }) => state)).toEqual(["built", "failed", "built", "built"]);
-    expect(stateOf(build, B)).toEqual({ sectionId: B, state: "failed", failure: { kind: "not-applied", operations: [{ index: 0, problems: [{ kind: "name-refused", formName: "ShopName" }] }] } });
+    expect(stateOf(build, B)).toMatchObject({ sectionId: B, state: "failed", failure: { kind: "not-applied", operations: [{ index: 0, problems: [{ kind: "name-refused", formName: "ShopName" }] }] } });
   });
 
   it("applies a late failure to the set of the build, and never undoes a built section", () => {
@@ -491,7 +497,7 @@ describe("recordSection: every problem of a failed section", () => {
   };
 
   it("gives the problems of each operation, not only of the first", () => {
-    expect(failureOf(addPage(), addQuestion("ShopName"), addQuestion("Crew", "MultiPage"), addQuestion("BrokerName"), addQuestion("ShopName"))).toEqual({
+    expect(failureOf(addPage(), addQuestion("ShopName"), addQuestion("Crew", "MultiPage"), addQuestion("BrokerName"), addQuestion("ShopName"))).toMatchObject({
       kind: "not-applied",
       operations: [
         { index: 1, problems: [{ kind: "name-refused", formName: "ShopName" }] },
@@ -503,14 +509,14 @@ describe("recordSection: every problem of a failed section", () => {
   });
 
   it("does not report a question for the page that failed, and still reports its own problems", () => {
-    expect(failureOf(addPage("Page Property"), addQuestion("Good", "Text", "Page Property"), addQuestion("BrokerName", "Text", "Page Property"))).toEqual({
+    expect(failureOf(addPage("Page Property"), addQuestion("Good", "Text", "Page Property"), addQuestion("BrokerName", "Text", "Page Property"))).toMatchObject({
       kind: "not-applied",
       operations: [
         { index: 0, problems: [{ kind: "page-id-has-whitespace", page: "Page Property" }] },
         { index: 2, problems: [{ kind: "name-reserved", formName: "BrokerName" }] },
       ],
     });
-    expect(failureOf(addPage("PageCalculation"), addQuestion("Good", "Text", "PageCalculation"))).toEqual({
+    expect(failureOf(addPage("PageCalculation"), addQuestion("Good", "Text", "PageCalculation"))).toMatchObject({
       kind: "not-applied",
       operations: [{ index: 0, problems: [{ kind: "page-id-exists", page: "PageCalculation" }, { kind: "page-id-reserved", page: "PageCalculation" }] }],
     });

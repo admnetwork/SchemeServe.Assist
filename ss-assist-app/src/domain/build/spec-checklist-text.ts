@@ -2,6 +2,7 @@ import { isOnlyRule, tellsOnly } from "./spec-asks";
 import { object } from "./spec-build";
 import { answerType } from "./spec-answer-types";
 import { hasConditionWords, isRule, sectionLimit, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting, type TextRead as TextState } from "./spec-checklist";
+import { boxText, oneBoxes, thingsIn } from "./spec-one-box";
 import { changeWith, changedRows, changesOf, hasTakeAway, isChangeOf, isClearChangeOf, laterThan, takesAway, namesType, takesBack, type Change } from "./spec-changes";
 import { isTextOf } from "./spec-compare";
 import { findAnswers, findItem, type ResolvedCondition } from "./spec-condition-text";
@@ -363,6 +364,28 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
       const partsOf = ({ quote: _quote, text: _text, ...parts }: ListedQuestion) => JSON.stringify(parts);
       if (!drafts.some((draft) => isSame(draft) && partsOf(draft.listed) === partsOf(one))) refuse("two-times");
     }
+  }
+  return inOneBox(section, drafts, refused);
+}
+
+// The questions that the text puts in one box are one question (spec-one-box.ts). A list of answers or a yes/no question is never a part of a box, and
+// two questions for one thing are not clear, so nothing changes then.
+function inOneBox({ text }: SpecSection, from: Draft[], refused: Refused[]): { drafts: Draft[]; refused: Refused[] } {
+  let drafts = from;
+  for (const box of oneBoxes(text)) {
+    const inside = drafts.filter(({ at }) => at.start < box.end && at.end > box.start).map((draft) => ({ draft, things: thingsIn(box, draft.item.text) })).filter(({ things }) => things.length > 0);
+    const whole = inside.find(({ things }) => things.length > 1)?.draft;
+    const single = inside.filter(({ things }) => things.length === 1);
+    if (inside.length < 2 || inside.length - single.length > 1 || new Set(single.map(({ things }) => things[0])).size < single.length) continue;
+    if (inside.some(({ draft: { listed } }) => listed.options.length > 0 || listed.type === "yes/no" || listed.type === "table")) continue;
+    const kept = whole ?? single[0]!.draft;
+    const { finder } = kept;
+    const place = { start: box.start, end: box.end };
+    const offset = kept.item.from!.start - kept.at.start;
+    const joined: Draft = whole ?? { ...kept, at: place, item: { ...kept.item, text: boxText(box), type: null, from: { ...kept.item.from!, quote: finder.wordsAt(place), start: offset + place.start, end: offset + place.end, sentence: sentenceOf(finder, place) } } };
+    refused.push(...inside.flatMap(({ draft }) => (draft === whole ? [] : [{ text: cut(draft.item.text), why: "in-one-box" as const, sentence: sentenceOf(finder, place) }])));
+    const parts = new Set(inside.map(({ draft }) => draft));
+    drafts = drafts.flatMap((draft) => (draft === kept ? [joined] : parts.has(draft) ? [] : [draft]));
   }
   return { drafts, refused };
 }

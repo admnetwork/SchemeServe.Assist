@@ -1,6 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 import { MAX_PLAN_SECTIONS } from "../../domain/build/spec-index";
 import { specSections, startOnly, type SpecSection } from "../../domain/build/spec-sections";
+import type { VisionPage } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, convertKind, CONVERT_MAX_BYTES, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
@@ -13,7 +14,8 @@ import { plural } from "../text";
 // - A .txt or .md file is read as is. It makes no request.
 // - A DOCX goes to the slice 5 convert route (convertFile). The request carries the bytes only, never the file name.
 // - A PDF goes to the slice 5 pdf.js reader (convertFile). It never leaves the browser. unread lists the pages that
-//   code could not read. Their text is not in the sections.
+//   code could not read. Their text is not in the sections. The model can read them from a picture (spec-pages.ts), and pictures then has
+//   their places in the text.
 // startOnly is true when a long text gives only the section Start. The first step of the plan then makes the sections (slice 11 Task
 // 35, useSpecBuild.ts). The UI shows one text of SPEC_READ_TEXT: startOnly before that step, and byModel or byCode after it.
 // The text and the sections go to React state only. Nothing is logged or stored.
@@ -36,7 +38,7 @@ export type SpecKind = "text" | "pdf" | "docx";
 export type SpecReadRefusal = ConvertRefusal | "empty";
 
 export type SpecReadResult =
-  | { ok: true; kind: SpecKind; text: string; sections: SpecSection[]; startOnly: boolean; unread: UnreadPage[] }
+  | { ok: true; kind: SpecKind; text: string; sections: SpecSection[]; startOnly: boolean; unread: UnreadPage[]; pictures?: VisionPage[] }
   | { ok: false; reason: SpecReadRefusal; unread?: UnreadPage[] };
 
 // The kind of a specification file, by its extension, or null.
@@ -64,6 +66,10 @@ export async function readSpecification(send: FetchLike, file: File, loadPdf: ()
   const read = await textOf(send, file, kind, loadPdf);
   if (!read.ok) return read;
   if (read.text.trim() === "") return { ok: false, reason: "empty" };
-  const sections = specSections(read.text);
-  return { ok: true, kind, text: read.text, sections, startOnly: startOnly(read.text, sections), unread: read.unread };
+  return specReadOf(kind, read.text, read.unread);
+}
+
+export function specReadOf(kind: SpecKind, text: string, unread: UnreadPage[], pictures: VisionPage[] = []): Extract<SpecReadResult, { ok: true }> {
+  const sections = specSections(text);
+  return { ok: true, kind, text, sections, startOnly: startOnly(text, sections), unread, ...(pictures.length === 0 ? {} : { pictures }) };
 }

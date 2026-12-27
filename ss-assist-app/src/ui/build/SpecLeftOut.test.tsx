@@ -178,3 +178,18 @@ it("gives the counts of the parts to decide and to compare in the status, and do
   expect(status()).toContain(CORRECTION_TEXT.notCheckedStatus(0, 1));
   expect(button(STEP_TEXT.import).disabled).toBe(false);
 });
+
+it("leads to the parts to decide first, and is then not green", async () => {
+  const text = "1. Proposer\n| Question | Answer type | Required | Notes |\n| --- | --- | --- | --- |\n| Trading style | Slider | Yes | |\n";
+  const plan = { pages: [{ title: "Client Details", sectionIds: ["section-1"] }], notUsed: [] };
+  await toBuild(specAct({ plan: () => planReply(plan), section: () => sectionReply({ operations: [addQuestion("Page1", "Style", { text: "Trading style" })], notBuilt: null }) }), text);
+  await finished();
+  expect(document.querySelector(".spec-status")!.className).toContain("banner--unknown-outcome");
+  expect(status().indexOf("to decide")).toBeGreaterThan(-1);
+  expect(status().indexOf(SPEC_BUILD_TEXT.ready)).toBeGreaterThan(status().indexOf("to decide"));
+  const first = document.querySelector<HTMLButtonElement>(".spec-status button")!;
+  expect(first.textContent).toBe(CORRECTION_TEXT.toDecide(1));
+  fireEvent.click(first);
+  expect((document.activeElement as HTMLElement).dataset.toDecide).toBe("");
+  expect(button(STEP_TEXT.import).disabled).toBe(false);
+});

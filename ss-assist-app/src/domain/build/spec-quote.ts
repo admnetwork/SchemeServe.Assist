@@ -31,6 +31,31 @@ function entityAt(text: string, at: number): { sign: string; length: number } | 
   return code > 0 && code <= 0x10ffff ? { sign: String.fromCodePoint(code), length: all.length } : null;
 }
 
+const TAG = /<\/?(?:b|i|u|em|strong|sup|sub|span|p|mark|code)(?:\s[^<>]*)?>/gi;
+// Signs that a backslash protects, as characters that no text has.
+const HELD = 0xe000;
+const EMPHASIS = /(?<![\p{L}\p{N}*_])(\*{1,3}|_{1,3})(?=[^\s*_])(.*?[^\s*_]|[^\s*_])\1(?![\p{L}\p{N}*_])/gu;
+
+// The text of a cell or a sentence in one line, as a person reads it: with no Markdown sign and no HTML. "Grade II*" keeps its sign, because
+// only two signs with words between them are Markdown.
+export function withoutMarkup(text: string): string {
+  return text
+    .replace(/\\([!-/:-@[-`{-~])/g, (_, sign: string) => String.fromCharCode(HELD + sign.charCodeAt(0)))
+    .replace(/<br\s*\/?>|\n/gi, " ")
+    .replace(TAG, "")
+    .replace(/!?\[([^\]]*)\]\([^()\s]*\)/g, "$1")
+    .replace(/&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z]{2,6});/gi, (all) => entityAt(all, 0)?.sign ?? all)
+    .replace(EMPHASIS, "$2")
+    .replace(EMPHASIS, "$2")
+    .replace(/(?<=[?.:])\*+$/, "")
+    // A quote can start or end inside bold words.
+    .replace(/(?<!\p{N})\*{2,}|\*{2,}(?!\p{N})/gu, "")
+    .replace(/~~|`/g, "")
+    .replace(/[\ue000-\ue07f]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - HELD))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const plainSign = (sign: string) => sign.replace(/[‘’‚‛]/, "'").replace(/[“”„‟]/, '"').replace(/[‐-―−]/, "-").replace(/[\s|]/, " ").toLowerCase();
 
 function foldSigns(text: string): Folded {

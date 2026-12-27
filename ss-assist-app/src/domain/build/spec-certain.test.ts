@@ -291,7 +291,7 @@ describe("a table with rules", () => {
 
 describe("a match that is not the exact text", () => {
   it.each([["Shifts (night only)", "Shifts"], ["Losses (past 3 years)", "Losses?"]])("names the qualifier that the build lost: %s", (asked, built) => {
-    expect(one(list(`H1 | ${asked} | Number | Yes | `), { operations: [q("X", built, "Number")] })).toMatchObject({ faults: [], matches: [{ name: "X" }], notChecked: [{ what: "text", text: `"${asked}" and "${built}"` }] });
+    expect(one(list(`H1 | ${asked} | Number | Yes | `), { operations: [q("X", built, "Number")] })).toMatchObject({ faults: [], matches: [{ name: "X" }], notChecked: [{ what: "text", text: `The specification has "${asked}", and the build has "${built}".` }] });
   });
 
   it("separates two questions by a sign", () => {

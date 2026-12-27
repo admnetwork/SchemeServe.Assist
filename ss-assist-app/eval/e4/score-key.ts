@@ -108,7 +108,7 @@ function textMatch(entry: Entry, item: KeyItem, { moreWords, accepted }: KeyForm
 
 const PROPERTY_WORDS = ["property", "premises", "address", "postcode"];
 // The other words of a column that names the property. "Property damage amount" does not name it.
-const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "relate", "relates", "related", "occur", "occurs", "occurred", "happen", "happens", "happened", "arise", "arises", "arose", "apply", "applies", "belong", "belongs", "about", "concern", "concerns", "involved", "it", "or", "and"];
+const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "where", "that", "had", "relate", "relates", "related", "occur", "occurs", "occurred", "happen", "happens", "happened", "arise", "arises", "arose", "apply", "applies", "belong", "belongs", "about", "concern", "concerns", "involved", "it", "or", "and"];
 // "Which property was damaged?" names it with any words after the verb. "What property type is it?" does not.
 const ASKS_PROPERTY = /^(?:(?:at|to|for|in|on) )?(?:which|what) (?:property|premises|address) (?:did|does|do|was|is|has|had)\b/i;
 

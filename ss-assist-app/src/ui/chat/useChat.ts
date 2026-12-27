@@ -5,7 +5,7 @@ import { readOnlyApi } from "../../client/read-client";
 import { StaleSessionError, type Session } from "../../client/session";
 import { startLine } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
-import { NO_DATA, UNKNOWN_LABEL, type ChatPrivacy } from "../../domain/chat/hide-request";
+import { NO_DATA, readyToSend, UNKNOWN_LABEL, withoutUnfinished, type ChatPrivacy } from "../../domain/chat/hide-request";
 import { CHAT_TOOLS, runCall, type ToolOutcome } from "../../domain/chat/registry";
 import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage } from "../../domain/chat/request";
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
@@ -108,6 +108,8 @@ export const CHAT_TEXT = {
   schemeChanged: "Assist did not go on, because you opened another scheme or closed the scheme after your message. Write the request again for the scheme that is open now.",
   wordsHoldData: (kinds: readonly string[], inQuestion = false) =>
     `Assist made no proposal, and sent nothing to the scheme edit. ${inQuestion ? "The question that you answered holds" : "The words for the change hold"} personal data: ${kinds.join(", ")}. Write the ${inQuestion ? "whole request in one message" : "request again"} without it, or choose "Use real data" and send the request again.`,
+  // The person selected "Hide personal data" after the scheme edit started.
+  dataChanged: "You changed the use of personal data, so Assist made no proposal, and sent nothing to the scheme edit. Send the request again.",
   // A new proposal needs the messages of the open one, so the same request without the value does not help.
   openHoldsData: (kinds: readonly string[], draft: number) =>
     `Assist made no proposal, and sent nothing to the scheme edit. Your earlier messages for proposal ${draft} hold personal data: ${kinds.join(", ")}. A new proposal takes the place of proposal ${draft}, so it needs these messages. Choose "Use real data" and send the request again, or select "New conversation" and write the whole request without it.`,
@@ -385,12 +387,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     }
   }, []);
 
-  // Keep the text of the reply that did not end. An empty text goes nowhere, because the Worker refuses it.
-  const keepText = useCallback((turn: Turn): boolean => {
+  // Keep the text of the last model reply. An empty text goes nowhere, because the Worker refuses it. A reply that
+  // ended early gets a mark, so that outgoingText sends a repetition at its end one time only.
+  const keepText = useCallback((turn: Turn, isComplete = false): boolean => {
     const { text } = turn;
     turn.text = "";
     if (text.trim() === "") return false;
-    history.current.push({ role: "assistant", content: text });
+    history.current.push({ role: "assistant", content: text, ...(isComplete ? {} : { endedEarly: true }) });
     return true;
   }, []);
 
@@ -447,15 +450,23 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const before = sharesNow();
       const isShared = () => sources.every((name) => sharesNow()[name] === before[name]);
       const shared = guardViews(ports.views, isShared);
-      // The history has the texts with their real values, as the page showed them.
-      const { said, replied } = conversationOf(history.current);
+      // The history has the texts with their real values, as the page showed them. With "Hide personal data", the unfinished end of a
+      // stopped reply does not go to the scheme edit.
+      const isHidden = hides();
+      const texts = isHidden ? history.current.map((message) => withoutUnfinished(message, labels)) : history.current;
+      const { said, replied } = conversationOf(texts);
       const views: ChatPorts["views"] = {
         ...shared,
         // The words come from the history, so they have the real values and no label. The scheme edit has no labels, so with "Hide
         // personal data" words with a hidden value do not go to it.
         proposeScheme: async (words, answered) => {
-          const check: SentCheck = (sent) => {
+          // The page shows the same text as the scheme edit gets. The check reads the whole text, because a cut can leave half of a value.
+          const asked = answered === undefined ? undefined : conversationOf(texts.map(readyToSend)).replied;
+          const check: SentCheck = (given) => {
+            const sent = answered === undefined ? given : { ...given, answered };
             if (!hides()) return undefined;
+            // The question was taken with real data, so it can end in half of a value, and the check cannot see a half.
+            if (!isHidden) return CHAT_TEXT.dataChanged;
             const reason = whyNot();
             if (reason !== undefined) return reason;
             const text = JSON.stringify(sent);
@@ -471,7 +482,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
           // The words also show in the proposal, so the check runs before the page starts. It runs again on the finished request.
           const reason = check({ request: words.join("\n"), ...(answered === undefined ? {} : { answered }) });
           if (reason !== undefined) return { ok: false, refused: reason };
-          const shown = await shared.proposeScheme(words, answered, check);
+          const shown = await shared.proposeScheme(words, asked, check);
           if (shown.ok) {
             turn.proposed = shown.data.proposal;
             made.current.set(shown.data.proposal, { message: said.length - words.length + 1, changes: shown.data.changes });
@@ -566,8 +577,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const isOpen = () => session.current() === session.identity;
       const send = jobs.send(turn.job);
       // The words of the person are in the history, so the person can send them again with one button. That try has its own job.
-      const fail = (note: string) => {
-        const partial = keepText(turn);
+      const fail = (note: string, isComplete = false) => {
+        const partial = keepText(turn, isComplete);
         rest(turn, note, CHAT_TEXT.status.failed);
         jobs.end(turn.job, "failed");
         if (isOpen()) wait({ kind: "again", turn, partial, outcome: "failed" });
@@ -645,13 +656,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
               next = undefined;
               continue;
             }
-            keepText(turn);
+            keepText(turn, true);
             rest(turn, claims ? CHAT_TEXT.noProposal : opened ? CHAT_TEXT.nothingOpened : undefined, CHAT_TEXT.status.complete);
             jobs.end(turn.job, "not-confirmed");
             return;
           }
           // The Worker refuses a message with more calls, and then also each later message of the conversation.
-          if (asked.length > MAX_CALLS_PER_MESSAGE) return fail(CHAT_TEXT.tooManyCalls);
+          if (asked.length > MAX_CALLS_PER_MESSAGE) return fail(CHAT_TEXT.tooManyCalls, true);
           const message: ChatTurnMessage = { role: "assistant", content: turn.text, calls: asked };
           history.current.push(message);
           stamps.current.calls.set(message, sent);

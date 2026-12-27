@@ -199,6 +199,13 @@ describe("the usage event of each act task", () => {
     expect(events[0]).toMatchObject({ fileBytes: JPEG_BYTES.length, fileKind: "jpeg" });
   });
 
+  it("counts a page of a specification as a part of the build", async () => {
+    const page = { image: image("png", PNG_BYTES), options: [] };
+    await send("act", new FakeAi([glm({ lines: [] })]), rawOf("read-page", { ...page, document: "specification" }));
+    await send("act", new FakeAi([glm({ lines: [] })]), rawOf("read-page", page));
+    expect(events.map(({ workflow }) => workflow)).toEqual(["build", "ingestion"]);
+  });
+
   // Local dev mode makes no collector, so its calls are the calls with no observer.
   it.each(ROUTE_TASKS)("%s sends the same model input with and without the observer", async (task) => {
     const { body, step } = CASES[task]();

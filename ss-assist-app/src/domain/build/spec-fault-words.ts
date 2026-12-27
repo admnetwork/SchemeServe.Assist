@@ -11,6 +11,25 @@ import { plainWords } from "./spec-texts";
 const quoted = (text: string) => `"${text}"`;
 const listed = (texts: readonly string[]) => texts.map(quoted).join(", ");
 
+// The control types in the words of the screen.
+const TYPE_WORDS: Readonly<Record<string, string>> = {
+  Text: "one line of text",
+  TextArea: "a box of text",
+  Number: "a number",
+  Money: "an amount",
+  Percentage: "a percentage",
+  DatePicker: "a date",
+  Postcode: "a postcode",
+  YesNo: "Yes or No",
+  YesNoDropDown: "Yes or No",
+  DropDown: "a list",
+  Radio: "a choice",
+  CheckBox: "a tick box",
+  MultiPage: "a page for each item",
+  TableControl: "a table",
+};
+export const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
+
 // The conditions of one question in words, or null when it has none: "Alarm type" is Bell or Monitored. textOf gives the
 // text of a question by its form name.
 export function conditionWords(records: readonly ConditionRecord[], textOf: (name: string) => string): string | null {
@@ -53,6 +72,12 @@ export const optionsCell = ({ other }: ChecklistItem): string | undefined => oth
 
 // True when the quote is only a part of its sentence. A word such as "not" can be in the other part.
 const isPart = ({ quote, sentence }: { quote: string; sentence: string }) => plainWords(quote) !== plainWords(sentence);
+
+// The words of a fault for a person, who sees no names of control types.
+export function personFaultWords(...given: Parameters<typeof faultWords>): string {
+  const [fault, , { text }] = given;
+  return fault.kind === "type" ? `${quoted(text)} has ${typeWords(fault.built)} as its answer. The specification asks for ${quoted(fault.asked)}.` : faultWords(...given);
+}
 
 // item is the question of the checklist, and built is the question that the build has. reasonWords changes the reasons of
 // the conditions for a person (withoutNames). The model gets the form names.
