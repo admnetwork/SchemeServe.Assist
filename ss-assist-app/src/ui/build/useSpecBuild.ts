@@ -308,7 +308,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       const asked = withAccepted(set, acceptedOf(old)).set;
       let hasEnded = false;
       await runParts(openParts(beginSuggestions(old, set, sections)), async (part) => {
-        const { outcome, ended } = await suggestCall(send, signal, suggestInput(asked, sections, part));
+        const { outcome, ended } = await suggestCall(send, signal, suggestInput(asked, sections, part, latest.current.division?.changes));
         if (signal.aborted) return "stop";
         edit((state) => recordSuggested(state, set, sections, part.id, outcome));
         if (ended && !hasEnded) callers.current.onSessionEnded();

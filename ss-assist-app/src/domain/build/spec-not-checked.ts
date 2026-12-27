@@ -2,7 +2,7 @@ import type { Checklist } from "./spec-checklist";
 import { conditionRecords, type SpecBuild } from "./spec-build";
 import { compareBuild, leftOutConditions, type LeftOutCondition, type NotChecked, type SectionComparison } from "./spec-compare";
 import { answerType } from "./spec-answer-types";
-import { isMultiRow } from "../question-set/control-types";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
 import type { Question, TableColumn } from "../question-set/types";
 import type { PlaceDoubt, PlaceStay } from "./spec-place";
 import { PLACE_WORDS } from "./spec-checklist-text";
@@ -64,7 +64,15 @@ function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonl
   if (checklist.needed === undefined) return [];
   const fields = new Map<string, Question | TableColumn>(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question): [string, Question | TableColumn][] => (question.columns.length > 0 ? question.columns.map((column): [string, TableColumn] => [`${question.formName ?? ""}_${column.formName ?? ""}`, column]) : [[question.formName ?? "", question]])));
   const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
-  const isOptional = (name: string) => fields.get(name)?.required === false && showsOf(name) === null;
+  // SchemeServe refuses the quote when a table with no row has a required column, so such a column is right as optional.
+  const inGrids = new Set(build.set.questionPages.flatMap(({ questions }) => questions).flatMap(({ formName, controlType, columns }) => (parseControlType(controlType) === "TableControl" ? columns.map((column) => `${formName ?? ""}_${column.formName ?? ""}`) : [])));
+  // A question that the specification asks in some cases only has a condition in the build, or it is right that it is optional. Each other
+  // question with a condition has a line for that condition.
+  const isOptional = (name: string, id: string | undefined) => {
+    const item = id === undefined ? undefined : itemById.get(id);
+    const isForSomeCases = item !== undefined && (item.condition !== null || item.doubt !== undefined);
+    return fields.get(name)?.required === false && (showsOf(name) !== null) === isForSomeCases && !(isForSomeCases && inGrids.has(name));
+  };
   const canNeed = (id: string | undefined) => {
     const item = id === undefined ? undefined : itemById.get(id);
     return item === undefined || item.canBeNeeded === true || item.neededBy !== undefined;
@@ -72,10 +80,10 @@ function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonl
   return checklist.needed.flatMap(({ text: sentence, isCertain, sectionId }) => {
     const names = comparisons.filter((one) => sectionId === undefined || one.sectionId === sectionId).flatMap(({ matches, unsure }) => {
       const matched = new Set(matches.map(({ name }) => name));
-      const certain = isCertain ? [] : matches.filter(({ itemId }) => itemById.get(itemId)?.canBeNeeded === true || itemById.get(itemId)?.neededBy !== undefined).map(({ name }) => name);
-      return [...certain, ...unsure.filter(({ item, why }) => why !== "two-times" && canNeed(item?.id)).flatMap(({ built }) => built.map(({ name }) => name)).filter((name) => !matched.has(name))];
+      const certain = matches.filter(({ itemId, name, staysOptional }) => staysOptional !== true && isOptional(name, itemId) && (itemById.get(itemId)?.canBeNeeded === true || (!isCertain && itemById.get(itemId)?.neededBy !== undefined))).map(({ name }) => name);
+      return [...certain, ...unsure.filter(({ item, why }) => why !== "two-times" && canNeed(item?.id)).flatMap(({ item, built }) => built.map(({ name }) => name).filter((name) => !matched.has(name) && isOptional(name, item?.id)))];
     });
-    const questions = [...new Set(names)].filter(isOptional).map((name) => fields.get(name)?.text ?? "");
+    const questions = [...new Set(names)].map((name) => fields.get(name)?.text ?? "");
     return questions.length === 0 ? [] : [{ sentence, questions }];
   });
 }

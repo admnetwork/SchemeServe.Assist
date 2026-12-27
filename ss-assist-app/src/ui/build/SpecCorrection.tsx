@@ -68,7 +68,7 @@ export const CORRECTION_TEXT = {
   decide: "Parts to decide",
   decideLead: "The build can be wrong here. Read each one, and compare it with the specification. These points do not block the import.",
   decideShows: (shows: string) => `The build shows it only when ${shows}.`,
-  optional: (sentence: string, questions: string) => `The specification says: "${sentence}" The build has these questions as optional, and no other words of the specification are about it: ${questions}. Check if each one must be required.`,
+  optional: (sentence: string, questions: string) => `The specification says: "${sentence}" The build has these questions as optional, and Assist did not find words of the specification that call them optional: ${questions}. Check if each one must be required.`,
   keptLabel: (count: number) => `the ${plural(count, "question", "questions")} for which SchemeServe decides if an answer is required`,
   notUsedLabel: (count: number) => `the ${plural(count, "group", "groups")} of words that Assist did not use`,
   compareLabel: (count: number) => `the ${plural(count, "part", "parts")} to compare`,

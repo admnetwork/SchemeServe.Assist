@@ -35,9 +35,12 @@ export function neededBySentence(text: string): "certain" | "not-certain" | null
 const REQUIRED_HEADING = /required|mandatory|compulsory|optional|^m\/o/i;
 const GOES_ON = /^(?:it|this|that|the answer)\b/i;
 
-// True when the specification has words that can make this question optional or conditional.
+// True when the specification asks the question in some cases only. The sentence can then also need its answer in these cases, and code is not certain.
+const isForSomeCases = ({ condition, doubt }: ChecklistItem) => condition !== null || doubt !== undefined;
+
+// True when the specification has words about the required setting of this question.
 function hasOwnWords(item: ChecklistItem, sentences: readonly string[], here: string): boolean {
-  if (item.required !== null || item.condition !== null || item.doubt !== undefined) return true;
+  if (item.required !== null || item.requiredWords !== undefined) return true;
   if (item.other.some(({ heading, text }) => REQUIRED_HEADING.test(heading) || NEED_NOT.test(text)) || NEED_NOT.test(`${item.notes ?? ""} ${item.text}`)) return true;
   if (sentences.some((sentence) => isChangeOf(sentence, item.text))) return true;
   // "We ask for the name. It is optional."
@@ -66,7 +69,7 @@ export function withNeeded(checklist: Checklist, sections: readonly SpecSection[
     needed: [...found.map(({ text, how }) => ({ text, isCertain: how === "certain" })), ...inSections.map(({ text, sectionId }) => ({ text, isCertain: false, sectionId }))],
     sections: checklist.sections.map((section) => ({
       ...section,
-      items: section.items.map((item): ChecklistItem => (hasOwnWords(item, sentences, textOf.get(section.sectionId) ?? "") ? item : certain === undefined ? { ...item, canBeNeeded: true } : { ...item, required: "required", neededBy: certain })),
+      items: section.items.map((item): ChecklistItem => (hasOwnWords(item, sentences, textOf.get(section.sectionId) ?? "") ? item : certain === undefined || isForSomeCases(item) ? { ...item, canBeNeeded: true } : { ...item, required: "required", neededBy: certain })),
     })),
   };
 }

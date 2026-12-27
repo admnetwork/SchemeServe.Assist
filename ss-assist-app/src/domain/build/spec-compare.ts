@@ -72,7 +72,8 @@ export type NotChecked = Of & { what: "type" | "options" | "required" | "conditi
 export type SectionComparison = {
   sectionId: string;
   state: "compared" | "not-read" | "no-result" | "not-in-plan";
-  matches: Of[];
+  // staysOptional is true for a question that a sentence can need, and that SchemeServe must keep optional.
+  matches: (Of & { staysOptional?: true })[];
   faults: Fault[];
   // The questions that the reply names in notBuilt, with the sentence that names each one.
   leftOut: { itemId: string; text: string; reason: string }[];
@@ -582,9 +583,16 @@ const requiredCell = ({ other }: ChecklistItem) => other.find(({ heading }) => /
 
 function compareRequired(of: Of, match: Match, records: readonly ConditionRecord[]): Judged {
   const { item, built } = match;
-  const expected = expectedRequired(match, records);
+  const hasOwn = ownConditions(built, records).length > 0;
   const cell = requiredCell(item);
-  const notChecked = (texts: (string | false | undefined)[]) => texts.flatMap((text): NotChecked[] => (text ? [{ ...of, what: "required", text, ...(item.neededBy === undefined ? {} : { isKept: true }) }] : []));
+  // The sentence about each answer says nothing about a question with a condition of its own, so the person sees that line.
+  const notChecked = (texts: (string | false | undefined)[]) => texts.flatMap((text): NotChecked[] => (text ? [{ ...of, what: "required", text, ...(item.neededBy === undefined || hasOwn ? {} : { isKept: true }) }] : []));
+  if (item.required === null && item.requiredWords !== undefined && !built.field.required) {
+    // Code cannot read in which cases the question is asked. With a condition in the build, the words decide. Without one, the person does.
+    const judged = compareRequired(of, { ...match, item: { ...item, required: "required", requiredWords: undefined } }, records);
+    return hasOwn || judged.faults.length === 0 ? judged : { faults: [], notChecked: notChecked([cell, `The build has the question as optional. The specification can need an answer: "${item.requiredWords}"`]) };
+  }
+  const expected = expectedRequired(match, records);
   if (expected === null || item.required === null) return { faults: [], notChecked: notChecked([cell]) };
   const isTick = expected.value && parseControlType(built.field.controlType) === "CheckBox";
   return {
@@ -730,6 +738,9 @@ function tooEarly({ built }: SectionPairs, { records, sections }: Context): { na
 }
 const earlyWords = (early: string, late: string) => `The condition on "${early}" is true each time that the condition on "${late}" is true. So the question shows before a person answers "${late}".`;
 
+// True for a question that a sentence can need (canBeNeeded), but that must stay optional in SchemeServe, such as a column of a table that can be empty.
+const staysOptional = (match: Match, records: readonly ConditionRecord[]) => match.item.canBeNeeded === true && (match.item.condition !== null || match.item.doubt !== undefined) && expectedRequired({ ...match, item: { ...match.item, required: "required" } }, records)?.value === false;
+
 const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [], notSaid: [] };
 
 function compareSection(pairs: SectionPairs, context: Context): SectionComparison {
@@ -783,7 +794,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   return {
     sectionId,
     state: "compared",
-    matches: [...matches.map(({ item, built }) => ({ itemId: item.id, name: built.name })), ...pairs.several.flatMap(({ item, boxes }) => boxes.map(({ name }) => ({ itemId: item.id, name })))],
+    matches: [...matches.map((match) => ({ itemId: match.item.id, name: match.built.name, ...(staysOptional(match, context.records) ? { staysOptional: true as const } : {}) })), ...pairs.several.flatMap(({ item, boxes }) => boxes.map(({ name }) => ({ itemId: item.id, name })))],
     faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...early, ...empty],
     leftOut: lists.leftOut,
     unsure: lists.unsure,

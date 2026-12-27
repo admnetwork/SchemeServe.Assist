@@ -419,7 +419,7 @@ function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readon
   if (words !== null) {
     const shownBy = resolve(words, draft, items);
     const { doubt: _doubt, shownBy: _shownBy, ...rest } = next;
-    if (shownBy === null) return { item: { ...rest, condition: null, required: null, doubt: { text: words, canHide: true }, changed: draft.changed! } };
+    if (shownBy === null) return { item: { ...rest, condition: null, required: null, ...(next.required === "required" ? { requiredWords: change.text } : {}), doubt: { text: words, canHide: true }, changed: draft.changed! } };
     return { item: { ...rest, condition: words, shownBy, required: next.required === "optional" ? "optional" : "conditional", changed: draft.changed! } };
   }
   return draft.changed === undefined ? { item, refused: { text: cut(item.text), why: "change-unclear", sentence: change.text } } : { item: { ...next, changed: draft.changed } };
@@ -431,18 +431,19 @@ function withParts(draft: Draft, items: readonly ChecklistItem[], limit: string 
   const { required, words: settingWords } = readSetting(draft);
   const from = parts.from === undefined || settingWords === null ? {} : { from: { ...parts.from, setting: settingWords } };
   const item = { ...parts, ...from, required, notes: readPlace(draft) };
+  const lost = required === "required" && settingWords !== null ? { requiredWords: settingWords } : {};
   const isAsked = `${listed.conditionQuote}${listed.conditionQuestion}${listed.conditionAnswers.join("")}`.trim() !== "";
   const words = isAsked ? supportOf(draft, listed.conditionQuote, { hasCondition: true }) : null;
   if (isAsked && words === null) {
     dropped.push({ itemId: item.id, part: "condition", text: cut(listed.conditionQuote || listed.conditionQuestion) });
-    return { ...item, required: null };
+    return { ...item, required: null, ...lost };
   }
   const shownBy = words === null ? null : resolve(words, draft, items);
   if (words !== null && shownBy !== null) return { ...item, required: required === "required" ? "conditional" : required, condition: words, shownBy };
   // The words that can limit the question: those of the model, of the setting, of the quote, or of a sentence about the whole section.
   const own = [finder.wordsAt(draft.at), settingWords, required === "required" ? sentenceOf(finder, draft.at) : null].find((one) => one !== null && hasConditionWords(one.replace(ASKS_IF, " ")) && !isRule(one) && !(required === "optional" && NEED_NOT.test(one)));
   const doubt = words ?? own ?? limit;
-  return doubt === null ? item : { ...item, required: null, doubt: { text: doubt, canHide: true } };
+  return doubt === null ? item : { ...item, required: null, ...lost, doubt: { text: doubt, canHide: true } };
 }
 
 // A sentence about all questions is there one time.

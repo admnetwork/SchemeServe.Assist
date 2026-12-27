@@ -11,8 +11,18 @@ import type { SpecSection } from "./spec-sections";
 
 const CONTROLS = /[\u0000-\u001f\u007f]/g;
 
-// The model says that a section asks nothing only with asks: false. A question mark in the text shows that it can be wrong.
-const canAsk = ({ asks, text }: SpecSection) => asks !== false || text.includes("?");
+// Words that ask a person for a fact. One wrong "no" of the model must not lose a question, so the words are many, and a call too many costs only
+// seconds. A rule such as "refer it if the dog bites" has none of them. "We do not want" is about the cover and not about an answer.
+const ASKS = [
+  /\?/,
+  /\b(?:ask(?:s|ed|ing)?|whether|confirms?|questions?|yes or no|drop ?-?down|(?:tick|select|choose|enter)s?)\b/i,
+  /\b(?:we|you|i)(?: (?!do\b|don|not\b|never\b)\w+){0,2} (?:want|need|require|collect|capture|record)\b/i,
+  /\b(?:need(?:s|ed)?|like|wants?|have|has) to know\b/i,
+  /\b(?:tell|give|let|show|send) us\b/i,
+  /\b(?:must|should|(?:needs?|has|have) to|please)(?: also| then)? (?:state|say|give|tell|provide|declare|enter|answer|supply|disclose)\b/i,
+];
+// The model says that a section asks nothing only with asks: false. The words of its text show that it can be wrong.
+const canAsk = ({ asks, text }: SpecSection) => asks !== false || ASKS.some((words) => words.test(text));
 
 // The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
 export function earlySections(checklist: Checklist, sections: readonly SpecSection[], changes: readonly Change[] = []): string[] {
@@ -37,7 +47,9 @@ const conditionOf = ({ condition, doubt }: ChecklistItem) => condition ?? (doubt
 // call gave them. onlyWhen has the words that say when a question applies, so that the plan can give the needs.
 export function planQuestions(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): PlanSection[] {
   const read = readOf(checklist, sections, reads, changes);
-  return sections.map(({ id, title, asks }): PlanSection => {
+  return sections.map((section): PlanSection => {
+    const { id, title } = section;
+    const asks = section.asks === false && canAsk(section) ? true : section.asks;
     const own = read.get(id);
     if (own === undefined || !isKnown(own)) return { id, title, ...(asks === undefined ? {} : { asks }) };
     return {

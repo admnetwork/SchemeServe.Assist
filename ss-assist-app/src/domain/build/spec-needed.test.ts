@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { addTable, item } from "../../../test/spec-build";
 import { kennel, q, sectionsOf, when, list } from "../../../test/spec-kennel";
 import { specChecklist } from "./spec-checklist";
+import { withTextReads } from "./spec-checklist-text";
 import { compareBuild } from "./spec-compare";
 import { faultWords } from "./spec-fault-words";
 import { partsNotChecked } from "./spec-not-checked";
@@ -68,6 +70,19 @@ describe("a sentence that needs each answer", () => {
     it.each([CERTAIN, "Every answer in this part is needed."])("gives a row when the build has the condition and the question is optional: %s", (sentence) => {
       expect(partsNotChecked(check(sentence, SOME), shownBuild(optional)).optional).toEqual([{ sentence, questions: ["Colour of the hive"] }]);
       expect(requiredFaults(sentence, optional, SOME)).toEqual([]);
+    });
+
+    it("gives no row for a column of a table that can have no row, because SchemeServe then refuses the quote", () => {
+      const text = "We ask for a list of the hives. If the keeper sells honey, we also want the colour of the lid.\n";
+      const sections = sectionsOf(text, `${CERTAIN}\n`);
+      const listed = { quote: "we also want the colour of the lid", text: "Colour of the lid", type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "If the keeper sells honey", conditionQuestion: "", conditionAnswers: [], placeQuote: "" };
+      const list1 = withNeeded(withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed] } }), sections, [{ text: CERTAIN }]);
+      const rowsOf = (controlType: string) => {
+        const hives = addTable("PageKennel", "Hives", [], { text: "Hives", controlType, columns: [item("Lid", { text: "What is the lid colour?", required: false })] });
+        return partsNotChecked(list1, kennel({ operations: [q("Honey", "Do you sell honey?", "YesNo"), hives], conditions: [when("Honey", ["Yes"], "Hives_Lid")] })).optional.flatMap(({ questions }) => questions);
+      };
+      expect(rowsOf("TableControl")).toEqual([]);
+      expect(rowsOf("MultiPage")).toEqual(["What is the lid colour?"]);
     });
 
     it("gives no row when it is required, when it always shows, or when the text calls it optional", () => {

@@ -63,6 +63,8 @@ export type ChecklistItem = {
   // certain, and no other words of the specification are about the setting.
   neededBy?: string;
   canBeNeeded?: true;
+  // The words that say that the question is required, when code cannot read in which cases the specification asks it. required is then null.
+  requiredWords?: string;
 };
 
 // - text: the text outside the tables.
