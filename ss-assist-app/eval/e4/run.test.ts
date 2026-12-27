@@ -74,26 +74,30 @@ function step(value: unknown): FakeAiStep {
 // The steps are for the plan and the sections. fixes are for the correction calls. With no fix left, a correction call gets
 // a reply that changes nothing, and with an empty round the correction ends.
 // suggestSteps are for the suggestion call. With none, it gets a reply with no suggestion.
-function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "", fixSteps: FakeAiStep[] = [], suggestSteps: FakeAiStep[] = []) {
+// suggestStep gives the reply for one suggestion call by its case id, or undefined for a reply with no suggestion. These calls run at the same time,
+// and each one waits for its hash first. So their order at the model can change, and it has no meaning: the report joins the replies by part.
+function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), processes = "", fixSteps: FakeAiStep[] = [], suggestStep: (caseId: string) => FakeAiStep | undefined = () => undefined) {
   const ai = new FakeAi(steps);
   const fixes = new FakeAi(fixSteps);
   let left = fixSteps.length;
-  const suggests = new FakeAi(suggestSteps);
-  let suggestsLeft = suggestSteps.length;
-  const binding = {
+  const suggests: { caseId: string; messages: unknown }[] = [];
+  const bindingOf = (caseId: string) => ({
     run: (model: string, inputs: Record<string, unknown>) => {
       const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
-      if (name === "build_suggest") return suggestsLeft-- > 0 ? suggests.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify({ suggestions: [], notes: [] })), 500, 20));
+      if (name === "build_suggest") {
+        suggests.push({ caseId, messages: structuredClone(inputs.messages) });
+        return new FakeAi([suggestStep(caseId) ?? { reply: withUsage(choicesReply(JSON.stringify({ suggestions: [], notes: [] })), 500, 20) }]).run(model, inputs);
+      }
       // The plan of these tests has the referral rules on a page, so their text gets a call for its questions (Task 35).
       if (name === "build_checklist") return Promise.resolve(withUsage(choicesReply(JSON.stringify({ questions: [] })), 500, 20));
       if (name !== "build_correct") return ai.run(model, inputs);
       return left-- > 0 ? fixes.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify(correction({}))), 500, 20));
     },
-  };
+  });
   let clock = 0;
   const progress: string[] = [];
   const io: CommandIo = {
-    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: binding, AI_MODEL: MODEL }),
+    fetch: (url, init) => worker.fetch(new Request(url, init), { AI: bindingOf((JSON.parse(String(init.body)) as { caseId: string }).caseId), AI_MODEL: MODEL }),
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -577,14 +581,18 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   const RULE_PART = PARTS.findIndex(({ pieces }) => pieces.some(({ text }) => text.includes(EMPLOYEES.quote)));
   const good = () => step({ suggestions: [EMPLOYEES, VAN], notes: [] });
   const empty = () => step({ suggestions: [], notes: [] });
-  const steps = (change: (index: number) => FakeAiStep | undefined = () => undefined) => PARTS.map((_, index) => change(index) ?? (index === RULE_PART ? good() : empty()));
+  const steps = (change: (index: number) => FakeAiStep | undefined = () => undefined) => (caseId: string) => {
+    const index = PARTS.findIndex((part) => idOf(part) === caseId);
+    return change(index) ?? (index === RULE_PART ? good() : empty());
+  };
   const suggestLines = (files: Map<string, string>) => readLines(files.get(FILE) ?? "");
 
   it("makes one call for each part with the request of the product, and reports the six cases", async () => {
     const { suggests, files, run, summary, all } = harness(ALL(), new Map(), "", [], steps());
     await run();
     const { set } = correctionsOf(PLAN, all(), input).build;
-    expect(suggests.calls.map(({ inputs }) => inputs.messages)).toEqual(PARTS.map((part) => buildSuggestMessages(suggestInput(set, input.sections, part))));
+    expect(suggests).toHaveLength(PARTS.length);
+    expect(new Map(suggests.map(({ caseId, messages }) => [caseId, messages]))).toEqual(new Map(PARTS.map((part) => [idOf(part), buildSuggestMessages(suggestInput(set, input.sections, part))])));
     expect(suggestLines(files).map(({ caseId }) => caseId).sort()).toEqual(PARTS.map(idOf).sort());
     expect(all().some(({ caseId }) => caseId.startsWith("suggest"))).toBe(false);
     const { suggestions, keyScore, complete } = summary();
@@ -633,9 +641,9 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     expect(text).toContain("The suggestions are incomplete");
     expect(text).toMatch(/TO CHECK\. Minutes/);
     const count = first.all().length;
-    const second = harness([], first.files, "", [], [empty()]);
+    const second = harness([], first.files);
     await second.run();
-    expect(second.suggests.calls).toHaveLength(1);
+    expect(second.suggests.map(({ caseId }) => caseId)).toEqual([idOf(PARTS[lost]!)]);
     expect(second.all()).toHaveLength(count);
     expect(second.summary()).toMatchObject({ complete: true, suggestions: { state: "ok" } });
   });
@@ -643,7 +651,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   it("makes no automatic new try, as the product", async () => {
     const { suggests, run, summary } = harness(ALL(), new Map(), "", [], steps((index) => (index === 0 ? { error: platformError(504) } : undefined)));
     await run();
-    expect(suggests.calls).toHaveLength(PARTS.length);
+    expect(suggests).toHaveLength(PARTS.length);
     expect(summary().suggestions).toMatchObject({ state: "incomplete", error: "unavailable" });
   });
 
@@ -651,7 +659,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   it("makes no second call for a part that failed", async () => {
     const { suggests, run, summary } = harness(ALL(), new Map(), "", [], steps(() => ({ error: platformError(504) })));
     await run();
-    expect(suggests.calls.length).toBeLessThanOrEqual(PARTS.length);
+    expect(suggests.length).toBeLessThanOrEqual(PARTS.length);
     expect(summary().suggestions).toMatchObject({ state: "failed", error: "unavailable" });
   });
 
@@ -665,9 +673,9 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   });
 
   it("makes no call for a build that is not complete", async () => {
-    const { suggests, run, summary } = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(504) }, step(REFERRAL_REPLY)], new Map(), "", [], [good()]);
+    const { suggests, run, summary } = harness([step(PLAN), step(PROPOSER_REPLY), { error: platformError(504) }, step(REFERRAL_REPLY)], new Map(), "", [], good);
     await run();
-    expect(suggests.calls).toHaveLength(0);
+    expect(suggests).toHaveLength(0);
     expect(summary().suggestions).toMatchObject({ state: "not-run" });
   });
 
