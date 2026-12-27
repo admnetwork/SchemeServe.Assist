@@ -271,6 +271,19 @@ it("names the questions that stay behind in one line", () => {
   expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist asks other questions of the same section for each item of "Boats". But it asks these questions one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
 });
 
+it("names the questions beside a table of the model in one closed line for each section, with the count", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const stay = (text: string, sectionId = "section-1") => ({ sectionId, name: text, text, tableText: "Boats", isToCompare: true as const });
+  showState({ ...state, stayed: [stay("Hull survey"), stay("Crew"), stay("Flares", "section-2")] }, body);
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  expect(screen.getByText(CORRECTION_TEXT.notChecked(0, 2))).toBeTruthy();
+  expect(screen.queryByText(/Hull survey/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(2)) }));
+  expect(screen.getByText(/^Assist asks other questions of the same section for each item of "Boats"\. But it asks these questions one time for the policy: "Hull survey", "Crew"\. Check if each item needs its own answer\. Section ".+"\.$/)).toBeTruthy();
+  expect(screen.getByText(/But it asks this question one time for the policy: "Flares"\./)).toBeTruthy();
+});
+
 it("names the covers without an amount in one closed line, and never in the open list", () => {
   const body = rows("K1 | Kennel name | Text | Yes | ");
   const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));

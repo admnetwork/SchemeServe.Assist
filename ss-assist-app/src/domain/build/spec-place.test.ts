@@ -7,6 +7,7 @@ import { withTextReads } from "./spec-checklist-text";
 import { conditionRecords, conditionsOf, findSection, type SpecBuild } from "./spec-build";
 import { compareBuild } from "./spec-compare";
 import { parseCorrectionReply } from "./spec-correct";
+import { partsNotChecked } from "./spec-not-checked";
 import { canCorrect, recordCorrection, startCorrections } from "./spec-correct-loop";
 import { moveCovers } from "./spec-place";
 
@@ -97,15 +98,49 @@ describe("the questions that stay behind when the model put others of the sectio
   const SURVEY = "Hull survey in the last 5 years?";
   const ask = (text: string, notes = "", type = "Yes/No") => `| ${text} | ${type} | Yes | ${notes}`;
   const listOf = (...asked: string[]) => checklistOf(BOATS, rows("C1 | Mast height | Number | Yes | ", ...asked.map((row, index) => `C${index + 2} ${row}`)));
-  const inTable = { op: "add-columns", formName: "Boats", columns: [column("Mast", "Mast height", "Number")] };
+  const addColumnsOf = (...columns: object[]) => ({ op: "add-columns", formName: "Boats", columns });
+  const inTable = addColumnsOf(column("Mast", "Mast height", "Number"));
   const built = (...more: object[]) => marina([], [addPage("PageCovers", "Covers"), inTable, ...more]);
+
+  const more = addColumnsOf(column("Keel", "Keel type"), column("Beam", "Beam width", "Number"));
+  const FLARES = onCovers("FlaresYN", "Flares on board?");
+
+  it.each([
+    ["more questions are in the table than stay: open", [more, onCovers("SurveyYN", SURVEY), FLARES], [false, false]],
+    ["as many stay as are in the table: to compare", [onCovers("SurveyYN", SURVEY)], [true]],
+    ["more stay than are in the table: to compare", [onCovers("SurveyYN", SURVEY), FLARES], [true, true]],
+  ])("%s", (_name, operations, toCompare) => {
+    const list = listOf(ask(SURVEY), ask("Flares on board?"));
+    const build = built(...operations);
+    const places = moveCovers(build, list);
+    expect(places.stayed.map(({ isToCompare }) => isToCompare === true)).toEqual(toCompare);
+    const { besideTable, counts } = partsNotChecked(list, build, { notMoved: places.doubts, stayed: places.stayed });
+    const none = partsNotChecked(list, build).counts;
+    const questions = [SURVEY, "Flares on board?"].slice(0, toCompare.length);
+    expect(besideTable).toEqual(toCompare[0] ? [{ sectionId: "section-2", tableText: "Boats", questions }] : []);
+    expect(counts).toEqual({ ...none, compare: none.compare + (toCompare[0] ? 1 : 0) });
+  });
+
+  it("does not count a cover of the policy as a question that stays", () => {
+    const text = "Legal costs cover required?";
+    const two = addColumnsOf(column("Keel", "Keel type"));
+    const { stayed } = moveCovers(built(two, onCovers("SurveyYN", SURVEY), onCovers("LegalYN", text)), listOf(ask(SURVEY), ask(text)));
+    expect(stayed.map(({ name, isToCompare, isPolicyCover }) => [name, isToCompare === true, isPolicyCover === true])).toEqual([["SurveyYN", false, false], ["LegalYN", false, true]]);
+  });
+
+  it("are always in the open line when code moved others of the section", () => {
+    const list = checklistOf(BOATS, rows(HULL, "C2 | Trailer cover required? | Yes/No | Yes | ", "C3 | Hull survey? | Yes/No | Yes | ", "C4 | Flares on board? | Yes/No | Yes | ", "C5 | Harbour name | Text | Yes | "));
+    const { moves, stayed } = moveCovers(marina(SHOWN, [...covers().slice(0, 3), onCovers("SurveyYN", "Hull survey?"), FLARES, onCovers("HarbourName", "Harbour name", "Text")]), list);
+    expect([moves.length, stayed.length]).toEqual([2, 3]);
+    expect(stayed.some(({ isToCompare }) => isToCompare)).toBe(false);
+  });
 
   it("are named, with the table, and nothing moves", () => {
     const build = built(onCovers("SurveyYN", SURVEY));
     const { build: after, moves, doubts, stayed } = moveCovers(build, listOf(ask(SURVEY)));
     expect({ moves, doubts }).toEqual({ moves: [], doubts: [] });
     expect(after).toBe(build);
-    expect(stayed).toEqual([{ sectionId: "section-2", name: "SurveyYN", text: SURVEY, tableText: "Boats" }]);
+    expect(stayed).toEqual([{ sectionId: "section-2", name: "SurveyYN", text: SURVEY, tableText: "Boats", isToCompare: true }]);
   });
 
   it("are a cover of the policy when they are a cover without an amount", () => {
