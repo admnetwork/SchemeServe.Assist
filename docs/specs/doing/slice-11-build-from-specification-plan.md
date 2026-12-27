@@ -1160,9 +1160,12 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - Assist goes on by itself only when each page has text. Else the person reads the open pages again, or goes on without them.
   - A page for which the model gives no text counts as not read.
   - Each section with text from a picture says so and names the page. The list of the sections says if Assist checked the tick boxes.
-  - A page of a specification has its own prompt and counts in the usage of the build. The prompt of a submission did not change.
-  - The prompt of a specification asks for a Markdown table, because code reads the questions from such a table.
-  - Nobody read a real scan yet, so the new prompt has no measured result.
+  - A page of a specification uses the prompt of a submission, and it counts in the usage of the build. The two text pages of a scan gave 0 wrong words of 1,415.
+  - The page reader writes no line under the header of a table. Code adds it to the text of a picture only, so the table is a list of questions.
+  - A question whose words ask about one item, such as "whether the boat is laid up", moves to the only table with these items. The questions that only its answer shows move with it.
+  - On 39 saved runs, that moved 8 questions in 4 runs. Each move was right.
+  - "One box for the name, the size, and the colour" is one question in the list. Code joins the parts only when the words are clear. No saved run that code could count has such words.
+  - A condition can have only words of another sentence near it. The line for the person now says that the specification has no words for it. That changed the text of 8 lines in 30 runs, and it added no line.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.
