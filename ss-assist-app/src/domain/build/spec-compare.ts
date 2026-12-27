@@ -10,7 +10,7 @@ import { resolveCondition } from "./spec-condition-text";
 import { emptyWords, isSameList, type EmptyWords } from "./spec-empty-table";
 import { totalOf } from "./spec-totals";
 import type { ConditionRecord } from "./spec-conditions";
-import { faultWords, optionsCell } from "./spec-fault-words";
+import { optionsCell, personFaultWords, typeWords } from "./spec-fault-words";
 import { namesCover } from "./spec-place-words";
 import { PAGE_LINES } from "./spec-quote";
 import { isPromptOption } from "./spec-rule-notes";
@@ -65,7 +65,9 @@ export type Unsure = { why: "reworded" | "repeated" | "other-section" | "same" |
 // empty. what is "text" for a match that lost the note in brackets of the specification. isOnlyWords is true for a question whose condition is
 // built, when the specification has words that can limit it and code cannot read them (spec-not-checked.ts). isKept is true when
 // a rule of SchemeServe decides about a question that is needed only by a sentence about all the questions.
-export type NotChecked = Of & { what: "type" | "options" | "required" | "condition" | "columns" | "text"; text: string; isOnlyWords?: true; isKept?: true };
+// isWords is true for a text that has only words of the specification. isSentence is true when they are the sentence of the question, because code has
+// no words for its condition.
+export type NotChecked = Of & { what: "type" | "options" | "required" | "condition" | "columns" | "text"; text: string; isOnlyWords?: true; isKept?: true; isWords?: true; isSentence?: true };
 
 // - compared: the lists are complete.
 // - not-read: code read no question of the section, so it cannot judge what the section built. Its only faults are the lists
@@ -449,7 +451,7 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   const answers = answersOf(built);
   const words = item.optionsAre?.isFromNote && item.notes !== null ? item.notes : listed.join(", ");
   const doubt = (text: string): NotChecked => ({ ...of, what: "options", text });
-  if (answers === null) return { faults: [], notChecked: [doubt(words)] };
+  if (answers === null) return { faults: [], notChecked: [{ ...doubt(words), isWords: true }] };
   // The build must have no prompt (no-prompt-option in schemeserve-rules.ts).
   const asked = listed.filter((option, index) => !isPromptOption(option, index));
   const lacks = (list: readonly string[], option: string) => !list.some((other) => optionKey(other) === optionKey(option));
@@ -459,7 +461,7 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   if (missing.length + added.length === 0) return { faults: [], notChecked: [] };
   // A note with no label can be an explanation, and a model can take other words for answers. It is a list only when the build has at
   // least half of it.
-  if ((item.optionsAre?.isFromNote || item.from !== undefined) && item.changed === undefined && missing.length * 2 > asked.length) return { faults: [], notChecked: [doubt(words)] };
+  if ((item.optionsAre?.isFromNote || item.from !== undefined) && item.changed === undefined && missing.length * 2 > asked.length) return { faults: [], notChecked: [{ ...doubt(words), isWords: true }] };
   // "Monitored" and "Monitored alarm" can be one answer, so they are not a fault.
   const wordsOf = (option: string) => optionKey(option).split(" ");
   const isPart = (a: string, b: string) => wordsOf(a).every((word) => wordsOf(b).includes(word));
@@ -482,7 +484,7 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   return {
     faults: lost.length + more.length === 0 ? [] : [{ ...of, kind: "options", missing: lost, added: more }],
     notChecked: [
-      ...(pairs.length === 0 ? [] : [doubt(pairs.map(([one, other]) => `"${one}" and "${other}"`).join(", "))]),
+      ...(pairs.length === 0 ? [] : [doubt(`These answers can be the same: ${pairs.map(([one, other]) => `"${one}" of the specification and "${other}" of the build`).join(", ")}.`)]),
       ...(split.length === 0 ? [] : [doubt(split.join(", "))]),
       // For a list that is not open, the line of the later sentence has the answers of the build (compareType).
       ...(others.length > 0 && isOpen ? [doubt(`The list of the specification is open. The build also has: ${others.join(", ")}.`)] : []),
@@ -526,6 +528,8 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
   const type = item.type === null ? null : answerType(item.type, item.text);
   const controlType = parseControlType(built.field.controlType);
   const doubt = (what: NotChecked["what"], text: string): NotChecked => ({ ...of, what, text });
+  const words = (what: NotChecked["what"], text: string): NotChecked => ({ ...doubt(what, text), isWords: true });
+  const builtAs = (known: string) => doubt("type", type?.kind === "table" && built.table !== null ? 'The specification gives the type "table" for this column.' : `The specification gives the type "${item.type!}", and the build has ${typeWords(known)}.`);
   const notChecked: NotChecked[] = [];
   // Code cannot prove that the new list is complete, so the person always sees the sentence with the answers of the build.
   const changedList = item.changed?.list ?? [];
@@ -533,23 +537,23 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
     const answers = answersOf(built) ?? [];
     notChecked.push(doubt("options", `A later sentence of the specification changes the answers: "${changedList.join(" ")}" ${answers.length === 0 ? "The build has no list of answers." : `The build has: ${answers.join(", ")}.`}`));
   }
-  if (type !== null && type.accepted === null) notChecked.push(doubt("type", item.type!));
+  if (type !== null && type.accepted === null) notChecked.push(words("type", item.type!));
   const types = typesOf(item, built);
   if (types !== null) {
     const { accepted, possible } = types;
     if (controlType === null || !accepted.includes(controlType)) {
       const known = built.field.controlType ?? "";
-      if (controlType !== null && possible.includes(controlType)) return { faults: [], notChecked: [...notChecked, doubt("type", `${item.type!}, built as ${known}`)] };
+      if (controlType !== null && possible.includes(controlType)) return { faults: [], notChecked: [...notChecked, builtAs(known)] };
       // A type that a later sentence names is certain.
-      if (item.from !== undefined && item.changed?.hasType !== true) return { faults: [], notChecked: [...notChecked, doubt("type", `${item.type!}, built as ${known}`)] };
+      if (item.from !== undefined && item.changed?.hasType !== true) return { faults: [], notChecked: [...notChecked, builtAs(known)] };
       return { faults: [{ ...of, kind: "type", asked: item.type!, accepted, built: known }], notChecked };
     }
   }
-  if (type?.kind === "table") return { faults: [], notChecked: item.notes === null || item.notes === item.condition || item.from !== undefined ? notChecked : [...notChecked, doubt("columns", item.notes)] };
+  if (type?.kind === "table") return { faults: [], notChecked: item.notes === null || item.notes === item.condition || item.from !== undefined ? notChecked : [...notChecked, words("columns", item.notes)] };
   const asked = askedAnswers(item);
   const cell = optionsCell(item) ?? item.from?.quote;
   const isList = type?.kind === "choice" || optionsCell(item) !== undefined;
-  if (asked === null) return { faults: [], notChecked: isList ? [...notChecked, doubt("options", cell ?? item.notes ?? NO_OPTIONS)] : notChecked };
+  if (asked === null) return { faults: [], notChecked: isList ? [...notChecked, (cell ?? item.notes) === null ? doubt("options", NO_OPTIONS) : words("options", (cell ?? item.notes)!)] : notChecked };
   const options = compareOptions(of, item, asked, built);
   return { faults: options.faults, notChecked: [...notChecked, ...options.notChecked] };
 }
@@ -643,7 +647,7 @@ function compareRequired(of: Of, match: Match, records: readonly ConditionRecord
   const hasOwn = ownConditions(built, records).length > 0;
   const cell = requiredCell(item);
   // The sentence about each answer says nothing about a question with a condition of its own, so the person sees that line.
-  const notChecked = (texts: (string | false | undefined)[]) => texts.flatMap((text): NotChecked[] => (text ? [{ ...of, what: "required", text, ...(item.neededBy === undefined || hasOwn ? {} : { isKept: true }) }] : []));
+  const notChecked = (texts: (string | false | undefined)[]) => texts.flatMap((text): NotChecked[] => (text ? [{ ...of, what: "required", text, ...(text === cell ? { isWords: true } : {}), ...(item.neededBy === undefined || hasOwn ? {} : { isKept: true }) }] : []));
   if (item.required === null && item.requiredWords !== undefined && !built.field.required) {
     // Code cannot read in which cases the question is asked. With a condition in the build, the words decide. Without one, the person does.
     const judged = compareRequired(of, { ...match, item: { ...item, required: "required", requiredWords: undefined } }, records);
@@ -680,20 +684,32 @@ function saidFor({ from }: ChecklistItem, { items, notRead }: ChecklistSection):
 function wordsAround({ item }: Match, controllers: readonly ChecklistItem[], { section }: SectionPairs, sections: readonly SectionPairs[]): { words: string; isNear: boolean } {
   const before = sections.slice(0, sections.findIndex((one) => one.section === section) + 1).map((one) => one.section);
   const texts = [item.doubt?.text ?? "", item.notes ?? "", item.text, section.title, ...before.reverse().flatMap(({ notRead }) => notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;:!?])\s+|\n/)))];
-  const ofController = controllers.flatMap(({ notes }) => notes ?? []);
+  const ofController = controllers.flatMap(({ notes }) => notes ?? []).filter((text) => !PLACE_ONLY.test(plainWords(text)));
   const own = texts.slice(0, 3).find((text) => hasConditionWords(text)) ?? ofController[0];
-  const near = own ?? texts.slice(3).find((text) => hasConditionWords(text) && !isRule(text));
+  const near = own ?? texts.slice(3).find((text) => hasConditionWords(text) && !isRule(text) && !PLACE_ONLY.test(plainWords(text)));
   const said = own === undefined && near !== undefined ? saidFor(item, section) : null;
   if (said !== null) return { words: said, isNear: false };
   return { words: near ?? NO_WORDS, isNear: own === undefined && near !== undefined && near !== section.title };
 }
+
+// A section title such as "For each property" gives a place and no condition.
+const PLACE_ONLY = /^(?:(?:for|in|at|on|per|by|once|asked|each|every|all) )*(?:each|every|per|all|once|policy)(?: \w+){0,3}$/;
+
+// The line for a question with words that can give its condition, when these words have no "if" or "where".
+function ofDoubt(text: string, item: ChecklistItem, of: Of, canCompare: boolean): Judged {
+  if (PLACE_ONLY.test(plainWords(text)) && item.from !== undefined) return ofSentence(item.from.sentence, of);
+  return { faults: [], notChecked: [{ ...of, what: "condition", text, isWords: true, ...(canCompare ? { isOnlyWords: true } : {}) }] };
+}
+
+// Code has no words for the condition, so the person gets the sentence of the question.
+const ofSentence = (text: string, of: Of): Judged => ({ faults: [], notChecked: [{ ...of, what: "condition", text, isWords: true, isSentence: true }] });
 
 function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, items, fieldOf, sections }: Context): Judged {
   const { item, built } = match;
   const own = ownConditions(built, records);
   const reasons = own.flatMap((record) => (record.state === "not-built" ? [record.reason] : []));
   const fault = (why: Extract<Fault, { kind: "condition" }>["why"]): Judged => ({ faults: [{ ...of, kind: "condition", why, asked: item.condition, reasons }], notChecked: [] });
-  const notChecked = (text: string, canCompare = false): Judged => ({ faults: [], notChecked: [{ ...of, what: "condition", text, ...(canCompare && (hasConditionWords(text) || /\bwhile\b/i.test(text)) && !isRule(text) ? { isOnlyWords: true as const } : {}) }] });
+  const notChecked = (text: string, canCompare = false): Judged => ({ faults: [], notChecked: [{ ...of, what: "condition", text, ...(text.startsWith(NO_WORDS) ? {} : { isWords: true as const }), ...(canCompare && (hasConditionWords(text) || /\bwhile\b/i.test(text)) && !isRule(text) ? { isOnlyWords: true as const } : {}) }] });
   const nothing: Judged = { faults: [], notChecked: [] };
   // The columns of a hidden table are hidden too. The condition of the table can be the one that the row asks for.
   const ofTable = built.table === null ? [] : records.filter(({ target, state }) => target === built.table!.formName && state === "built");
@@ -703,7 +719,11 @@ function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, 
       const { words, isNear } = wordsAround(match, items.filter(({ id }) => own.some(({ question }) => fieldOf.get(id)?.name === question)), pairs, sections);
       // The words of another sentence can be about another question. They count when they name the question of each built condition.
       const isNamed = own.every(({ question }) => namesCover(words, sections.flatMap(({ built: all }) => all).find(({ name }) => name === question)?.text ?? ""));
-      return isNear && !isNamed && item.doubt === undefined ? notChecked(NEAR_WORDS(words)) : notChecked(words, reasons.length === 0 && (item.doubt !== undefined || isNamed));
+      const hasNone = words === NO_WORDS;
+      if ((hasNone || (isNear && !isNamed)) && item.doubt !== undefined) return ofDoubt(item.doubt.text, item, of, reasons.length === 0);
+      if (hasNone && item.from !== undefined) return ofSentence(item.from.sentence, of);
+      if (isNear && !isNamed) return notChecked(NEAR_WORDS(words));
+      return notChecked(words, reasons.length === 0 && (item.doubt !== undefined || isNamed));
     }
     return item.doubt === undefined ? nothing : notChecked(item.doubt.text, ofTable.length > 0);
   }
@@ -734,7 +754,7 @@ function compareText(of: Of, { item, built }: Match): Judged {
   const words = (text: string) => ` ${plainWords(text).replace(/\b(?:an?|the)\b/g, " ").replace(/\s+/g, " ").trim()} `;
   const note = words(item.text.slice(withoutNote(item.text).length));
   const isLost = note.trim() !== "" && !words(built.text).includes(note) && !(/^ yes (?:or )?no $/.test(note) && isYesNoField(built.field));
-  return { faults: [], notChecked: isLost ? [{ ...of, what: "text", text: `"${item.text}" and "${built.text}"` }] : [] };
+  return { faults: [], notChecked: isLost ? [{ ...of, what: "text", text: `The specification has "${item.text}", and the build has "${built.text}".` }] : [] };
 }
 
 // A question with one CheckBox for each answer. Each one is optional, because a person can choose only some.
@@ -763,7 +783,7 @@ function linesFor(match: Match, pairs: SectionPairs, context: Context, isBoxOf =
     // When more than one question can be the item, each of them must have a condition. If not, the one that always shows can be the wrong one.
     ...notChecked.map(({ isOnlyWords, ...one }): NotChecked => (isOnlyWords === true && isShownOnly ? { ...one, isOnlyWords } : one)),
     ...faults.flatMap((fault): NotChecked[] =>
-      fault.kind === "type" || fault.kind === "options" || fault.kind === "required" || (fault.kind === "condition" && fault.why !== "none") ? [{ ...of, what: fault.kind, text: `${lead}${faultWords(fault, item, { text: built.text, type: built.field.controlType ?? "" })}` }] : [],
+      fault.kind === "type" || fault.kind === "options" || fault.kind === "required" || (fault.kind === "condition" && fault.why !== "none") ? [{ ...of, what: fault.kind, text: `${lead}${personFaultWords(fault, item, { text: built.text, type: built.field.controlType ?? "" })}` }] : [],
     ),
   ]);
 }

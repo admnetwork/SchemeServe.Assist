@@ -27,9 +27,11 @@ import { conditionWords } from "./spec-fault-words";
 // one, is in a closed list, or is in the list of the left out conditions already (leftOutConditions).
 
 // lines has the lines of compareBuild. asked has only the words of the specification for the condition. shows is the built condition in words, or null.
+// words has the lines that are only words of the specification. sentences has the ones that are the sentence of the question and not words for its
+// condition.
 // columns has the texts of the columns of the table with the same words and the same condition.
-export type DecideRow = { sectionId: string; name: string; text: string; lines: string[]; shows: string | null; columns: string[] };
-export type CompareRow = { sectionId: string; name: string; text: string; asked: string[]; shows: string; columns: string[] };
+export type DecideRow = { sectionId: string; name: string; text: string; lines: string[]; shows: string | null; columns: string[]; words?: string[]; sentences?: string[] };
+export type CompareRow = { sectionId: string; name: string; text: string; asked: string[]; shows: string; columns: string[]; sentences?: string[] };
 type Dropped = Extract<NonNullable<Checklist["sections"][number]["model"]>, { state: "read" }>["dropped"][number];
 // built is the setting that the build has, for words about the required setting that do not agree with it.
 export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[]; built?: "required" | "optional" };
@@ -150,6 +152,20 @@ function wideTables(records: readonly { target: string; question: string }[], ta
   });
 }
 
+const SAYS_NOTHING = /^(?:and |but |or )?(?:if|when|where)(?: (?:so|yes|no|not|it|they|there|this|that|one|any|is|are|has|have|does|do|was|were))*$/;
+
+// The columns of one table with the same lines and the same condition are one row.
+function withOneRow(rows: readonly DecideRow[], tableOf: ReadonlyMap<string, string>): DecideRow[] {
+  const found: DecideRow[] = [];
+  for (const row of rows) {
+    const table = tableOf.get(row.name);
+    const same = table === undefined ? undefined : found.find((one) => tableOf.get(one.name) === table && one.sectionId === row.sectionId && one.shows === row.shows && one.lines.join("\n") === row.lines.join("\n"));
+    if (same === undefined) found.push({ ...row });
+    else same.columns = [...same.columns, row.text, ...row.columns];
+  }
+  return found;
+}
+
 // The questions that code did not move to a table (CorrectionState).
 type Places = { notMoved: readonly PlaceDoubt[]; stayed: readonly PlaceStay[] };
 
@@ -215,9 +231,16 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
     }
     for (const [name, lines] of byName) {
       const shows = showsOf(name);
-      const row = { sectionId, name, text: texts.get(name) ?? "", columns: columns.get(name) ?? [] };
-      if (shows !== null && !notCertain.has(name) && lines.every((one) => one.isOnlyWords === true)) compare.push({ ...row, asked: lines.map(({ text }) => text), shows });
-      else decide.push({ ...row, lines: lines.map(({ text }) => text), shows });
+      // "If it is" says nothing alone, so the person gets its whole sentence.
+      const wholeOf = ({ itemId, text, isWords }: NotChecked) => {
+        const sentence = itemById.get(itemId)?.from?.sentence;
+        return isWords === true && SAYS_NOTHING.test(plainWords(text)) && sentence !== undefined && ` ${plainWords(sentence)} `.includes(` ${plainWords(text)} `) ? sentence : text;
+      };
+      const sentences = lines.filter(({ isSentence }) => isSentence === true).map(({ text }) => text);
+      const row = { sectionId, name, text: texts.get(name) ?? "", columns: columns.get(name) ?? [], ...(sentences.length === 0 ? {} : { sentences }) };
+      const words = lines.filter(({ isWords }) => isWords === true).map(wholeOf);
+      if (shows !== null && !notCertain.has(name) && lines.every((one) => one.isOnlyWords === true)) compare.push({ ...row, asked: [...new Set(lines.map(wholeOf))], shows });
+      else decide.push({ ...row, lines: [...new Set(lines.map(wholeOf))], shows, ...(words.length === 0 ? {} : { words }) });
     }
   }
   for (const [name, line] of wideTables(records, multiRow, (question) => texts.get(question) ?? "")) {
@@ -226,7 +249,7 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
     if (row !== undefined) row.lines.push(line);
     else if (at !== -1) {
       const [{ asked, ...rest }] = compare.splice(at, 1) as [CompareRow];
-      decide.push({ ...rest, lines: [...asked, line] });
+      decide.push({ ...rest, lines: [...asked, line], words: asked });
     }
   }
   // The required setting of each question of the build, also of a column.
@@ -295,5 +318,6 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
     return { sectionId, tableText: own[0]!.tableText, questions: own.map(({ text }) => text) };
   });
   const { unclear, unclearGiven } = unclearOf(checklist, build);
-  return { decide, compare, optional, policyCovers, besideTable, unclear, unclearGiven, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size + unclear.length, compare: compare.length + besideTable.length + unclearGiven.length + (policyCovers.length === 0 ? 0 : 1) } };
+  const toDecide = withOneRow(decide, tableOf);
+  return { decide: toDecide, compare, optional, policyCovers, besideTable, unclear, unclearGiven, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: toDecide.length + optional.length + notUsed.size + unclear.length, compare: compare.length + besideTable.length + unclearGiven.length + (policyCovers.length === 0 ? 0 : 1) } };
 }

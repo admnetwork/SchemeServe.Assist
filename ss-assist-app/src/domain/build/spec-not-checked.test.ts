@@ -230,7 +230,10 @@ describe("partsNotChecked", () => {
       const checklist = checklistOf(`| Question | Answer type |\n| --- | --- |\n| ${first} | Table |\n| ${second} | Table |\n`);
       const dogs = addTable("PageKennel", "Dogs", [], { text: "Dogs", controlType: "MultiPage", columns: [item("A", { text: first, controlType: "Number" }), item("B", { text: second, controlType: "Number" })] });
       const typed = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((one) => ({ ...one, from: { by: "model" as const, quote: one.text, start: 0, end: 5, sentence: one.text } })) })) };
-      expect(partsNotChecked(typed, kennel({ operations: [dogs] })).decide).toHaveLength(count);
+      const { decide } = partsNotChecked(typed, kennel({ operations: [dogs] }));
+      expect(decide.flatMap(({ text, columns }) => [text, ...columns])).toHaveLength(count);
+      // The two columns have the same doubt, so they are one line.
+      expect(decide.length).toBe(Math.min(count, 1));
     });
 
     it.each([

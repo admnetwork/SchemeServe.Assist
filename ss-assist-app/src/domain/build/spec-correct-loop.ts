@@ -4,7 +4,7 @@ import type { Question, TableColumn } from "../question-set/types";
 import { compareBuild, emptyListsOf, type Fault } from "./spec-compare";
 import { applyCorrection, closeSame, faultId, sendableFaults, type CorrectionChange, type CorrectionReply, type NotKept, type Refused } from "./spec-correct";
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
-import { faultWords, withoutNames } from "./spec-fault-words";
+import { personFaultWords, withoutNames } from "./spec-fault-words";
 import type { GivenOptions } from "./spec-given-options";
 import { keepGivenTexts, mergeGivenTexts, type GivenText } from "./spec-given-text";
 import { moveCovers, type PlaceDoubt, type PlaceMove, type PlaceStay } from "./spec-place";
@@ -137,7 +137,7 @@ export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | 
       const id = faultId(fault);
       const isGiven = isProtected(fault, given);
       const answer = isGiven ? undefined : answers[id];
-      return { sectionId, id, text: faultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId ?? ""), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: isGiven ? "given" : answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
+      return { sectionId, id, text: personFaultWords(fault, fault.kind === "invented" ? undefined : items.get(fault.itemId ?? ""), (fault.kind === "missing" ? undefined : builtOf.get(fault.name)) ?? { text: "", type: "" }, reasonWords), reason: answer?.reason ?? null, cause: isGiven ? "given" : answer?.seen === seen ? null : causeOf(fault, sectionId, state, answer?.call) };
     }),
   );
 }

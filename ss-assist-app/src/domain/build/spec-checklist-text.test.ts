@@ -298,7 +298,7 @@ describe("the compare with such an item", () => {
   it("gives another type to the person only", () => {
     const [compared] = compareBuild(read([BODY], [BREED]), kennel({ operations: [q("Breed", "Breed of the dog", "DatePicker")] }));
     expect(compared!.faults).toEqual([]);
-    expect(compared!.notChecked).toMatchObject([{ what: "type", text: "text, built as DatePicker" }]);
+    expect(compared!.notChecked).toMatchObject([{ what: "type", text: 'The specification gives the type "text", and the build has a date.'  }]);
   });
 
   it("never sets a required setting, and gives a fault for the one that the words give", () => {
