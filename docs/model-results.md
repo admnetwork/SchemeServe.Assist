@@ -2016,7 +2016,7 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 - **The recorded call:** a `build-page` call at the effort `high`, on made-up data. The reasoning ended normally after 1,333 characters.
 - **What it wrote:** complete operations and conditions, and then " Level." again and again in the free text of `notBuilt`. It had 148,688 characters when we stopped it.
 - **How often:** the evaluation session saw at least six endless calls in about 14 builds at `high`. Only one is recorded. The others showed the same signs.
-- **On another try:** the same call mostly ended normally. In `plainC2`, one correction call was endless two times in a row.
+- **On another try:** the same call mostly ended normally. In `plainC2`, two second build calls ran long: `page-3~section-11~again` (159 s) and `page-3~section-16~again` (169 s).
 - **At the default effort:** the runs `plain1`, `plain2`, and `plain4` had no such call that we know of.
 
 **The cause of the repeats in second build calls (2026-12-27):** the prompt showed a field that the strict schema did not have.
@@ -2031,7 +2031,8 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 | With `needs` | 0 of 14 | 0 of 14 |
 
 - So `high` is not the cause by itself.
-- The other endless calls, such as the correction call in `plainC2`, are not a part of this comparison.
+- The mean time of a call went from 45.1 s to 8.2 s.
+- The long calls in `plainC2` were also second build calls. They are not a part of this comparison.
 
 **The rule for all tasks:** each field of a schema that the prompt shows must be in the strict schema of the call. `src/worker/prompts/shown-schema.test.ts` checks it. Only enum values and left-out variants can differ.
 
