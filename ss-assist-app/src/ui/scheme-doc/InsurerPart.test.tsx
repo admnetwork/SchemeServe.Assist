@@ -5,7 +5,7 @@ import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups } from "../../../test/fake-lookups";
-import { notesLookup } from "../../../test/scheme-facts";
+import { notesLookup, rawRating } from "../../../test/scheme-facts";
 import { endorsement, template } from "../../../test/scheme-facts";
 import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeNotes, threeReads, threeRules, threeSet } from "../../../test/three-insurers";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
@@ -13,6 +13,7 @@ import * as check from "../../domain/scheme-doc/other-insurer-check";
 import type { SentItem } from "../../domain/scheme-doc/summary";
 import { INSURER_TEXT } from "./InsurerPart";
 import { SPEC_TEXT, SpecificationPanel } from "./SpecificationPanel";
+import { pageWork } from "../synthetic/page-work";
 import { SUMMARY_TEXT } from "./SummaryPart";
 
 // The version for one insurer in the panel (slice 13 Task 34), with a fake SchemeServe and a fake act route. All data is made up.
@@ -24,8 +25,8 @@ vi.mock("../../client/retry", async (importOriginal) => {
 vi.mock("../../domain/scheme-doc/other-insurer-check", { spy: true });
 
 const ACT = "/apps/assist/api/act";
-type Over = { rules?: unknown[]; insurers?: unknown[]; endorsements?: unknown[]; documents?: unknown[]; set?: unknown; isRatingOff?: boolean; act?: Promise<void> };
-function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON], endorsements = threeEndorsements(), documents = threeDocuments(), set = threeSet(), isRatingOff = false, act }: Over = {}) {
+type Over = { rules?: unknown[]; insurers?: unknown[]; endorsements?: unknown[]; documents?: unknown[]; set?: unknown; isRatingOff?: boolean; rating?: unknown; act?: Promise<void> };
+function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON], endorsements = threeEndorsements(), documents = threeDocuments(), set = threeSet(), isRatingOff = false, rating: ownRating, act }: Over = {}) {
   const { rows } = notesLookup(...threeNotes()).data.lookup;
   const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
   const { ratingRecords, ratings } = threeReads();
@@ -43,6 +44,7 @@ function server({ rules = threeRules(), insurers = [FABRIKANT, MUTUAL, QUILLON],
     if (pathname === "/documenttemplates/") return list(documents);
     if (pathname === "/ratings/") return list([{ schemeId: 40001, recordTypes: { FirstPremium: { main: ratings.ok ? ratings.data : [], riskGroups: {} } } }]);
     const rating = ratingRecords.get(Number(/^\/ratings\/(\d+)$/.exec(pathname)?.[1]));
+    if (ownRating && pathname === "/ratings/9001") return json(200, ownRating);
     if (rating?.ok && !isRatingOff) return json(200, rating.data);
     if (pathname.startsWith("/riskgroups/")) return json(200, []);
     if (pathname.startsWith("/datalookups/")) return notes.handler(url, init);
@@ -360,6 +362,49 @@ describe("the cases of the review", () => {
     tick();
     expect(screen.getByRole("button", { name: "Rules (1)" })).toBeTruthy();
     for (const text of await bothTexts()) expect(text).not.toMatch(/Capacity ends|Bad losses|Preferred insurer|Panel/);
+  });
+
+  it.each(["PreferredInsurer", "Panel"])("gives no rate and no name when a rating tests a question that the person leaves out: %s", async (formName) => {
+    const set = threeSet(({ questionPages: [page] }) => void page!.questions.push({ ...page!.questions[1]!, formName, text: "Preferred insurer", options: [{ key: "1", value: "Group A" }, { key: "2", value: "Group B" }] }));
+    await openFor({ set, rating: rawRating(9001, [{ name: "Answer", parameter: formName, value: "Group B" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 }) });
+    choose(INSURER_TEXT.values.yes);
+    choose(LEAVE);
+    tick();
+    const { textContent } = region(INSURER_TEXT.left);
+    expect(textContent).toContain(`Rating 9001, table 1, row 1: Answer ${formName} Group B. It names an item that the document does not have.`);
+    for (const text of await bothTexts()) {
+      expect(text).toContain("This document does not have the values of this rating.");
+      expect(text).not.toMatch(/Group B|PreferredInsurer|Panel/);
+    }
+  });
+
+  it("asks for a decision on a question about an insurer with no options, and lists the word in a reason", async () => {
+    const set = threeSet(({ questionPages: [page] }) => void Object.assign(page!.questions[0]!, { text: "Preferred insurer", helpText: "Panel A writes shops" }));
+    await openFor({ set, rules: [by(5101, "Panel B has no capacity for this")] });
+    choose(INSURER_TEXT.values.no);
+    const list = region(INSURER_TEXT.matches);
+    expect(within(list).getByRole("group", { name: "question “Preferred insurer” about an insurer" }).textContent).toContain("Panel A writes shops");
+    expect(within(list).getByRole("group", { name: "“panel”: 2 places" }).textContent).toContain("Panel B has no capacity for this");
+    keepAll();
+    expect(isOff()).toBe(true);
+    tick();
+    expect(isOff()).toBe(false);
+  });
+
+  it("shows equal places one time with a count", async () => {
+    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Insurance" }], rules: Array.from({ length: 9 }, (_, index) => by(5101 + index, "Has no fire alarm")) });
+    const word = within(region(INSURER_TEXT.matches)).getByRole("group", { name: "“Fire”: 9 places" });
+    expect(within(word).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Reason: Has no fire alarm (9 times)"]);
+  });
+
+  it("can make a file after a fault before the start of the writer", async () => {
+    await openFor();
+    ready();
+    vi.spyOn(pageWork, "pause").mockRejectedValueOnce(new Error("broken"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    press(SPEC_TEXT.markdown);
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    expect((await download(SPEC_TEXT.markdown)).text).toContain("Product specification for");
   });
 
   it("lists the places of a normal word, and asks again for a new place", async () => {

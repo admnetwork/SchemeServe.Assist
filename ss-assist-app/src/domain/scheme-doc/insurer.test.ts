@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rawRule } from "../../../test/chat-reads";
-import { endorsement, http, ofKind, ok, rawRating, readsWith, refer } from "../../../test/scheme-facts";
+import { endorsement, http, ofKind, ok, ratingEntry, rawRating, readsWith, refer } from "../../../test/scheme-facts";
 import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, stripTags, threeEndorsements, threeFacts, threeReads, threeRules, threeSet } from "../../../test/three-insurers";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
 import { schemeFacts } from "./facts";
@@ -100,20 +100,90 @@ describe("what stays out", () => {
     expect(version.left.filter(({ kind }) => kind === "trigger").map(({ source, why }) => [source.id, why])).toEqual([["Page1/3", "names-insurer"]]);
     // 5204 is a rule of this insurer, so it needs no decision.
     expect(version.asks.map(({ questions, texts }) => [questions, texts])).toEqual([
+      [["Preferred choice"], ["Preferred choice"]],
+      [["Which panel do you want?"], ["Which panel do you want?"]],
       [["Which panel do you want?"], ["Show: the question “Stock items”, when “Which panel do you want?” is “Retail”"]],
       [["Preferred choice"], ["Refers when the answer to “Preferred choice” is Panel B", "Capacity ends"]],
       [["Which panel do you want?"], ["Refers when the answer to “Which panel do you want?” is B", "Capacity ends"]],
     ]);
   });
 
-  it("has a rule that is off, and a part of a rating that names an endorsement outside the document", () => {
+  it("has a rule that is off, and the values of a rating that names an endorsement outside the document", () => {
     const rating = rawRating(9001, [{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "IncludeEndorsement", parameter: "FAB9", value: "" }, { name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 });
     const reads = { rules: ok([refer(5101), refer(5102, 0, { enabled: false })]), ratingRecords: new Map([[9001, ok(rating)]]) };
     const version = versionOf({ ratingValues: true }, reads);
     expect(whyOf(version, "rule", "5102")).toBe("off");
-    const [values] = ofKind(version.facts, "rating-values");
-    expect(values!.data.rows[0]!.actions.map(({ name }) => name)).toEqual(["Set rate"]);
-    expect(version.parts.map(({ source, text }) => [source.id, text])).toEqual([["9001", "IncludeEndorsement FAB9"]]);
+    expect(ofKind(version.facts, "rating-values")).toEqual([]);
+    expect(ofKind(version.facts, "rating")[0]!.data.factors!.map(({ name }) => name)).toEqual(["Answer", "Set rate"]);
+    expect(version.parts.map(({ source, text }) => [source.id, text])).toEqual([["9001", "table 1, row 1: IncludeEndorsement FAB9"]]);
+  });
+
+  // A row that loses one of its conditions gives a false rate. A raw name tells what is hidden.
+  const RETAIL = { name: "Answer", parameter: "ShopType", value: "Retail" };
+  const RATE = { name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" };
+  const rated = (conditions: Parameters<typeof rawRating>[1], actions: Parameters<typeof rawRating>[2] = [RATE]) => ({ ratingRecords: new Map([[9001, ok(rawRating(9001, conditions, actions, { insurerId: 7041 }))]]) });
+  it.each<[string, Parameters<typeof rated>, RegExp]>([
+    ["a formula on a question that Assist does not find", [[RETAIL, { name: "Formula", parameter: "[GoneQ_Value] > 5", value: "true" }]], /GoneQ/],
+    ["an answer to a question that Assist does not find", [[RETAIL, { name: "Answer", parameter: "GoneQuestion", value: "Yes" }]], /GoneQuestion/],
+    ["a question whose id is a normal word", [[RETAIL, { name: "Answer", parameter: "Postcode", value: "B1" }]], /Postcode/],
+    ["a question after a colon", [[RETAIL, { name: "Answer:Postcode", value: "B1" }]], /Postcode/],
+    ["a lookup", [[RETAIL, { name: "AnswerLookup", parameter: "ShopType|Heliotrope", value: "B1" }]], /Heliotrope/],
+    ["an endorsement in an action", [[RETAIL], [RATE, { name: "IncludeEndorsement", value: "FAB9" }]], /FAB9/],
+    ["a risk group that Assist does not find", [[RETAIL], [RATE, { name: "SetRiskGroupMinNet:Vermilion", value: "20" }]], /Vermilion/],
+  ])("has all the values of a rating with a hidden part: %s", (_name, [conditions, actions], raw) => {
+    const version = versionOf({ ratingValues: true }, rated(conditions, actions));
+    expect(ofKind(version.facts, "rating-values")).toEqual([]);
+    expect(textOf(version)).not.toMatch(raw);
+    expect(textOf(version)).not.toContain("0.0375\"");
+    expect(version.parts).toHaveLength(1);
+    expect(version.parts[0]!.text).toMatch(/^table 1, row 1: /);
+    expect(version.parts[0]!.text).toMatch(raw);
+    expect(whyOf(version, "rating", "9001")).toMatch(/^names/);
+  });
+
+  it("has the values of a rating whose question the person leaves out, and the factors that tell of it", () => {
+    const all = threeFacts();
+    const version = versionOf({ ratingValues: true, leave: [String(all.facts.findIndex(({ kind, source }) => kind === "question" && source.id === "ShopType"))] }, {}, all);
+    expect(textOf(version)).not.toMatch(/ShopType|Retail/);
+    expect(ofKind(version.facts, "rating")[0]!.data.factors!.map(({ name }) => name)).toEqual(["Set rate"]);
+  });
+
+  it("does not have a rating item that names only things of the document", () => {
+    const { facts, parts } = versionOf({ ratingValues: true }, rated([{ name: "Formula", parameter: "[Now] > [Policy.InceptionDate]", value: "true" }, { name: "Answer", parameter: "StockItems[Value]", value: "5" }], [RATE, { name: "SetRiskGroupMinNet:Contents", value: "20" }]));
+    expect(parts).toEqual([]);
+    const [row] = ofKind(facts, "rating-values")[0]!.data.rows;
+    expect(row!.conditions[1]!.parameter).toMatch(/“Stock items” \(question/);
+    expect(row!.actions[1]!.name).toBe("Set risk group min net: Contents");
+  });
+
+  it("has a rule on a question of the Published version only, and a trigger with a test that Assist does not know", () => {
+    const published = threeSet(({ questionPages: [page] }) => void page!.questions.push({ ...page!.questions[0]!, formName: "OldChoice", text: "Old choice" }));
+    const own = threeSet(({ questionPages: [page] }) => {
+      const [trigger] = page!.questionTriggers;
+      page!.questionTriggers.push({ ...trigger!, rules: [{ ...trigger!.rules[0]!, testType: "NEW_TEST" }] });
+    });
+    const version = versionOf({}, { questionSet: ok(own), publishedSet: ok(published), rules: ok([rawRule(5101, [{ type: "Get Answer", values: { QuestionName: "OldChoice" }, testValue: "Yes" }], [{ type: "Refer", values: { Reason: "x" } }])]) });
+    expect(whyOf(version, "rule", "5101")).toBe("names");
+    expect(textOf(version)).not.toMatch(/Old choice|NEW_TEST/);
+    expect(whyOf(version, "trigger", "Page1/2")).toBe("unknown");
+  });
+
+  it("has a charge of a risk group that is out, and a charge names the column of its cover", () => {
+    const all = threeFacts();
+    const at = all.facts.findIndex(({ kind, data }) => kind === "risk-group" && (data as { name: string }).name === "Contents");
+    const charges = (version: InsurerVersion) => ofKind(version.facts, "charge").map(({ data }) => [data.name, data.riskGroup, data.coverColumn]);
+    expect(charges(versionOf({ ratingValues: true }, {}, all))).toContainEqual(["Stock charge", "Contents", expect.stringMatching(/^“.+” in “Stock items” \(question \d+\)$/)]);
+    const version = versionOf({ ratingValues: true, leave: [String(at)] }, {}, all);
+    expect(textOf(version)).not.toContain('"riskGroup":"Contents"');
+    expect(charges(version).flat()).not.toContain("Stock charge");
+  });
+
+  it("does not tell that the risk group of a rating is out", () => {
+    const over = { riskGroups: ok([{ riskGroupId: 3, name: "Contents" }] as never), ratings: ok([ratingEntry(9001, 7041, { riskGroupId: 3 })]) };
+    const all = threeFacts(over);
+    const at = all.facts.findIndex(({ kind, source }) => kind === "risk-group" && source.id === "Contents");
+    expect(ofKind(versionOf({}, over).facts, "rating")[0]!.data.riskGroup).toBe("Contents");
+    expect(ofKind(versionOf({ leave: [String(at)] }, {}, all).facts, "rating")[0]!.data.riskGroup).toBe("One part of the scheme");
   });
 
   it("has what the person left out: an item with all that needs it, or one text of a question", () => {

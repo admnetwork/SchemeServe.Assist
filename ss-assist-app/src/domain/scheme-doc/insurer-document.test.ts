@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { endorsement, http, ofKind, ok, template } from "../../../test/scheme-facts";
+import { endorsement, http, ofKind, ok, rawRating, template } from "../../../test/scheme-facts";
 import { AUTHOR, FABRIKANT, HARD_INSURERS, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
 import { rawRule } from "../../../test/chat-reads";
 import { LAYER_TEXT, sectionTitle, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "./document";
 import { insurerVersion, type InsurerChoice } from "./insurer";
 import { fixedTexts, insurerSpecification } from "./insurer-document";
-import { placesOf, type OtherInsurerSearch, amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
+import { countedPlaces, insurerWordPlaces, othersNow, placesOf, type OtherInsurerSearch, amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
 import { buildSummary, summaryInput, summaryUnits, type ModelSentence } from "./summary";
 import { withSummary } from "./summary-section";
 import type { FactReads, SchemeFacts } from "./types";
@@ -77,6 +77,14 @@ describe("the files for one insurer", () => {
     expect(bothFiles(make({ ratingValues: true }).document)).toContain("0.0375");
   });
 
+  it("say that a rating has no values, when a row needs an item that the document does not have", () => {
+    const record = rawRating(9001, [{ name: "Answer", parameter: "GoneQuestion", value: "Yes" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 });
+    const files = (ratingValues: boolean, over = {}) => bothFiles(make({ ratingValues }, over).document).match(/This document does not have the values of this rating\./g)?.length ?? 0;
+    expect(files(true, { ratingRecords: new Map([[9001, ok(record)]]) })).toBe(2);
+    expect(files(true)).toBe(0);
+    expect(files(false, { ratingRecords: new Map([[9001, ok(record)]]) })).toBe(0);
+  });
+
   it("have the insurer in the title, in the head of each page, and in the name of the file", () => {
     const { document } = make();
     expect(document.title).toBe("Product specification for Synthetic Mutual Limited: Synthetic shops");
@@ -131,6 +139,32 @@ describe("the search for the other insurers", () => {
 
   it.each([["another code", "The wording of FAB99 and MUT1"], ["the name of this insurer", "Ask Synthetic Mutual Ltd"], ["an amount", "Over £5,103 or 5103.5"], ["a document of this insurer", "Send the General schedule"]])("does not find %s", (_name, text) => {
     expect(found(withReason(text))).toEqual([]);
+  });
+
+  it.each([
+    ["Legal & General Insurance Ltd", "Ask Legal & General first"],
+    ["Royal & Sun Alliance Insurance plc", "Ask Royal & Sun Alliance first"],
+    ["Royal & Sun Alliance Insurance plc", "Ask Royal Sun first"],
+    ["First Central Insurance Ltd", "Ask First Central first"],
+    ["Great Eastern Life", "Ask Great Eastern first"],
+  ])("finds the short trade name of %s: %s", (name, text) => {
+    const over = { ...withReason(text), insurers: ok([MUTUAL, { ...FABRIKANT, name }]) };
+    expect(found(over).flatMap(({ names }) => names)).toEqual([`insurer “${name}”`]);
+    // One normal word alone stays in the list.
+    const [word] = name.split(" ");
+    expect(found({ ...over, ...withReason(`Ask ${word} here`) })).toEqual([]);
+    expect(make({}, over).search.words.map((one) => one.word)).toContain(word);
+  });
+
+  it("looks again after the decisions, and asks for a text that is new", () => {
+    const { all, version, search } = make({}, withReason("Ask Quillon first"));
+    const change = (words: string) => ({ ...version, facts: { ...version.facts, facts: version.facts.facts.map((fact) => (fact.kind === "page" ? { ...fact, data: { ...fact.data, title: words } } : fact)) } }) as typeof version;
+    const now = (after: typeof version, before = version) => othersNow(before, after, all, search).map((one) => [nameOf(one), one.texts]);
+    expect(now(version)).toEqual([["rule 5120", expect.anything()]]);
+    expect(now(change("Page of Quillon"))).toEqual([["rule 5120", expect.anything()], ["page Page1 title", ["Page of Quillon"]]]);
+    expect(now(change("New page of Quillon"), change("Page of Quillon"))).toContainEqual(["page Page1 title", ["New page of Quillon"]]);
+    // A new number of a question is no new text.
+    expect(now(change("Quillon (question 4)"), change("Quillon (question 5)"))).toContainEqual(["page Page1 title", ["Quillon (question 5)"]]);
   });
 
   it("keeps two names apart when one is a part of the other", () => {
@@ -243,7 +277,21 @@ describe("the places of the normal words", () => {
 
   it("have the words around the place", () => {
     const [fire] = placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, [`${"a ".repeat(60)}fire ${"b ".repeat(60)}`]);
-    expect(fire!.places[0]).toMatch(/^…[a ]{40}fire [b ]{39}…$/);
+    expect(fire!.places[0]!.text).toMatch(/^…[a ]{40}fire [b ]{39}…$/);
+  });
+
+  it("show one time with a count, and the ones that look like a name come first", () => {
+    const [fire] = placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, ["Is there a fire alarm?", "Fire risk too high", "Reason: Fire risk", "Is there a fire alarm?", "Ask Fire first", "Is there a fire alarm?"]);
+    expect(countedPlaces(fire!.places)).toEqual([{ text: "Ask Fire first", count: 1 }, { text: "Is there a fire alarm?", count: 3 }, { text: "Fire risk too high", count: 1 }, { text: "Reason: Fire risk", count: 1 }]);
+  });
+
+  it("have the words insurer, underwriter, carrier, and panel in each free text, and in no other text", () => {
+    const change = (made: ReturnType<typeof threeSet>) => void Object.assign(made.questionPages[0]!.questions[0]!, { helpText: "Ask the carrier" });
+    const all = threeFacts({ rules: ok([rawRule(5101, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason: "Panel B has no capacity for this" } }])]), endorsements: ok({ items: [endorsement(8101, 0, { identifier: "GEN1", title: "The insurer", body: "The other underwriters agree" })], reported: 1 }), questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)) });
+    const { version } = make({}, {}, undefined, undefined, all);
+    expect(insurerWordPlaces(version, ["Our insurers agree"]).map(({ word, places }) => [word, places.map(({ text }) => text)])).toEqual([
+      ["insurer", ["Our insurers agree"]], ["underwriter", ["The other underwriters agree"]], ["carrier", ["Ask the carrier"]], ["panel", ["Panel B has no capacity for this"]],
+    ]);
   });
 });
 
@@ -258,6 +306,13 @@ describe("the last look at the file", () => {
       expect(notShown(search, [], texts)).toEqual([`insurer “${QUILLON.name}”`]);
       expect(notShown(search, kept, [...texts, `Footer of ${QUILLON.name}`])).toEqual([`insurer “${QUILLON.name}”`]);
     }
+  });
+
+  it("accepts a kept text of one word only where it stands alone or beside its label", () => {
+    const { search } = make();
+    const names = (text: string) => notShown(search, ["Quillon"], [text]);
+    for (const text of ["Quillon", "Page 1: Quillon", "Options: Retail; Quillon; Other", "Show: the page “Quillon” (page 1), when it is so", "Charge: Quillon; basis rate; risk group Quillon", "Quillon (Edited by a person."]) expect(names(text)).toEqual([]);
+    for (const text of ["Footer of Quillon", "Ask Quillon Assurance Ltd", "Quillon rate 0.2", "QUILLON"]) expect(names(text)).toEqual([`insurer “${QUILLON.name}”`]);
   });
 
   // The words of Assist cannot stop the file, because the search does not look for a name that they have.
