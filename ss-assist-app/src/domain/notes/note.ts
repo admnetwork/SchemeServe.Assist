@@ -27,6 +27,11 @@ export function itemKey({ kind, id }: NoteItem): string {
   return `${kind}:${id}`;
 }
 
+// The item in words. The id stays, because two items can have the same name.
+export function itemText({ kind, id }: NoteItem): string {
+  return kind === "scheme" ? "the scheme" : `the ${kind} ${id}`;
+}
+
 // Why a text is not a key.
 // - bad-key: the kind is not known, the id is not valid, or the key is too long.
 // - bad-letter: the VARCHAR column cannot hold the letter (varchar.ts), or it is a control character.

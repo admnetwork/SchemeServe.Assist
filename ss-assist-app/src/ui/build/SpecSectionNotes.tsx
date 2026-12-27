@@ -1,5 +1,5 @@
 import type { SectionState } from "../../domain/build/spec-build";
-import { waitsFor } from "../../domain/build/spec-assemble";
+import { questionsBesideList, waitsFor } from "../../domain/build/spec-assemble";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { SpecBuildState } from "./useSpecBuild";
 
@@ -12,10 +12,14 @@ export const SECTION_NOTE_TEXT = {
   after: (titles: readonly string[]) => `Assist builds this section after ${quoted(titles)}, because it needs the questions there.`,
   needsFailed: (titles: readonly string[]) => `Assist did not start this section, because it needs the questions of ${quoted(titles)}, and that part of the build failed. Go on with the build to try again, or give a reason not to build ${quoted(titles)}.`,
   renamed: (text: string, from: string, to: string) => `Two sections picked the system name ${from}. So the question "${text}" of this section has the system name ${to}.`,
+  // SchemeServe does not accept the name of the model.
+  freed: (text: string, from: string, to: string, why: "reserved" | "not-accepted" | "repeated") => `${{ reserved: `SchemeServe keeps the system name ${from} for its own use`, "not-accepted": `SchemeServe does not accept the system name ${from} here`, repeated: `The model gave the system name ${from} two times` }[why]}. So the question "${text}" has the system name ${to}.`,
   again: (titles: readonly string[]) => `Assist builds this section again, because it needs the questions of ${quoted(titles)}.`,
   againLater: (titles: readonly string[]) => `This section needs the questions of ${quoted(titles)}. Go on with the build, and Assist builds this section again.`,
   notAgain: (titles: readonly string[]) => `Assist cannot build this section again now, because it needs the questions of ${quoted(titles)}. Build ${quoted(titles)} first, or give a reason not to build ${quoted(titles)}.`,
   needNotSeen: (titles: readonly string[]) => `This section did not see the questions of ${quoted(titles)}. Check its answers against the specification.`,
+  // The second call failed, so the questions are where the first reply put them.
+  besideList: (questions: readonly string[], tables: readonly string[]) => `A case asks ${questions.length === 1 ? "this question" : "these questions"} of this section one time, on the page: ${questions.map((question) => `"${question}"`).join(", ")}. The section also needs the list ${quoted(tables)}, so ${questions.length === 1 ? "the question" : "the questions"} can belong to each item of it. Check the place of ${questions.length === 1 ? "the question" : "each question"}.`,
   noFreeCall: `Assist builds this section when one of the calls in progress ends. At most ${CALLS_IN_FLIGHT} calls run at the same time.`,
   answersNotSeen: (name: string, answers: readonly string[]) => `This section also gives ${quoted(answers)} as answers for the list ${name}. The section did not see the list ${name}, so Assist did not add them.`,
   questionsNotSeen: (name: string, texts: readonly string[]) => `This section also asks ${quoted(texts)} for the table ${name}. The section did not see the table ${name}, so Assist did not add them. Compare the build with the specification.`,
@@ -47,16 +51,20 @@ function textsOf(spec: SpecBuildState, state: SectionState, running: boolean, ti
     const waits = waitsFor(build, planNeeds(plan), leftOut, state.sectionId, buildsAgain.map(({ sectionId }) => sectionId));
     // A failed section that runs again, or that this run will start, can still end well.
     const isInRun = (id: string) => work?.step === "sections" && [...work.running, ...work.waiting, ...buildsAgain.map(({ sectionId }) => sectionId)].includes(id);
-    if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
+    if (waits.length === 0) return isInRun(state.sectionId) && work?.step === "sections" && work.running.length + (work.reading?.atWork ?? 0) >= CALLS_IN_FLIGHT ? [SECTION_NOTE_TEXT.noFreeCall] : [];
     const failed = waits.filter((need) => need.state === "failed" && !isInRun(need.sectionId));
     if (failed.length > 0) return [SECTION_NOTE_TEXT.needsFailed(failed.map(({ sectionId }) => titleOf(sectionId)))];
     return [SECTION_NOTE_TEXT.after(waits.map(({ sectionId }) => titleOf(sectionId)))];
   }
   const joined = "joined" in state ? (state.joined ?? []) : [];
   const blocks = blocksAgain(spec, state).map(titleOf);
-  const texts = joined.map((one) => {
-    if (one.kind === "need-not-seen") return SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf));
+  const texts = joined.flatMap((one) => {
+    if (one.kind === "need-not-seen") {
+      const { questions, tables } = questionsBesideList(build!, state.sectionId, one.sectionIds);
+      return [SECTION_NOTE_TEXT.needNotSeen(one.sectionIds.map(titleOf)), ...(questions.length === 0 || tables.length === 0 ? [] : [SECTION_NOTE_TEXT.besideList(questions, tables)])];
+    }
     if (one.kind === "not-seen") return one.what === "answers" ? SECTION_NOTE_TEXT.answersNotSeen(one.name, one.items) : SECTION_NOTE_TEXT.questionsNotSeen(one.name, one.items);
+    if (one.why !== undefined) return SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why);
     return one.alsoIn === undefined ? SECTION_NOTE_TEXT.renamed(one.text, one.from, one.to) : SECTION_NOTE_TEXT.same(one.text, titleOf(one.alsoIn));
   });
   return blocks.length === 0 ? texts : [SECTION_NOTE_TEXT.notAgain(blocks), ...texts];

@@ -12,6 +12,9 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { CALL_TEXT } from "./spec-calls";
 import { useRuleMatch } from "./useRuleMatch";
 
+// Five groups show what a full pool does with 3 calls at one time. The product has more (CALLS_IN_FLIGHT).
+vi.mock("../../domain/build/spec-schedule", async (original) => ({ ...(await original<object>()), CALLS_IN_FLIGHT: 3 }));
+
 // The calls that match the units of a specification with the questions of a build (slice 18 Task 6). Synthetic values only.
 
 afterEach(cleanup);

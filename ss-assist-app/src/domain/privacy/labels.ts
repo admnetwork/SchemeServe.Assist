@@ -18,6 +18,10 @@ import { LABEL_KINDS, type KnownValue, type LabelKind } from "./known-values";
 // of a later case can have the same initial. Another short form that only one person has gets the label of that person. So a
 // label never brings back the name of another person of the case.
 
+// The rule for the author of a note: the author field of a tool result always gets a label. In another text only the full name counts,
+// and not one common word such as "Mark". When a client or a contact has the same name, the text gets the label of that person.
+const AUTHOR_KIND: LabelKind = "Note author";
+
 type Entry = { kind: LabelKind; text: string; id: string; rule: KnownValue["rule"]; number?: number };
 // single: the value is one word. It then does not match two words, such as "in form" for "Inform".
 // own: the values with this text as their full text. short: the values with this text as another writing.
@@ -132,6 +136,8 @@ export function createLabels(): Labels {
   let marks = new Set(GAP);
   // The values that are too long for the search from each word, by their letters and digits.
   let longs = new Map<string, Entry>();
+  // The authors of the notes, by the name as the author field has it.
+  let authors = new Map<string, Entry>();
   let revision = 0;
 
   function write(text: string, entry: Entry, rule: KnownValue["rule"], form: "own" | "short" | "turned" = "own", initial = false) {
@@ -165,9 +171,11 @@ export function createLabels(): Labels {
   // The value that a text means. A text that two values share, or that has an initial, gives a value of its own, with the text
   // as written.
   function entryOf({ own, short, rule, initial }: End, written: string): Entry {
-    const values = own.size > 0 ? own : short;
+    const people = new Set([...own].filter(({ kind }) => kind !== AUTHOR_KIND));
+    const values = people.size > 0 ? people : short.size > 0 ? short : own;
     const [first] = values;
-    if (values.size === 1 && (own.size > 0 || !initial)) return first;
+    // A form with an initial can be another person than the client: it gets a label of its own, also when it is the name of an author.
+    if (values.size === 1 && (people.size > 0 || short.size === 0 || !initial)) return first;
     const text = rule === "name" ? asName(oneSpace(written)) : oneSpace(written);
     const id = `shared:${wordsKey(written)}`;
     let entry = entries.get(id);
@@ -181,6 +189,14 @@ export function createLabels(): Labels {
 
   function know(values: readonly KnownValue[]) {
     for (const { kind, text, also = [], asName: names = [], turned = [], rule } of values) {
+      if (kind === AUTHOR_KIND) {
+        if (authors.has(text)) continue;
+        const author: Entry = { kind, text, id: `author:${text}`, rule };
+        authors.set(text, author);
+        revision += 1;
+        if (rule === "always" || /\S\s+\S/.test(text)) write(text, author, rule);
+        continue;
+      }
       const id = idOf(kind, text, keyOf(fold(text)));
       let entry = entries.get(id);
       if (!entry) {
@@ -296,7 +312,7 @@ export function createLabels(): Labels {
   // The rest of one across its edge gets a label of its own.
   function select(text: string, folded: Folded): Span[] {
     const found: Span[] = [];
-    if (text.includes("[")) for (const match of text.matchAll(LOOKS_LIKE_LABEL)) found.push({ start: match.index, end: match.index + match[0].length, kind: QUOTED, id: `quote:${match[0]}` });
+    if (text.includes("[")) for (const match of text.matchAll(LOOKS_LIKE_LABEL)) if (given.get(labelKey(match[1], match[2]))?.kind !== AUTHOR_KIND) found.push({ start: match.index, end: match.index + match[0].length, kind: QUOTED, id: `quote:${match[0]}` });
     for (const form of findForms(folded)) found.push(form);
     for (const date of findDates(folded, dates)) found.push({ ...date, kind: "Date of birth" });
     findKnown(text, folded, found);
@@ -375,7 +391,11 @@ export function createLabels(): Labels {
       if (hidden === undefined) done.set(value, (hidden = hide(value)));
       return hidden;
     };
-    const json = (line: string) => mapJson(line, once, (value) => (value.length < 6 ? value : once(value)));
+    const inJson = (value: string, field?: string): string => {
+      const author = field === "author" ? authors.get(value) : undefined;
+      return author ? labelOf(author) : once(value);
+    };
+    const json = (line: string) => mapJson(line, inJson, (value) => (value.length < 6 ? value : once(value)));
     if (!/[{[]/.test(text)) return hide(text);
     if (isJson(text)) return json(text);
     const parts: string[] = [];
@@ -414,6 +434,13 @@ export function createLabels(): Labels {
       // A real value that the next request cannot hide must not go in the conversation. So the label stays there.
       if (entry === undefined || !canHideAgain(entry, match.index < 2 ? (before + part.slice(0, match.index)).slice(-2) : part.slice(match.index - 2, match.index), part.slice(end, end + 2))) {
         onLeft?.();
+        // The conversation keeps the label of such an author, and the page shows the name.
+        if (entry?.kind === AUTHOR_KIND && !onLeft) {
+          const between = part.slice(at, match.index);
+          text += between + whole;
+          shown += between + show(entry.text);
+          at = end;
+        }
         continue;
       }
       const between = part.slice(at, match.index);
@@ -475,6 +502,7 @@ export function createLabels(): Labels {
       said = new Set();
       marks = new Set(GAP);
       longs = new Map();
+      authors = new Map();
       revision += 1;
     },
   };

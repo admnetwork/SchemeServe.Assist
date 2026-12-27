@@ -2,7 +2,7 @@ import type { RatingEntry } from "../bundle/rating-lookups";
 import { lookupIdsOfSet } from "../bundle/scheme";
 import { itemNameHead, questionNamesOf, type RatingRead } from "../change/rating-names";
 import { counted } from "../chat/index-text";
-import { failureText, NO_VERSION } from "../chat/tools/common";
+import { NO_VERSION } from "../chat/tools/common";
 import { ENDORSEMENT_LEFT_OUT, ENDORSEMENT_USE, endorsementItem, ratingOf, ratingRows, ratingScope } from "../chat/tools/library";
 import { LEFT_OUT, questionPages } from "../chat/tools/question-set";
 import { ruleLine, rulePartsOf, scopeOf } from "../chat/tools/rules";
@@ -18,7 +18,6 @@ import type { QuestionSet, Rule as TriggerRule } from "../question-set/types";
 import { insurerLabel } from "../rules/insurer-label";
 import { parseRules, type ParsedRules } from "../rules/parse";
 import { choiceQuestionNames, questionTextIndex } from "../rules/question-text";
-import { NO_DELETED_MARKER } from "../rules/readings";
 import type { Rule, RuleAction, RuleCondition, RuleParameter } from "../rules/types";
 import { rulesInViewOrder } from "../rules/view-groups";
 import type { QuestionTexts } from "../rules/words";
@@ -47,8 +46,22 @@ const ANY: Mark = { insurer: "any" };
 const UNKNOWN: Mark = { insurer: "unknown", internal: "unknown" };
 
 const NOT_LIST = "SchemeServe sent a form that Assist does not expect.";
-const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what} (${failureText(failure)}).`;
-const IN_SPEC = "The product specification and the scheme tables do not have it.";
+const FAILED: Readonly<Record<string, string>> = {
+  network: "Assist could not connect to SchemeServe.",
+  timeout: "SchemeServe did not answer in time.",
+  "bad-json": NOT_LIST,
+  incomplete: "SchemeServe sent the list in parts that do not agree.",
+  "unstable-order": "SchemeServe sent the list in parts that do not agree.",
+};
+// Words for the reader of the document. The chat gives the kind and the status to the model (failureText).
+function whyFailed({ kind, status }: ToolFailure): string {
+  if (kind === "http" && status === 403) return "SchemeServe did not permit the read.";
+  if (kind === "http" && status !== undefined) return `SchemeServe gave the error ${status}.`;
+  return FAILED[kind] ?? "The read failed.";
+}
+const notRead = (what: string, failure: ToolFailure): string => `Assist could not read ${what}. ${whyFailed(failure)}`;
+// The reason of a part that is left out on purpose. The document does not show it, because it only repeats the line.
+export const IN_SPEC = "The product specification and the scheme tables do not have it.";
 
 // The line for the fields that Assist does not know, or nothing. items has each item with such a field.
 const newFields = (part: PartName, fields: readonly string[], items: readonly FactSource[]): LeftOut[] => {
@@ -97,7 +110,7 @@ export function insurersToRead(reads: Omit<FactReads, "otherInsurers" | "ratingR
 function insurerFacts({ insurers, otherInsurers }: FactReads, made: Made): { facts: Fact[]; names: ReadonlyMap<number, string> } {
   const names = new Map<number, string>();
   const facts: Fact[] = [];
-  const add = (insurerId: number, name: string, onScheme: boolean) => {
+  const add = (insurerId: number, name: string, onScheme: boolean | null) => {
     const source = { kind: "insurer", id: String(insurerId) } as const;
     if (name.trim() !== "") names.set(insurerId, name);
     else made.gaps.push({ part: "insurers", source, text: `SchemeServe gave no name for insurer ${insurerId}. Its items show the id.` });
@@ -108,14 +121,16 @@ function insurerFacts({ insurers, otherInsurers }: FactReads, made: Made): { fac
     made.counts.insurers = insurers.data.length;
     if (insurers.data.length === 0) made.cautions.push(emptyList("insurers", "insurer"));
   } else made.gaps.push({ part: "insurers", text: notRead("the insurers of the scheme", insurers) });
+  // A list that Assist did not read, or an empty list, does not prove that an insurer is not on the scheme (emptyList).
+  const others = insurers.ok && insurers.data.length > 0 ? false : null;
   for (const [id, read] of [...otherInsurers].sort(([a], [b]) => a - b)) {
     if (read.ok) {
-      add(id, read.data, false);
+      add(id, read.data, others);
       continue;
     }
     const source = { kind: "insurer", id: String(id) } as const;
     made.gaps.push({ part: "insurers", source, text: `${notRead(`the name of insurer ${id}`, read)} Its items show the id.` });
-    facts.push({ kind: "insurer", source, mark: markOf(id), data: { insurerId: id, name: null, onScheme: false } });
+    facts.push({ kind: "insurer", source, mark: markOf(id), data: { insurerId: id, name: null, onScheme: others } });
   }
   return { facts, names };
 }
@@ -286,6 +301,9 @@ function newRuleFields(raw: unknown): LeftOut[] {
   return newFields("rules", found.flatMap(({ fields }) => fields), items.map(({ id }) => ({ kind: "rule", id: String(id) })));
 }
 
+// Reading NO_DELETED_MARKER of rules/readings.ts, in words for the reader of the document.
+const DELETED_CONDITIONS = "SchemeServe does not mark a deleted condition. So a rule here can show a condition that a person deleted.";
+
 function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: QuestionSet | null, set: QuestionSet | null, insurerNames: ReadonlyMap<number, string>, plain: PlainText, made: Made): Fact[] {
   const questionTexts: QuestionTexts = published ? questionTextIndex(published, plain) : new Map();
   const choices = published ? choiceQuestionNames(published) : undefined;
@@ -313,7 +331,7 @@ function ruleFacts({ rules, problems }: ParsedRules, raw: unknown, published: Qu
     made.gaps.push({ part: "rules", text: `${name} has a form that Assist cannot read.`, ...(ruleId === null ? {} : { source: { kind: "rule", id: String(ruleId) } as const }) });
   }
   if (rules.length + problems.length === 0) made.cautions.push(emptyList("rules", "rule"));
-  else made.cautions.push({ part: "rules", text: NO_DELETED_MARKER.reading });
+  else made.cautions.push({ part: "rules", text: DELETED_CONDITIONS });
   made.leftOut.push({ part: "rules", what: "the internal ids of the conditions, actions, parameters, and types", count: null, reason: IN_SPEC }, ...newRuleFields(raw));
   holdBack("rules", held, made);
   return facts;
@@ -439,12 +457,16 @@ function ratingFacts(reads: FactReads, names: ReadonlyMap<number, string>, made:
 
 // The notes
 
+// Core lists only the lookups of the master account of the person (DataLookupsApi/DAL/DataLookupDb.cs:94, at 8274e3ec7).
+const NO_NOTES = "SchemeServe gave no data lookup with notes for this scheme. It gives the lookups of your account only, so a scheme of another account can have notes.";
+
 function withNotes(reads: FactReads, facts: readonly Fact[], items: SchemeItems, isWhole: Readonly<{ rule: boolean; endorsement: boolean }>, made: Made): Fact[] {
   const { notes: read } = reads;
   if (!read.ok) {
-    made.gaps.push({ part: "notes", text: notRead("the notes", read) });
+    made.gaps.push({ part: "notes", text: `${notRead("the notes", read)} The scheme can have notes.`, ...(read.text ? { details: read.text.split("\n") } : {}) });
     return [...facts];
   }
+  if (read.data.lookup === null) made.cautions.push({ part: "notes", text: NO_NOTES });
   if (read.data.warning !== undefined) made.cautions.push({ part: "notes", text: read.data.warning });
   const table = read.data.lookup === null ? ({ ok: true, notes: [] as Note[] } as const) : readNotes(read.data.lookup);
   if (!table.ok) {
@@ -467,8 +489,10 @@ function withNotes(reads: FactReads, facts: readonly Fact[], items: SchemeItems,
     const found = noteState(note, items);
     const { kind } = note.item;
     const isPart = (kind === "rule" || kind === "endorsement") && !isWhole[kind];
-    const state = found === "gone" && isPart ? "not-checked" : found;
-    const owner = (noted.get(foldKey(itemKey(note.item))) ?? []).find(({ source }) => noteOf(notes, { kind, id: source.id }, items) === note);
+    const alike = noted.get(foldKey(itemKey(note.item))) ?? [];
+    // Two ids that differ only in case: the note belongs to neither (notes/items.ts), and Assist does not know which one it is.
+    const state = found === "gone" && (isPart || alike.length > 0) ? "not-checked" : found;
+    const owner = alike.find(({ source }) => noteOf(notes, { kind, id: source.id }, items) === note);
     const { name, text, author, savedAt } = note;
     const fact: Fact = { kind: "note", source: owner?.source ?? note.item, mark: { insurer: owner?.mark.insurer ?? "unknown", internal: "note" }, data: { state, name, text, author, savedAt } };
     if (owner && state === "found") after.set(owner, fact);
@@ -520,9 +544,17 @@ export function schemeFacts(reads: FactReads, plain: PlainText): SchemeFacts {
   const items: SchemeItems = {
     schemeId: scheme.schemeId,
     set,
+    isPublished: scheme.version === "published",
     ruleIds: rules ? rules.rules.map(({ ruleId }) => ruleId) : null,
     endorsementIds: library ? library.items.map(({ endorsementLibId }) => endorsementLibId as number) : null,
   };
-  const isWhole = { rule: rules?.problems.length === 0, endorsement: library !== null && library.items.length === library.reported };
+  // An empty list does not prove that an item is gone (emptyList). For a scheme of another account, Core also leaves out records
+  // (EndorsementsApi/DAL/EndorsementLibsDb.cs:59, :66-69). Such a scheme gives no risk groups (setFacts). With no question set, Assist
+  // does not know the account.
+  const isOwnAccount = set !== null && set.riskGroups.length > 0;
+  const isWhole = {
+    rule: rules !== undefined && rules.problems.length === 0 && rules.rules.length > 0 && isOwnAccount,
+    endorsement: library !== null && library.items.length > 0 && library.items.length === library.reported && isOwnAccount,
+  };
   return { scheme, environment, readAt, facts: withNotes(reads, facts, items, isWhole, made), ...made };
 }

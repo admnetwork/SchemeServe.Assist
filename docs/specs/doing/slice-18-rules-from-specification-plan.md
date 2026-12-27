@@ -116,6 +116,8 @@ How it works:
 - The identifier of an endorsement must be in its unit, in the title of its section, or in the text above. For a trigger, it must be in the specification.
 - The state holds what the model gave. So `matchedUnits` checks the same results again when the set changes, with no new call.
 
+Since the merge of slice 11 Task 35, a build can start from a text in plain language. It finds general sentences and later sentences that change the text before them. The match call does not get these sentences yet. Decide this before Checkpoint 2, because a later sentence can change a rule.
+
 What the evaluation still needs:
 
 - The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. There is no runner that sends the groups of E4 and saves the replies.

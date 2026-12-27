@@ -26,7 +26,7 @@
 // gets the names of the sections that it needs, so its body comes from their lines (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
-import { ACT_ACCEPT, ActNoAnswer } from "../src/domain/act-stream";
+import { ACT_ACCEPT, ActNoAnswer, type ModelPhase } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
@@ -47,7 +47,7 @@ import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e3InputHash, e3PromptHash, e4InputHash, e4PromptHash, e5PromptHash, e6PromptHash } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4ListWorkerHash, e4InputHash, e4BuildWorkerHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, PRODUCT_EFFORTS, type E4Efforts } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
 import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
@@ -89,7 +89,11 @@ import {
 } from "./e3/score";
 import { refuseOtherRuns } from "./active-runs";
 import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
-import { E4_PLAN_ID, isFailedFix, loadE4, nextCorrection, planBody, planOf, runSections, summarizeE4, type E4Summary, type TimedLine } from "./e4/build";
+import { specChecklist } from "../src/domain/build/spec-checklist";
+import { earlySections } from "../src/domain/build/spec-early-reads";
+import { CALLS_IN_FLIGHT, runPool } from "../src/domain/build/spec-schedule";
+import { E4_PLAN_ID, E4_SPECS, dividedInput, isFailedFix, listBody, loadE4, nextCorrection, planBody, planOf, runSections, sectionsCalls, summarizeE4, type E4SpecName, type E4Summary, type TimedLine } from "./e4/build";
+import { listId, listedSection } from "./e4/list-id";
 import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
@@ -158,6 +162,8 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   attemptDurationsMs: number[];
   // E4 only: the times of the chunks of each try that the adapter stopped, because the model gave no sign, and that has another try after it.
   silentTries?: Partial<ChunkTimes>[];
+  // The times of each try that the adapter stopped because the model repeated itself.
+  repeatedTries?: Partial<ChunkTimes>[];
   // The time in milliseconds of each try that got no byte from the eval Worker, not even its working line. It is another cause than a silent
   // model: the connection or wrangler hung. With two of them, or with the last try here, the call failed.
   noAnswerTries?: number[];
@@ -211,6 +217,7 @@ const ERROR_KIND_SET = {
   "bad-reply": true,
   "bad-request": true,
   "too-large": true,
+  repeated: true,
   failed: true,
 } as const satisfies Record<ModelErrorKind, true>;
 const ERROR_KINDS = Object.keys(ERROR_KIND_SET) as readonly ModelErrorKind[];
@@ -287,6 +294,12 @@ export function runE6(options: RunOptions): Promise<E1Line[]> {
   return runSet("e6", options);
 }
 
+// The reason of a failed fetch. Node puts the real one in cause, such as UND_ERR_BODY_TIMEOUT.
+function causeOf(error: unknown): string {
+  const { message, cause } = error as { message?: string; cause?: { code?: string; message?: string } };
+  return [message, cause?.code ?? cause?.message].filter((part) => part !== undefined).join(", ");
+}
+
 async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;
@@ -298,8 +311,8 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
   if (lines.some((line) => line.promptHash !== options.promptHash)) {
     throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
   }
-  // E3 has its effort in the hash. A line of a run before 2026-12-26 has no effort, and its call sent none.
-  if (evalSet !== "e3" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
+  // E3 has its effort in the hash. E4 has it too, and each kind of its calls has its own. A line of a run before 2026-12-26 has no effort, and its call sent none.
+  if (evalSet !== "e3" && evalSet !== "e4" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
     throw new Error("The results file holds lines of another effort. Use a new output folder.");
   }
   // The start time of the next call. Each call takes its start before it waits, so calls in flight keep the interval.
@@ -316,11 +329,14 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
 
   // Null when the eval Worker took the request and gave no byte (ACT_SILENCE_LIMIT_MS).
   const post = async (body: Record<string, unknown>) => {
+    const sentAt = Date.now();
+    let working = 0;
+    let last: ModelPhase | undefined;
     try {
-      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) });
+      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }, (phase) => void ((working += 1), (last = phase ?? last)));
     } catch (error) {
       if (error instanceof ActNoAnswer) return null;
-      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker. The cause: ${causeOf(error)}, after ${Math.round((Date.now() - sentAt) / 1000)} s and ${working} working lines${last === undefined ? "" : `, the last phase was ${last}`}.`);
     }
   };
 
@@ -331,9 +347,10 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
     const silentTries: Partial<ChunkTimes>[] = [];
+    const repeatedTries: Partial<ChunkTimes>[] = [];
     const noAnswerTries: number[] = [];
     // One second try for the call, whatever the cause of the first silence is.
-    const canTryAgain = () => silentTries.length + noAnswerTries.length === 0;
+    const canTryAgain = () => silentTries.length + noAnswerTries.length + repeatedTries.length === 0;
     let result: E1CallResult;
     let usage: CallUsage;
     for (;;) {
@@ -374,6 +391,12 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       }
       result = { ...result, promptHash: options.promptHash };
       attemptDurationsMs.push(result.durationMs);
+      if (evalSet === "e4" && result.error === "repeated" && canTryAgain()) {
+        const { firstChunkMs, longestGapMs } = result;
+        repeatedTries.push({ firstChunkMs, longestGapMs });
+        options.progress(`${evalSet} ${config.key}: the model repeated itself, second and last try`);
+        continue;
+      }
       if (evalSet === "e4" && result.silent && canTryAgain()) {
         const { firstChunkMs, longestGapMs } = result;
         silentTries.push({ firstChunkMs, longestGapMs });
@@ -389,7 +412,7 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     }
     const caseHash = options.caseHashOf?.(c.id);
     const { model: _model, ...tokens } = usage;
-    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
+    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(repeatedTries.length === 0 ? {} : { repeatedTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {
@@ -666,6 +689,10 @@ export type RunArgs = {
   // E1: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts). E6: the chat gives the reply of
   // each case, with no call of the case request task (eval/e6/chat.ts).
   path?: "chat";
+  // E4 only: the specification. Absent means the default one.
+  spec?: E4SpecName;
+  // E4 only: the reasoning effort of each kind of call that an option sets. Each other kind has the effort of the product (PRODUCT_EFFORTS).
+  efforts?: E4Efforts;
   // E1 only: "parts" runs the small set of eval/e1/parts.json in place of the 83 cases.
   cases?: "parts";
 };
@@ -697,7 +724,7 @@ function readConfigurations(value: string): Configuration[] {
 }
 
 // Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>, --effort, and for E3 --question-set and --lookups. With no --methods, the configurations are the defaults of the set.
+// --max-setup-errors <n>, --out <folder>, --effort, for E3 --question-set and --lookups, and for E4 --spec and an option for the effort of each kind of call, such as --plan-effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;
@@ -750,6 +777,18 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         if (value === "parts") args.cases = value;
         else args.caseIds = value.split(",");
         break;
+      case "--spec":
+        args.spec = readSpec(value);
+        break;
+      case "--sections-effort":
+      case "--list-effort":
+      case "--suggest-effort":
+      case "--plan-effort":
+      case "--page-effort":
+      case "--correct-effort":
+        if (!isReasoningEffort(value)) throw new Error(`${flag} takes ${REASONING_EFFORTS.join(", ")}.`);
+        args.efforts = { ...args.efforts, [flag.slice(2, -"-effort".length)]: value };
+        break;
       case "--question-set":
         args.questionSet = value;
         break;
@@ -772,7 +811,7 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, or --score.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, --spec, --sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, --correct-effort, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
@@ -787,6 +826,10 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   }
   if (args.score !== undefined && args.set !== "e3") throw new Error("--score needs --set e3.");
   if (args.effort !== undefined && (args.set === "e4" || args.path !== undefined)) throw new Error("--effort needs --set e1, e3, e5, or e6, with no --path.");
+  if (args.efforts !== undefined && args.set !== "e4") throw new Error("--sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, and --correct-effort need --set e4.");
+  // A specification with headings makes no call that finds sections.
+  if (args.efforts?.sections !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort needs --spec plain, --spec plain-pdf, or --spec motor-trade-pdf.");
+  if (args.spec !== undefined && args.set !== "e4") throw new Error("--spec needs --set e4.");
   if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
   if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
   if (args.path !== undefined && args.set === "e6" && methods !== undefined) throw new Error("--path chat with --set e6 takes no --methods.");
@@ -796,6 +839,11 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
   if (args.effort !== undefined && args.set === "e6" && args.configurations.includes(CLEF_CONFIGURATION)) throw new Error("--effort with --set e6 needs --methods with no clef.");
   if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   return args;
+}
+
+export function readSpec(value: string): E4SpecName {
+  if (!Object.hasOwn(E4_SPECS, value)) throw new Error("--spec takes tables, plain, plain-pdf, or motor-trade-pdf.");
+  return value as E4SpecName;
 }
 
 // What the command needs from outside: the real fetch, clock, sleep, console, and files in run-e1.mjs, doubles in a test.
@@ -811,12 +859,12 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
-function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat", outDir: string): { resultsFile: string; summaryFile: string } {
+function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat" | `e4-${E4SpecName}`, outDir: string): { resultsFile: string; summaryFile: string } {
   const dir = outDir.replace(/\/+$/, "");
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-const fileNameOf = ({ set, path, cases }: RunArgs) => (cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
+const fileNameOf = ({ set, path, cases, spec }: RunArgs) => (spec !== undefined && spec !== "tables" ? (`e4-${spec}` as const) : cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
 
 // A set of cases through the chat, one case at a time. A second run with the same file keeps each line with no error.
 type RouteLine = { caseId: string; chatHash: string; modelCalls: number; error?: string };
@@ -953,9 +1001,13 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     summary = summarizeE3(lines, args.configurations, input, plan);
     if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open), notOffered: Object.fromEntries(clean.notOffered) };
   } else if (args.set === "e4") {
-    const input = loadE4();
-    const hash = await e4InputHash(input);
-    const workerHash = await e4PromptHash();
+    const loaded = loadE4(args.spec);
+    let input = dividedInput(loaded, existing);
+    const efforts: E4Efforts = { ...PRODUCT_EFFORTS, ...args.efforts };
+    const withEffort = (kind: keyof E4Efforts, body: Record<string, unknown>) => (efforts[kind] === undefined ? body : { ...body, effort: efforts[kind] });
+    const hash = await e4InputHash(loaded, efforts);
+    const workerHash = await e4BuildWorkerHash();
+    const checklistHash = await e4ListWorkerHash();
     let lines = existing;
     // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
     // errors in a row, so the limit of the runner does not apply.
@@ -970,16 +1022,51 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       return line!;
     };
     try {
-      lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, existing, () => planBody(input), workerHash);
+      // A specification with no heading first gets its sections (slice 11 Task 35). A resume keeps the sections that a plan call used.
+      // A resume keeps the sections that a plan call or a list call used, because other sections have other ids.
+      const calls = sectionsCalls(loaded);
+      const endedIds = () => new Set(lines.filter(isDone).map(({ caseId }) => caseId));
+      if (calls.length > 0 && !lines.some(({ caseId }) => caseId === E4_PLAN_ID || listedSection(caseId) !== null)) {
+        const [sectionsHash, sectionsAt, ended] = [await e4SectionsPromptHash(), io.now(), endedIds()];
+        await runPool(calls.filter(({ id }) => !ended.has(id)), async ({ id, body }) => {
+          const line = await timed(files.resultsFile, id, withEffort("sections", body), hash, sectionsHash, sectionsAt);
+          lines = [...lines, line];
+          return "next";
+        });
+        input = dividedInput(loaded, lines);
+      }
+      const makeCall = (id: string, body: Record<string, unknown>, runAt: number) => {
+        const isList = listedSection(id) !== null;
+        return timed(files.resultsFile, id, withEffort(isList ? "list" : id === E4_PLAN_ID ? "plan" : "page", body), hash, isList ? checklistHash : workerHash, runAt);
+      };
+      // The calls that list the questions run before the plan call, which gets them, as in the product.
+      if (calls.length > 0 && !endedIds().has(E4_PLAN_ID)) {
+        const [checklist, ended, listsAt] = [specChecklist(input.sections), endedIds(), io.now()];
+        await runPool(
+          earlySections(checklist, input.sections, input.changes).filter((id) => !ended.has(listId(id))),
+          async (id) => {
+            const line = await makeCall(listId(id), listBody(checklist, input, id), listsAt);
+            lines = [...lines, line];
+            return isDone(line) ? "next" : "failed";
+          },
+          { maxFailed: args.maxSetupErrors },
+        );
+        // The product goes on with no list. A run of the test stops, so that a resume can make the calls.
+        const left = earlySections(checklist, input.sections, input.changes).filter((id) => !endedIds().has(listId(id)));
+        if (left.length > 0) throw new Error(`The run stops, because ${left.length} of the calls that list questions failed. Check the eval Worker, then run again to resume.`);
+        lines = [...lines, await makeCall(E4_PLAN_ID, planBody(input, lines), io.now())];
+      } else {
+        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => withEffort("plan", planBody(input, lines)), workerHash);
+      }
       const read = planOf(lines, input);
       if (read.ok) {
-        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, (id, body, runAt) => timed(files.resultsFile, id, body, hash, workerHash, runAt));
+        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, makeCall);
         // The correction of the faults. Each call has its own id, and its line moves the correction on.
         let failed = 0;
         for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
           if (failed >= MAX_FAILED_CALLS) throw new Error(`The run stops after ${failed} failed correction calls in a row. Check the eval Worker, then run again to resume.`);
           const { id, body } = fix;
-          lines = await run([{ id }], hash, args.configurations, lines, () => body, workerHash, 1, true);
+          lines = await run([{ id }], hash, args.configurations, lines, () => withEffort("correct", body), workerHash, 1, true);
           failed = isFailedFix(lines.at(-1)!) ? failed + 1 : 0;
         }
       } else {
@@ -991,7 +1078,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       const kept = readLines(io.read(files.resultsFile) ?? "");
       if (kept.every((line) => line.promptHash === hash)) {
         const reason = error instanceof Error ? error.message : "The run failed.";
-        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, input, isDone, reason), null, 2)}\n`);
+        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, dividedInput(loaded, kept), isDone, reason), null, 2)}\n`);
         io.progress(`e4: wrote an incomplete ${files.summaryFile}`);
       }
       throw error;
@@ -1000,7 +1087,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     // One failed call does not stop the others.
     const suggestFile = suggestFileOf(files.resultsFile);
     const suggest: SuggestRun = (id, body, suggestHash, promptHash, runAt) => timed(suggestFile, id, body, suggestHash, promptHash, runAt);
-    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest);
+    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest, efforts.suggest);
     io.progress(`e4: the state of the suggestions is ${suggestions.state}`);
     summary = { ...built, suggestions };
   } else if (args.set === "e6" && args.path === "chat") {

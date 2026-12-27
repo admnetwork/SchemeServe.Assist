@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { itemKey, type Note, type NoteItem } from "../../domain/notes/note";
+import { itemKey, itemText, type Note, type NoteItem } from "../../domain/notes/note";
 import { NoteIcon } from "../icons";
-import { itemText, NOTE_TEXT, noteTime } from "./note-text";
+import { NOTE_TEXT, noteTime } from "./note-text";
 import type { NotesView } from "./useNotes";
 
 // The notes at the items of the open scheme (slice 13 Task 28). Each part reads the notes from the context, so a list gets no

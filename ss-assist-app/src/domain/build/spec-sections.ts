@@ -1,4 +1,4 @@
-import { convertMarks, IMAGE_MARK } from "../ingest/convert-marks";
+import { convertMarks, withoutImages } from "../ingest/convert-marks";
 
 // The sections of a specification (slice 11 Task 19). Code splits the text of a specification into sections by
 // heading. Each section is a source unit of the specification build.
@@ -43,7 +43,8 @@ import { convertMarks, IMAGE_MARK } from "../ingest/convert-marks";
 // - In the plain form, a numbered list item at the first column whose number continues the outline is a heading. An
 //   example is "2. Year built" directly under heading "1.". A PDF transcript cannot tell the two apart.
 // - A PDF heading that wraps to a second line gives only its first line as the title.
-// - A specification whose headings have no number and no "#" mark is one section, Start. startOnly() tells the UI.
+// - A specification whose headings have no number and no "#" mark is one section, Start. startOnly() tells the UI, and
+//   divideText (spec-divide.ts) then gives the sections.
 //
 // The part of the text before the first heading is the section "Start". When that part has no content, it joins the
 // first section, so that no section is empty of content. Content is a letter or a digit outside blank lines, "Page N"
@@ -61,11 +62,22 @@ export type SpecSection = {
   start: number;
   end: number;
   text: string;
+  // True for a title that a model or code made (divideText in spec-divide.ts). It is not in the text, so it is not a statement of the
+  // specification. Code shows it, and gives it to the calls as the title only.
+  isMadeTitle?: true;
+  // If the model that found the sections says that this one asks the broker for something (divideParts in spec-divide.ts). Absent when that is
+  // not known. It chooses the calls that list questions before the plan. A section with false and no question mark
+  // gets such a call only when a page of the plan has it, so a wrong false can lose its questions.
+  asks?: boolean;
 };
+
+// The title in the words of the specification, or an empty text for a title that a model or code made. Use it for each compare of the title with
+// the text, and for each decision about a question.
+export const ownTitle = ({ title, isMadeTitle }: Pick<SpecSection, "title" | "isMadeTitle">): string => (isMadeTitle ? "" : title);
 
 export const START_TITLE = "Start";
 
-// A text of more characters than this that gives only the section Start needs a note to the person (startOnly).
+// A text of more characters than this that gives only the section Start needs other sections (startOnly).
 export const START_ONLY_NOTE_CHARACTERS = 2_000;
 
 const MAX_HEADING_LENGTH = 100;
@@ -81,7 +93,8 @@ const PAGE_MARKER = /^Page[ \t]+\d+$/;
 
 type Form = "atx" | "bold" | "plain";
 
-type Line = { at: number; text: string; mark: boolean };
+// mark is true for a line that the convert route added.
+export type Line = { at: number; text: string; mark: boolean };
 
 type Candidate = { at: number; form: Form; number: number[]; title: string };
 
@@ -143,7 +156,7 @@ function markdownHeadings(lines: readonly Line[]): Start[] {
 
 // True when a line that the convert route did not add has a letter or a digit outside an image mark, and is not a page mark.
 export function isContent(line: string): boolean {
-  return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(line.replace(IMAGE_MARK, ""));
+  return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(withoutImages(line));
 }
 
 // True when the lines have a letter or a digit outside the lines that carry no content.
@@ -157,7 +170,7 @@ export function headingText(line: string): string {
 }
 
 // The lines of the text, with no line end, each with its offset and whether the convert route added it.
-function linesOf(text: string): Line[] {
+export function linesOf(text: string): Line[] {
   const raw = text.split("\n");
   const marks = convertMarks(raw.map((line) => line.replace(/\r$/, "")));
   const lines: Line[] = [];
@@ -191,8 +204,8 @@ export function specSections(text: string): SpecSection[] {
   });
 }
 
-// True when a text of more than START_ONLY_NOTE_CHARACTERS characters gives only the section Start. The UI then tells
-// the person that Assist found no heading.
+// True when a text of more than START_ONLY_NOTE_CHARACTERS characters gives only the section Start. Such a text gets
+// its sections from divideText (spec-divide.ts). A text with the heading "# Start" has a heading, so it does not.
 export function startOnly(text: string, sections: readonly SpecSection[]): boolean {
-  return text.length > START_ONLY_NOTE_CHARACTERS && sections.length === 1 && sections[0]!.title === START_TITLE;
+  return text.length > START_ONLY_NOTE_CHARACTERS && sections.length === 1 && sections[0]!.title === START_TITLE && markdownHeadings(linesOf(text)).length === 0;
 }

@@ -82,3 +82,13 @@ describe("correctionInput", () => {
     expect(questions[0]!.controls.map(({ show, answers }) => [show, answers])).toEqual([["Firm", ["Bell"]], ["Firm", ["Linked"]]]);
   });
 });
+
+it("asks for one of the two forms when the reply left out a table because it is in a row", () => {
+  const BODY_IN_ROW = rows("K1 | Kennel name | Text | Yes | ", "K2 | Visits of the vet | Table | Yes | ");
+  const sections = sectionsOf(BODY_IN_ROW);
+  const checklist = checklistOf(BODY_IN_ROW);
+  const build = kennel({ operations: [q("KennelName", "Kennel name")], notBuilt: "Visits of the vet (K2) is not built: a table cannot hold a table inside a row." });
+  const [fault] = correctionInput(build, checklist, sections[0]!, sendableFaults(compareBuild(checklist, build), "section-1")).faults;
+  expect(fault!.text).toMatch(/one TextArea column in the row/);
+  expect(fault!.text).toMatch(/one table of the policy, with a column that names the item/);
+});

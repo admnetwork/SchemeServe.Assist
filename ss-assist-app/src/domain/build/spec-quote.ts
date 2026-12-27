@@ -100,29 +100,52 @@ function withoutEnds(quote: string): string {
 }
 
 // The compare of facts.ts for the white space and for the marker of a definition list, and then the compare of the signs.
-function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Place | null {
+function finderFor(text: string, fold: (typeof QUOTE_FOLDS)[number]): (quote: string) => Generator<Place> {
   const first = foldQuoteText(text, fold);
   const all = foldAll(first.folded);
   const inside = insideOf(all.text);
-  return (quote) => {
+  return function* (quote) {
     const folded = foldAll(foldQuoteText(quote, fold).folded).text;
     const words = withoutEnds(folded);
-    if (!/[\p{L}\p{N}]/u.test(words)) return null;
+    if (!/[\p{L}\p{N}]/u.test(words)) return;
     for (let at = all.text.indexOf(words); at !== -1; at = all.text.indexOf(words, at + 1)) {
       const end = at + words.length;
-      if (inside[at] === 0 && inside[end] === 0) return { start: first.offsets[all.starts[at]!]!, end: first.offsets[all.ends[end - 1]! - 1]! + 1 };
+      if (inside[at] === 0 && inside[end] === 0) yield { start: first.offsets[all.starts[at]!]!, end: first.offsets[all.ends[end - 1]! - 1]! + 1 };
     }
+  };
+}
+
+export const PAGE_LINES = /^[ \t]*Page[ \t]+\d+[ \t]*\r?$/gm;
+
+// A sentence of a PDF can go on after the line "Page N". The second text has spaces in the place of each such line, so each other
+// character keeps its place.
+function findersOf(text: string) {
+  const blank = text.replace(PAGE_LINES, (line) => " ".repeat(line.length));
+  return (blank === text ? [text] : [text, blank]).flatMap((one) => QUOTE_FOLDS.map((fold) => finderFor(one, fold)));
+}
+
+// The first place of a quote, or null.
+export function specQuoteFinder(text: string): (quote: string) => Place | null {
+  const finders = findersOf(text);
+  return (quote) => {
+    for (const find of finders) for (const place of find(quote)) return place;
     return null;
   };
 }
 
-export function specQuoteFinder(text: string): (quote: string) => Place | null {
-  const finders = QUOTE_FOLDS.map((fold) => finderFor(text, fold));
+// Each place of a quote, in text order, by the first compare that finds one. The list is empty when there are more than most places, because
+// such a quote names no place.
+export function specQuotePlaces(text: string, most = Number.POSITIVE_INFINITY): (quote: string) => Place[] {
+  const finders = findersOf(text);
   return (quote) => {
     for (const find of finders) {
-      const place = find(quote);
-      if (place !== null) return place;
+      const places: Place[] = [];
+      for (const place of find(quote)) {
+        if (places.length === most) return [];
+        places.push(place);
+      }
+      if (places.length > 0) return places;
     }
-    return null;
+    return [];
   };
 }

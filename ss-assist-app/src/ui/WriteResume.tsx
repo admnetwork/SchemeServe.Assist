@@ -1,7 +1,8 @@
 import { useId } from "react";
 import { ratingChangeKey } from "../domain/change/rating-names";
-import { continueKind, type StoredStep, type StoredWritePlan } from "../domain/change/write-plan-store";
+import { canLeaveNotes, continueKind, type StoredStep, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { ruleTestValueKey, textTokenKey, type StoredWriteRecord } from "../domain/change/write-steps";
+import { keyText } from "../domain/notes/table";
 import { liveNote } from "./parts/ConfirmBox";
 import type { WritePlanEntry } from "./useWriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
@@ -21,6 +22,8 @@ function recordLabel(record: StoredWriteRecord): { id: number; label: string } |
       return { id: record.endorsementLibId, label: `Endorsement ${record.endorsementLibId}` };
     case "email-template":
       return { id: record.emailTemplateId, label: `Email template ${record.emailTemplateId}` };
+    case "note":
+      return { id: record.n, label: `The note on ${keyText(record.from)}` };
     default:
       return undefined;
   }
@@ -51,6 +54,8 @@ function changeLines(record: StoredWriteRecord): string[] {
       const id = record.kind === "endorsement" ? record.endorsementLibId : record.emailTemplateId;
       return record.fields.flatMap((field) => field.tokens.map((token, index) => `${textTokenKey(place, id, field.field, index + 1)}: ${token.before} to ${token.after}`));
     }
+    case "note":
+      return [`The note on ${keyText(record.from)} moves to ${keyText(record.to)}`];
     default:
       return [];
   }
@@ -77,7 +82,7 @@ function continueLines(plan: StoredWritePlan): string[] {
 }
 
 function stepLine(step: StoredStep): string {
-  const state = step.included ? WRITE_RESUME_TEXT.state[step.state] : WRITE_RESUME_TEXT.leftOut;
+  const state = step.included ? WRITE_RESUME_TEXT.state[step.state] : step.operation === "notes.move" ? WRITE_RESUME_TEXT.leftNotes : WRITE_RESUME_TEXT.leftOut;
   return `Step ${step.n}, ${WRITE_RESUME_TEXT.operation[step.operation]}: ${state}`;
 }
 
@@ -88,13 +93,16 @@ type Props = {
   // True when another run goes, or the session cannot write. The buttons are then off.
   off: boolean;
   onContinue: () => void;
+  // The person gives up the move of the notes. Only this button does it.
+  onLeaveNotes: () => void;
   onDismiss: () => void;
 };
 
-export function WriteResume({ entry, messages, continuing, off, onContinue, onDismiss }: Props) {
+export function WriteResume({ entry, messages, continuing, off, onContinue, onLeaveNotes, onDismiss }: Props) {
   const { plan, notStored } = entry;
   const kind = continueKind(plan);
   const canContinue = kind === "continue" || kind === "check-save";
+  const offersLeave = canLeaveNotes(plan);
   const changes = canContinue ? continueLines(plan) : [];
   // The live text, when the button can write. A screen reader reads it with the button.
   const note = canContinue && !off ? liveNote(plan.environment) : null;
@@ -136,12 +144,18 @@ export function WriteResume({ entry, messages, continuing, off, onContinue, onDi
         </section>
       )}
       {continuing && <p role="status">{WRITE_RESUME_TEXT.continuing}</p>}
+      {offersLeave && <p>{WRITE_RESUME_TEXT.leaveNotesNote}</p>}
       <p>{WRITE_RESUME_TEXT.dismissNote}</p>
       {note !== null && <p id={noteId}>{note}</p>}
       <div className="write-resume__actions">
         {canContinue && (
           <button type="button" className="small-button" aria-describedby={note !== null ? noteId : undefined} onClick={onContinue} disabled={off || continuing}>
             {WRITE_RESUME_TEXT.continue}
+          </button>
+        )}
+        {offersLeave && (
+          <button type="button" className="small-button" aria-describedby={note !== null ? noteId : undefined} onClick={onLeaveNotes} disabled={off || continuing}>
+            {WRITE_RESUME_TEXT.leaveNotes}
           </button>
         )}
         <button type="button" className="small-button" onClick={onDismiss} disabled={off || continuing}>

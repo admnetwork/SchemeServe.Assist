@@ -32,6 +32,8 @@
 //                        needs --methods with no clef. It does not go with --path. With no --effort, the calls send none and the
 //                        model default max applies. A run at another effort needs a new --out. Each line records the effort, or
 //                        null when the call sent none.
+//   --spec <name>        E4 only. The specification: tables (default), plain, or plain-pdf. The two plain ones have files and a
+//                        default folder of their own (eval/e4/README.md, "The specification in plain language").
 //   --unit-questions <n>  E3 only. The most questions of a mapping unit, or none for no limit. The default is the size of the
 //                        product. The runs to 2026-12-24 have 40. Another size needs a new --out.
 //   --clean yes          E3 only (slice 13 Task 44). The model gets a clean copy of each submission. Code puts the real values
@@ -106,7 +108,7 @@ async function main() {
       if (args.score !== undefined) args.score = args.score.map((folder) => resolve(process.cwd(), folder));
       args.lookups = resolve(process.cwd(), args.lookups ?? join(repoRoot, "inputs", runner.E3_DEFAULT_LOOKUPS));
     }
-    const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", today()) : resolve(process.cwd(), args.outDir);
+    const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", args.spec === undefined || args.spec === "tables" ? today() : `${today()}-e4-${args.spec}`) : resolve(process.cwd(), args.outDir);
     mkdirSync(outDir, { recursive: true });
     await runner.runCommand(args, outDir, {
       fetch: (url, init) => fetch(url, init),

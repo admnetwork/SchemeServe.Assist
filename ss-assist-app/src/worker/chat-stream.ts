@@ -13,7 +13,7 @@
 //
 // The reader is strict, so that it never loses or merges a tool call silently. It refuses each other shape that holds
 // text or a tool call. It ignores each field that holds neither.
-// It says that a chunk had reasoning, and it never gives the reasoning text.
+// It says that a chunk had reasoning, and it gives the reasoning of the last chunk to the adapter only.
 //
 // The vision model of read-page sends the same form, and each part has its text again in response. A digit comes there as a number.
 // A real stream showed this on 2026-12-24 (docs/model-results.md, "Streaming removes the time limit"). The reader takes the text of
@@ -54,8 +54,10 @@ export class ChatStreamReader {
   text = "";
   // True after [DONE].
   done = false;
-  // True when the last chunk had reasoning of the model. The reader keeps no text of it.
+  // True when the last chunk had reasoning of the model.
   thinking = false;
+  // The reasoning of the last chunk only, for the watch of model.ts. It is private, so that no log of the reader can have it.
+  #thought = "";
   // True when the last chunk had text of the model stream. An empty line or a comment (a line that starts with ":") is not a sign of the
   // model, because a server or a proxy can send it to keep the connection open.
   fromModel = false;
@@ -70,11 +72,16 @@ export class ChatStreamReader {
   private total: Fields | undefined;
   private readonly sum: { prompt?: number; cached?: number; completion?: number; reasoning?: number } = {};
 
+  get thought(): string {
+    return this.#thought;
+  }
+
   // Read one chunk. text is the reply text that the chunk completed. After a refusal, the caller must stop.
   push(chunk: unknown): ChatStreamStep {
     if (!(chunk instanceof Uint8Array)) return { ok: false };
     const before = this.text.length;
     this.thinking = false;
+    this.#thought = "";
     const lines = (this.rest + this.decoder.decode(chunk, { stream: true })).split("\n");
     this.rest = lines.pop() ?? "";
     this.fromModel = [...lines, this.rest].some((line) => line.trim() !== "" && !line.startsWith(":"));
@@ -140,6 +147,8 @@ export class ChatStreamReader {
     if (!isObject(choice) || !isObject(choice.delta)) return false;
     const { content, tool_calls: pieces, function_call: older, reasoning, reasoning_content: reasoningContent } = choice.delta;
     if (!isBlank(reasoning) || !isBlank(reasoningContent)) this.thinking = true;
+    // The two fields have the same text.
+    this.#thought += [reasoning, reasoningContent].find((text) => typeof text === "string" && text !== "") ?? "";
     if (!isBlank(older) || (hasResponse && isBlank(content))) return false;
     if (typeof content === "string") this.text += content;
     else if (!isBlank(content)) return false;

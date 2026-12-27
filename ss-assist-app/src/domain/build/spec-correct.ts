@@ -4,12 +4,12 @@ import type { CheckResult } from "../checks/types";
 import { isMultiRow, MULTI_ROW_TYPES, parseControlType } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
-import { answerType } from "./spec-answer-types";
+import { answerType, isPartOfAddress } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
-  applyAll,
+  applyUsable,
   checksOf,
   conditionRecords,
   conditionsOf,
@@ -28,11 +28,13 @@ import {
   type BuildChange,
   type BuildOptions,
   type BuiltItem,
+  type JoinRecord,
   type SectionState,
   type SpecBuild,
 } from "./spec-build";
+import { takenIn, withFreeNames } from "./spec-free-names";
 import { conditionWords } from "./spec-fault-words";
-import { setFreedOptional, setRequired, type RequiredChange } from "./spec-required";
+import { setFreedOptional, setRequired, withSettings, type RequiredChange } from "./spec-required";
 import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 
 // The correction of one section of a built specification (slice 11 Task 33). The model gets only the faults that code found
@@ -48,7 +50,7 @@ import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 //
 // Code applies a change only to the parts of a question that have a fault, and only when the reply gives no reason for that
 // fault. It adds only a question or an answer that is missing, or that can be a rewording of it. The compare then gives a doubt. It refuses each other change and records it. The changes
-// that are left apply together or not at all. When they make the build worse, the build stays as it was (NotKept).
+// that apply stay, and each one that does not apply is in refused. When the changes make the build worse, the build stays as it was (NotKept).
 
 // A new version of a question or a column in its place. It gives no required setting, because code sets that from the
 // specification (spec-required.ts).
@@ -61,7 +63,12 @@ export type CorrectionReply = {
   conditions: SpecCondition[];
   // fault is a faultId.
   reasons: FaultReason[];
+  // The next two are only for the faults of a question that a model read in the text (asked in CorrectionInput).
+  // settings has the ids of the required faults that code must correct. same names the question that already asks for a missing one.
+  settings?: string[];
+  same?: SameQuestion[];
 };
+export type SameQuestion = { fault: string; question: string };
 export type FaultReason = { fault: string; reason: string };
 
 // The identity of a fault in all rounds. A question can have one fault of each kind.
@@ -69,9 +76,10 @@ export function faultId(fault: Fault): string {
   return `${fault.kind}:${fault.kind === "invented" || fault.kind === "no-options" ? fault.name : fault.itemId}`;
 }
 
-// The faults of a section that the model can correct. Code sets required itself, so such a fault does not go to the model.
+// The faults of a section that the model can correct. Code sets required itself from a table, so such a fault does not go to the model. A
+// setting that a model read in the text goes, because code never changes it alone.
 export function sendableFaults(comparisons: readonly SectionComparison[], sectionId: string): Fault[] {
-  return comparisons.filter((one) => one.sectionId === sectionId).flatMap(({ faults }) => faults.filter(({ kind }) => kind !== "required"));
+  return comparisons.filter((one) => one.sectionId === sectionId).flatMap(({ faults }) => faults.filter((fault) => fault.kind !== "required" || fault.by === "model"));
 }
 
 const CORRECTION_KEYS = ["questions", "remove", "operations", "conditions", "reasons"] as const;
@@ -98,9 +106,16 @@ function replyShape(pageId: string | null): Record<string, unknown> {
 export const CORRECTION_REPLY_SCHEMA = replyShape(null);
 const EXISTING_PAGE_SCHEMA = replyShape("");
 
-// The response_format schema of one call. When the page exists, a strict reply cannot add a second page.
-export function correctionReplySchema(pageId: string | null): Record<string, unknown> {
-  return pageId === null ? CORRECTION_REPLY_SCHEMA : EXISTING_PAGE_SCHEMA;
+const TEXT_ANSWERS = {
+  settings: { type: "array", description: "The ids of the faults about required or optional that you correct.", items: text },
+  same: { type: "array", description: "The missing questions that a question of the set already asks for.", items: object({ fault: text, question: text }, "The id of the fault, and the form name of the question that asks for it.") },
+};
+
+// The response_format schema of one call. When the page exists, a strict reply cannot add a second page. With isFromText, the reply also has
+// the two answers for the questions that a model read in the text. The schema in the prompt stays the same.
+export function correctionReplySchema(pageId: string | null, isFromText = false): Record<string, unknown> {
+  const schema = pageId === null ? CORRECTION_REPLY_SCHEMA : EXISTING_PAGE_SCHEMA;
+  return isFromText ? object({ ...propertiesOf(schema), ...TEXT_ANSWERS }, "The correction of the faults of one section.") : schema;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115,7 +130,8 @@ function isVersion(value: unknown): value is NewVersion {
 // Read a reply strictly. A wrong name or fault id is not an issue here, because applyCorrection records it. It never throws.
 export function parseCorrectionReply(value: unknown): { ok: true; reply: CorrectionReply } | { ok: false; issues: ParseIssue[] } {
   try {
-    if (!hasExactly(value, CORRECTION_KEYS)) return { ok: false, issues: [{ path: "$", message: `expected an object with only ${CORRECTION_KEYS.join(", ")}` }] };
+    const extra = isRecord(value) ? (["settings", "same"] as const).filter((key) => Object.hasOwn(value, key)) : [];
+    if (!hasExactly(value, [...CORRECTION_KEYS, ...extra])) return { ok: false, issues: [{ path: "$", message: `expected an object with only ${CORRECTION_KEYS.join(", ")}` }] };
     const issues: ParseIssue[] = [];
     const listOf = <T>(key: string, isItem: (item: unknown) => item is T): T[] => {
       const list = value[key];
@@ -126,6 +142,8 @@ export function parseCorrectionReply(value: unknown): { ok: true; reply: Correct
     const questions = listOf("questions", isVersion);
     const remove = listOf("remove", isFull);
     const reasons = listOf("reasons", (item): item is FaultReason => hasExactly(item, ["fault", "reason"]) && isFull(item.fault) && isFull(item.reason));
+    const settings = extra.includes("settings") ? listOf("settings", isFull) : null;
+    const same = extra.includes("same") ? listOf("same", (item): item is SameQuestion => hasExactly(item, ["fault", "question"]) && isFull(item.fault) && isFull(item.question)) : null;
     const given = listOf("operations", (item): item is unknown => item !== undefined).map((item, index) => {
       const read = readOperation(item, `$.operations[${index}]`);
       return read.ok && read.value.op === "add-option" ? { ok: false as const, issues: [{ path: `$.operations[${index}].op`, message: "a new version gives the options" }] } : read;
@@ -144,6 +162,8 @@ export function parseCorrectionReply(value: unknown): { ok: true; reply: Correct
         operations: operations.map(withLabels),
         conditions: withAnswers(conditions, [...operations, ...asChanges]),
         reasons: reasons.map(({ fault, reason }) => ({ fault: fault.trim(), reason: reason.trim() })),
+        ...(settings === null ? {} : { settings: settings.map((fault) => fault.trim()) }),
+        ...(same === null ? {} : { same: same.map(({ fault, question }) => ({ fault: fault.trim(), question: question.trim() })) }),
       },
     };
   } catch {
@@ -171,9 +191,11 @@ export type CorrectionChange =
 // - key-column: the table needs the column to tell its rows apart.
 // - table-type: a question cannot become a table in its place, and a table cannot become a question.
 // - unclear-name: the name without its table fits columns of more than one table.
+// - one-of-more: the question asks for more than the fact, so it is not the question for it.
+// - not-applied: SchemeServe does not accept it. problems says why.
 // text is here for a question that the reply adds, because the build has no text for its name.
 export type VersionPart = "text" | "type" | "options";
-export type Refused = { what: "question" | "remove" | "condition" | "add"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" };
+export type Refused = { what: "question" | "remove" | "condition" | "add" | "setting" | "same"; name: string; text?: string; parts?: VersionPart[]; why: "no-fault" | "not-invented" | "no-missing" | "has-reason" | "unclear-name" | "key-column" | "table-type" | "one-of-more" | "not-applied"; problems?: ApplyProblem[] };
 
 // Why the build has none of the changes of the reply.
 export type NotKept =
@@ -198,6 +220,8 @@ export type CorrectionResult = {
   // The answers of the model for the faults that stay.
   reasons: FaultReason[];
   refused: Refused[];
+  // The new questions of the reply whose system name code changed (spec-free-names.ts).
+  renamed: JoinRecord[];
   notKept: NotKept | null;
 };
 
@@ -246,6 +270,29 @@ function withVersion(set: QuestionSet, { name, text: words, controlType, options
   const next = findField(applied.set, name)!.column!;
   const own = { ...next, resetIfHidden: column.resetIfHidden, ...(column.key === undefined ? {} : { key: column.key }) };
   return { ok: true, set: mapQuestions(set, (one) => (one === question ? { ...one, columns: one.columns.map((item) => (item === column ? own : item)) } : one)) };
+}
+
+// The checklist in which each missing question of the reply has the question that already asks for it, and the faults that are left. The
+// compare then gives the two texts to the person, and no fault while the build has that question.
+export function closeSame(checklist: Checklist, build: SpecBuild, faults: readonly Fault[], same: readonly SameQuestion[] = []): { checklist: Checklist; faults: Fault[]; refused: Refused[] } {
+  const closed = new Map<string, string>();
+  const refused: Refused[] = [];
+  const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
+  for (const { fault: id, question } of same) {
+    const fault = faults.find((one) => faultId(one) === id);
+    const { name, isUnclear } = findName(build.set, question);
+    const item = fault?.kind === "missing" ? items.get(fault.itemId) : undefined;
+    if (fault?.kind !== "missing" || item?.from === undefined) refused.push({ what: "same", name: name ?? question, why: "no-fault" });
+    else if (name === null || isUnclear) refused.push({ what: "same", name: question, why: "unclear-name" });
+    else if (isPartOfAddress(item, viewOf(build.set, name).type)) refused.push({ what: "same", name, why: "one-of-more" });
+    else closed.set(fault.itemId, name);
+  }
+  if (closed.size === 0) return { checklist, faults: [...faults], refused };
+  return {
+    checklist: { ...checklist, sections: checklist.sections.map((section) => ({ ...section, items: section.items.map((item) => (closed.has(item.id) ? { ...item, sameAs: closed.get(item.id)! } : item)) })) },
+    faults: faults.filter((fault) => fault.kind !== "missing" || !closed.has(fault.itemId)),
+    refused,
+  };
 }
 
 const itemName = (item: BuiltItem): string | null => (item.kind === "question" || item.kind === "table" ? item.formName : item.kind === "column" ? `${item.formName}_${item.column}` : null);
@@ -371,8 +418,7 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   return { version: isChanged ? next : null, refused, isRenamed };
 }
 
-function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: Permits, wanted: Wanted): ApplyProblem[] {
-  const problems: ApplyProblem[] = [];
+function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: Permits, wanted: Wanted): void {
   for (const given of versions) {
     const { name, isUnclear } = findName(draft.set, given.name);
     const faults = permits.byName.get(name ?? "") ?? [];
@@ -397,12 +443,14 @@ function applyVersions(draft: Draft, versions: readonly NewVersion[], permits: P
     }
     if (refused.length > 0) refuse("no-fault", refused);
     const applied = withVersion(draft.set, version);
-    if (applied.ok) draft.set = applied.set;
-    else problems.push(...applied.problems);
+    if (!applied.ok) {
+      draft.refused.push({ what: "question", name, why: "not-applied", problems: applied.problems });
+      continue;
+    }
+    draft.set = applied.set;
     draft.changed.add(name);
     if (isRenamed) draft.renamed.add(name);
   }
-  return problems;
 }
 
 function applyRemovals(draft: Draft, names: readonly string[], { byName, answered }: Permits): void {
@@ -487,21 +535,24 @@ function permittedAdditions(draft: Draft, operations: readonly BuildChange[], wa
 }
 
 // Add each missing question at its place in the order of the specification: before the questions of the section that the
-// checklist has after it.
-function applyAdditions(draft: Draft, { build, checklist, sectionId }: CorrectionJob, additions: readonly Addition[]): ApplyProblem[] {
+// checklist has after it. As in a section call, a part that does not apply goes to refused, and the others stay. The result is true for a
+// condition that names such a part, and that would go to another question with that name.
+function applyAdditions(draft: Draft, { build, checklist, sectionId }: CorrectionJob, additions: readonly Addition[]): (condition: SpecCondition) => boolean {
+  const unclear: ((condition: SpecCondition) => boolean)[] = [];
   const order = checklist.sections.find((section) => section.sectionId === sectionId)?.items ?? [];
   const placeOf = new Map(compareBuild(checklist, build).flatMap(({ matches }) => matches).map(({ itemId, name }) => [name, order.findIndex(({ id }) => id === itemId)]));
   for (const { operation, itemId } of additions) {
     const place = order.findIndex(({ id }) => id === itemId);
     const own = [...itemsOf(findSection({ set: draft.set, pages: draft.pages }, sectionId).state), ...draft.added];
     const later = place === -1 ? [] : own.filter((item) => (placeOf.get(itemName(item) ?? "") ?? -1) > place);
-    const applied = applyAll(draft.set, [operation], sectionId, [...later, ...itemsAfter({ set: draft.set, pages: draft.pages }, sectionId)]);
-    if (applied.failed.length > 0) return applied.failed.flatMap(({ problems }) => problems);
+    const applied = applyUsable(draft.set, [operation], [], sectionId, [...later, ...itemsAfter({ set: draft.set, pages: draft.pages }, sectionId)], () => []);
+    draft.refused.push(...applied.skipped.map(({ text: words, problems }): Refused => ({ what: "add", name: "", text: words, why: "not-applied", problems })));
+    unclear.push(applied.isUnclear);
     draft.set = applied.set;
     draft.added.push(...applied.items);
     for (const item of applied.items) if (place !== -1 && itemName(item) !== null) placeOf.set(itemName(item)!, place);
   }
-  return [];
+  return (condition) => unclear.some((isUnclear) => isUnclear(condition));
 }
 
 // The conditions of the reply that code permits, and which conditions of the build they replace.
@@ -562,6 +613,18 @@ function textsOf({ operations, questions }: CorrectionReply): Record<string, str
     return [...(operation.op === "add-table" ? [[formName, operation.question.text] as [string, string]] : []), ...columns.map((column): [string, string] => [`${formName}_${column.formName}`, column.text])];
   });
   return Object.fromEntries([...questions.map(({ name, text: words }) => [name, words] as const), ...added]);
+}
+
+// The settings of the faults that the reply corrects, by form name. A reason for the same fault wins.
+function permittedSettings(draft: Draft, { faults, reply }: CorrectionJob, { answered }: Permits): Map<string, boolean> {
+  const settings = new Map<string, boolean>();
+  for (const id of reply.settings ?? []) {
+    const fault = faults.find((one) => faultId(one) === id);
+    if (fault?.kind !== "required") draft.refused.push({ what: "setting", name: "", why: "no-fault" });
+    else if (answered.has(id)) draft.refused.push({ what: "setting", name: fault.name, why: "has-reason" });
+    else settings.set(fault.name, fault.expected);
+  }
+  return settings;
 }
 
 // The set with no trigger of the targets. withConditions then adds the triggers of the conditions that are left.
@@ -644,18 +707,30 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   const result = (fields: Partial<CorrectionResult>): CorrectionResult => {
     const left = new Set(sendableFaults(compareBuild(checklist, fields.build ?? build), sectionId).map(faultId));
     const isOpen = (id: string) => left.has(id) && faults.some((fault) => faultId(fault) === id);
-    return { build, changes: [], required: [], corrected: [], notKept: null, ...fields, refused: draft.refused, reasons: reply.reasons.filter(({ fault }) => isOpen(fault)) };
+    // The problems of a reply with no part that applies are in notKept.
+    const refused = fields.notKept?.kind === "not-applied" ? draft.refused.filter(({ why }) => why !== "not-applied") : draft.refused;
+    return { build, changes: [], required: [], corrected: [], renamed: [], notKept: null, ...fields, refused, reasons: reply.reasons.filter(({ fault }) => isOpen(fault)) };
   };
 
-  const problems = applyVersions(draft, reply.questions, permits, wanted);
+  applyVersions(draft, reply.questions, permits, wanted);
   applyRemovals(draft, reply.remove, permits);
-  problems.push(...applyAdditions(draft, job, permittedAdditions(draft, reply.operations, wanted)));
-  if (problems.length > 0) return result({ notKept: { kind: "not-applied", problems, texts: textsOf(reply) } });
+  const permitted = permittedAdditions(draft, reply.operations, wanted);
+  const free = withFreeNames({ operations: permitted.map(({ operation }) => operation), conditions: reply.conditions, notBuilt: null }, takenIn(draft.set));
+  draft.refused.push(...free.unclear.map(({ what, text: words }): Refused => ({ what: what === "condition" ? "condition" : "add", name: "", text: words, why: "unclear-name" })));
+  const isUnclear = applyAdditions(draft, job, free.reply.operations.map((operation, index) => ({ operation, itemId: permitted[free.places[index]!]!.itemId })));
+  const given = (free.reply.conditions ?? []).filter((condition) => {
+    if (!isUnclear(condition)) return true;
+    draft.refused.push({ what: "condition", name: condition.show[0] ?? "", why: "unclear-name" });
+    return false;
+  });
+  const problems = draft.refused.flatMap((one) => one.problems ?? []);
+  if (problems.length > 0 && draft.changed.size + draft.removed.size + draft.added.length === 0) return result({ notKept: { kind: "not-applied", problems, texts: textsOf(reply) } });
 
   const records = conditionRecords(build);
   const own = namesOf(draft.added);
-  const { asked: conditions, targets: newTargets, left: answersLeft } = permittedConditions(draft, reply.conditions, records, permits);
-  if (draft.changed.size + draft.removed.size + draft.added.length + conditions.length === 0) return result({});
+  const { asked: conditions, targets: newTargets, left: answersLeft } = permittedConditions(draft, given, records, permits);
+  const settings = permittedSettings(draft, job, permits);
+  if (draft.changed.size + draft.removed.size + draft.added.length + conditions.length + settings.size === 0) return result({});
 
   // conditionRecords gives one record for each condition of the sections, in their order.
   const recordOf = new Map(conditionsOf(build).flatMap((section) => section.conditions).map((asked, index) => [asked, records[index]!]));
@@ -690,8 +765,11 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
   });
   const set = withConditions(all.set, conditionsOf({ pages: after }));
   const settled = setRequired({ set, pages: after }, checklist);
-  const { build: next, changes: madeOptional } = setFreedOptional(settled.build, checklist, freed);
-  const required = [...settled.changes, ...madeOptional];
+  const { build: freedBuild, changes: madeOptional } = setFreedOptional(settled.build, checklist, freed);
+  const next = settings.size === 0 ? freedBuild : withSettings(freedBuild, settings);
+  const itemOf = new Map(faults.flatMap((fault) => (fault.kind === "required" ? [[fault.name, fault.itemId] as const] : [])));
+  const chosen = [...settings].map(([name, value]): RequiredChange => ({ sectionId, itemId: itemOf.get(name) ?? null, name, text: viewOf(next.set, name).text, required: value }));
+  const required = [...settled.changes, ...madeOptional, ...chosen];
 
   const lost = lostAnswers(build, next, draft, permits, asked);
   if (lost.length > 0) return result({ notKept: { kind: "condition-lost", names: lost } });
@@ -703,6 +781,7 @@ export function applyCorrection(job: CorrectionJob): CorrectionResult {
     build: { set: next.set, pages: mapStates(next.pages, (state) => (state.sectionId === sectionId && state.state === "built" ? { ...state, checks: nextChecks } : state)) },
     changes: changesOf(build, next, draft),
     required: required.filter(({ name }) => !own.has(name)),
+    renamed: free.renamed.filter((one) => one.kind === "renamed" && own.has(one.to)),
     corrected: faults.filter((fault) => !left.has(faultId(fault))),
   });
 }

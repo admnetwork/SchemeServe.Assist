@@ -61,6 +61,7 @@ export const HAND_OVER_TEXT = {
   notCopied: "The build copies no rule, endorsement, document, or rating of the reference scheme. Add them in SchemeServe after the import.",
   chargeCover: (names: readonly string[]) => `SchemeServe starts ${names.length === 1 ? "this charge" : "these charges"} with a cover of 0: ${names.join(", ")}. No column of the table gives the cover. The build copies no rating, so the new scheme needs its own rating.`,
   notInBase: (pages: readonly string[]) => `The bundle of the reference scheme does not hold these pages, so the new scheme does not get them. ${pages.join(" ")}`,
+  lostParts: (count: number, sections: number) => `Assist did not use ${count === 1 ? "1 part of the reply" : `${count} parts of the replies`} of the model for ${sections === 1 ? "1 section" : `${sections} sections`}. The build does not have ${count === 1 ? "it" : "them"}. The list "What to check" names ${sections === 1 ? "the section" : "the sections"}.`,
   questionsOnly: "Assist built pages, questions, options, tables, and the conditions that show or hide a question only. It built no rule, rating, risk group, endorsement, or document from the specification.",
   lookupLead: (count: number) => `This build has ${count === 1 ? "1 lookup" : `${count} lookups`}. SchemeServe refuses a quote in these cases, also when the question is not required:`,
   lookupEmpty: "A visible question or column on a lookup has no answer. Each unused column of a numbered part is an empty answer. A MultiPage with no row fails too.",
@@ -91,9 +92,11 @@ export type HandOverInput = {
   schemeName: string;
   reference?: LoadedReference;
   fileKind?: BuiltFileKind;
+  // The parts of a reply that a specification build does not have, and the count of their sections (skippedParts in spec-rerun.ts).
+  lost?: { count: number; sections: number };
 };
 
-export function handOver({ result, stopped, running = false, reading = false, schemeName, reference, fileKind = "acturis" }: HandOverInput): HandOver {
+export function handOver({ result, stopped, running = false, reading = false, schemeName, reference, fileKind = "acturis", lost }: HandOverInput): HandOver {
   const { build, importState } = result;
   const { fixedPages } = build;
   const nameProblem = nameProblemOf(schemeName);
@@ -112,7 +115,7 @@ export function handOver({ result, stopped, running = false, reading = false, sc
     canGo: reasons.length === 0,
     reasons,
     ...(nameProblem === undefined ? {} : { nameProblem }),
-    notes: unique(fileKind === "specification" ? specificationNotes(reference) : fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
+    notes: unique(fileKind === "specification" ? [...(lost === undefined || lost.count === 0 ? [] : [HAND_OVER_TEXT.lostParts(lost.count, lost.sections)]), ...specificationNotes(reference)] : fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
     ...(lookupWarning === undefined ? {} : { lookupWarning }),
   };
 }

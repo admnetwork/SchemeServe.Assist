@@ -47,6 +47,8 @@ export type PublishInBox = {
   detail?: ReactNode;
 };
 
+export type OtherStep = { n: number; name: string };
+
 type ConfirmBoxProps = {
   count: number;
   environment: EnvironmentName;
@@ -56,6 +58,8 @@ type ConfirmBoxProps = {
   // For scheme work, as design A02 shows: what step 1 saves, in plain words, and the Publish step.
   save?: string;
   publish?: PublishInBox;
+  // The other steps of scheme work, such as the move of the notes. The list above the box has their details.
+  others?: readonly OtherStep[];
   // What the write does, in plain words, beside the button. A status change says that the rules run and where
   // documents and emails go (artboards C04 and C05).
   text?: ReactNode;
@@ -69,7 +73,7 @@ type ConfirmBoxProps = {
 // with its include control.
 // The build differs from A02 in one place: Publish has an include control, not a second button, because one Confirm
 // runs save and then publish (spec "Decisions for this slice").
-export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
+export function ConfirmBox({ count, environment, state, unit = "change", save, publish, others = [], text, emails = false }: ConfirmBoxProps) {
   const warning = emails ? emailWarning(environment) : null;
   const note = liveNote(environment);
   const live = note !== null;
@@ -129,10 +133,23 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
         )}
       </div>
       {state.kind !== "confirmed" && <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>}
-      {publish && <PublishStep publish={publish} />}
+      {publish && (
+        <>
+          <OtherSteps steps={others.filter(({ n }) => n < (publish.n ?? 2))} of={publish.of ?? 2} />
+          <PublishStep publish={publish} />
+          <OtherSteps steps={others.filter(({ n }) => n > (publish.n ?? 2))} of={publish.of ?? 2} />
+        </>
+      )}
     </div>
   );
 }
+
+const OtherSteps = ({ steps, of }: { steps: readonly OtherStep[]; of: number }) =>
+  steps.map(({ n, name }) => (
+    <div key={n} className="confirm-box__publish">
+      <p className="confirm-box__step-title">{`Step ${n} of ${of}: ${name.charAt(0).toLowerCase()}${name.slice(1)}`}</p>
+    </div>
+  ));
 
 function PublishStep({ publish }: { publish: PublishInBox }) {
   const { n = 2, of = 2 } = publish;

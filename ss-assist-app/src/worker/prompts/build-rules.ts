@@ -102,7 +102,7 @@ const EXAMPLE = {
 
 // The fixed part of the prompt: the system message. Each call has its own units in the schema, so the schema of the ids is not here.
 export function buildRulesFixedPart(): string {
-  return [TASK, RULES, `Example units: ${JSON.stringify(EXAMPLE_UNITS)}\nExample reply: ${JSON.stringify(EXAMPLE)}`, `The JSON schema of the reply, for a call with the unit "unit-00000001":\n${JSON.stringify(rulesReplySchema(["unit-00000001"]))}`].join("\n\n");
+  return [TASK, RULES, `Example units: ${JSON.stringify(EXAMPLE_UNITS)}\nExample reply: ${JSON.stringify(EXAMPLE)}`, `The JSON schema of the reply, for a call with the unit "unit-00000001":\n\n${JSON.stringify(rulesReplySchema(["unit-00000001"]))}`].join("\n\n");
 }
 
 // The messages of the call. Each value is JSON, so that a text of the specification cannot look like a part of the prompt.

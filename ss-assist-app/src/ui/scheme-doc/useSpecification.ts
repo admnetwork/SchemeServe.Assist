@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createApiClient, type ApiClient, type CallOptions } from "../../client/api";
+import type { FetchLike } from "../../client/auth";
+import { pacedReads, type ReadPace, type ReadQueue } from "../../client/retry";
+import { StaleSessionError, type Session } from "../../client/session";
+import type { OpenScheme } from "../../domain/chat/tool";
+import { DOCX_MIME } from "../../domain/office/docx";
+import { specification, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
+import type { SchemeSummary } from "../../domain/scheme-doc/summary";
+import { withSummary } from "../../domain/scheme-doc/summary-section";
+import type { SchemeFacts } from "../../domain/scheme-doc/types";
+import { downloadFile } from "../bundle/download";
+import { slowDownText } from "../bundle/useExport";
+import { readNotesLookup } from "../notes/save-note";
+import { pageWork } from "../synthetic/page-work";
+import { readSchemeFacts, type FactsProgress } from "./read-facts";
+
+// The read and the files of the internal specification (slice 13 Task 32). Load sends GET only, so it works on each environment.
+// Act is code: it makes the document in the browser. Nothing is written, and nothing goes to the Worker or to browser storage.
+// The document stays in React state until the panel closes.
+
+export const SPEC_ERROR = {
+  unexpected: "Assist stopped because of an unexpected error. It made no document.",
+  sessionEnded: "The session ended before the read was complete. Assist made no document.",
+  otherWork: "Other work started on the page, so Assist stopped the read. The document could mix the scheme before and after a change. Read the scheme again after that work.",
+  markdown: "Assist stopped because of an unexpected error. It made no file.",
+  docx: (reason: string) => `Assist could not make the Word file. ${reason} Download Markdown has the same text.`,
+} as const;
+
+export const NOTE_SAVED_GAP = "A note was saved during the read. This document can have the notes as they were before that save. Read the scheme again to get the new note.";
+
+// Why the read is off. "work": a write or an open, which also stops a read that runs. "note": the save of a note. A read that runs
+// goes on, and the document gives a gap. "export": the export reads the scheme. A read that runs goes on.
+export type SpecificationOff = "work" | "note" | "export";
+
+export type SpecificationState =
+  | { status: "none" }
+  // wait is the text while the queue waits after a refused or failed read.
+  | { status: "reading"; startedAt: number; progress?: FactsProgress; wait?: string }
+  | { status: "cancelled" }
+  | { status: "failed"; text: string }
+  | { status: "ready"; document: Specification };
+
+export type FileState = { kind: "none" } | { kind: "making" } | { kind: "done"; name: string } | { kind: "failed"; text: string };
+
+type Options = {
+  session: Session;
+  fetch: FetchLike;
+  onSessionEnded: () => void;
+  scheme: OpenScheme;
+  off?: SpecificationOff;
+};
+
+const NO_FILE: FileState = { kind: "none" };
+
+// The number of notes is then not certain, so the document does not give it.
+const withNoteGap = (facts: SchemeFacts): SchemeFacts => ({ ...facts, counts: { ...facts.counts, notes: null }, gaps: [...facts.gaps, { part: "notes", text: NOTE_SAVED_GAP }] });
+
+// One queue for the life of the panel. A GET has no time limit, so a GET of a cancelled read could hold the next read. Then a new
+// queue takes the place of the old one, with the same pace, so a wait after a 429 goes on.
+function useReadQueue(session: Session, fetch: FetchLike): () => ReadQueue {
+  const pace = useRef<ReadPace>({});
+  const now = useRef<{ session: Session; fetch: FetchLike; queue: ReadQueue; calls: { open: number } } | undefined>(undefined);
+  return useCallback(() => {
+    const { current } = now;
+    if (current && current.session === session && current.fetch === fetch && current.calls.open === 0) return current.queue;
+    const api = createApiClient(session, { fetch });
+    const calls = { open: 0 };
+    const get: ApiClient["get"] = async <T,>(path: string, options?: CallOptions) => {
+      calls.open += 1;
+      try {
+        return await api.get<T>(path, options);
+      } finally {
+        calls.open -= 1;
+      }
+    };
+    const queue = pacedReads({ ...api, get }, { pace: pace.current });
+    now.current = { session, fetch, queue, calls };
+    return queue;
+  }, [session, fetch]);
+}
+
+export function useSpecification({ session, fetch, onSessionEnded, scheme, off }: Options) {
+  const [state, setState] = useState<SpecificationState>({ status: "none" });
+  const [file, setFile] = useState<FileState>(NO_FILE);
+  // The last download of the document that shows, with the summary that the file has.
+  const [downloaded, setDownloaded] = useState<{ summary?: SchemeSummary }>();
+  const queueNow = useReadQueue(session, fetch);
+  // The read of this number is the only one that can change the state.
+  const latest = useRef(0);
+  const reading = useRef(false);
+  const noteSaved = useRef(false);
+  const ended = useRef(onSessionEnded);
+  ended.current = onSessionEnded;
+
+  // The panel closes, or another scheme opens (the panel has a key for each open).
+  useEffect(
+    () => () => {
+      latest.current += 1;
+      reading.current = false;
+    },
+    [],
+  );
+
+  // Only a read stops. A file that Assist makes at this moment goes on.
+  const stop = useCallback((next: SpecificationState) => {
+    if (!reading.current) return;
+    reading.current = false;
+    latest.current += 1;
+    setState(next);
+  }, []);
+
+  useEffect(() => {
+    if (off === "work") stop({ status: "failed", text: SPEC_ERROR.otherWork });
+    if (off === "note" && reading.current) noteSaved.current = true;
+  }, [off, stop]);
+
+  const read = useCallback(async () => {
+    const own = ++latest.current;
+    const { identity } = session;
+    const isLatest = () => latest.current === own;
+    const isCurrent = () => isLatest() && session.current() === identity;
+    const show = (next: SpecificationState) => {
+      if (isCurrent()) setState(next);
+    };
+    const end = (next: SpecificationState) => {
+      reading.current = false;
+      setState(next);
+    };
+    const startedAt = Date.now();
+    reading.current = true;
+    noteSaved.current = false;
+    setFile(NO_FILE);
+    setDownloaded(undefined);
+    setState({ status: "reading", startedAt });
+    let progress: FactsProgress | undefined;
+    try {
+      const client = queueNow().reads({
+        isCurrent,
+        onWait: (ms, retry, reason) => show({ status: "reading", startedAt, progress, wait: slowDownText(ms, retry, reason) }),
+      });
+      const outcome = await readSchemeFacts({
+        client,
+        environment: identity.environment,
+        scheme,
+        readNotes: readNotesLookup,
+        isCurrent,
+        onProgress: (now) => show({ status: "reading", startedAt, progress: (progress = now) }),
+      });
+      if (!isLatest()) return;
+      if (outcome.kind === "read") return end({ status: "ready", document: specification(noteSaved.current ? withNoteGap(outcome.facts) : outcome.facts, pageWork.date()) });
+      // This read is the latest one, so "cancelled" says that another session took the place of this one.
+      end({ status: "failed", text: SPEC_ERROR.sessionEnded });
+      if (outcome.kind === "session-ended") ended.current();
+    } catch (error) {
+      if (!isLatest()) return;
+      if (error instanceof StaleSessionError) return end({ status: "failed", text: SPEC_ERROR.sessionEnded });
+      console.error("Assist product specification:", error);
+      end({ status: "failed", text: SPEC_ERROR.unexpected });
+    }
+  }, [session, scheme, queueNow]);
+
+  const cancel = useCallback(() => stop({ status: "cancelled" }), [stop]);
+
+  const document = state.status === "ready" ? state.document : undefined;
+  const save = useCallback(
+    async (extension: "md" | "docx", summary?: SchemeSummary) => {
+      if (document === undefined) return;
+      const whole = summary === undefined ? document : withSummary(document, summary);
+      const own = latest.current;
+      const name = specificationFileName(document, extension);
+      setFile({ kind: "making" });
+      // The page can paint before the writer takes the time.
+      await pageWork.pause();
+      if (latest.current !== own) return;
+      try {
+        if (extension === "md") downloadFile(name, new TextEncoder().encode(specificationMarkdown(whole)), "text/markdown");
+        else downloadFile(name, specificationDocx(whole), DOCX_MIME);
+        setFile({ kind: "done", name });
+        setDownloaded({ summary });
+      } catch (error) {
+        console.error("Assist product specification:", error);
+        setFile({ kind: "failed", text: extension === "docx" ? SPEC_ERROR.docx(error instanceof Error ? error.message : "") : SPEC_ERROR.markdown });
+      }
+    },
+    [document],
+  );
+
+  // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.
+  const isUnsent = (summary?: SchemeSummary) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary));
+  return { state, file, read, cancel, save, isUnsent };
+}

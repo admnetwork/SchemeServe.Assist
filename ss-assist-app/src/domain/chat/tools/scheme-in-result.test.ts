@@ -15,23 +15,25 @@ const READS: Partial<ChatReads> = {
   loadRules: answers(rulesOf([THATCH])),
   listEndorsements: answers({ items: [{ endorsementLibId: 1, insurerId: 0, title: "Roof", body: "Made-up" }], reported: 1 }),
   listLookups: answers([]),
+  loadNotes: answers({ notes: [{ item: { kind: "rule", id: "5010" }, name: "Made-up", text: "Made-up", author: "Made-up", savedAt: "2026-12-24T10:15Z" }], warning: null }),
   getLookupRows: answers({ dataLookupId: 71, displayName: "Made-up", columns: ["A"], rows: [["1"]], rowCount: 1 }),
   listRatings: answers([{ ratingId: 901, insurerId: 0, riskGroupId: null, recordType: "renewal" }]),
   getRating: answers({ ratingId: 901, schemeId: 40001, insurerId: 0, riskGroupId: 0, recordType: "Renewal", isMainRiskGroup: true, tables: [] }),
 };
-const EMPTY: Partial<ChatReads> = { ...READS, loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([]) };
+const EMPTY: Partial<ChatReads> = { ...READS, loadNotes: answers({ notes: [], warning: null }), loadRules: answers(rulesOf([])), listEndorsements: answers({ items: [], reported: 0 }), listRatings: answers([]) };
 const BROKEN = Object.fromEntries(Object.keys(READS).map((name) => [name, fails("http", 500)])) as Partial<ChatReads>;
-const ITEM: Record<string, unknown> = { read_rules: { ruleId: 5010 }, read_endorsements: { endorsementId: 1 }, read_lookups: { lookupId: 71 }, read_ratings: { ratingId: 901 }, read_checks: { checkId: "missing-reference" } };
+const ITEM: Record<string, unknown> = { read_rules: { ruleId: 5010 }, read_endorsements: { endorsementId: 1 }, read_lookups: { lookupId: 71 }, read_ratings: { ratingId: 901 }, read_checks: { checkId: "missing-reference" }, read_notes: { kind: "rule", id: "5010" } };
 // The arguments that a tool needs.
-const ARGS: Record<string, object> = { search_scheme: { text: "roof" }, make_answer_sets: { outcome: "clean" } };
+const ARGS: Record<string, object> = { search_scheme: { text: "roof" }, make_answer_sets: { outcome: "clean" }, draft_note: { kind: "scheme", text: "Made-up" } };
 const OF_SCHEME = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && (tool.class === "read" || tool.class === "generate") && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
 describe("the scheme in a result", () => {
   it("is a rule for each tool that needs an open scheme", () => {
-    expect(OF_SCHEME).toEqual(["read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "make_answer_sets"]);
+    expect(OF_SCHEME).toEqual(["read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_notes", "make_answer_sets", "draft_note"]);
   });
 
-  const cases = OF_SCHEME.flatMap((name) => {
+  // draft_note reads no source to give it. notes.test.ts has its results.
+  const cases = OF_SCHEME.filter((name) => name !== "draft_note").flatMap((name) => {
     const args = ARGS[name] ?? {};
     const last = name === "read_checks" ? { checkId: "missing-reference" } : name === "make_answer_sets" ? { ...args, set: 1 } : args;
     const paged = name === "read_question_set" ? [] : ([["a page after the end", { ...last, from: 99 }, READS, "refused"]] as const);
@@ -59,7 +61,7 @@ describe("the scheme in the result of a view or work tool", () => {
   const names = CHAT_TOOLS.filter((tool) => tool.source === "scheme" && tool.class !== "read" && tool.class !== "generate" && tool.blocked({ environment: "dev" }) !== "").map(({ name }) => name);
 
   it("is a rule for each tool that needs an open scheme", () => {
-    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "compare_versions", "propose_scheme_change", "map_submission", "propose_quote"]);
+    expect(names).toEqual(["show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "open_specification", "compare_versions", "propose_scheme_change", "map_submission", "propose_quote"]);
   });
 
   it.each(names)("%s names it when the view does not open", async (name) => {

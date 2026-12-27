@@ -11,9 +11,10 @@ export function isJson(text: string): boolean {
   }
 }
 
-// text must be correct JSON. onString gets each string and each key with no escape. onNumber gets the text of each number, and
+// text must be correct JSON. onString gets each string and each key with no escape. For a value
+// that is a string, field is its key. onNumber gets the text of each number, and
 // a changed number becomes a string.
-export function mapJson(text: string, onString: (value: string) => string, onNumber: (value: string) => string = (value) => value): string {
+export function mapJson(text: string, onString: (value: string, field?: string) => string, onNumber: (value: string) => string = (value) => value): string {
   // "<\/" is "</" in JSON. source-text.ts writes it, so that the data cannot hold its end mark.
   const quoted = (value: string) => JSON.stringify(value).replaceAll("</", "<\\/");
   const parts: string[] = [];
@@ -22,6 +23,8 @@ export function mapJson(text: string, onString: (value: string) => string, onNum
     parts.push(text.slice(kept, start), quoted(value));
     kept = end;
   };
+  // The last string, and where it ends.
+  let last: { value: string; end: number } | undefined;
   let at = 0;
   while (at < text.length) {
     const code = text.charCodeAt(at);
@@ -35,7 +38,8 @@ export function mapJson(text: string, onString: (value: string) => string, onNum
       }
       at += 1;
       const value = escaped ? (JSON.parse(text.slice(start, at)) as string) : text.slice(start + 1, at - 1);
-      const next = onString(value);
+      const next = onString(value, last && text.slice(last.end, start).trim() === ":" ? last.value : undefined);
+      last = { value, end: at };
       if (next !== value) replace(start, at, next);
     } else if (code === 45 || (code >= 48 && code <= 57)) {
       const start = at;

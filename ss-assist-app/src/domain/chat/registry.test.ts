@@ -60,6 +60,7 @@ describe("the registry", () => {
       ["read_lookups", "read"],
       ["read_ratings", "read"],
       ["read_checks", "read"],
+      ["read_notes", "read"],
       ["read_case", "read"],
       ["read_case_answers", "read"],
       ["read_submission", "read"],
@@ -74,9 +75,11 @@ describe("the registry", () => {
       ["search_clients", "view"],
       ["open_case", "view"],
       ["open_panel", "view"],
+      ["open_specification", "view"],
       ["test_rules", "work"],
       ["compare_versions", "work"],
       ["make_answer_sets", "generate"],
+      ["draft_note", "generate"],
       ["propose_scheme_change", "propose"],
       ["report_problem", "generate"],
       ["give_feedback", "view"],
@@ -223,7 +226,7 @@ it("marks each tool with an argument in an address", () => {
 describe("the source of the open scheme", () => {
   const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
   const off: ChatState = { environment: "dev", scheme, shares: { scheme: 0, case: 1, submission: 2 } };
-  const args: Record<string, unknown> = { propose_status_change: { status: "Lapsed" }, find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" }, make_answer_sets: { outcome: "clean" }, report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" } };
+  const args: Record<string, unknown> = { propose_status_change: { status: "Lapsed" }, find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" }, make_answer_sets: { outcome: "clean" }, draft_note: { kind: "scheme", text: "Made-up" }, report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" } };
 
   it.each(CHAT_TOOLS.filter((tool) => tool.source === "scheme").map(({ name }) => name))("stops %s when it is off, with no name, id, or version", async (name) => {
     const { ports: given, used } = ports();

@@ -344,3 +344,30 @@ describe("one queue for each session", () => {
     expect(fake.calls.map((call) => call.url)).toEqual(["https://api.dev.schemeserve.com/rules/1", "https://api.dev.schemeserve.com/rules/2"]);
   });
 });
+
+// Slice 13 Task 32: a new queue takes the place of a queue whose GET does not end.
+describe("two queues with one pace", () => {
+  it("keeps the wait after a 429 for the new queue, also when an old GET ends during the wait", async () => {
+    const held = deferred<Response>();
+    const sent: [string, number][] = [];
+    const api = client((url) => {
+      const path = new URL(String(url)).pathname;
+      sent.push([path, Date.now() - START]);
+      return path === "/rules/1" ? held.promise : Promise.resolve(path === "/rules/2" && sent.length === 2 ? tooMany("60") : json(200, {}));
+    });
+    const pace = {};
+    const old = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/1");
+    await vi.advanceTimersByTimeAsync(0);
+    const next = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/2");
+    await vi.advanceTimersByTimeAsync(10);
+    held.resolve(json(200, {}));
+    await old;
+    const third = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/3");
+    await vi.runAllTimersAsync();
+    await Promise.all([next, third]);
+    expect(sent.map(([path]) => path).slice(0, 2)).toEqual(["/rules/1", "/rules/2"]);
+    const later = sent.slice(2);
+    expect(later.map(([path]) => path).sort()).toEqual(["/rules/2", "/rules/3"]);
+    expect(Math.min(...later.map(([, at]) => at))).toBeGreaterThanOrEqual(60_000);
+  });
+});

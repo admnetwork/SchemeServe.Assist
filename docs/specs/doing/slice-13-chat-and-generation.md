@@ -528,6 +528,26 @@ A note says why the scheme is as it is. The scheme facts say what it does.
 - A rename of a system id moves the note in the next save. A note whose item is gone shows as "Item not found", and Assist never drops it.
 - The chat and the specification mark each statement as one of three kinds. The kinds are a fact from the record, a note from the author, and a reading by the model.
 
+#### The notes and a change of a system id
+
+- The proposal shows each note that moves. The same `Confirm` saves the question set first, and then the notes. On a hidden scheme, Publish comes after the notes.
+- Assist reads the notes again before the save of the question set. If the moves changed since the proposal, it saves nothing.
+- If a note cannot move, or if Assist cannot read the notes, `Confirm` waits for the person. The person can leave these notes as they are, or ask for another system id.
+- The box shows one point for each conflict. It has the text, the author, and the date of each note, and says where each note stays. A line near the top of the proposal leads to the box.
+- If Assist cannot read the notes, the page names the risk. A note can stay on the old system id, or show on another question.
+- If the notes step stops, the person can continue the write, or leave the notes as they are. Publish on a hidden scheme can then run. The result says that the notes did not move. Assist never makes this choice, and it does not offer it while the outcome is unknown.
+- While the notes step is not done, the note editor cannot save a note of this scheme.
+- Assist keeps the file of each move that it cannot prove, until the person closes that file. The page asks before it loses a file that the person did not download.
+- The write plan in browser storage has the keys of the notes and a hash of each note. It has no text and no author. The hash shows if a note moved already, so a second run of a swap does not change the names back.
+
+#### The notes in the chat
+
+- `read_notes` gives the words, the author, and the date of each note as data. It needs "Open scheme" on.
+- `draft_note` opens the note editor with a draft. If the item has a note, the draft goes below its text. If the editor has a text that is not saved, the page asks the person first.
+- With "Hide personal data", the known values in a note get their labels. The author field always gets the label `[Note author 1]`, and the page puts the real name back in the reply. In another text, only the full name of an author gets that label. With "Use real data", the name goes to the model.
+- A draft with personal data that code finds does not open, with each data choice.
+- "Why this change?" is in the result of a change of the question set. It opens the note of the changed question or page. For another change, it opens the note of the scheme.
+
 #### Where the notes live
 
 The notes of a scheme are one data lookup in SchemeServe, on the environment of the scheme. `Administrators` and above can see it.
@@ -570,12 +590,84 @@ One document has three layers. The reader always sees which layer a statement co
 |---|---|---|
 | Facts | Code | Pages, questions, options, triggers, risk groups, rules in words, endorsements, documents, and rating names |
 | Reasons | The author | The notes, beside the item that they explain |
-| Summary | GLM 5.3 | What the product covers, who it is for, and what it refers or declines. Each sentence names the items that it rests on. |
+| Summary | GLM 5.3 and code | The model writes what the product covers and who it is for. Each sentence names the items that it rests on. Code writes what the product refers or declines, in groups by subject. |
 
-- Code checks that each named item exists. It drops a sentence with no valid item and shows the count.
+- Code checks that each named item exists. It drops a sentence with no valid item and shows the count. "The summary" below has the other checks.
 - The person can edit the summary before the download.
-- The formats are Markdown and DOCX. The browser prints a PDF.
-- The document gives the scheme, the environment, the version, and the time, for an audit.
+- The formats are Markdown and DOCX. To print, or to make a PDF, the person downloads the DOCX. The page shows only a part of the document, and the panel says so.
+- The document gives the scheme, the environment, the version, and the start and the end of the read, for an audit.
+
+The panel of the internal reader (Task 32):
+
+- "Product specification" is at the top with a scheme open. The person presses "Read the scheme". The panel sends GET only, so it works on each environment.
+- A cancel shows at once. A late answer of a cancelled read shows nothing.
+- Each section has the mark of its layer. A note stands directly after its item, in a frame with the item, the author, and the date.
+- "Authors' notes" is near the top. It has one line for each note, with its item, author, date, and section. On the page, a line opens the section and goes to the note. The title of each section gives the number of its notes.
+- When Assist did not read a part in full, a line at the top names the part. On the page it stands above the download buttons, with a link to "Gaps". In the files it stands below the title. The title of "Gaps" gives the number of these parts.
+- The Word file has page numbers and no contents table. The list of the notes and the headings do that work. A short row of a table stays on one page, and the last line of an item stays with its note.
+- A note with no item in the document is in a section of its own at the end. The document says that the item is gone only when Assist can know it. An empty list, a Published version, or a scheme of another account does not prove it. The same applies when Assist did not read the question set, or when two ids differ only in case. When Assist did not read the insurers, or the list is empty, the document says "Not known" for the insurers that an item names.
+- A question can be on two pages. The note is then at the first place, and the second place points to it.
+- "Gaps" lists the ids of the items that lost a part, such as a page with validators.
+- A write or an open on the page stops the read. The save of a note and a read of the export turn the button off, and a read that runs goes on.
+- When a person saves a note during the read, the document gives a gap. The person can then read the scheme again.
+- The panel keeps one read queue. It takes a new one only when a request of a cancelled read is still open, and a wait after a 429 goes on.
+- When Assist cannot read the notes, the gaps say so. SchemeServe lists only the lookups of the account of the person. So an empty list does not prove that the scheme has no notes, and the document says that too.
+- Assist keeps no copy of the document. It goes when the person leaves the panel. The chat does not change the view before the first download.
+- The tool `open_specification` opens the panel. It gives the model no text of the document.
+
+The summary (Task 33):
+
+- The person starts the call with "Send the facts and write the summary". Nothing goes to the model before that. The panel says what goes, and it gives the number of the items and the calls.
+- The model gets the texts of the scheme, insurers, pages, questions, risk groups, rules, endorsements, and notes. It gets no case data and no name of the author of a note.
+- Code gives each item an id of its own in place of its SchemeServe id. A text can still have a name of SchemeServe. The words of a rule can name an endorsement code, and a question with no text sends its system name.
+- The triggers, charges, default insurers, document templates, lookups, and ratings do not go. So the model does not see a condition that shows or hides a question. The panel and the document always say this.
+- A rule that does not run does not go. A page, question, or column that a trigger always hides does not go. The panel counts them, and the notes whose item did not go.
+- What the chat holds back also stays out of this request. The panel counts the items that lost a part.
+- Code puts the items in units of about 60,000 characters, and each unit is one call. The page calls a unit a "part of the scheme". A note stays with its item. Code never cuts an item, and it proves that each item is in exactly one unit.
+- No last call joins the units. Code joins them, so no text of the model goes round the checks.
+
+What it refers and what it declines:
+
+- The model must write no sentence about a referral or a decline. The reason: a word check cannot prove the direction of a decision. The prompt forbids it, and code refuses the usual words.
+- For these rules, the model only picks a subject for each rule from a fixed list of 15. The list is `SUBJECTS` in `summary.ts`. Assist does not check that the subject fits, and the page says so.
+- Code writes the rest: the decision, the number of rules, and the words of each rule. Each rule also shows its insurer, its record type, and the status of the case. An example is "Refers: Construction (12 rules)".
+- Code takes the decision from the actions of the rule. A group with both kinds becomes two groups. A rule that refers and also declines has a heading of its own.
+- Each of these rules is in exactly one group. "Other rules" has four kinds of rules, and the panel gives the count of each kind:
+  1. The part of the scheme has no answer.
+  2. The model left the rule out.
+  3. The model gave the rule two subjects.
+  4. The model gave the rule the subject "Other".
+- A group is closed at first on the page. The files give one line for each rule. The section "Rules" has the parts of each rule.
+- With more than 50 of these rules, the summary in the files gives only the title of each group with its count. The section "Rules that refer or decline, by subject", at the end of the document, has the lines.
+- When Assist did not read all the rules, the lines on the rules say so.
+
+What the product covers and who it is for:
+
+- The prompt asks for a short summary, with at most about 6 sentences for each part. This is a guide and no token cap. One sentence joins the questions about one subject.
+- The model chooses what to leave out. So the page and the files give the number of the items that no sentence names. The count has the questions, pages, endorsements, notes, and rules that do not refer or decline. An edited sentence names nothing for this count. They also list the endorsements by title, because an endorsement can limit the cover.
+- Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
+  1. It names no item.
+  2. It names an item that is not in its unit.
+  3. It names a rule that refers or declines, or a note about such a rule. The same applies when it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`. The name of an insurer, such as "Testley Underwriting", does not count.
+  4. It names an insurer that its items do not name.
+  5. It has a number, an amount, a percentage, or a date that its items do not have. A number word of an item counts as its number, so "one location" carries "1 location". A number word that code cannot read must be in an item as the same word.
+  6. All its items are questions or pages, and it does not only say what the product asks. It must start with "The product asks", or with "For Synthetic Mutual, the product asks". It must have no second statement, such as "and is for jewellers". A question proves no cover, and an option of a list proves no audience.
+  7. It names a note and does not say that an author wrote it, or it says so and names no note.
+- A sentence can still say the reverse of a rule. An example is "The product is for jewellers" when a rule declines jewellers. So code compares each sentence with the values in words that the rules of all parts test.
+- A sentence with such a value shows with a warning and a link: "Rule 6007 declines on Jeweller. Check this sentence." The files have the warning too. A sentence has one warning for each decision, with all its values and rules.
+- A sentence from questions and pages only gets no warning, because check 6 already proved its form. Code always compares an edited sentence.
+- Code compares only the values on which a rule refers or declines. A test for each other value gives none, such as "not equal" or a formula with NOT. The panel counts the rules with such a test. A value that says nothing alone, such as "Other" or "Not known", gives no warning.
+- Code lists the endorsements that have a word with "exclu" in the title or the wording. The model does not write about exclusions. A line always says this, and it says that Assist found the endorsements by the word only.
+- The checks do not read the meaning. The mark on the page and in the files says so. It also asks the reader to check the items before they send the text to a person.
+- Each sentence shows with its items, and each item is a link to its place on the page. The page shows 10 items at first, and the files name 10 items and the number of the others. A rule also shows its words and its insurer. An endorsement shows its title and its insurer.
+
+The run and the edits:
+
+- The answers show while the other parts wait. The two download buttons are off until the run ends or the person stops it.
+- The panel names each part with no answer, and each part where no sentence shows. The person can send each of the two kinds again. A part that goes again for its sentences keeps its groups.
+- The person can edit or remove each sentence. An edited sentence loses the mark of the model. Its new mark says that Assist compared it with the rules and did not check the rest. An edit stays when another part answers later.
+- The summary stands directly after "The scheme" in the Markdown and in the DOCX. Without a summary, the document does not change.
+- A new read of the scheme drops the summary. With edits, or while the summary runs, the panel asks the person first.
 
 The person picks a reader:
 

@@ -180,6 +180,7 @@ const READS: Readonly<Record<string, [string, unknown][]>> = {
   question: [["read_question_set", {}]],
   page: [["read_question_set", {}]],
   lookup: [["read_lookups", { lookupId: 71 }]],
+  note: [["read_notes", { kind: "rule", id: "6012" }]],
   reply: [],
 };
 

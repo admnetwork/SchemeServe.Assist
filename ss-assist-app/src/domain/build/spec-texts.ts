@@ -195,6 +195,12 @@ const LEFT_OUT = [
 // A preposition before the question makes it a part of something else, such as "The condition of @ is not built".
 const ABOUT_PART = /\b(of|on|for|about|with|in|if|when)\b[^@,:]*[,:]?[^@]*@/i;
 
+// A sentence such as "a table cannot hold a table inside a row". It is true, but the question then has another form (rule 10 in build-page.ts), so
+// it is no reason to leave the question out.
+const CANNOT = /\b(?:cannot|can ?not|can['\u2019]t|impossible|(?:not|no) (?:possible|allowed|supported?|able))\b/i;
+const TABLE_IN_TABLE = /\bnested\s+(?:tables?|grids?|lists?)\b|\b(?:tables?|grids?)\b[^.;]*\b(?:in|inside|within|holds?|contains?|includes?|have|has|nested)\b[^.;]*\b(?:tables?|grids?|rows?)\b/i;
+export const isTableInRow = (reason: string): boolean => CANNOT.test(reason) && TABLE_IN_TABLE.test(reason);
+
 // The sentence of a reason that names the question. isLeftOut is true only when the sentence clearly says that the
 // question is not built. A sentence can also be about a referral, a condition, or an option of the question.
 export function statementFor(question: { ref: string | null; text: string }, reason: string): { text: string; isLeftOut: boolean } | null {

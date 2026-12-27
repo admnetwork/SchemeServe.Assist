@@ -1,10 +1,13 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { coreMessage } from "../../client/core-message";
 import { createDataLookup, findDataLookups, readDataLookup, replaceNotesLookup, type DataLookupRecord } from "../../client/data-lookups";
+import { ReadStoppedError } from "../../client/retry";
+import { StaleSessionError } from "../../client/session";
 import { noteOf, putNote, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
+import type { NotesRead } from "../../domain/scheme-doc/types";
 import { failureText, type StepFailureKind } from "../step-failure";
 
 // The read and the save of the notes of a scheme (slice 13 Task 27). Spec:
@@ -38,6 +41,7 @@ export const SAVE_NOTE_TEXT = {
     "SchemeServe does not have the same notes as Assist sent. Another person can have saved at the same time.\n1. Download the file. It holds all notes as Assist sent them. It does not have a newer change of another person.\n2. Load the notes again, then compare them with the file.",
   more: (count: number) => (count === 1 ? "There is 1 more difference." : `There are ${count} more differences.`),
   readFailed: "Assist could not read all the notes.",
+  unexpected: "An error in Assist stopped the read. Load the notes again.",
   renamed: "The name of the data lookup of the notes changed during the read, so Assist did not use it. Load the notes again.",
   // The save of another person can show this state for a moment, between the drop and the rename of the table.
   noTable: (name: string, id: number) =>
@@ -56,7 +60,9 @@ export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 const DIFFERENCE_LINES = 10;
 
 // warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
-export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | { ok: false; message: string };
+export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | NotRead;
+// failure is the read that failed. It is absent when the read passed, and the lookup is not one that Assist can use.
+type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order" | "unexpected"; status?: number } };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
   // notes are all the notes, from the read-back.
@@ -77,12 +83,13 @@ export type SaveNoteResult = { message: string; warning: string | null } & (
 export type SaveNoteInput = { api: ApiClient; items: SchemeItems; opened: Note | null; note: Note };
 
 type Found = { record: DataLookupRecord | null; warning: string | null };
-type FoundResult = ({ ok: true } & Found) | { ok: false; message: string };
+type FoundResult = ({ ok: true } & Found) | NotRead;
 
-function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): { ok: false; message: string } {
-  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess };
+function readFailure(result: { kind: StepFailureKind | "unstable-order"; status?: number }): NotRead {
+  const failure = { kind: result.kind, ...(result.status === undefined ? {} : { status: result.status }) };
+  if (result.kind === "http" && result.status === 403) return { ok: false, message: SAVE_NOTE_TEXT.noAccess, failure };
   const kind = result.kind === "unstable-order" ? "incomplete" : result.kind;
-  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}` };
+  return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${failureText(kind, result.status)}`, failure };
 }
 
 // The lookup of the notes with every row, or a null record when the scheme has none. Core's search finds a part of a
@@ -99,13 +106,15 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
     // Another person can change the name between the two reads. Then the id no longer names the notes of this scheme.
     if (read.data.displayName !== name) return { ok: false, message: SAVE_NOTE_TEXT.renamed };
     return { ok: true, record: read.data, warning: others.length === 0 ? null : SAVE_NOTE_TEXT.twoLookups(name, id, others) };
-  } catch {
-    // The session ended or changed during the read.
-    return readFailure({ kind: "session-ended" });
+  } catch (error) {
+    // Only these two say that the session ended or changed during the read. Another error is a fault with a kind of its own, so
+    // that nobody signs out for it. It is not thrown, because a save must give the file of the notes after its write.
+    if (error instanceof StaleSessionError || error instanceof ReadStoppedError) return readFailure({ kind: "session-ended" });
+    return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${SAVE_NOTE_TEXT.unexpected}`, failure: { kind: "unexpected" } };
   }
 }
 
-type LoadResult = { ok: true; found: Found; notes: Note[] } | { ok: false; message: string };
+type LoadResult = { ok: true; found: Found; notes: Note[] } | NotRead;
 
 async function load(api: ApiClient, schemeId: number): Promise<LoadResult> {
   const found = await findLookup(api, schemeId);
@@ -125,13 +134,22 @@ const hasNoRows = ({ rows }: DataLookupRecord) => rows.length === 0;
 
 const lines = (...texts: string[]) => texts.filter((text) => text !== "").join("\n");
 
+const warningOf = ({ record, warning }: Found): string | null =>
+  lines(warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : "") || null;
+
 // The notes of a scheme. A scheme with no lookup has no notes, and lookupId is then null.
 export async function loadNotes(api: ApiClient, schemeId: number): Promise<LoadedNotes> {
   const loaded = await load(api, schemeId);
   if (!loaded.ok) return loaded;
-  const { record, warning } = loaded.found;
-  const texts = [warning ?? "", record !== null && hasNoRows(record) ? SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) : ""];
-  return { ok: true, lookupId: record?.dataLookupId ?? null, notes: loaded.notes, warning: lines(...texts) || null };
+  return { ok: true, lookupId: loaded.found.record?.dataLookupId ?? null, notes: loaded.notes, warning: warningOf(loaded.found) };
+}
+
+// The lookup as SchemeServe sent it, for the scheme facts (../scheme-doc/read-facts.ts). The facts check the columns and the rows.
+export async function readNotesLookup(api: ApiClient, schemeId: number): Promise<NotesRead> {
+  const found = await findLookup(api, schemeId);
+  if (!found.ok) return { ok: false, ...(found.failure ?? { kind: "bad-notes-lookup" }), text: found.message };
+  const warning = warningOf(found);
+  return { ok: true, data: { lookup: found.record, ...(warning === null ? {} : { warning }) } };
 }
 
 // What the answer to the write says. "refused" is a 4xx other than 401 and 408. "unclear" is no answer, a 5xx, a 401
@@ -177,9 +195,18 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (!sameNotes(current === null ? [] : [current], opened === null ? [] : [opened])) {
     return { state: "conflict", current, message: SAVE_NOTE_TEXT.conflict, warning: before.found.warning };
   }
-  const sent = putNote(before.notes, note, items);
+  return writeNotes(api, schemeId, before, putNote(before.notes, note, items), [itemKey(note.item)]);
+}
+
+// The result of a write of the whole table.
+export type WriteNotesResult = Exclude<SaveNoteResult, { state: "conflict" }>;
+
+// Send all the notes as one table, read them back, and compare each cell. before is the load that sent comes from, with no other
+// request between them. keys are the keys of the notes that changed, so that a message names their differences first.
+async function writeNotes(api: ApiClient, schemeId: number, before: Extract<LoadResult, { ok: true }>, sent: Note[], keys: readonly string[]): Promise<WriteNotesResult> {
+  const { record } = before.found;
   const built = notesTable(sent);
-  if (!built.ok) return stop(lines(...built.issues.map(noteIssueText)), before.found.warning);
+  if (!built.ok) return { state: "not-saved", message: lines(...built.issues.map(noteIssueText)), file: null, warning: before.found.warning };
   const { table } = built;
   const file: NotesFile = { name: notesFileName(schemeId), bytes: new TextEncoder().encode(notesCsv(table)), type: "text/csv" };
 
@@ -209,11 +236,28 @@ export async function saveNote({ api, items, opened, note }: SaveNoteInput): Pro
   if (isUnchanged && answer.kind === "unclear") return { state: "unknown", message: SAVE_NOTE_TEXT.unknown, file, sent, warning };
   // The lookup is gone when back.record is null, so each row is missing.
   const found = differences ?? table.rows.map(({ items: [row] }): TableDifference => ({ kind: "row-missing", row }));
-  // The message names the first differences only, so those of the saved row come first.
-  const isSavedRow = (difference: TableDifference) => "row" in difference && foldKey(difference.row) === foldKey(itemKey(note.item));
+  // The message names the first differences only, so those of the changed rows come first.
+  const changed = new Set(keys.map(foldKey));
+  const isSavedRow = (difference: TableDifference) => "row" in difference && changed.has(foldKey(difference.row));
   const all = [...found.filter(isSavedRow), ...found.filter((difference) => !isSavedRow(difference))];
   // The table can change after a refusal too, by the save of another person.
   const texts = differenceTexts(all, sent);
   const more = texts.length > DIFFERENCE_LINES ? SAVE_NOTE_TEXT.more(texts.length - DIFFERENCE_LINES) : "";
   return { state: "differs", message: lines(refusal, SAVE_NOTE_TEXT.differs, ...texts.slice(0, DIFFERENCE_LINES), more), differences: all, file, sent, warning };
+}
+
+// Change all the notes in one write. change gets the notes as they are now, and gives the notes to send, or why there is no write.
+// "not-read": the read before the write failed, or it gave no rows, as while SchemeServe replaces the table. So nobody knows what the notes are now.
+// The save of a renamed system id uses it (move-notes.ts). It reads before each write, so a second run never sends old notes.
+export async function changeNotes<Why extends string>(
+  api: ApiClient,
+  schemeId: number,
+  change: (notes: readonly Note[]) => { notes: Note[]; keys: readonly string[] } | Why,
+): Promise<WriteNotesResult | { state: "no-write"; why: Why } | { state: "not-read"; message: string }> {
+  const before = await load(api, schemeId);
+  if (!before.ok) return { state: "not-read", message: before.message };
+  const { record } = before.found;
+  if (record !== null && hasNoRows(record)) return { state: "not-read", message: SAVE_NOTE_TEXT.noRows(record.displayName, record.dataLookupId) };
+  const next = change(before.notes);
+  return typeof next === "string" ? { state: "no-write", why: next } : writeNotes(api, schemeId, before, next.notes, next.keys);
 }

@@ -21,6 +21,7 @@ import { modelRequest, readSystemIdList } from "../src/domain/change/system-id-l
 import type { DataLookup } from "../src/domain/change/lookups";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import type { ChatMessage, ReasoningEffort } from "../src/worker/model";
+import { BUILD_READING_EFFORT } from "../src/worker/routes/act";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeFixedPart, oneChangeMessages } from "../src/worker/prompts/one-change";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestFixedPart, rulesRequestMessages } from "../src/worker/prompts/rules-request";
@@ -37,6 +38,11 @@ import type { Fact } from "../src/domain/ingest/facts";
 import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
+import { specChecklist } from "../src/domain/build/spec-checklist";
+import { DIVISION_VERSION } from "../src/domain/build/spec-divide";
+import { startOnly } from "../src/domain/build/spec-sections";
+import { buildChecklistRequest } from "../src/worker/prompts/build-checklist";
+import { buildSectionsRequest } from "../src/worker/prompts/build-sections";
 import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
 import type { SuggestInput } from "../src/domain/build/spec-suggest";
 import { buildPageRequest } from "../src/worker/prompts/build-page";
@@ -227,19 +233,78 @@ export async function e4PromptHash(): Promise<string> {
 
 // The SHA-256, as hex, of the request that suggests questions (slice 11 Task 34). It is apart from e4PromptHash, so the
 // saved runs of the build stay comparable after a change of this prompt.
-export async function e4SuggestPromptHash(): Promise<string> {
+const suggestHash = (changes: Pick<SuggestInput, "changes">): Promise<string> => {
   const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
-  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", above: ["Above"], text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }] })));
+  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", above: ["Above"], text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }], ...changes })));
+};
+export const e4SuggestPromptHash = (): Promise<string> => suggestHash({});
+// The same request with later sentences (spec-changes.ts). It is apart, because only a specification with no heading has such a sentence.
+const e4SuggestChangesHash = (): Promise<string> => suggestHash({ changes: ["Change"] });
+// What the eval Worker gives for a suggestion call. It covers both forms, so an eval Worker with old code stops the run.
+export const e4SuggestWorkerHash = async (): Promise<string> => sha256Hex([await e4SuggestPromptHash(), await e4SuggestChangesHash()].join("\n"));
+
+// The SHA-256, as hex, of the request that finds the sections of a specification with no heading (slice 11 Task 35). It is apart
+// from e4PromptHash, because a specification with headings makes no such call.
+export async function e4SectionsPromptHash(): Promise<string> {
+  return sha256Hex(JSON.stringify([buildSectionsRequest({ text: "Text" }), buildSectionsRequest({ text: "Text", part: { n: 1, of: 2 } })]));
 }
+
+// The SHA-256, as hex, of the request that lists the questions in the text of a section (slice 11 Task 35, Part B), and of the correction
+// request for such a question. It is apart from e4PromptHash, because a specification with tables of questions makes no such call.
+export async function e4ChecklistPromptHash(): Promise<string> {
+  const index = { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] };
+  const fix = buildCorrectRequest({ pageTitle: "Page", pageId: "Page1", section: { title: "Title", text: "Text" }, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [], index, asked: [{ name: "Name", text: "Text" }] });
+  return sha256Hex(JSON.stringify([buildChecklistRequest({ section: { title: "Title", text: "Text" }, known: ["Question"] }), fix]));
+}
+
+// The SHA-256, as hex, of each request with general sentences or later changes (slice 11 Task 35, spec-general.ts and spec-changes.ts). It is apart from the hashes above,
+// because a specification with headings has no such sentence.
+export async function e4GeneralPromptHash(): Promise<string> {
+  const section = { title: "Title", text: "Text" };
+  const page = { pageTitle: "Page", pageId: "Page1", section, index: { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] } };
+  const [general, changes] = [["Sentence"], ["Change"]];
+  const plan = buildPlanRequest({ sections: [{ id: "section-1", title: "Title" }], pageTitles: ["Page"], general });
+  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [], general, changes });
+  return sha256Hex(JSON.stringify([plan, buildPageRequest({ ...page, general, changes }), buildChecklistRequest({ section, known: [], general }), buildChecklistRequest({ section, known: [], general, changes }), fix]));
+}
+
+// The SHA-256, as hex, of each request that only a specification with no heading has: the plan with the questions of the sections, and the
+// calls that build and correct a section with its mark. It is apart from the hashes above for the same reason.
+export async function e4DividedPromptHash(): Promise<string> {
+  const page = { pageTitle: "Page", pageId: "Page1", section: { title: "Title", text: "Text" }, index: { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] }, divided: true as const };
+  const plan = buildPlanRequest({ sections: [{ id: "section-1", title: "Title", questions: [{ text: "Question", onlyWhen: "Words" }] }, { id: "section-2", title: "Title", asks: true }], pageTitles: ["Page"] });
+  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [] });
+  return sha256Hex(JSON.stringify([plan, buildPageRequest(page), fix]));
+}
+
+// What the eval Worker gives for a call that plans, builds, or corrects, and for a call that lists questions. They cover each form of the
+// request, so an eval Worker with old code stops the run also for a specification with no heading. The lines have e4InputHash.
+export const e4BuildWorkerHash = async (): Promise<string> => sha256Hex([await e4PromptHash(), await e4GeneralPromptHash(), await e4DividedPromptHash()].join("\n"));
+export const e4ListWorkerHash = async (): Promise<string> => sha256Hex([await e4ChecklistPromptHash(), await e4GeneralPromptHash()].join("\n"));
+
+// The effort of each kind of call in a run of E4: the calls that find the sections, that list the questions in a text, that suggest
+// questions, that plan the pages, that build a section, and that correct one. An absent one sends no effort.
+export type E4Efforts = { sections?: ReasoningEffort; list?: ReasoningEffort; suggest?: ReasoningEffort; plan?: ReasoningEffort; page?: ReasoningEffort; correct?: ReasoningEffort };
+
+// The efforts of the product (BUILD_READING_EFFORT). A run of E4 has them when no option sets another one.
+export const PRODUCT_EFFORTS: E4Efforts = { sections: BUILD_READING_EFFORT, list: BUILD_READING_EFFORT, suggest: BUILD_READING_EFFORT };
 
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
 // for that build. The case id of a line names its part.
-export async function e4SuggestInputHash(input: Pick<SuggestInput, "sections" | "pages">): Promise<string> {
-  return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify(input)}`);
+export async function e4SuggestInputHash({ sections, pages, changes = [] }: Pick<SuggestInput, "sections" | "pages" | "changes">, effort?: ReasoningEffort): Promise<string> {
+  return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify({ sections, pages })}${changes.length === 0 ? "" : `\n${await e4SuggestChangesHash()}\n${JSON.stringify(changes)}`}${effort === undefined ? "" : `\neffort ${effort}`}`);
 }
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
-export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }): Promise<string> {
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}`);
+// The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections, and the version of the cut.
+// One with no table of questions adds the prompt that reads the questions in its text.
+// The effort of the suggestions is not in it, because those lines have a hash of their own. The effort of the sections
+// call is only in the hash of a specification with no heading, because no other one has the call.
+export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }, { sections, list, plan, page, correct }: E4Efforts = {}): Promise<string> {
+  const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
+  const hasNoTable = specChecklist(input.sections).sections.every(({ items }) => items.length === 0);
+  const own = { sections: isDivided ? sections : undefined, list, plan, page, correct };
+  const efforts = Object.entries(own).map(([kind, effort]) => (effort === undefined ? "" : `\neffort ${kind} ${effort}`)).join("");
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${await e4DividedPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${efforts}`);
 }

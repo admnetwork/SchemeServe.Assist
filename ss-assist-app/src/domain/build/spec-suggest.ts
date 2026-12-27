@@ -2,6 +2,7 @@ import { RESERVED_PAGE_IDS, isSelect, takesAnswer, type NewQuestion } from "../c
 import { isMultiRow } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
+import { changesOf, type Change } from "./spec-changes";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
 import { canMisread, readNames } from "./spec-names";
 import { specQuoteFinder } from "./spec-quote";
@@ -27,7 +28,7 @@ import { MAX_OPTION_CHARS, canBeSameWords, contentWords, countWords, hasAllOf, o
 // in the list. The name of a column is "<table>_<column>".
 export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
 export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
-export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[] };
+export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[]; changes?: string[] };
 
 // A list of a reference scheme can have thousands of answers, and the model needs only their kind.
 export const MAX_SHOWN_OPTIONS = 40;
@@ -56,7 +57,7 @@ const MAX_REPEAT_CHARS = 100;
 
 // The input of the call of one part. A text above goes with the first section that needs it. The next sections get only its
 // first line, so that the input does not grow with the number of the sections. The model gets the titles of the other sections, so that it knows what it does not see.
-export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart): SuggestInput {
+export function suggestInput(set: QuestionSet, sections: readonly SpecSection[], { pieces }: SuggestPart, changes?: readonly Change[]): SuggestInput {
   const sent = new Set<string>();
   const once = (words: string) => {
     if (!sent.has(words)) return sent.add(words), words;
@@ -68,6 +69,7 @@ export function suggestInput(set: QuestionSet, sections: readonly SpecSection[],
     sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),
     otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
     pages: pagesOf(set),
+    ...changesOf(changes, sections.find(({ id }) => own.has(id))),
   };
 }
 

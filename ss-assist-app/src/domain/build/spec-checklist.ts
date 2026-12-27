@@ -1,11 +1,12 @@
 import { convertMarks } from "../ingest/convert-marks";
 import { answerType } from "./spec-answer-types";
-import { headingText, isContent, type SpecSection } from "./spec-sections";
+import { headingText, isContent, ownTitle, type SpecSection } from "./spec-sections";
 import { resolveCondition } from "./spec-condition-text";
 import { answersInNote, plainWords, readAnswers, type AnswerList } from "./spec-texts";
 
 // The checklist of a specification (slice 11 Task 33): each question that a clear table asks for. The compare of a build
-// (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it.
+// (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it here. For a text with no table, a model
+// call adds questions, and code marks and checks each one (spec-checklist-text.ts).
 //
 // Code reads a Markdown table only: a row of headings, a row of dashes, and the rows. This is the form of a specification in
 // Markdown and of a converted DOCX. The transcript of a PDF has no such table, so its whole text is not read.
@@ -46,15 +47,52 @@ export type ChecklistItem = {
   doubt?: { text: string; canHide: boolean };
   // How certain the options are (AnswerList in spec-texts.ts).
   optionsAre?: Pick<AnswerList, "isOpen" | "isFromNote">;
+  // Present for a question that a model found in the text (spec-checklist-text.ts). quote has the words of the specification, and start
+  // and end are their place in the text of all the sections. Such an item is less certain than a row of a table.
+  // sentence has the whole sentence of the quote, and setting has the one that gives required.
+  from?: { by: "model"; quote: string; start: number; end: number; sentence: string; setting?: string };
+  // The form name of a question of the build that already asks for the fact, by the answer of a correction call (closeSame in spec-correct.ts).
+  sameAs?: string;
+  // The meaning of condition, when a model named it and code checked it. A row of a table has none (resolveCondition).
+  shownBy?: { itemId: string; answers: string[] };
+  // The later sentence of the specification that changed the question (spec-changes.ts). before has the old words, so that an answer that is only
+  // there gives a fault. hasType and hasCondition are true when the sentence gives that part.
+  // list has the later sentences about the question, when one of them changes the answers.
+  changed?: { text: string; before: string; hasType?: true; hasCondition?: true; list?: string[] };
+  // The sentence that says that each answer is needed, when it gives required (spec-needed.ts). canBeNeeded is true when such a sentence is not
+  // certain, and no other words of the specification are about the setting.
+  neededBy?: string;
+  canBeNeeded?: true;
+  // The words that say that the question is required, when code cannot read in which cases the specification asks it. required is then null.
+  requiredWords?: string;
 };
 
 // - text: the text outside the tables.
 // - table: a table that is not a clear list of questions.
 // - row: a row of a list of questions with no clear question, such as the heading of a group or a row with too many cells.
 export type NotRead = { kind: "text" | "table" | "row"; text: string };
-export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[] };
+// title is in the words of the specification, or empty (ownTitle in spec-sections.ts), because the compare reads conditions in it.
+// isDivided is true for a section of a specification with no heading (spec-divide.ts).
+export type ChecklistSection = { sectionId: string; title: string; items: ChecklistItem[]; notRead: NotRead[]; model?: TextRead; isDivided?: true };
+// What the call that reads the text of a section gave. It is absent for a section that needs no such call.
+// - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long, or its
+//   sentence says that the fact is not needed. two-times: the model gave the question already, at the same place and with other parts.
+//   taken-back: a later sentence takes the question back. change-unclear: a later sentence changes it, and code cannot read how. changes-earlier: it
+//   only changes a question of an earlier section, which has the change. no-ask: its sentence is about a document, a message, or a rule, and it asks
+//   a person for nothing (spec-asks.ts).
+// - dropped: the parts of a question that the words of the specification do not support. A general part is a sentence about all questions.
+//   setting is what the model read in the words for the required setting.
+export type TextRead =
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times" | "taken-back" | "change-unclear" | "changes-earlier" | "no-ask"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string; setting?: RequiredSetting }[] }
+  | { state: "failed"; why: string }
+  | { state: "not-run" };
 // One entry for each section of the specification, in order.
-export type Checklist = { sections: ChecklistSection[] };
+// needed has the sentences that say that each answer is needed (spec-needed.ts). sectionId is there when it can be about that section only.
+export type Checklist = { sections: ChecklistSection[]; needed?: { text: string; isCertain: boolean; sectionId?: string }[] };
+
+// The model says that such a question asks nothing, or that it is a part of another one.
+const ASKS_NOTHING: ReadonlySet<string> = new Set(["not-asked", "taken-back", "changes-earlier", "no-ask"]);
+export const asksNothing = ({ why }: { why: string }): boolean => ASKS_NOTHING.has(why);
 
 // The headings that code knows, in lower case with no text in brackets and no punctuation. Of two headings with one role,
 // the table uses the one that comes first here.
@@ -274,8 +312,9 @@ function isAboutOthers(table: Table, tables: readonly Table[]): boolean {
   return own.length > 0 && own.filter((text) => typed.has(text)).length * 2 >= own.length;
 }
 
-function readSection({ id: sectionId, title }: SpecSection, lines: readonly string[]): ChecklistSection {
-  const heading = lines.findIndex((line) => headingText(line) === title);
+function readSection(section: SpecSection, lines: readonly string[]): ChecklistSection {
+  const [sectionId, title] = [section.id, ownTitle(section)];
+  const heading = title === "" ? -1 : lines.findIndex((line) => headingText(line) === title);
   const items: ChecklistItem[] = [];
   const notRead: NotRead[] = [];
   const parts = partsOf(lines.filter((_, index) => index !== heading));
@@ -297,7 +336,7 @@ function readSection({ id: sectionId, title }: SpecSection, lines: readonly stri
       else if (cells.some((cell) => cell !== "")) notRead.push({ kind: "row", text: row.trim() });
     }
   }
-  return { sectionId, title, items, notRead };
+  return { sectionId, title, items, notRead, ...(section.isMadeTitle ? { isDivided: true } : {}) };
 }
 
 // The checklist of the sections of one text, in order. The lines that the convert route adds are not content
@@ -322,7 +361,7 @@ function noteFrom({ id, ref }: ChecklistItem, all: readonly ChecklistItem[]): st
 const ABOUT_SECTION = /\b(this|these|the following) (section|part|page|questions?|table|fields?)\b|\bthis (is|applies)\b/i;
 
 // The words of the title, or of the text that code did not read, that can limit when all questions of the section show.
-function sectionLimit({ title, notRead }: ChecklistSection): string | null {
+export function sectionLimit({ title, notRead }: ChecklistSection): string | null {
   const sentences = notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => text.split(/(?<=[.;!?])\s+|\n/).map((sentence) => sentence.trim()));
   const limits = (text: string) => hasConditionWords(text) && !RULE_WORDS.test(text);
   return limits(title) ? title : (sentences.find((sentence) => limits(sentence) && ABOUT_SECTION.test(sentence)) ?? null);

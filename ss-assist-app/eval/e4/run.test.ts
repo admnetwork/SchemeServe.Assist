@@ -12,9 +12,9 @@ import { CALLS_IN_FLIGHT } from "../../src/domain/build/spec-schedule";
 import { specParts } from "../../src/domain/build/spec-suggest-parts";
 import { correction, version } from "../../test/spec-kennel";
 import { FakeAi, choicesReply, fakeStream, firstPart, platformError, sse, withUsage, type FakeAiStep } from "../../test/fake-ai";
-import { ACT_SILENCE_LIMIT_MS } from "../../src/domain/act-stream";
+import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE } from "../../src/domain/act-stream";
 import { MODEL_SILENCE_LIMIT_MS } from "../../src/worker/model";
-import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
+import { e4BuildWorkerHash, e4InputHash, e4SuggestWorkerHash, PRODUCT_EFFORTS } from "../prompt";
 import { isDone, parseRunArgs, readLines, runCommand, type CommandIo, type E1Line } from "../runner";
 import worker from "../worker";
 import { buildOf, correctionsOf, loadE4, nextCorrection, type E4Summary } from "./build";
@@ -84,6 +84,8 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
     run: (model: string, inputs: Record<string, unknown>) => {
       const { name } = (inputs.response_format as { json_schema: { name: string } }).json_schema;
       if (name === "build_suggest") return suggestsLeft-- > 0 ? suggests.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify({ suggestions: [], notes: [] })), 500, 20));
+      // The plan of these tests has the referral rules on a page, so their text gets a call for its questions (Task 35).
+      if (name === "build_checklist") return Promise.resolve(withUsage(choicesReply(JSON.stringify({ questions: [] })), 500, 20));
       if (name !== "build_correct") return ai.run(model, inputs);
       return left-- > 0 ? fixes.run(model, inputs) : Promise.resolve(withUsage(choicesReply(JSON.stringify(correction({}))), 500, 20));
     },
@@ -106,7 +108,7 @@ function harness(steps: FakeAiStep[], files: Map<string, string> = new Map(), pr
   const run = (...argv: string[]) => runCommand(parseRunArgs(["--set", "e4", ...argv]), OUT, io);
   const all = (): E1Line[] => readLines(files.get(`${OUT}/e4.jsonl`) ?? "");
   // The lines of the plan and the sections.
-  const lines = (): E1Line[] => all().filter(({ caseId }) => !caseId.startsWith("fix-"));
+  const lines = (): E1Line[] => all().filter(({ caseId }) => !/^(fix-|list~)/.test(caseId));
   const summary = () => JSON.parse(files.get(`${OUT}/e4-summary.json`) ?? "null") as E4Summary;
   return { ai, fixes, suggests, io, files, progress, run, all, lines, summary };
 }
@@ -155,8 +157,9 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       expect(ai.calls[call]!.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: "build_page", schema: sectionReplySchema(pageId), strict: true } });
     }
     for (const { inputs } of ai.calls) {
-      for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort"]) expect(inputs).not.toHaveProperty(key);
+      for (const key of ["max_tokens", "max_completion_tokens"]) expect(inputs).not.toHaveProperty(key);
     }
+    for (const { inputs } of ai.calls.slice(0, 4)) expect(inputs).not.toHaveProperty("reasoning_effort");
   });
 
   it("reports the score, the state of each section, and the time of each call", async () => {
@@ -173,7 +176,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       { sectionId: REFERRAL, title: "7.1 Referral Rules", state: "not-built", page: "Policy Details", reason: "The section holds rules." },
     ]);
     expect(report.failedSections).toEqual([]);
-    const calls = report.calls.filter(({ id }) => !id.startsWith("fix-"));
+    const calls = report.calls.filter(({ id }) => !/^(fix-|list~)/.test(id));
     expect(calls.map(({ id, error }) => [id, error])).toEqual([["plan", null], [PROPOSER_CALL, null], [POLICY_CALL, null], [REFERRAL_CALL, null]]);
     for (const call of calls) expect(call).toMatchObject({ durationMs: expect.any(Number), attempts: 1, promptTokens: 1000, completionTokens: 50 });
     expect(report.score.questions).toMatchObject({ of: 76, found: 3, byFormName: 3, sameType: 2 });
@@ -196,7 +199,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
 
     const saved = await scoreSavedRun(files.get("/out/e4.jsonl")!);
     expect(ai.calls).toHaveLength(4);
-    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
+    expect(JSON.parse(JSON.stringify(saved))).toEqual({ sameInputs: true, efforts: { list: "high" }, complete: true, failedSections: [], durationMs: expect.any(Number), keyScore, passMarks: expect.any(Array), firstKeyScore: summary().firstKeyScore, correction: summary().correction });
     expect(saved.passMarks.map(({ id }) => id)).toEqual(PASS_MARKS.map(({ id }) => id));
     expect(savedScoreText(saved)).toContain("\n  - PASS. Failed sections: 0. The mark is 0.\n  - FAIL. Missing questions with no reason: 12. The mark is 0. Q2, Q3, Q4,");
     expect(savedScoreText(saved)).toContain("Built: 3 of 63 (first replies: 3)\nTo check: 0\nMissing, and the build says why: 48\n");
@@ -266,15 +269,21 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       expect(summary().failedSections.map(({ id }) => id)).toEqual([POLICY_CALL]);
     });
 
-    // The eval Worker itself gives nothing, not even its working line. hangs has the numbers of the section calls that hang.
-    const deadRun = async (hangs: readonly number[], ...policy: FakeAiStep[]) => {
+    // With a first line, the headers and that line come, and then nothing.
+    const hanging = (firstLine: string | null) =>
+      firstLine === null
+        ? new Promise<Response>(() => undefined)
+        : Promise.resolve(new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(firstLine)) }), { headers: { "Content-Type": ACT_STREAM_TYPE } }));
+
+    // The connection to the eval Worker is dead. hangs has the numbers of the section calls that hang.
+    const deadRun = async (hangs: readonly number[], firstLine: string | null, ...policy: FakeAiStep[]) => {
       const pause = setTimeout;
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
       try {
         const test = harness(steps(...policy));
         const { fetch } = test.io;
         let calls = 0;
-        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? new Promise<Response>(() => undefined) : fetch(url, init));
+        test.io.fetch = (url, init) => (String(init.body).includes(`"${POLICY_CALL}"`) && hangs.includes((calls += 1)) ? hanging(firstLine) : fetch(url, init));
         let isRunning = true;
         const done = test.run().finally(() => (isRunning = false));
         while (isRunning) {
@@ -288,8 +297,8 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
       }
     };
 
-    it("makes a call one more time when the eval Worker gives nothing, and records it apart from a silent model", async () => {
-      const { lines, summary, progress } = await deadRun([1], step(POLICY_REPLY));
+    it.each([["nothing", null], ["its first line and then nothing", ACT_WORKING_LINE]])("makes a call one more time when the eval Worker gives %s, and records it apart from a silent model", async (_name, firstLine) => {
+      const { lines, summary, progress } = await deadRun([1], firstLine, step(POLICY_REPLY));
       const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
       expect(line).toMatchObject({ attempts: 2, noAnswerTries: [expect.any(Number)], attemptDurationsMs: [expect.any(Number), expect.any(Number)] });
       expect(line.noAnswerTries![0]).toBeGreaterThanOrEqual(ACT_SILENCE_LIMIT_MS);
@@ -301,7 +310,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     });
 
     it("fails the section after the second try with no answer, and the run goes on", async () => {
-      const { calls, lines, summary } = await deadRun([1, 2]);
+      const { calls, lines, summary } = await deadRun([1, 2], ACT_WORKING_LINE);
       expect(calls()).toBe(2);
       const line = lines().find(({ caseId }) => caseId === POLICY_CALL)!;
       expect(line).toMatchObject({ error: "unavailable", attempts: 2, noAnswerTries: [expect.any(Number), expect.any(Number)] });
@@ -311,7 +320,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     });
 
     it("makes one second try in total, also when the two causes come together", async () => {
-      const { calls, lines } = await deadRun([1], quiet());
+      const { calls, lines } = await deadRun([1], null, quiet());
       expect(calls()).toBe(2);
       expect(lines().find(({ caseId }) => caseId === POLICY_CALL)).toMatchObject({ error: "unavailable", silent: true, attempts: 2, noAnswerTries: [expect.any(Number)] });
     });
@@ -339,7 +348,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     expect(resumed.failedSections).toEqual([]);
     expect(resumed.score.questions.found).toBe(3);
     // The time of each call stays, also of the call that failed.
-    expect(resumed.calls.map(({ id }) => id).filter((id) => !id.startsWith("fix-"))).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
+    expect(resumed.calls.map(({ id }) => id).filter((id) => !/^(fix-|list~)/.test(id))).toEqual(["plan", PROPOSER_CALL, POLICY_CALL, REFERRAL_CALL, POLICY_CALL]);
   });
 
   it("reads the build in the order of the lines, because a section that ran again saw the later sections", async () => {
@@ -377,7 +386,7 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
     expect(report.complete).toBe(false);
     expect(report.stopped).toContain("The run stops after 3 errors in a row of kind unavailable.");
     expect(report.failedSections.map(({ id }) => id)).toEqual([PROPOSER_CALL, POLICY_CALL, "page-3~section-25"]);
-    expect(report.calls).toHaveLength(4);
+    expect(report.calls.filter(({ id }) => !id.startsWith("list~"))).toHaveLength(4);
     expect(progress.at(-1)).toBe("e4: wrote an incomplete /out/e4-summary.json");
   });
 
@@ -437,8 +446,8 @@ describe("runCommand, the eval:e4 command offline", { timeout: 30_000 }, () => {
   it("stops when the file holds lines of other inputs", async () => {
     const first = harness(ALL());
     await first.run();
-    expect(new Set(first.lines().map((line) => line.promptHash))).toEqual(new Set([await e4InputHash(input)]));
-    const changed = (first.files.get("/out/e4.jsonl") ?? "").replaceAll(await e4InputHash(input), "other");
+    expect(new Set(first.lines().map((line) => line.promptHash))).toEqual(new Set([await e4InputHash(input, PRODUCT_EFFORTS)]));
+    const changed = (first.files.get("/out/e4.jsonl") ?? "").replaceAll(await e4InputHash(input, PRODUCT_EFFORTS), "other");
     await expect(harness([], new Map([["/out/e4.jsonl", changed]])).run()).rejects.toThrow("another prompt hash");
   });
 
@@ -486,7 +495,7 @@ describe("the correction of the faults", { timeout: 30_000 }, () => {
     expect(complete).toBe(true);
     expect(firstKeyScore.type.passed).toBe(2);
     expect(keyScore.type.passed).toBe(3);
-    expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 4, promptTokens: 1000 + 500 * (calls.length - 5), completionTokens: 50 + 20 * (calls.length - 5), corrected: [expect.stringContaining(EMAIL)] });
+    expect(report).toMatchObject({ state: "ended", rounds: 2, calls: calls.length - 5, promptTokens: 1000 + 500 * (calls.length - 6), completionTokens: 50 + 20 * (calls.length - 6), corrected: [expect.stringContaining(EMAIL)] });
     expect(report.open.find(({ id }) => id === "missing:section-7/item:2")).toMatchObject({ reason: "The proposer type is on the case." });
     // The reason of the model counts as a reason for the missing question.
     expect(keyScore.missingWithReason.length).toBe(firstKeyScore.missingWithReason.length + 1);
@@ -638,10 +647,11 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
     expect(summary().suggestions).toMatchObject({ state: "incomplete", error: "unavailable" });
   });
 
-  it("starts no other call after 3 failed calls in a row, as the product", async () => {
+  // With 5 calls at one time, all parts of this specification start before the third failure. The tests of runPool prove the stop.
+  it("makes no second call for a part that failed", async () => {
     const { suggests, run, summary } = harness(ALL(), new Map(), "", [], steps(() => ({ error: platformError(504) })));
     await run();
-    expect(suggests.calls.length).toBeLessThan(PARTS.length);
+    expect(suggests.calls.length).toBeLessThanOrEqual(PARTS.length);
     expect(summary().suggestions).toMatchObject({ state: "failed", error: "unavailable" });
   });
 
@@ -703,7 +713,7 @@ describe("eval worker, POST /e4", () => {
   it("returns the record of the call with the fixed prompt hash", async () => {
     const response = await worker.fetch(post(plan), env([step(PLAN)]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ caseId: "plan", method: "response_format", strict: true, model: MODEL, promptHash: await e4PromptHash(), promptTokens: 1000, completionTokens: 50, value: PLAN });
+    expect(await response.json()).toMatchObject({ caseId: "plan", method: "response_format", strict: true, model: MODEL, promptHash: await e4BuildWorkerHash(), promptTokens: 1000, completionTokens: 50, value: PLAN });
   });
 
   it.each([[429, 429, "rate-limited"], [504, 502, "unavailable"]] as const)("answers a platform %i with %i and the error kind", async (platform, status, error) => {
@@ -719,7 +729,7 @@ describe("eval worker, POST /e4", () => {
     ["a page with no section", { ...page, caseId: "page-1" }],
     ["another method", { ...plan, method: "json" }],
     ["strict off", { ...plan, strict: false }],
-    ["an effort", { ...plan, effort: "low" }],
+    ["another effort", { ...plan, effort: "medium" }],
     ["the text of a section in the plan call", { ...plan, sections: [{ id: "section-1", ...page.section }] }],
     ["a section call with no index", { ...page, index: undefined }],
     ["a correction call with no fault", { ...page, caseId: "fix-1~round-1~section-1", faults: [], questions: [], controls: [] }],
@@ -735,7 +745,7 @@ describe("eval worker, POST /e4", () => {
   it("sends the suggestion call with a prompt hash of its own", async () => {
     const response = await worker.fetch(post({ caseId: "suggest~section-9.1~section-9.2", method: "response_format", strict: true, sections: [{ ...page.section, above: [] }], otherSections: [], pages: [] }), env([step({ suggestions: [], notes: [] })]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestPromptHash(), value: { suggestions: [], notes: [] } });
+    expect(await response.json()).toMatchObject({ caseId: "suggest~section-9.1~section-9.2", promptHash: await e4SuggestWorkerHash(), value: { suggestions: [], notes: [] } });
   });
 
   it("answers 405 for a method other than POST", async () => {

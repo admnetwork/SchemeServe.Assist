@@ -61,6 +61,7 @@ const PASSING: Partial<Record<ErrorCode, string>> = {
   incomplete: NOT_READ,
   unavailable: "The model or the service is not available.",
   failed: "The model call failed.",
+  repeated: "The model repeated itself, so Assist stopped the call.",
 };
 const TOO_LARGE: readonly (ErrorCode | undefined)[] = ["too-large", "too_large", "too_large_for_model"];
 // A pause, a stop, and a step that the person left out are no fault. A usage record changes nothing for the person.

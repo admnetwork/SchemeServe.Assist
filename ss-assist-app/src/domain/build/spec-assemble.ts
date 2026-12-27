@@ -1,10 +1,11 @@
 import { RESERVED_PAGE_IDS, type NewQuestion, type NewTableColumn } from "../change/one-change";
-import { isMultiRow } from "../question-set/control-types";
+import { isMultiRow, parseControlType } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
 import { isReservedName } from "../question-set/reserved-names";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
-import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SpecBuild, type SpecNameIndex } from "./spec-build";
-import { MAX_INDEX_NAME_CHARS } from "./spec-index";
+import { findSection, namesOf, recordSection, sectionPlace, specNameIndex, type BuildChange, type JoinRecord, type SectionFailure, type SectionOutcome, type SectionReply, type SectionState, type SkippedPart, type SpecBuild, type SpecNameIndex } from "./spec-build";
+import { NO_QUESTION } from "./spec-compare";
+import { freeName, takenIn, withFreeNames } from "./spec-free-names";
 import { canMisread, readNames } from "./spec-names";
 import { pageKey } from "./spec-plan";
 import { allNeeds, buildOrder, type SectionNeeds } from "./spec-schedule";
@@ -79,17 +80,6 @@ const pickedKey = (sectionId: string, name: string) => `${sectionId}\n${lower(na
 const sectionOf = (key: string) => key.slice(0, key.indexOf("\n"));
 const sectionIdsOf = ({ pages }: SpecBuild) => pages.flatMap(({ sections }) => sections.map(({ sectionId }) => sectionId));
 
-// The first free name: the name, or the name with a number from 2. The number goes before the end "YN", which says that the
-// answer is yes or no.
-function freeName(name: string, isTaken: (name: string) => boolean): string {
-  const [, stem = name, end = ""] = /^(.+?)(YN)?$/.exec(name) ?? [];
-  const cut = stem.slice(0, MAX_INDEX_NAME_CHARS - 10);
-  let free = name;
-  // A digit at the end of the name would join the number, such as "Page4" and 2.
-  for (let n = 2; isTaken(free); n += 1) free = `${cut}${/\d$/.test(cut) ? "No" : ""}${n}${end}`;
-  return free;
-}
-
 const isReservedPage = (id: string) => RESERVED_PAGE_IDS.some((reserved) => lower(reserved) === lower(id));
 const pageIdsOf = (set: QuestionSet) => new Set(set.questionPages.map(({ questionPageId }) => lower(questionPageId ?? "")));
 
@@ -130,7 +120,7 @@ export function withOutcome(draft: SpecDraft, sectionId: string, outcome: Sectio
   second.delete(sectionId);
   const outcomes = new Map(draft.outcomes).set(sectionId, outcome);
   const redo = new Set([...draft.redo].filter((id) => id !== sectionId));
-  return { ...draft, outcomes, again: second, redo, serial: draft.needs === null ? recorded(draft, draft.serial, sectionId, outcome) : draft.serial };
+  return { ...draft, outcomes, again: second, redo, serial: draft.needs === null ? recordedNext(draft, draft.serial, sectionId, outcome) : draft.serial };
 }
 
 // The build of the outcomes so far.
@@ -145,6 +135,21 @@ export function draftBuild(draft: SpecDraft): SpecBuild {
     if (state.state !== "built" && state.state !== "not-built") return build;
     return withState(build, { ...state, joined: [...(state.joined ?? []), { kind: "need-not-seen", sectionIds: needs }] });
   }, assembled(used, used.order).build);
+}
+
+// The questions of a section that stay on the page, when the call that sees the sections of its needs failed, and the lists of those sections. The
+// questions can belong to each item of such a list. tables is empty when the needs have no list, and questions is empty when none is on the page.
+export function questionsBesideList(build: SpecBuild, sectionId: string, needs: readonly string[]): { questions: string[]; tables: string[] } {
+  const byName = new Map(build.set.questionPages.flatMap((page) => page.questions).map((question) => [question.formName, question]));
+  const ownOf = (id: string) => {
+    const { state } = findSection(build, id);
+    return state.state === "built" ? state.items.flatMap((item) => (item.kind === "question" || item.kind === "table" ? (byName.get(item.formName) ?? []) : [])) : [];
+  };
+  const isList = ({ controlType }: Question) => parseControlType(controlType) === "MultiPage";
+  return {
+    questions: ownOf(sectionId).flatMap((question) => (isList(question) || NO_QUESTION.includes(parseControlType(question.controlType)) ? [] : [question.text ?? ""])),
+    tables: needs.flatMap(ownOf).flatMap((question) => (isList(question) ? [question.text ?? ""] : [])),
+  };
 }
 
 // True when the start holds the result of the section, and no call replaces it. A section that is not built can have a new call.
@@ -188,8 +193,15 @@ function withNamedNeeds(draft: SpecDraft): SpecDraft {
   const second = new Map([...draft.again].filter(([, outcome]) => !("failure" in outcome)));
   for (;;) {
     const named = sectionIdsOf(draft.start).filter((id) => second.has(id));
-    const used = { ...withNeeds(draft, named.map((id) => [id, namedNeeds(draft, id)] as const)), outcomes: new Map([...draft.outcomes, ...second]), again: new Map() };
-    const wrong = used.order.find((id) => second.has(id) && !isWell(findSection(viewOf(used, id, true).build, id).state));
+    const usedWith = (replies: ReadonlyMap<string, SectionOutcome>) => ({ ...withNeeds(draft, named.map((id) => [id, namedNeeds(draft, id)] as const)), outcomes: new Map([...draft.outcomes, ...replies]), again: new Map() });
+    const used = usedWith(second);
+    const stateIn = (one: SpecDraft, id: string) => findSection(viewOf(one, id, true).build, id).state;
+    const isWorse = (id: string) => {
+      const state = stateIn(used, id);
+      // The first reply stays when the second one loses more parts.
+      return !isWell(state) || (skippedIn(state) > 0 && skippedIn(state) > skippedIn(stateIn(usedWith(new Map([...second].filter(([other]) => other !== id))), id)));
+    };
+    const wrong = used.order.find((id) => second.has(id) && isWorse(id));
     if (wrong === undefined) {
       USED.set(draft, used);
       return used;
@@ -320,6 +332,34 @@ export function againRecords(draft: SpecDraft): AgainRecord[] {
   });
 }
 
+const FREED = new WeakMap<SectionOutcome, { start: SpecBuild; freed: ReturnType<typeof withFreeNames> }>();
+
+// The reply with only names that SchemeServe accepts. taken has the names of the base set, and not those that the sections of the start built,
+// because joinReply knows them. So each view of the draft gets the same names.
+function freed({ start }: SpecDraft, outcome: SectionOutcome & { reply: SectionReply }): ReturnType<typeof withFreeNames> {
+  const known = FREED.get(outcome);
+  if (known?.start === start) return known.freed;
+  const built = namesOfStart(start).origins;
+  const made = withFreeNames(outcome.reply, new Set([...takenIn(start.set)].filter((name) => !built.has(name))));
+  FREED.set(outcome, { start, freed: made });
+  return made;
+}
+
+// The build with the parts of the reply that are not clear (withFreeNames) in the list of the section.
+function withUnclear(build: SpecBuild, sectionId: string, unclear: readonly SkippedPart[]): SpecBuild {
+  const { state } = findSection(build, sectionId);
+  return unclear.length > 0 && state.state === "built" ? withState(build, { ...state, skipped: [...(state.skipped ?? []), ...unclear] }) : build;
+}
+
+// The outcome of a section applied to the build so far, when the sections run one after the other.
+function recordedNext(draft: SpecDraft, build: SpecBuild, sectionId: string, outcome: SectionOutcome): SpecBuild {
+  if ("failure" in outcome || findSection(build, sectionId).state.state === "built") return recorded(draft, build, sectionId, outcome);
+  const { reply, renamed, unclear } = withFreeNames(outcome.reply, takenIn(build.set));
+  const next = withUnclear(recorded(draft, build, sectionId, { reply }), sectionId, unclear);
+  const { state } = findSection(next, sectionId);
+  return renamed.length > 0 && (state.state === "built" || state.state === "not-built") ? withState(next, { ...state, joined: renamed }) : next;
+}
+
 function recorded({ options: { given, fault } }: SpecDraft, build: SpecBuild, sectionId: string, outcome: SectionOutcome, seen?: ReadonlySet<string>): SpecBuild {
   try {
     return recordSection(build, sectionId, outcome, { ...(given === undefined ? {} : { given }), ...(seen === undefined ? {} : { seen }) });
@@ -361,6 +401,7 @@ function placeIn(draft: SpecDraft, sectionId: string): Place {
 }
 
 const isWell = ({ state }: SectionState) => state === "built" || state === "not-built";
+const skippedIn = (state: SectionState) => (state.state === "built" ? (state.skipped?.length ?? 0) : 0);
 
 // True when a section that needs this one can start. The model can also give a reason to build nothing.
 export const endedWell = (draft: SpecDraft, sectionId: string): boolean => isWell(findSection(viewOf(withNamedNeeds(draft), sectionId, true).build, sectionId).state);
@@ -426,13 +467,17 @@ function withSection(draft: SpecDraft, now: Assembled, sectionId: string, outcom
   // A section that the start holds as built keeps its result (recordSection).
   if ("failure" in outcome || findSection(now.build, sectionId).state.state === "built") return { ...now, build: recorded(draft, now.build, sectionId, outcome) };
   let joined: Joined;
+  let unclear: SkippedPart[];
   try {
-    joined = joinReply(draft, now, sectionId, outcome.reply);
+    const { reply, renamed, unclear: parts } = freed(draft, outcome);
+    unclear = parts;
+    joined = joinReply(draft, now, sectionId, reply);
+    joined.records.unshift(...renamed);
   } catch (error) {
     if (draft.options.fault === undefined) throw error;
     return { ...now, build: recorded(draft, now.build, sectionId, { failure: draft.options.fault }) };
   }
-  const build = recorded(draft, now.build, sectionId, { reply: joined.reply }, joined.seen);
+  const build = withUnclear(recorded(draft, now.build, sectionId, { reply: joined.reply }, joined.seen), sectionId, unclear);
   const { state } = findSection(build, sectionId);
   const next = withJoins(state, joined);
   if (!isWell(next)) return { ...now, build: withState(build, next) };
@@ -496,7 +541,7 @@ function joinReply(draft: SpecDraft, now: Assembled, sectionId: string, reply: S
   const places: number[] = [];
   const names = new Map<string, string>();
   const records: JoinRecord[] = [];
-  const taken = new Set([...buildNameIndex(set).entries, ...buildNameIndex(set).addedByCore].map(({ name }) => lower(name)));
+  const taken = takenIn(set);
   const picked = pickedItems(reply.operations);
   // The final name of a name that the reply uses: its own one, or the one of a section that it saw.
   const finalOf = (name: string): string => {

@@ -12,6 +12,7 @@ import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS, isIndexName } from "../.
 import { SUGGEST_REPLY_SCHEMA, type SetField, type SetPage, type SuggestInput } from "../../domain/build/spec-suggest";
 import type { ChatMessage, ModelRequest } from "../model";
 import { hasExactly, isTitle, readSection } from "./build-page";
+import { readChanges, suggestChangesBlock } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_SUGGEST_OUTPUT_NAME = "build_suggest";
@@ -59,10 +60,10 @@ export function buildSuggestFixedPart(): string {
 }
 
 // The messages of the call. Each value is JSON, so that a text of the specification cannot look like a part of the prompt.
-export function buildSuggestMessages({ sections, otherSections, pages }: SuggestInput): ChatMessage[] {
+export function buildSuggestMessages({ sections, otherSections, pages, changes }: SuggestInput): ChatMessage[] {
   return [
     { role: "system", content: buildSuggestFixedPart() },
-    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe titles of the sections that other calls read:\n${JSON.stringify(otherSections)}\n\nYour sections of the specification, in order:\n${JSON.stringify(sections)}` },
+    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe titles of the sections that other calls read:\n${JSON.stringify(otherSections)}\n\n${suggestChangesBlock(changes)}Your sections of the specification, in order:\n${JSON.stringify(sections)}` },
   ];
 }
 
@@ -98,7 +99,7 @@ export function isPage(value: unknown): value is SetPage {
 // only. The limits of a section are those of build-page. The lists have no limit of their own, because the body limit and
 // the token estimate of the act route apply to them.
 export function readBuildSuggestInput(body: Json, extra: readonly string[]): SuggestInput | string {
-  const keys = ["sections", "otherSections", "pages", ...extra];
+  const keys = ["sections", "otherSections", "pages", "changes", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-suggest body can hold only ${keys.join(", ")}.`;
   const { sections, otherSections, pages } = body;
   if (!Array.isArray(sections) || sections.length === 0) return "sections must be a list of at least one section.";
@@ -112,5 +113,7 @@ export function readBuildSuggestInput(body: Json, extra: readonly string[]): Sug
   }
   if (!Array.isArray(otherSections) || !otherSections.every((title): title is string => isTitle(title, MAX_SECTION_TITLE_CHARS))) return `otherSections must be a list of section titles of no more than ${MAX_SECTION_TITLE_CHARS} characters.`;
   if (!Array.isArray(pages) || !pages.every(isPage)) return "Each item of pages must have only id, title, and questions, in the form of the list of the set.";
-  return { sections: read, otherSections, pages };
+  const changes = readChanges(body.changes);
+  if (typeof changes === "string") return changes;
+  return { sections: read, otherSections, pages, ...changes };
 }

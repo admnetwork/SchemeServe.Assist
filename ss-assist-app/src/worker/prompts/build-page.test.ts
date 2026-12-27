@@ -83,6 +83,8 @@ describe("buildPageFixedPart", () => {
   it("says when to name a section in the needs, when not, and that the first reply must be complete", () => {
     const line = fixed.split("\n").find((item) => item.includes('"needs" lists'))!;
     for (const part of [/each row of a table/, /cannot be correct without/, /condition alone/, /order/, /empty list/, /full reply/]) expect(line).toMatch(part);
+    // The strict schema always has the field, so the model must always give it.
+    expect(line).toMatch(/When the user message lists no such section, give an empty list\.$/);
     // The relation of the example is not the one of E4: covers in a table.
     expect(/For example, [^.]*\./.exec(line)![0]).not.toMatch(/table|row|cover/);
   });
@@ -170,7 +172,9 @@ describe("buildPageFixedPart", () => {
     const line = fixed.split("\n").find((item) => item.includes('"conditions" says'))!;
     for (const field of ['"show"', '"question"', '"test"', '"answers"', '"is"', '"more-than"', '"at-least"']) expect(line).toContain(field);
     expect(line).toMatch(/Add the question as an operation too/);
-    expect(line).toMatch(/A question outside a TableControl cannot depend on a column of it/);
+    expect(line).toMatch(/A question or a table outside a MultiPage can depend on a column of the MultiPage, and it then shows when at least one row matches/);
+    expect(line).toMatch(/not possible when the MultiPage has a condition of its own/);
+    expect(line).toMatch(/A question or a table outside a TableControl cannot depend on a column of it/);
     expect(line).toMatch(/name the condition in "notBuilt"/);
     expect(line).toMatch(/empty list/);
     // Each example is a condition that the reader takes.

@@ -136,7 +136,7 @@ export const ANSWER_KEY: readonly KeyItem[] = [
   property("P20", "Buildings sum insured", ["Money"], [["buildings", "building"], ["sum", "value"], ["insured", "value"]], { not: ["rebuild", "valuation", "works"], showWhen: [{ ref: "C1", answers: YES }] }),
   property("P21", "Contents sum insured", ["Money"], [["contents"], ["sum", "value"]], { showWhen: [{ ref: "C2", answers: YES }] }),
   property("P22", "Loss of rent sum insured", ["Money"], [["rent"], ["sum", "amount", "value"]], { showWhen: [{ ref: "C5", answers: YES }] }),
-  property("P23", "Declared rebuild value based on professional valuation within last 5 years?", YES_NO, [["valuation"]]),
+  property("P23", "Declared rebuild value based on professional valuation within last 5 years?", YES_NO, [["valuation"]], { mayShowWhen: [{ ref: "C1", answers: YES }] }),
   property("P24", "Is there a burglar alarm?", YES_NO, [["alarm"]], { not: ["type"] }),
   property("P25", "Alarm type", CHOICE, [["alarm"], ["type"]], {
     showWhen: [{ ref: "P24", answers: YES }],
@@ -278,8 +278,8 @@ export const MISSING_QUESTIONS = SUPPORTED_QUESTIONS.filter(({ answeredBy }) => 
 
 // A number is the one that the user knows, so it never changes. It is in one of the two lists below.
 //
-// The answers of Nic on 2026-12-24. The key follows them.
-export type Ruling = { no: number; refs: string; question: string; ruling: string };
+// The answers of Nic. The key follows them. date is present when it is not the date of RULED.
+export type Ruling = { no: number; refs: string; question: string; ruling: string; date?: string };
 export const RULED = "Nic, 2026-12-24";
 export const RULINGS: readonly Ruling[] = [
   { no: 1, refs: "C8", question: "The note says \"Applies per property\". Must the broker choose accidental damage for each property, or one time for the policy?", ruling: "For each property. Section 6.6 rates the cover for \"the relevant property\". The key marks one question for the policy as the wrong place." },
@@ -297,6 +297,7 @@ export const RULINGS: readonly Ruling[] = [
   { no: 19, refs: "P30, CL2", question: "Can one claims table serve both the property and the policy?", ruling: "Yes. The table must have the columns of CL2 and a column that names the property. It then counts for both. Two separate forms are also right." },
   { no: 20, refs: "Q10", question: "Must the start date have the type Inception Date?", ruling: "Yes. SchemeServe takes the start of the policy from that type. A plain date is the wrong type." },
   { no: 21, refs: "P15", question: "The specification marks the contract value as conditional, but it does not say when it shows. Is \"P13 is Yes\" right?", ruling: "Yes. This is our inference from the note of P13, \"Yes triggers follow-up questions\"." },
+  { no: 23, refs: "P23", question: "Can the question about the professional valuation show only when buildings cover is Yes?", ruling: "Yes. It can always show, or it can show only when C1 is Yes. The answer is only used in checks on the buildings sum insured. Any other condition is a fault.", date: "Nic, 2026-12-26" },
 ];
 
 // The questions that nobody asked Nic one by one. The key uses the suggested answer. The list is in the order of results:

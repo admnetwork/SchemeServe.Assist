@@ -67,7 +67,7 @@ describe("runPool", () => {
   function pool(ids: string[], options: Parameters<typeof runPool<string>>[2] = {}) {
     const started: string[] = [];
     const ends = new Map<string, (end: CallEnd) => void>();
-    const done = runPool(ids, (id) => (started.push(id), new Promise<CallEnd>((resolve) => ends.set(id, resolve))), options);
+    const done = runPool(ids, (id) => (started.push(id), new Promise<CallEnd>((resolve) => ends.set(id, resolve))), { limit: 3, ...options });
     const end = async (id: string, how: CallEnd = "next") => {
       ends.get(id)!(how);
       await new Promise((resolve) => setTimeout(resolve));
@@ -75,14 +75,15 @@ describe("runPool", () => {
     return { started, end, done };
   }
 
-  it("has at most 3 calls in flight, and starts the next one in order when one ends", async () => {
+  it("has at most limit calls in flight, 5 with no limit, and starts the next one in order when one ends", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d", "e"]);
-    expect(CALLS_IN_FLIGHT).toBe(3);
+    expect(CALLS_IN_FLIGHT).toBe(5);
     expect(started).toEqual(["a", "b", "c"]);
     await end("b");
     expect(started).toEqual(["a", "b", "c", "d"]);
     for (const id of ["a", "c", "d", "e"]) await end(id);
     expect(await done).toEqual({ left: [], stopped: null });
+    expect(pool(["a", "b", "c", "d", "e", "f"], { limit: undefined }).started).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("holds an item that is not ready, starts the ones after it, and gives the items that never got ready", async () => {
@@ -111,6 +112,39 @@ describe("runPool", () => {
     expect(await short.done).toEqual({ left: ["f"], stopped: "failures" });
   });
 
+  it("does not count the end of a call that changes no build", async () => {
+    const { started, end, done } = pool(["a", "b", "c", "d", "e", "f", "g"]);
+    await end("a", "failed");
+    await end("b", "apart");
+    for (const id of ["c", "d"]) await end(id, "failed");
+    expect(started).toEqual(["a", "b", "c", "d", "e", "f"]);
+    for (const id of ["e", "f"]) await end(id);
+    expect(await done).toEqual({ left: ["g"], stopped: "failures" });
+  });
+
+  it("gives a call beside the sections at most one place while a section still has to run", async () => {
+    const isAside = (id: string) => id.startsWith("t");
+    let isOpen = false;
+    const { started, end, done } = pool(["a", "b", "t1", "t2", "t3", "t4"], { isAside, isReady: (id) => id !== "b" || isOpen });
+    expect(started).toEqual(["a", "t1"]);
+    isOpen = true;
+    await end("a");
+    // No section waits after b, so the other calls take each free place.
+    expect(started).toEqual(["a", "t1", "b", "t2"]);
+    for (const id of ["b", "t1", "t2"]) await end(id);
+    for (const id of ["t3", "t4"]) await end(id);
+    expect(await done).toEqual({ left: [], stopped: null });
+  });
+
+  it("does not hold a place for an item that will not run", async () => {
+    const isAside = (id: string) => id.startsWith("t");
+    const { started } = pool(["a", "never", "t1", "t2"], { isAside, isReady: (id) => id !== "never", waits: (id) => id !== "never" });
+    expect(started).toEqual(["a", "t1", "t2"]);
+    // An item that can never start does not hold the places when nothing else runs.
+    const other = pool(["b", "t1", "t2"], { isAside, isReady: (id) => id !== "b" });
+    expect(other.started).toEqual(["t1", "t2"]);
+  });
+
   it("starts no other call after a stop, and throws a fault of a call when the others ended", async () => {
     const { started, end, done } = pool(["a", "b", "c", "d"]);
     await end("a", "stop");
@@ -118,7 +152,7 @@ describe("runPool", () => {
     expect(started).toEqual(["a", "b", "c"]);
     expect(await done).toEqual({ left: ["d"], stopped: "stop" });
     let calls = 0;
-    await expect(runPool(["a", "b", "c", "d"], async () => { calls += 1; throw new Error("a fault"); })).rejects.toThrow("a fault");
+    await expect(runPool(["a", "b", "c", "d"], async () => { calls += 1; throw new Error("a fault"); }, { limit: 3 })).rejects.toThrow("a fault");
     expect(calls).toBe(3);
   });
 });

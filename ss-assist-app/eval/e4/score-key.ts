@@ -12,14 +12,27 @@ import { isMultiRow, parseControlType } from "../../src/domain/question-set/cont
 import type { QuestionSet } from "../../src/domain/question-set/types";
 import { ANSWER_KEY, KEY_APPROVAL, NOTES, SUPPORTED_QUESTIONS, type KeyItem, type KeyOption, type Place, type ShowWhen, type Words } from "./answer-key";
 import { bestAssignment } from "./assignment";
-import { choicesOf, entriesOf, fullName, playOf, type Choice, type Control, type Entry, type Play, type ShownProblem } from "./shown";
+import { NEEDED_ANSWERS, sourceText } from "./basic";
+import { choicesOf, entriesOf, NEVER_SHOWN, fullName, playOf, type Choice, type Control, type Entry, type Play, type ShownProblem } from "./shown";
 
 export type KeyFailure = { ref: string; question: string; built: string; why: string };
 // of is the total of the key. A requirement that is not judged does not count in passed.
 export type KeyMeasure = { of: number; passed: number; failed: KeyFailure[]; notJudged: { ref: string; why: string }[] };
 
 // What the build says about a section: the records of the E4 report (E4SectionRecord).
-export type SectionReason = { title: string; state: string; reason?: string };
+// asked has the questions of a failed section that the view names. leftOut has the line of the view for each condition that is not built.
+export type SectionReason = { sectionId?: string; title: string; state: string; reason?: string; asked?: readonly string[]; leftOut?: readonly string[] };
+
+// How the scorer reads a build of one form of the specification. The answer key is the same for each form.
+export type KeyForm = {
+  // More words that can find a question, by ref. A match by them is always to check. It is never a match of a question that
+  // another part of the specification supports.
+  moreWords: Readonly<Record<string, readonly Words[]>>;
+  // More wordings that the expert accepts for this form, by ref.
+  accepted: Readonly<Record<string, readonly string[]>>;
+  // What the build says about a missing requirement, or null.
+  statementOn: (item: Words & { ref: string; text: string }, sections: readonly SectionReason[]) => string | null;
+};
 
 type Missing = { ref: string; question: string };
 type Named = { name: string; text: string; page: string | null };
@@ -53,9 +66,13 @@ export type E4KeyScore = {
   supported: (Named & { about: string })[];
   // How the scorer matched each requirement, so that a person can check it.
   matches: { ref: string; built: string; text: string; by: "text" | "accepted" | "to-check" }[];
+  // The built questions that cannot do their job (jobProblem). Absent for the first specification.
+  unusable?: { ref: string; built: string; why: string }[];
+  // What the scorer of the second specification (second/score.ts) cannot decide. mark is the pass mark that a person judges with it.
+  doubts?: { ref: string; built: string; why: string; mark: "basic" | "invented" }[];
 };
 
-const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
+export const BRACKETS = /\(([^()]*)\)|\[([^[\]]*)\]/g;
 
 export function wordsOf(text: string | null | undefined): string[] {
   return (text ?? "").replace(/['’]/g, "").replace(/%/g, " percent ").toLowerCase().match(/[a-z0-9]+/g) ?? [];
@@ -74,34 +91,40 @@ const searchWords = ({ own }: Entry): string[] => [...wordsOf(withoutBrackets(ow
 // - words: the main words only. The meaning can be another one, or the opposite.
 type TextMatch = "text" | "accepted" | "brackets" | "words";
 
-function textMatch(entry: Entry, item: KeyItem): TextMatch | null {
+function textMatch(entry: Entry, item: KeyItem, { moreWords, accepted }: KeyForm): TextMatch | null {
   const text = entry.own.text ?? "";
   const notes = [...text.matchAll(BRACKETS)].map((match) => match[1] ?? match[2] ?? "");
   const hasNote = notes.length === 1 && sameWords(notes[0], NOTES[item.ref] ?? "");
   const isWording = (wording: string) => sameWords(text, wording) || (hasNote && sameWords(withoutBrackets(text), withoutBrackets(wording)));
   if (isWording(item.text)) return "text";
-  if (item.accepted?.some(isWording)) return "accepted";
-  if ([item.text, ...(item.accepted ?? [])].some((wording) => sameWords(withoutBrackets(text), withoutBrackets(wording)))) return "brackets";
-  return hasWords(searchWords(entry), item) ? "words" : null;
+  const others = [...(item.accepted ?? []), ...(accepted[item.ref] ?? [])];
+  if (others.some(isWording)) return "accepted";
+  if ([item.text, ...others].some((wording) => sameWords(withoutBrackets(text), withoutBrackets(wording)))) return "brackets";
+  const words = searchWords(entry);
+  if (hasWords(words, item)) return "words";
+  const more = moreWords[item.ref] ?? [];
+  return more.some((one) => hasWords(words, one)) && !SUPPORTED_QUESTIONS.some((one) => hasWords(words, one)) ? "words" : null;
 }
 
 const PROPERTY_WORDS = ["property", "premises", "address", "postcode"];
 // The other words of a column that names the property. "Property damage amount" does not name it.
-const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "relate", "relates", "related", "about", "concern", "concerns", "involved", "it"];
+const NAMING_WORDS = ["the", "of", "which", "what", "name", "number", "no", "reference", "ref", "id", "risk", "insured", "affected", "location", "at", "for", "to", "in", "on", "is", "was", "did", "does", "this", "claim", "loss", "relate", "relates", "related", "occur", "occurs", "occurred", "happen", "happens", "happened", "arise", "arises", "arose", "apply", "applies", "belong", "belongs", "about", "concern", "concerns", "involved", "it", "or", "and"];
+// "Which property was damaged?" names it with any words after the verb. "What property type is it?" does not.
+const ASKS_PROPERTY = /^(?:(?:at|to|for|in|on) )?(?:which|what) (?:property|premises|address) (?:did|does|do|was|is|has|had)\b/i;
 
 function namesProperty({ own }: Entry): boolean {
   const words = wordsOf(own.text);
-  return !["YesNo", "YesNoDropDown"].includes(own.controlType ?? "") && words.some((word) => PROPERTY_WORDS.includes(word)) && words.every((word) => PROPERTY_WORDS.includes(word) || NAMING_WORDS.includes(word));
+  return !["YesNo", "YesNoDropDown"].includes(own.controlType ?? "") && (ASKS_PROPERTY.test((own.text ?? "").trim()) || (words.some((word) => PROPERTY_WORDS.includes(word)) && words.every((word) => PROPERTY_WORDS.includes(word) || NAMING_WORDS.includes(word))));
 }
 // Less than this many property questions in one table do not make it the property table.
 const MIN_PROPERTY_MATCHES = 3;
 
 // The table that repeats for each property: the one with the most columns that match a property requirement.
-function propertyTableOf(entries: readonly Entry[]): Entry | null {
+function propertyTableOf(entries: readonly Entry[], form: KeyForm): Entry | null {
   const wanted = ANSWER_KEY.filter(({ places }) => places.length === 1 && places[0] === "property");
   const counts = entries
     .filter(({ parent, own }) => parent === null && isMultiRow(own.controlType))
-    .map((table) => ({ table, count: entries.filter((entry) => entry.parent === table.own && wanted.some((item) => textMatch(entry, item) !== null)).length }))
+    .map((table) => ({ table, count: entries.filter((entry) => entry.parent === table.own && wanted.some((item) => textMatch(entry, item, form) !== null)).length }))
     .filter(({ count }) => count >= MIN_PROPERTY_MATCHES);
   return counts.sort((a, b) => b.count - a.count)[0]?.table ?? null;
 }
@@ -130,13 +153,15 @@ const WORTH = { text: 4e9, accepted: 4e9, brackets: 2e9, match: 2e7, place: 2e5,
 
 // Match each requirement with at most one question, and each question with at most one requirement. The best total wins.
 // The questions are in the order of their contents, so the order of the set and the form names have no effect.
-function matchItems(all: readonly Entry[], placeOf: PlaceOf): Map<string, Match> {
+function matchItems(all: readonly Entry[], placeOf: PlaceOf, form: KeyForm): Map<string, Match> {
   const contentsOf = ({ own: { formName: _formName, ...contents } }: Entry) => JSON.stringify(contents);
   const entries = all.map((entry) => ({ entry, contents: contentsOf(entry) })).sort((a, b) => (a.contents < b.contents ? -1 : a.contents > b.contents ? 1 : 0)).map(({ entry }) => entry);
   const kinds = ANSWER_KEY.map((item) =>
     entries.map((entry) => {
-      const kind = textMatch(entry, item);
+      const kind = textMatch(entry, item, form);
       if (kind === null || isIn(item.places, placeOf(entry))) return kind;
+      // The column of a claims table that names the property is not the address or the postcode of the property.
+      if (item.places.includes("property") && placeOf(entry) === "other-table" && namesProperty(entry)) return null;
       return item.placeDecides === "always" || (kind === "words" && item.placeDecides === "reworded") ? null : kind;
     }),
   );
@@ -154,9 +179,29 @@ function matchItems(all: readonly Entry[], placeOf: PlaceOf): Map<string, Match>
   return new Map(ANSWER_KEY.flatMap((item, row): [string, Match][] => (columns[row] === null ? [] : [[item.ref, { entry: entries[columns[row]!]!, by: kinds[row]![columns[row]!]! }]])));
 }
 
+// Two tables for two requirements, when the words gave the table that names the property to the other requirement (sharesTable). That other one then
+// takes a table of the policy that has its words and all its columns, and that has no requirement. Without this, a right second table is a copy.
+function separateTables(matches: Map<string, Match>, entries: readonly Entry[], placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[], form: KeyForm): void {
+  for (const item of ANSWER_KEY) {
+    const other = ANSWER_KEY.find(({ ref }) => ref === item.sharesTable);
+    const match = other === undefined || matches.has(item.ref) || item.places.includes("page") ? undefined : matches.get(other.ref);
+    if (other === undefined || match === undefined || placeOf(match.entry) !== "property-table") continue;
+    const by = textMatch(match.entry, item, form);
+    const used = new Set([...matches.values()].map(({ entry }) => entry));
+    const free = entries.filter((entry) => !used.has(entry) && placeOf(entry) === "page" && typeIs(entry, ["TableControl"]) && columnsOf(ownColumns(entry), other.columns ?? []).missing.length === 0);
+    const found = free.flatMap((entry) => {
+      const kind = textMatch(entry, other, form);
+      return kind === null ? [] : [{ entry, by: kind }];
+    })[0];
+    if (by === null || found === undefined) continue;
+    matches.set(item.ref, { entry: match.entry, by });
+    matches.set(other.ref, found);
+  }
+}
+
 // One table of the policy can be the match of two requirements (sharesTable). It must name the property, and it must have
 // each column of the two. ownColumns gives the columns of a table.
-function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[]): Set<string> {
+function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[], form: KeyForm): Set<string> {
   const shared = new Set<string>();
   for (const item of ANSWER_KEY) {
     const other = ANSWER_KEY.find(({ ref }) => ref === item.sharesTable);
@@ -165,7 +210,7 @@ function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: 
     const columns = ownColumns(match.entry);
     if ([item, other].some((table) => columnsOf(columns, table.columns ?? []).missing.length > 0)) continue;
     // The words of either requirement are right.
-    const own = textMatch(match.entry, item);
+    const own = textMatch(match.entry, item, form);
     matches.set(item.ref, { entry: match.entry, by: own === "text" || own === "accepted" ? own : match.by });
     shared.add(item.ref).add(other.ref);
   }
@@ -173,18 +218,18 @@ function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: 
 }
 
 // The same option with no case, no extra spaces, and no space beside a slash or a hyphen.
-const optionKey = (option: string) => folded(option).replace(/\s*([/-])\s*/g, "$1");
-const isSpelling = (text: string, accepted: KeyOption) => accepted.some((spelling) => optionKey(spelling) === optionKey(text));
+export const optionKey = (option: string) => folded(option).replace(/\s*([/-])\s*/g, "$1");
+export const isSpelling = (text: string, accepted: KeyOption) => accepted.some((spelling) => optionKey(spelling) === optionKey(text));
 // SchemeServe gets value as the answer, so value must be the option.
-const isOption = ({ value }: Choice, accepted: KeyOption) => isSpelling(value, accepted);
+export const isOption = ({ value }: Choice, accepted: KeyOption) => isSpelling(value, accepted);
 // The person then chooses one option, and SchemeServe gets another one.
-const namesOther = ({ label, value }: Choice, options: readonly KeyOption[]) => options.some((accepted) => isSpelling(label, accepted) && !isSpelling(value, accepted));
-const hasOtherLabel = ({ label, value }: Choice) => hasText(label) && optionKey(label) !== optionKey(value);
-const nameOf = (choice: Choice) => (hasOtherLabel(choice) ? `${choice.label} (answer ${choice.value})` : choice.value);
+export const namesOther = ({ label, value }: Choice, options: readonly KeyOption[]) => options.some((accepted) => isSpelling(label, accepted) && !isSpelling(value, accepted));
+export const hasOtherLabel = ({ label, value }: Choice) => hasText(label) && optionKey(label) !== optionKey(value);
+export const nameOf = (choice: Choice) => (hasOtherLabel(choice) ? `${choice.label} (answer ${choice.value})` : choice.value);
 
 const YES_NO_OPTIONS: KeyOption[] = [["Yes"], ["No"]];
 
-function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
+export function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
   if (!typeIs(entry, types)) return `The type is ${entry.own.controlType}.`;
   if (!types.includes("YesNo")) return null;
   // A list is a yes or no question only when its options are Yes and No.
@@ -193,7 +238,31 @@ function typeProblem(entry: Entry, types: KeyItem["types"]): string | null {
   return isYesNo ? null : `The options are ${choices.map(nameOf).join(", ") || "empty"}, not Yes and No.`;
 }
 
-function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
+const NUMBER_TYPES: KeyItem["types"] = ["Number", "Money", "Percentage"];
+const TEXT_TYPES: KeyItem["types"] = ["Text", "TextArea", "TextCapitalized"];
+
+// Why a built question cannot do its job, or null. No person can then give the answer that the price or a rule needs. An option that no
+// rule and no rate names (NEEDED_ANSWERS) can be absent.
+function jobProblem(entry: Entry, { ref, types, options }: KeyItem): string | null {
+  const choices = choicesOf(entry);
+  if (types.includes("InceptionDate")) return typeIs(entry, types) ? null : "SchemeServe does not take the start of the policy from this type.";
+  if (types.some((type) => NUMBER_TYPES.includes(type))) return choices !== null || typeIs(entry, TEXT_TYPES) ? `The price and the rules need a number, and the type is ${entry.own.controlType}.` : null;
+  const isYesNo = types.includes("YesNo");
+  if (!isYesNo && options === undefined) return choices !== null && !typeIs(entry, types) ? `The person cannot enter the answer, because the type is ${entry.own.controlType}.` : null;
+  if (parseControlType(entry.own.controlType) === "TermChoice" && typeIs(entry, types)) return null;
+  if (choices === null) return `The person cannot choose an answer, because the type is ${entry.own.controlType}.`;
+  if (choices.length === 0) return "The list has no options.";
+  const has = (accepted: KeyOption) => choices.some((choice) => isOption(choice, accepted));
+  if (isYesNo) return YES_NO_OPTIONS.every(has) ? null : "The person cannot give each of the answers Yes and No.";
+  if (!options!.some(has)) return "The list has none of the answers of the specification.";
+  const absent = (NEEDED_ANSWERS[ref] ?? []).filter(({ answer }) => {
+    const accepted = options!.find(([name]) => name === answer) ?? [answer];
+    return !has(accepted) || choices.some((choice) => namesOther(choice, [accepted]));
+  });
+  return absent.length === 0 ? null : absent.map(({ answer, from }) => `The list has no ${answer} that gives this answer. Section ${sourceText(from)} needs it.`).join(" ");
+}
+
+export function optionsProblem(entry: Entry, options: KeyOption[], otherOptions: KeyOption[] = []): string | null {
   const isTerm = parseControlType(entry.own.controlType) === "TermChoice" && "terms" in entry.own;
   const choices = isTerm && "terms" in entry.own ? entry.own.terms.map((value) => ({ label: value, value })) : (choicesOf(entry) ?? []);
   const missing = options.filter((accepted) => !choices.some((choice) => isOption(choice, accepted))).map(([name]) => name);
@@ -224,12 +293,12 @@ function sectionNumberOf(ref: string): string {
 }
 
 // Words of a sentence about a rule that uses the answer. Such a sentence does not say why the question is missing.
-const RULE_WORD = /^(refer(s|red|rals?)?|declin(e|es|ed)|limits?|rules?|triggers?|endorsements?|discounts?|loadings?|rat(e|es|ed|ing)|premiums?)$/;
+export const RULE_WORD = /^(refer(s|red|rals?)?|declin(e|es|ed)|limits?|rules?|triggers?|endorsements?|discounts?|loadings?|rat(e|es|ed|ing)|premiums?)$/;
 
 // What the build says about a missing requirement, or null. It is for a person to read, and it excuses nothing.
 // - A section that is not used, not built, or failed gives its reason for each of its requirements.
 // - For another section, one sentence must have the ref or the whole text of the requirement, and no word about a rule.
-function statementOn(item: KeyItem, sections: readonly SectionReason[]): string | null {
+function statementOn(item: Words & { ref: string; text: string }, sections: readonly SectionReason[]): string | null {
   const own = sections.find(({ title }) => title.startsWith(`${sectionNumberOf(item.ref)} `));
   if (own !== undefined && hasText(own.reason) && ["not-used", "not-built", "failed"].includes(own.state)) return own.reason;
   const itemWords = wordsOf(item.text);
@@ -239,8 +308,11 @@ function statementOn(item: KeyItem, sections: readonly SectionReason[]): string 
   return sentences.find((sentence) => names(sentence) && !isAboutRule(sentence))?.trim() ?? null;
 }
 
+// The first specification: its questions have fixed wordings, and its sections have numbers.
+const NUMBERED_FORM: KeyForm = { moreWords: {}, accepted: {}, statementOn };
+
 // The columns of a table: the names of the key that no column gives, and the columns that give one.
-function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["columns"]>): { missing: string[]; used: Entry[] } {
+export function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["columns"]>): { missing: string[]; used: Entry[] } {
   const used = new Set<Entry>();
   const missing: string[] = [];
   for (const column of wanted) {
@@ -252,15 +324,22 @@ function columnsOf(columns: readonly Entry[], wanted: NonNullable<KeyItem["colum
   return { missing, used: [...used] };
 }
 
-export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): E4KeyScore {
+// The questions and columns of the build that take an answer, with no question of the set that the build starts from. They are
+// the same objects as in all, because playOf compares them.
+export function builtEntries(all: readonly Entry[]): Entry[] {
   const base = new Set(entriesOf(newSchemeSet()).map((entry) => `${entry.page.questionPageId}/${fullName(entry)}`));
+  return all.filter((entry) => !base.has(`${entry.page.questionPageId}/${fullName(entry)}`) && takesAnswer(entry.own.controlType ?? ""));
+}
+
+export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], form: KeyForm = NUMBERED_FORM): E4KeyScore {
   const all = entriesOf(set);
-  const entries = all.filter((entry) => !base.has(`${entry.page.questionPageId}/${fullName(entry)}`) && takesAnswer(entry.own.controlType ?? ""));
-  const propertyTable = propertyTableOf(entries);
+  const entries = builtEntries(all);
+  const propertyTable = propertyTableOf(entries, form);
   const placeOf = placesOf(entries, propertyTable);
-  const matches = matchItems(entries, placeOf);
+  const matches = matchItems(entries, placeOf, form);
   const ownColumns = (table: Entry) => entries.filter(({ parent }) => parent === table.own);
-  const shared = shareTables(matches, placeOf, ownColumns);
+  separateTables(matches, entries, placeOf, ownColumns, form);
+  const shared = shareTables(matches, placeOf, ownColumns, form);
   const play = playOf(set, all);
 
   type Result = string | null | ShownProblem;
@@ -322,7 +401,20 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): 
     columns.failed.push(...missing.map((name) => ({ ref: `${item.ref}: ${name}`, question: item.text, built: fullName(table), why: "The table has no such column." })));
   }
 
-  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: statementOn(item, sections) }));
+  // With a control that no answer meets, the only fault that hides a question is that it never shows.
+  const neverShown = (entry: Entry): string | null => {
+    const why = play.problemOf(entry, [{ entry, shows: () => false, optional: true }])?.why;
+    return why !== undefined && NEVER_SHOWN.includes(why) ? why : null;
+  };
+  // One answer for the policy cannot be the answer of each property.
+  const placeProblem = (entry: Entry, { places }: KeyItem) => (!places.includes("page") && placeOf(entry) === "page" ? "It is asked one time for the policy, and it is a question of each property." : null);
+  const unusable = form === NUMBERED_FORM ? [] : ANSWER_KEY.flatMap((item) => {
+    const entry = matches.get(item.ref)?.entry;
+    const why = entry === undefined ? null : (neverShown(entry) ?? jobProblem(entry, item) ?? placeProblem(entry, item));
+    return why === null ? [] : [{ ref: item.ref, built: fullName(entry!), why }];
+  });
+
+  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: form.statementOn(item, sections) }));
   const toCheck = ANSWER_KEY.flatMap((item) => {
     const match = matches.get(item.ref);
     if (match === undefined || match.by === "text" || match.by === "accepted") return [];
@@ -336,7 +428,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): 
   const supported: E4KeyScore["supported"] = [];
   for (const entry of rest) {
     const named: Named = { name: fullName(entry), text: entry.own.text ?? "", page: entry.page.pageTitle };
-    const copyBy = (kinds: readonly TextMatch[]) => ANSWER_KEY.find((item) => kinds.includes(textMatch(entry, item) as TextMatch))?.ref;
+    const copyBy = (kinds: readonly TextMatch[]) => ANSWER_KEY.find((item) => kinds.includes(textMatch(entry, item, form) as TextMatch))?.ref;
     const copyOf = copyBy(["text", "accepted", "brackets"]);
     const about = copyOf === undefined ? SUPPORTED_QUESTIONS.find((question) => hasWords(searchWords(entry), question))?.about : undefined;
     if (about !== undefined) supported.push({ ...named, about });
@@ -347,6 +439,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[]): 
   }
 
   return {
+    ...(form === NUMBERED_FORM ? {} : { unusable }),
     approved: KEY_APPROVAL,
     built: { of: ANSWER_KEY.length, passed: ANSWER_KEY.length - missing.length - toCheck.length },
     toCheck,

@@ -184,7 +184,7 @@ All four environments use one Cloudflare account (`docs/rewrite-brief.md`, Deplo
 | The types of the binding allow `prompt_tokens_details.cached_tokens` and `completion_tokens_details.reasoning_tokens`. The adapter does not read them. | `CompletionUsage` in `@cloudflare/workers-types` 5.20261110.1 |
 | The Clef reply has `usage.input_tokens` and `usage.output_tokens`. The reader keeps `inputTokens`. | `src/worker/decision.ts:107-108`, `:135` |
 | One route makes the model calls: `POST /apps/assist/api/act`. It has 12 tasks, and each task makes one call. | `src/worker/routes/act.ts:389-397`, `:418` |
-| GLM 5.3 tasks: `echo`, `scheme-edit`, `rules-request`, `case-request`, `extract-facts`, `map-submission`, `build-plan`, `build-page`, `write-submission`, `find-personal`, `match-options`. Clef tasks: `case-status`, `choose-option`. Vision task: `read-page`. | `src/worker/routes/act.ts`, `src/worker/prompts/` |
+| GLM 5.3 tasks: `echo`, `scheme-edit`, `rules-request`, `case-request`, `extract-facts`, `map-submission`, `build-plan`, `build-page`, `write-submission`, `find-personal`, `match-options`, `scheme-summary`. Clef tasks: `case-status`, `choose-option`. Vision task: `read-page`. | `src/worker/routes/act.ts`, `src/worker/prompts/` |
 | One route converts a file: `POST /apps/assist/api/convert` calls `env.AI.toMarkdown()` for a DOCX of at most 10 MiB. | `src/worker/routes/convert.ts:121-135`, `src/domain/ingest/submission.ts:32` |
 | The browser reads a PDF with pdf.js. The PDF never goes to the Worker. A page that code cannot read goes to `read-page` as an image of at most 6 MiB of data URI. | `src/ui/ingest/convert-file.ts`, `src/domain/ingest/page-vision.ts:34` |
 | The submission text goes to the Worker in each `extract-facts` and `map-submission` body, at most 200,000 characters. | `src/worker/routes/act.ts`, `src/domain/ingest/submission.ts:69` |
@@ -332,7 +332,7 @@ More fields of a `model-call` and of a `conversion`:
 | `status` | The HTTP status of the reply of the route | - |
 | `model` | A model id of the rate table, or `toMarkdown` | - |
 | `effort` | `max`, `high`, `low`, or absent | The effort that the request set. |
-| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `failed`. For a chat stream (slice 13), also `cut` or `stopped`. For an act call (slice 11 Task 36), also `stopped` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
+| `outcome` | `ok`, or a kind of `ModelError`: `rate-limited`, `unavailable`, `no-binding`, `bad-reply`, `bad-request`, `too-large`, `repeated`, `failed`. For a chat stream (slice 13), also `cut` or `stopped`. For an act call (slice 11 Task 36), also `stopped` | For a conversion: `ok`, `not-convertible`, `too-long`, `failed`. |
 | `platformStatus`, `platformCode` | Numbers or absent | As the adapter keeps them today (`model.ts:326-335`). No platform text. |
 | `durationMs` | Whole number | The duration of the platform call. |
 | `wallMs` | Whole number | From the start of the route to its reply. The platform call is I/O, so the clock moves. |

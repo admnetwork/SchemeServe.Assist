@@ -884,6 +884,8 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 
 #### Task 35: A specification in plain language
 
+Status: the code of Parts A, B, and C is complete on 2026-12-27. Part D is open. Real builds of the plain E4 specification ran on 2026-12-26. [Model results](../../model-results.md), "Endless replies", has the results. Nic's final approval of the basic questions and his look at a build in the UI are also open.
+
 Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
 
 **State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can take many minutes.
@@ -896,7 +898,20 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Acceptance criteria:**
 - [ ] The E4 specification in plain language, with no table and no numbered heading, as a PDF, gives a build. The same answer key scores it, so the two results compare directly.
-- [ ] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result.
+- [x] Nic or Ben sets the pass marks for this form. A right reason or a clear question to the underwriter is a good result. Nic agreed to these marks on 2026-12-26, for each of three real builds:
+  1. Nothing basic is missing. A missing basic question fails, also with a reason. The number of built questions is information only.
+  2. The view names each question that it does not build, with the right reason or a clear question. Nothing is lost with no message. A person judges if each reason helps the underwriter.
+  3. No question and no condition is invented. An addition of Assist is a suggestion that the person must accept.
+  4. Each condition of the build is right. When Assist is not sure, it asks.
+  5. A build takes at most 15 minutes.
+
+  Mark 1 was "at least 57 of the 63 questions, each one right". Nic changed it on 2026-12-26. The number built is "essentially irrelevant as long as nothing basic is missed". This applies "as long as the misses on a build are explained well". The faults of the built questions are a list for a person to read.
+- [ ] Nic approves the list of basic questions finally. On 2026-12-26 he agreed to the [51 of the 63](../../../ss-assist-app/eval/e4/basic-questions.md), and this approval is **provisional**. Ask him again, with detail, at the first scored results.
+  - A question is basic when a case can be set up, priced, or accepted wrongly without it. The proposer type (Q2) is also basic.
+  - A built basic question counts as missing when its list lacks an answer that a rule or a rate needs, such as HMO.
+  - It also counts as missing when the build asks it one time for the policy, and the key puts it on each property.
+  - For each failure, the report gives the question and the words of the specification. It also gives what the build has or says, and the effect on a case.
+- [x] Nic decides the effort of the reading calls. On 2026-12-26 he chose `high` for `build-sections`, `build-checklist`, and `build-suggest`. Each other build call keeps the default. The runner of E4 can measure the plan, the section, and the correction calls at other efforts. The [record](../../model-results.md#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26) has the two runs.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
 - [ ] From a question or a reason, the underwriter can go to its words in the specification.
@@ -908,7 +923,87 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 
 **Dependencies:** Task 23, Task 33.
 **Files likely touched:** `src/domain/build/`, `src/worker/prompts/`, `src/worker/routes/act.ts`, `src/ui/build/`, `eval/e4/`.
-**Estimated scope:** L. Split it into the sections, the checklist call, and the evaluation.
+**Estimated scope:** L, in four parts.
+
+- **Part A, the sections.** When code finds no heading in a long text, one model call gives the places where a new subject starts. Each place is an exact quote and a title. Code finds each quote in the text and cuts there, so each character stays in exactly one section. Code refuses a place with no exact quote. When the call fails or gives nothing of use, code cuts the text at paragraphs into sections of a safe size. A section from the call that is too long gets the same cut. A text with headings gets the same sections as before, and no new call. The code is `src/domain/build/spec-divide.ts`, and the act task is `build-sections`.
+  - A cut never goes inside a table or a list item. So a long table stays in one section.
+  - A long text goes in parts of about 10,000 characters that overlap. The calls run at the same time. Code joins them: a place counts only in the part that owns it. Code cuts the part of a failed call.
+  - The call also says for each subject if it asks something. Code uses this only to choose the list calls of Part B.
+    - A wrong "no" of the model must not lose a question. A part whose words ask, such as "ask", "whether", or "we need", also gets its list call.
+    - The plan view shows the questions of such a part, because a rule can look like a question.
+    - The first run that lost a question in this way was `e4-2026-12-26-plainJ1`. The rule makes 11 or 12 more list calls for the E4 text with no heading.
+  - The call also gives the general sentences: they say how to ask the questions of more than one subject. Code takes the whole sentence. The calls for the plan, the lists, the sections, and the corrections get it as data, and the suggestion calls do not. The view shows each one.
+  - The tests are offline. A real run of 2026-12-26 measured the first form of the prompt. Two real runs of the same day measured the parts and the general sentences. After them, the rule about the general sentences changed, and no real call measured it yet.
+- **Part B, the checklist.** For a text with no heading, the list calls run before the plan call. The plan call gets the questions of each section, so it can place the section and give its needs. When the plan leaves out a section with questions, code puts it on the page of the nearest section, and the view says so. For the text that code cannot read as a table, a model call gives the questions that the text asks for. Each item has a quote, and code refuses an item whose quote is not in the text. The items have the form of `ChecklistItem`, so the compare, the corrections, and the view use them. A checklist item of a model is less sure than one of a table, so a fault from it never deletes a question. The calls run beside the calls of the sections.
+  - A section gets a call only when a page of the plan uses it. Code must also have left text in it that can ask a question. Code left such text when it read no question in the section. It also did when the section has another table, or more text than an introduction. The six question sections of the E4 specification with tables get no call.
+  - An item of the model can give these faults: missing, missing options, required, no options, and a condition that is not there. It never gives the faults invented, extra options, type, or a different condition. Those become a part that is not checked.
+  - Code changes no required setting from an item of the model. The fault goes to the correction call with the whole sentences. The call changes the setting, or it gives a reason and the setting stays. A sentence about all questions supports no setting.
+  - For a missing question of the model, the correction call also gets the questions of the set. It can name one that already asks for the fact. The fault then closes, and the view shows the two texts. A part of another question does not count. So a postcode gets its own question, also with an address question (Nic, 2026-12-24).
+  - This rule applies to each text that a model reads, also to a text section of a specification with headings. A cover that the model read moves to each property only when each check of a table cover passes. The text must also say that cover is for each item. A sentence that only permits covers on the policy is no proof. Code judges the whole sentence, and a word that it does not know, a condition, or a question also gives no proof. If a check fails, the question stays and the view shows a doubt.
+  - The text can permit a value to be calculated or entered. Assist cannot build a calculation, so the section call and the correction call ask for the value. When the build leaves it out for that reason, it goes to the correction one time. This is for a text with no heading only.
+  - A refused item, a failed call, and text with no question stay in the parts that are not checked. The person can start a failed call again.
+  - The code is `src/domain/build/spec-checklist-text.ts`, and the act task is `build-checklist`. The first real run of 2026-12-26 used it, and it found two questions that the build missed.
+  - After the first scored builds of 2026-12-26, these rules changed:
+    - A reserved name, or a name that is in use, gets a new name from code, and the view says it (`spec-free-names.ts`).
+    - A part that does not apply no longer loses its section. The view names each part that code left out.
+    - A failed section names each question that Assist read in its text.
+    - A general sentence can arrange questions for each item. Then each later section that can use it needs the section with the table of these items (`spec-item-needs.ts`).
+    - A cover moves to each item together with its sums insured. If code is not certain, the view shows one doubt.
+    - A missing condition always gives a fault, also when code is not certain of the table of its question.
+    - The view gives one line for each condition of the specification that the build does not have. The code is `leftOutConditions` in `spec-compare.ts`.
+  - After the review of 2026-12-26, these rules also changed:
+    - When code is not certain, the view always has a line. This applies to the compare, the place of a cover, and the questions of a text.
+    - A question with the same text matches for certain, also when its table has more columns. An exception is a table that can be another one.
+    - A correction also gets free names. A part that does not apply no longer loses the other changes.
+    - A section with parts that Assist did not use has the state "Built in part". The status and the import step give the count, and the import stays possible.
+    - Such a section can run again. Code puts all replies together again, so there is no second copy. The first result stays when the new one is not better (`spec-rerun.ts`). The correction then starts again.
+    - The view shows the longest call after 2 minutes. The person can stop that call only, and Assist makes it again (`open-calls.ts`). There is no limit for the total time.
+    - A condition that the build does not have always fails mark 4 of the plain specification.
+    - The parts that Assist cannot check are in two groups (`spec-not-checked.ts`). The title and the status show the count of each group.
+        - The parts to decide are open, because the build can be wrong there. Each part that code cannot sort for certain is here.
+        - The parts to compare are closed. Each one has the condition of the specification and the condition of the build. They do not block the import.
+        - Words that the model read, that Assist did not use, and that say nothing about the build are in one closed row.
+        - A note in brackets that the build has, or that only repeats the answers of a yes/no question, has no line.
+        - Words such as "for each item" have no line when the question is a column of the table of these items.
+        - A question has one row. Columns of a table with the same words and the same condition also share a row.
+        - A type or a required setting that the specification does not give is one closed line with the count.
+    - A sentence can say that each answer is needed (`spec-needed.ts`). An optional question with no other words about it is then a fault for the correction.
+        - A sentence that is about one part only is not certain. The optional questions are then one row in the parts to decide.
+        - The same row has an optional question that the specification asks in some cases only, when the build has a condition for it.
+    - The words can say that a question is required while code cannot read its condition. The checklist keeps these words (`requiredWords`).
+        - When the build has a condition and the question is optional, it is a fault for the correction. Without a condition, the person gets a line.
+        - Words such as "if you know it" or "where possible" let the person give no answer. The person then gets a line and no fault.
+    - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
+        - The calls for the list, the build, or the correction of an earlier section get these sentences as data. The later sentence wins, and the view shows them.
+        - The calls that suggest questions also get them, so a question that follows the later sentence gets no wrong note.
+        - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
+        - An old answer is a fault only when a later sentence names it with a take-away word. A new list alone is a doubt.
+        - When a later sentence changes the answers, the person always sees that sentence with the answers of the build.
+        - When a sentence is more about another question, it changes nothing, and the view says that the change is not clear.
+        - Follow-up, not built: later changes in a specification with headings. It has no such call, and Task 35 adds none for it.
+    - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.
+    - When code moves questions of a section to each item, one line names the other questions of that section (`spec-place.ts`).
+        - Such a question moves too when the specification asks it for each item. It has no line when the specification gives it to the policy.
+        - A cover without an amount for each item stays with the policy. All such covers are one line in the closed parts to compare.
+    - "A table cannot hold a table" is no reason to leave a question out. The compare gives a fault, and the correction asks for one of two forms.
+        - One form is a TextArea column in the row. The other is a table of the policy with a column that names the item.
+    - Words that code does not know go to the person, and never to a closed row.
+    - A cover moves together with the questions that only it shows, when no words can give them to the policy. A question about all the items also stays. If a question stays, the view names the question that stops the move.
+    - A total that Assist did not find in the specification is an extra question. The view names the question of the table that gives it.
+    - Two conditions of one question join with "or". When one is always true with the other one, the question shows too early, and the correction gets a fault. When the words can ask for both, the person gets a line.
+    - Follow-ups of the third review, not built:
+        - A condition of a question on itself is not built, and the question then becomes optional. It always shows, so it can stay required.
+        - A question can move with its cover when its row has a condition that code cannot read. The condition can need another question.
+        - "Run again" starts the corrections from zero. The view says it beside the button, but the earlier corrections do not stay.
+        - Two sections can build the same question from two places of the text. Assist shows a doubt and does not join them.
+        - `isTableInRow` can read a sentence such as "the rating table cannot include these rows" as a table inside a row.
+    - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
+        - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
+        - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
+- **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, has the same 63 requirements. A judge gives the pass marks of this form.
+- **Part D, the view (open).** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
+
+Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
 
 #### Task 36: Stream every model call
 
@@ -1019,6 +1114,27 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - Its call then runs one more time, after these sections, and Assist uses the second reply. The first reply stays when the second call cannot start or fails.
 - When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
 - The second call can name no section. A plan with no usable needs has no second calls.
+- The strict schema of the section call always has `needs`, because the prompt shows it. With no unseen section, the model gives an empty list, and code ignores each id.
+- After a second call that failed, the row of the section names its questions on the page and the list of the need. The questions can belong to each item of that list.
+- Code makes the columns of a MultiPage optional only when the specification clearly says that the list can have no item (`spec-empty-table.ts`).
+- "The dogs, if any" is clear.
+- "If any dog on the list bites" is about one item, and it says nothing about an empty list.
+- When the words can be about an empty list, code changes nothing. The person gets one line for the table, with the sentence.
+- Code leaves out a question of a text only with a positive sign that its words ask for nothing (`spec-asks.ts`). Each other question stays.
+- The first reading can mark a part as asking nothing. The signs there are a described document, a message in quotation marks, and a rule.
+- In each other part with no heading, the only sign is a sentence that is a rule and no more. An example is "We decline a dog that bites".
+- Each clause of such a sentence must be a rule or a condition. "We decline a dog that bites, date of each bite required" keeps its question.
+- The questions that code leaves out give no fault and no correction. The person sees them with their sentences, in a closed list.
+- The list is open for a part of which nothing is built.
+- Follow-up, not built: a clearer line when one table shows for two questions, and another table shows for one of them. The condition of the first table can be too wide.
+- When some questions of a section are in a table and others stay on the page, one line names the ones that stay. It does not matter if code or the model put them in the table.
+- The line is open when code moved a question of the section. It is also open when the table has more questions of the section than the page.
+- In each other case the line is in the closed parts to compare. An example is a section with 1 question for each property and 5 for the proposer.
+- A cover of the policy does not count in this limit, because it has its own closed line.
+- Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
+- Other options on such a question stay a problem. The section then loses only that question, with a line.
+- Follow-up, not built: when that question is the only one of its section, the section fails.
+- The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
 - When the second call fails or cannot start, the row names the sections that the result did not see.

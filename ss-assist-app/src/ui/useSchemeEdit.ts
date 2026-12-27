@@ -9,7 +9,9 @@ import { notSchemeEditAlone, oldSystemId, parseOneChange, type ChangeSystemId, t
 import { requestChanges } from "../domain/change/system-id-group";
 import { isListOnly, modelRequest, readSystemIdList } from "../domain/change/system-id-list";
 import type { OutsideReads } from "../domain/change/system-id-references";
+import { changedItem as itemOfChange } from "../domain/notes/changed-item";
 import { newQuestionNames } from "../domain/notes/items";
+import { needsDecision, planNoteMoves, sameNoteMoves, type NoteMoves, type NotesRead } from "../domain/notes/move";
 import type { Issue, Method, Source, StepState } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { JobContext } from "../domain/usage/job-context";
@@ -29,6 +31,8 @@ import type { WriteRecorder } from "./useWriteResume";
 import { checkSavedUnchanged, WRITE_RESUME_TEXT } from "./write-resume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";
 import { publishStepNumber, type WriteOperation, type WriteStep } from "../domain/change/write-steps";
+import { MOVE_NOTES_TEXT, moveNotes } from "./notes/move-notes";
+import { loadNotes, type NotesFile } from "./notes/save-note";
 import { ruleStep } from "./rule-step";
 import { ratingStep } from "./rating-step";
 import { textStep } from "./text-step";
@@ -225,7 +229,7 @@ async function runAct(send: FetchLike, request: string, context: CuratedContext,
 // The end of a request of the chat (slice 13 Task 16). The tool gives it to the model, and the conversation gets no other line.
 // changes has a short name of each change of the request, and n is the place of the open one. stopped: the person stopped the reply, or a new open took the page.
 export type SchemeEditEnd =
-  | { kind: "proposal"; number: number; n: number; changes: string[]; blocked: boolean; canConfirm: boolean; notNamed: readonly string[] }
+  | { kind: "proposal"; number: number; n: number; changes: string[]; blocked: boolean; canConfirm: boolean; notNamed: readonly string[]; decidesNotes?: true }
   | { kind: "not-scheme-edit"; reason: NotSchemeEditReason }
   | { kind: "failed"; reason: string }
   | { kind: "refused"; reason: string }
@@ -305,10 +309,12 @@ type Present = {
   // The reads of the places outside the set, for a request with a system id change (slice 15 Task 3). Read once for
   // each request. Assist writes no place outside the set, so the reads stay valid for each proposal of the request.
   outside?: OutsideReads;
+  // The read of the notes, for a system id change of a session that can write.
+  notes?: NotesRead;
   // For a request of the chat. Each proposal of the request shows it.
   fromChat?: FromChat;
   // Gets the number of the proposal, if an issue blocks it, and the place of its change. A change that needs no save gives a later call.
-  onShown?: (number: number, blocked: boolean, n: number) => void;
+  onShown?: (number: number, blocked: boolean, n: number, decidesNotes: boolean) => void;
 };
 
 type SchemeEditOptions = {
@@ -335,9 +341,11 @@ type SchemeEditOptions = {
   onNotSchemeEdit: (reason: NotSchemeEditReason, run: { token: number; sources: Source[]; method: Method }) => void;
   // Slice 15 Task 12: keeps the write plan and the state of each step in browser storage (useWriteResume).
   writes?: WriteRecorder;
+  // Gets the file with all the notes when the notes step cannot prove its write (slice 13 Task 29).
+  onNotesFile?: (schemeId: number, file: NotesFile) => void;
 };
 
-export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, freshBase, onNotSchemeEdit, writes }: SchemeEditOptions) {
+export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBase, isOpenBase, replaceBase, retireBase, isRetired, freshBase, onNotSchemeEdit, writes, onNotesFile }: SchemeEditOptions) {
   const [busy, setBusy] = useState(false);
   // The set that each proposal saved, for the tree. In memory only.
   const [savedSets, setSavedSets] = useState<ReadonlyMap<string, QuestionSet>>(() => new Map());
@@ -350,6 +358,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
   const mounted = useRef(false);
   // The pending save of each scheme-edit proposal with steps. In memory only.
   const pending = useRef(new Map<string, PendingSave>());
+  // The moves of the notes of each proposal, and the proposals whose notes the person decided to leave as they are (slice 13
+  // Task 29). In memory only. The ref has the decision of now for a click before the next render.
+  const noteMoves = useRef(new Map<string, NoteMoves>());
+  const [leftNotes, setLeftNotes] = useState<ReadonlySet<string>>(() => new Set());
+  const leftNow = useRef(leftNotes);
+  // The change of each proposal, for "Why this change?" after its save.
+  const changes = useRef(new Map<string, OneChange>());
   // Stops the lookup wait of a request when the open base changes.
   const stopWait = useRef<(() => void) | undefined>(undefined);
   // Stops the insurer wait of a later change in order when the open base changes.
@@ -449,6 +464,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         ...(input.byCode ? { byCode: true } : {}),
         ...(input.listIssues ? { listIssues: input.listIssues } : {}),
         ...(input.outside ? { outside: input.outside } : {}),
+        ...(input.notes ? { notes: input.notes } : {}),
         ...(modelQuotes ? { modelQuotes } : {}),
       });
       const { contextNotes, plain, newSet, coverage } = built;
@@ -492,11 +508,13 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         stop("Act", loopIssue("Act", TEXT.repeatedId), base.sources);
         return undefined;
       }
-      input.onShown?.(number, validateProposal(proposal, identity).length > 0, n);
+      if (built.noteMoves) noteMoves.current.set(id, built.noteMoves);
+      input.onShown?.(number, validateProposal(proposal, identity).length > 0, n, built.noteMoves !== undefined && needsDecision(built.noteMoves));
       // This proposal replaces the proposal of an earlier request. A write that goes keeps its job.
       for (const [other, job] of jobOf.current) if (job !== input.job && !writing.current.has(other)) jobs.end(job, "not-confirmed");
       if (newSet && steps > 0) {
         jobOf.current.set(id, input.job);
+        if (change !== null) changes.current.set(id, change);
         pending.current.set(id, {
           base: used,
           newSet,
@@ -756,6 +774,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
       const planned = planChanges(base, changes);
       // A system id change needs the places outside the set (slice 15 Task 3). The composer stays busy during the read.
       let outside: OutsideReads | undefined;
+      let notes: NotesRead | undefined;
       if (changes.some((change) => change.op === "change-system-id" || change.op === "change-system-ids")) {
         running.current = true;
         setBusy(true);
@@ -767,6 +786,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
             change.op === "change-system-id" ? [oldSystemId(change)] : change.op === "change-system-ids" ? change.items.map((item) => oldSystemId(item.change)) : [],
           );
           outside = await readFlaggedEndorsements(api, base.set, systemIds, outside, () => current() && isOpenBase(used));
+          // A session that cannot write moves no note.
+          if (!identity.readOnly) notes = await loadNotes(api, used.schemeId);
         } catch {
           // An unexpected error leaves the reads undefined. The proposal then blocks the save for each place.
           outside = undefined;
@@ -806,7 +827,8 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         // The issues of the list items show also for a mixed request.
         ...(list.items.length > 0 ? { listIssues: [...listIssues(list), ...(otherWordsLost ? [otherWordsIssue] : [])] } : {}),
         ...(outside ? { outside } : {}),
-        ...(chat ? { fromChat: { ...chat.fromChat, ...(notNamed.length > 0 ? { notNamed } : {}) }, onShown: (number: number, blocked: boolean, n: number) => chat.tell({ kind: "proposal", number, n, blocked, changes: changes.map(chatName), canConfirm: !identity.readOnly, notNamed }) } : {}),
+        ...(notes ? { notes } : {}),
+        ...(chat ? { fromChat: { ...chat.fromChat, ...(notNamed.length > 0 ? { notNamed } : {}) }, onShown: (number: number, blocked: boolean, n: number, decidesNotes: boolean) => chat.tell({ kind: "proposal", number, n, blocked, changes: changes.map(chatName), canConfirm: !identity.readOnly, notNamed, ...(decidesNotes ? { decidesNotes } : {}) }) } : {}),
       });
     },
     [session, fetch, jobs, openBase, isOpenBase, freshBase, baseReason, begin, stop, say, setDraft, present],
@@ -863,6 +885,23 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     [writes],
   );
 
+  // The moves of the notes that need a decision, and if the person decided. Undefined when there is nothing to decide.
+  const noteDecision = useCallback(
+    (id: string) => {
+      const moves = noteMoves.current.get(id);
+      return moves !== undefined && needsDecision(moves) ? { moves, isDecided: leftNotes.has(id) } : undefined;
+    },
+    [leftNotes],
+  );
+  // Only the control of the person in the proposal calls this. No tool of the chat does.
+  const decideNotes = useCallback((id: string, leave: boolean) => {
+    const next = new Set(leftNow.current);
+    if (leave) next.add(id);
+    else next.delete(id);
+    leftNow.current = next;
+    setLeftNotes(next);
+  }, []);
+
   // The step functions of a proposal, in the order of its steps, and the cleanup of the run. Only the Confirm handler
   // calls this, once for each Confirm. Each Confirm has its own edit lock: step 1 takes it, and the cleanup releases it
   // after the last step (plan Task 21). included tells which steps the person included, for the stored plan.
@@ -870,6 +909,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     (id: string, included: (n: number) => boolean = () => true): { steps: StepFn[]; cleanup: RunCleanup } | undefined => {
       const save = pending.current.get(id);
       if (!save || !canConfirm(id) || isBlockedByWrite(id)) return undefined;
+      // The save of the question set alone can show a note on the wrong question, so no step runs before the decision.
+      const moves = noteMoves.current.get(id);
+      if (moves !== undefined && needsDecision(moves) && !leftNow.current.has(id)) return undefined;
       // The mark comes before step 1, because the run can wait for the release of the edit lock of the run before it.
       writing.current.add(id);
       const job = jobOf.current.get(id);
@@ -939,6 +981,14 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         run: recorded(1, async () => {
           const queue = queues.current.get(id);
           if (queue) queue.saving = true;
+          // The person confirmed the moves of the proposal. With other notes now, nothing is saved.
+          if (moves !== undefined) {
+            const now = planNoteMoves(await loadNotes(api, schemeId), moves.changes, save.base.set);
+            if (now === undefined || !sameNoteMoves(moves, now)) {
+              const message = now?.failed !== undefined ? `${MOVE_NOTES_TEXT.notReadBefore}\n${now.failed}` : moves.failed !== undefined ? MOVE_NOTES_TEXT.changedRead : MOVE_NOTES_TEXT.changedBefore;
+              return { state: "not run", message };
+            }
+          }
           try {
             const outcome = await saveStep({ api, pending: save, isCurrentBase: isOpenBase, onSaved, lock });
             // The save landed, so the job is confirmed, also when the page closes before the run ends.
@@ -979,6 +1029,9 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
           if (published !== undefined && published !== "done") return { state: "not run", message: RUNNER_TEXT.dependsOn(publishN) };
           if (step.operation === "rules.update") return ruleStep({ api, environment: session.identity.environment, step });
           if (step.operation === "ratings.replace") return ratingStep({ api, step });
+          if (step.operation === "notes.move") {
+            return moveNotes({ api, schemeId, records: step.records.flatMap((record) => (record.kind === "note" ? [record] : [])), onFile: (file) => onNotesFile?.(schemeId, file) });
+          }
           return textStep({ api, step });
         }),
       });
@@ -989,7 +1042,7 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
         : [saveRun, publishRun];
       return { steps, cleanup: lock.release };
     },
-    [jobs, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase],
+    [jobs, session, canConfirm, isBlockedByWrite, writes, replaceBase, isOpenBase, retireBase, onNotesFile],
   );
 
   // After the last save of a request, read the Saved set from Core again (plan Task 8 of slice 2a). The context pane of
@@ -1146,5 +1199,11 @@ export function useSchemeEdit({ session, fetch, loop, base: openBase, currentBas
     return save === undefined ? undefined : { names: newQuestionNames(save.base.set, save.newSet), set: save.base.set };
   }, []);
 
-  return { busy, newQuestions, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
+  // The item of the change of a proposal, in the set that its save writes.
+  const changedItem = useCallback((id: string) => {
+    const [save, change] = [pending.current.get(id), changes.current.get(id)];
+    return save === undefined || change === undefined ? undefined : itemOfChange(change, save.newSet, save.base.scheme);
+  }, []);
+
+  return { busy, newQuestions, changedItem, noteDecision, decideNotes, progress: jobs.progress, send, sendFromChat, canConfirm, isCurrent, isRetired: isRetiredProposal, isBlockedByWrite, stepRuns, afterRun, savedSets, savedReads };
 }

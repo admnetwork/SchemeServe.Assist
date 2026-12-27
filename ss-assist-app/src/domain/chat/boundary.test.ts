@@ -33,6 +33,7 @@ const READS: ChatReads = {
   getRating: answers({ ratingId: ID, schemeId: 40001, insurerId: ID, riskGroupId: ID, recordType: "Renewal", isMainRiskGroup: false, tables: [{ runIndex: 0, rows: [{ conditions: [{ name: EVIL, parameter: EVIL, value: EVIL, columnIndex: 0 }], actions: [] }] }] }),
   listInsurers: answers([{ insurerId: ID, name: EVIL }] as never),
   listRiskGroups: answers([{ riskGroupId: ID, schemeId: 40001, name: EVIL, defaultInsurer: 0 }]),
+  loadNotes: answers({ notes: [{ item: { kind: "rule", id: String(ID) }, name: EVIL, text: EVIL, author: EVIL, savedAt: "2026-12-24T10:15Z" }], warning: EVIL }),
 };
 
 const good = <T>(data: T) => ({ ok: true, data }) as const;
@@ -56,6 +57,7 @@ function viewsWith(got: [string, unknown[]][]): ChatViews {
     proposeStatus: good({ proposal: 3, warnings: 1, blocked: true }),
     mapSubmission: good({}),
     proposeQuote: good({ opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false }),
+    openNote: good({ waits: false, extends: true, canSave: true }),
   };
   return Object.fromEntries(Object.entries(views).map(([name, answer]) => [name, async (...args: unknown[]) => (got.push([name, args]), answer)])) as unknown as ChatViews;
 }

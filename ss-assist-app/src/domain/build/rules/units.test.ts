@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { specSections } from "../spec-sections";
+import { divideText } from "../spec-divide";
+import { specBlocks } from "../spec-rule-text";
+import { specSections, type SpecSection } from "../spec-sections";
 import { specUnits } from "./units";
 
 // The units of a specification (slice 18 Task 4). Synthetic values only.
@@ -134,5 +136,59 @@ describe("the id of a unit", () => {
       [`${first!.id}-2`, "2. Dogs"],
       [`${first!.id}-3`, "2. Dogs"],
     ]);
+  });
+});
+
+// The sections of a text with no heading (spec-divide.ts). The person can get other cuts in the next build, and the matches of slice 18 use
+// the ids.
+describe("specUnits, for a divided text", () => {
+  const TEXT = [
+    "The owner gives a name and an address.",
+    "**Dogs**",
+    "Each dog needs a breed.\nThe owner gives the age too.",
+    "- Refer a kennel near a school\n  and near a nursery\n- Refer a kennel with no vet\n\n  Ask for the reason.",
+    "The next words go on",
+    "after an empty line.",
+    "| Ref | Question |\n| --- | --- |\n| K1 | Number of dogs |\n| K2 | Breed |",
+    "| Rule | Trigger |\n| --- | --- |\n| R1 | Over 20 dogs |",
+    "Refer a kennel with no vet.",
+    "Refer a kennel with no vet.",
+    "Each dog needs a breed. Refer over 20 dogs.",
+  ].join("\n\n");
+
+  function sectionsAt(cuts: readonly number[], titleOf = (index: number) => `Made title ${index + 1}`): SpecSection[] {
+    const starts = [0, ...cuts];
+    return starts.map((start, index) => ({ id: `section-${index + 1}`, title: titleOf(index), start, end: starts[index + 1] ?? TEXT.length, text: TEXT.slice(start, starts[index + 1]), isMadeTitle: true as const }));
+  }
+  const unitsAt = (cuts: readonly number[]) => specUnits(sectionsAt(cuts)).units.map(({ id, text, source, cells, header }) => ({ id, text, source, cells, header }));
+  // The starts of the blocks that are not inside a table.
+  const blocks = specBlocks(TEXT, "");
+  const starts = blocks.filter(({ kind, start }) => start > 0 && kind !== "line" && kind !== "row").map(({ start }) => TEXT.lastIndexOf("\n", start) + 1);
+
+  it("gives the same units for each way to cut at the starts of blocks", () => {
+    const whole = unitsAt([]);
+    expect(starts.length).toBeGreaterThan(8);
+    for (const cut of starts) expect(unitsAt([cut])).toEqual(whole);
+    expect(unitsAt(starts)).toEqual(whole);
+    expect(unitsAt(starts.filter((_, index) => index % 2 === 0))).toEqual(unitsAt(starts.filter((_, index) => index % 2 === 1)));
+  });
+
+  it("never takes a made title for a unit or for a part of one, also when a line has the same words", () => {
+    const { units, leftOut } = specUnits(sectionsAt(starts, () => "Refer a kennel with no vet."));
+    expect(units.map(({ text }) => text)).toEqual(unitsAt([]).map(({ text }) => text));
+    expect(leftOut.filter(({ reason }) => reason === "title")).toEqual([]);
+    expect(specUnits(sectionsAt(starts)).units.filter(({ text }) => text.includes("Made title"))).toEqual([]);
+  });
+
+  it("gives complete units with their own ids after a cut at the end of a sentence", () => {
+    const text = `${TEXT}\n\nAsk the name. Ask the name. Ask the age.`;
+    const quote = (words: string, title: string) => ({ quote: words, title });
+    const { sections } = divideText(text, [quote("The owner gives a name", "Owner"), quote("Refer over 20 dogs", "Rule"), quote("Ask the age", "Age")]);
+    expect(sections.map(({ title }) => title)).toEqual(["Owner", "Rule", "Age"]);
+    const { units, leftOut } = specUnits(sections);
+    expect(new Set(units.map(({ id }) => id)).size).toBe(units.length);
+    const places = [...units, ...leftOut].sort((a, b) => a.start - b.start);
+    expect(noSpaces(places.map((place) => place.text).join(""))).toBe(noSpaces(text));
+    expect(places.filter((place) => text.slice(place.start, place.end) !== place.text)).toEqual([]);
   });
 });

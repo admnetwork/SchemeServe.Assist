@@ -1,6 +1,6 @@
 import { convertMarks } from "../../ingest/convert-marks";
 import { specBlocks } from "../spec-rule-text";
-import { headingText, isContent, type SpecSection } from "../spec-sections";
+import { headingText, isContent, ownTitle, type SpecSection } from "../spec-sections";
 
 // The units of a specification (slice 18 Task 4): one for each row of a table, each item of a list, and each paragraph. A rule can
 // be in any of them, such as in the note of a question, so code does not choose. The match call of Task 6 gives each unit its kind,
@@ -62,7 +62,10 @@ export function specUnits(sections: readonly SpecSection[]): SpecUnits {
   const leftOut: LeftOutText[] = [];
   let offset = 0;
 
-  for (const { id: sectionId, title: sectionTitle, text } of sections) {
+  for (const section of sections) {
+    const { id: sectionId, title: sectionTitle, text } = section;
+    // Empty for a title that a model or code made. No line is then the title.
+    const lineTitle = ownTitle(section);
     const placeOf = (start: number, end: number): SpecPlace => ({ sectionId, sectionTitle, text: text.slice(start, end), start: offset + start, end: offset + end });
     const leave = (reason: LeftOutReason, start: number, end: number) => void leftOut.push({ ...placeOf(start, end), reason });
     // specBlocks gives no block for an empty line and for the line "Page N".
@@ -70,12 +73,12 @@ export function specUnits(sections: readonly SpecSection[]): SpecUnits {
       const gap = text.slice(start, end);
       if (gap.trim() !== "") leave("page", start + gap.search(/\S/), start + gap.trimEnd().length);
     };
-    const blocks = specBlocks(text, sectionTitle).map((block) => {
+    const blocks = specBlocks(text, lineTitle).map((block) => {
       const isFile = fromFile.has(all.lastIndexOf("\n", offset + block.start - 1) + 1);
       return { ...block, isFile, isEmpty: !text.slice(block.start, block.end).split("\n").some(isContent) };
     });
     // "1. Decline if the dog bites" and then "and has no vet" is one rule on two lines. A line with "#" or in bold is a heading.
-    const own = blocks.findIndex(({ kind, start, end, isFile }) => kind === "title" && !isFile && headingText(text.slice(start, end)) === sectionTitle);
+    const own = blocks.findIndex(({ kind, start, end, isFile }) => kind === "title" && !isFile && headingText(text.slice(start, end)) === lineTitle);
     const [title, rest] = [blocks[own], blocks[own + 1]];
     if (title !== undefined && rest?.kind === "text" && !/^(#|\*\*|__)/.test(text.slice(title.start, title.end)) && /^\r?\n[ \t]*$/.test(text.slice(title.end, rest.start)) && /^\p{Ll}/u.test(text.slice(rest.start))) {
       blocks.splice(own, 2, { ...rest, start: title.start });
@@ -89,7 +92,7 @@ export function specUnits(sections: readonly SpecSection[]): SpecUnits {
       if (isFile) return leave("file", start, end);
       if (kind === "line" || kind === "header") return leave(kind, start, end);
       if (isEmpty) return leave("empty", start, end);
-      if (kind === "title" && !(isTitleOnly && headingText(text.slice(start, end)) === sectionTitle)) return leave("title", start, end);
+      if (kind === "title" && !(isTitleOnly && headingText(text.slice(start, end)) === lineTitle)) return leave("title", start, end);
       const place = placeOf(start, end);
       const hash = hashOf(kind === "row" ? cells.join(" | ") : place.text.replace(/\s+/g, " "));
       const count = (seen.get(hash) ?? 0) + 1;

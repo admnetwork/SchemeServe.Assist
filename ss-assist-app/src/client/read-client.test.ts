@@ -137,6 +137,7 @@ const views: ChatViews = {
   openFeedback: async () => ({ ok: true, data: {} }),
   proposeStatus: async () => ({ ok: true, data: { proposal: 3, warnings: 0, blocked: false } }),
   mapSubmission: async () => ({ ok: true, data: {} }),
+  openNote: async () => ({ ok: true, data: { waits: false, extends: false, canSave: true } }),
   proposeQuote: async () => ({ ok: true, data: { opened: true, form: true, stage: "loading", openDecisions: 0, openFacts: 0, issues: 0, check: "not-checked", held: true, waits: false, confirmed: false } }),
 };
 
@@ -152,6 +153,7 @@ const CALLS: Record<string, unknown> = {
   read_ratings: {},
   read_open_scheme: {},
   read_checks: {},
+  read_notes: {},
   read_case: {},
   read_case_answers: {},
   read_submission: {},
@@ -169,9 +171,11 @@ const CALLS: Record<string, unknown> = {
   test_rules: {},
   compare_versions: {},
   make_answer_sets: { outcome: "clean" },
+  draft_note: { kind: "question", id: "ShopName", text: "Made-up reason." },
   propose_scheme_change: {},
   report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" },
   give_feedback: {},
+  open_specification: {},
   propose_status_change: { status: "Declined" },
   map_submission: {},
   propose_quote: {},

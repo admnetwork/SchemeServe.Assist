@@ -3,7 +3,7 @@ import { addPage, addQuestion, addTable, item, type SectionReplyJson } from "../
 import { newSchemeSet } from "./new-scheme-set";
 import { parseSectionReply, recordSection, startBuild, type SpecBuild } from "./spec-build";
 import { specChecklist, type Checklist } from "./spec-checklist";
-import { compareBuild, type SectionComparison } from "./spec-compare";
+import { compareBuild, leftOutConditions, type SectionComparison } from "./spec-compare";
 import { specSections } from "./spec-sections";
 
 // The compare of a build with the checklist of its specification (slice 11 Task 33). All values are synthetic.
@@ -199,7 +199,7 @@ describe("the condition", () => {
   it.each(["Required for outdoor kennels", "Required where kennel type is not outdoor", "If kennel type is outdoor and it is heated", ""])("does not guess the condition of %j", (notes) => {
     const found = check(notes, [when("KennelType", ["Outdoor"], "Licence")]);
     expect(found.faults).toEqual([]);
-    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", text: notes === "" ? expect.stringContaining("no words") : notes }]);
+    expect(found.notChecked).toEqual([{ itemId: "section-1/item:3", name: "Licence", what: "condition", ...(notes === "" ? { text: expect.stringContaining("no words") } : { text: notes, isOnlyWords: true }) }]);
   });
 
   it("gives the reason of a condition that Assist could not build", () => {
@@ -212,9 +212,97 @@ describe("the condition", () => {
   });
 });
 
+// SchemeServe joins the conditions of one question with "or".
+describe("two conditions of one question", () => {
+  const BODY = rows("K1 | Kennel type | Dropdown | Yes | Farm, home", "K2 | Has a run? | Yes/No | Conditional | Required if kennel type is farm", "K3 | Length of the run | Number | Conditional | Required if has a run is yes");
+  const type = q("KennelType", "Kennel type", "DropDown", list("Farm", "home"));
+  const [run, length] = [q("RunYN", "Has a run?", "YesNo"), q("RunLength", "Length of the run", "Number")];
+  const faultsOf = (body: string, conditions: Condition[], operations: object[] = [type, run, length]) => compare(body, { operations, conditions }).faults;
+  const early = (faults: SectionComparison["faults"]) => faults.filter((fault) => fault.kind === "condition" && fault.why === "too-early");
+
+  it("give a fault when one of them is always true while the other one is", () => {
+    const found = faultsOf(BODY.replace("Required if has a run is yes", ""), [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]);
+    expect(early(found)).toMatchObject([{ name: "RunLength" }]);
+    expect(JSON.stringify(early(found))).toContain("KennelType");
+  });
+
+  it("give the fault also for a question with other words than the specification, and through more than one question", () => {
+    const text = q("RunLength", "How long is the run of the dogs?", "Number");
+    const chain = [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "GateYN"), when("GateYN", ["Yes"], "RunLength")];
+    expect(early(faultsOf(BODY, chain, [type, run, q("GateYN", "Is there a gate?", "YesNo"), text]))).toMatchObject([{ name: "RunLength" }]);
+  });
+
+  it.each([
+    "Required if kennel type is farm or has a run is yes",
+    "Required when it is either a farm or a place with a run",
+    "Required for a kennel type of farm that has a run",
+  ])("give a line for the person and no fault when the words can ask for both: %s", (words) => {
+    const { faults, notChecked } = compare(BODY.replace("Required if has a run is yes", words), { operations: [type, run, length], conditions: [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")] });
+    expect(early(faults)).toEqual([]);
+    const lines = notChecked.filter(({ name, text }) => name === "RunLength" && text.includes("two conditions"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.text).toContain(words);
+    expect(lines[0]!.text).toContain('"Kennel type"');
+    expect(lines[0]!.text).not.toMatch(/KennelType|RunYN/);
+  });
+
+  it("give the fault when code cannot read the words, and they have no sign of two conditions", () => {
+    expect(early(faultsOf(BODY.replace("Required if has a run is yes", "Required where the dogs can go outside"), [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]))).toHaveLength(1);
+  });
+
+  it("give one fault for a question that has another fault of its condition", () => {
+    const found = faultsOf(BODY, [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]);
+    expect(found.filter(({ kind }) => kind === "condition")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the other question always shows", [when("KennelType", ["Farm"], "RunLength"), when("RunYN", ["Yes"], "RunLength")]],
+    ["the answers are others", [when("KennelType", ["Farm"], "RunYN"), when("KennelType", ["home"], "RunLength"), when("RunYN", ["Yes"], "RunLength")]],
+    ["there is one condition only", [when("KennelType", ["Farm"], "RunYN"), when("RunYN", ["Yes"], "RunLength")]],
+  ])("give no such fault when %s", (_name, conditions) => {
+    expect(early(faultsOf(BODY, conditions))).toEqual([]);
+  });
+});
+
 describe("a section with no result", () => {
   it("gives no fault for a section that did not run, or that the plan does not use", () => {
     const body = rows("K1 | Kennel name | Text | Yes | ");
     expect(compareBuild(checklistOf(body, body), buildOf(1, null)).map(({ sectionId, state, faults }) => [sectionId, state, faults])).toEqual([["section-1", "no-result", []], ["section-2", "not-in-plan", []]]);
+  });
+});
+
+describe("a table that holds the questions of its section", () => {
+  const dog = ["K1 | Dog name | Text | Yes | ", "K2 | Vet fee cover | Yes/No | Yes | ", "K3 | Vet fee limit | Money | Conditional | Required where vet fee cover selected"];
+  const bites = "K4 | Bite details | Table | Conditional | Required if bites declared";
+  const columns = (last: object) => [item("Name", { text: "Dog name", required: true }), item("VetYN", { text: "Vet fee cover", controlType: "YesNo", required: true }), item("VetLimit", { text: "Vet fee limit", controlType: "Money" }), last];
+  const compared = (last: object, body = rows(...dog, bites)) => compare(body, { operations: [addTable("PageKennel", "Dogs", [], { columns: columns(last), text: "Dogs" })] });
+  const conditionFaults = ({ faults }: SectionComparison) => faults.filter(({ kind }) => kind === "condition").map((fault) => "name" in fault && fault.name);
+
+  it("is their place, also when the table inside a row is a text box in other words", () => {
+    const found = compared(item("Bites", { text: "Bite details: each bite of this dog in the last 5 years", controlType: "TextArea" }));
+    expect(found.matches.map(({ name }) => name)).toEqual(["Dogs_Name", "Dogs_VetYN", "Dogs_VetLimit"]);
+    expect(conditionFaults(found)).toEqual(["Dogs_VetLimit"]);
+  });
+
+  it("gives a fault for a missing condition, also when code is not certain that the table is their place", () => {
+    // The rows after the row of the missing table can be its columns.
+    const found = compared(item("Other", { text: "Colour" }), rows(bites, ...dog));
+    expect(found.matches).toEqual([]);
+    expect(conditionFaults(found)).toEqual(["Dogs_VetLimit"]);
+  });
+});
+
+describe("leftOutConditions", () => {
+  const body = rows("K1 | Kennel type | Dropdown | Yes | Indoor, outdoor", "K2 | Licence number | Text | Conditional | Required where kennel type is outdoor", "K3 | Number of runs | Number | Yes | Only available where the owner has staff");
+  const operations = [q("Type", "Kennel type", "DropDown", list("Indoor", "Outdoor")), q("Licence", "Licence number"), q("Runs", "Number of runs", "Number")];
+  const left = (reply: Reply) => leftOutConditions(checklistOf(body), buildOf(1, reply)).map(({ text, words }) => [text, words]);
+
+  it("names each question that the specification can hide and that always shows, with its words", () => {
+    expect(left({ operations })).toEqual([["Licence number", "Required where kennel type is outdoor"], ["Number of runs", "Only available where the owner has staff"]]);
+  });
+
+  it("does not name a question with a condition, one with a condition that Assist cannot build, or one that is missing", () => {
+    expect(left({ operations, conditions: [when("Type", ["Outdoor"], "Licence"), when("Type", ["Unknown"], "Runs")] })).toEqual([]);
+    expect(left({ operations: operations.slice(0, 1) })).toEqual([]);
   });
 });

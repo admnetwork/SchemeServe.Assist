@@ -7,6 +7,10 @@ export const MAX_INDEX_NAME_CHARS = 200;
 export const MAX_PAGE_TITLE_CHARS = 200;
 // The limit of a section title in the body of a plan call and of a section call.
 export const MAX_SECTION_TITLE_CHARS = 500;
+// The highest count of sections of a plan call. It is also the size of the enum of section ids in the strict schema. The only
+// proof that Workers AI accepts a strict enum is E3 runs 6 and 7, with 9 to 86 ids in each enum (docs/model-results.md, "E3 runs
+// 4 to 7, the silent drops"). 300 is a provisional limit. The E4 run of Task 23 sets the final value.
+export const MAX_PLAN_SECTIONS = 300;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 

@@ -142,5 +142,9 @@ describe("specSections", () => {
     expect(startOnly(short, specSections(short))).toBe(false);
     const numbered = `1. Purpose\n${long}`;
     expect(startOnly(numbered, specSections(numbered))).toBe(false);
+    // A heading with the word "Start" is a heading.
+    const named = `# Start\n${long}`;
+    expect(specSections(named)).toHaveLength(1);
+    expect(startOnly(named, specSections(named))).toBe(false);
   });
 });

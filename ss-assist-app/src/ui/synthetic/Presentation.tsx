@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
-import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, plainOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
+import { plainOf } from "../../domain/office/markdown";
+import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
 import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { isProven, type ProofState } from "../../domain/synthetic/proof";

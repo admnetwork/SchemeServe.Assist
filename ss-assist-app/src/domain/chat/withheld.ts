@@ -153,8 +153,10 @@ export function safeRule(rule: Rule, choices: ReadonlySet<string> = new Set()): 
   return { rule: { ...rule, conditions, actions }, withheld };
 }
 
+export type SafeRatingItem = { name: string; parameter?: string; value?: string; rangeMin?: number; rangeMax?: number; withheld?: true };
+
 // A rating item for the model. The name can hold a parameter after its first ":", so a name that is held back stops there.
-export function safeRatingItem(kind: "rating condition" | "rating action", { name, parameter, value, rangeMin, rangeMax }: RatingItemBody) {
+export function safeRatingItem(kind: "rating condition" | "rating action", { name, parameter, value, rangeMin, rangeMax }: RatingItemBody): SafeRatingItem {
   const head = itemNameHead(name);
   if (withheldType(kind, head)) return { name: head, withheld: true };
   const isFormula = /^(?:table)?formula$/i.test(head);

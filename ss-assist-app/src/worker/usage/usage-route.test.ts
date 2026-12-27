@@ -139,15 +139,19 @@ const CASES: Record<RouteTask, () => Case> = {
   "build-suggest": () => ({
     body: { sections: [{ title: "Property", above: [], text: "Decline a wooden roof." }], otherSections: ["Prices"], pages: [] },
     step: glm({}),
+    fields: { effort: "high" },
   }),
   "build-rules": () => ({
     body: { units: [{ id: "unit-0000000a", sectionTitle: "Property", above: [], before: "", header: [], text: "Decline a wooden roof." }], pages: [], shownWhen: [] },
     step: glm({}),
   }),
+  "build-sections": () => ({ body: { text: "The owner gives a name." }, step: glm({}), fields: { effort: "high" } }),
+  "build-checklist": () => ({ body: { section: { title: "Owner", text: "The owner gives a name." }, known: [] }, step: glm({}), fields: { effort: "high" } }),
   "write-submission": () => ({
     body: { style: "tidy", section: "Property", items: [{ id: "a1", label: "Roof", kind: "text", values: ["Slate"], row: null }], again: null },
     step: glm({}),
   }),
+  "scheme-summary": () => ({ body: { items: [{ id: "F1", kind: "scheme", text: "Scheme: Synthetic shops" }] }, step: glm({}) }),
   "match-options": () => ({ body: { values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] }, step: glm({}) }),
   "find-personal": () => ({ body: { text: SUBMISSION }, step: glm({}), fields: { submissionChars: SUBMISSION_CHARS, effort: "high" } }),
 };

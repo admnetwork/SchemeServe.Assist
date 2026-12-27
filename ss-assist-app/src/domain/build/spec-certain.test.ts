@@ -312,6 +312,28 @@ describe("the required setting", () => {
     expect(drivers(intro, title)).toMatchObject({ changes: [], kept: [{ name: "Helpers_Name", reason: "table-can-be-empty" }], flags: { Helpers_Name: false } });
   });
 
+  it.each(["If any helper on the list has a conviction, we also need the date of it.", "If any helper is under 18, refer the case."])("says nothing about an empty list with words about one item: %s", (words) => {
+    const helpers = rowsOf("Helpers", "MultiPage", "Extra helpers", col("Name", "Helper name", "Text", { required: true }));
+    const body = `Repeat these questions for each helper. ${words}\n\n${list("H1 | Helper name | Text | Yes | ")}`;
+    expect(after(body, { operations: [helpers] })).toMatchObject({ changes: [], kept: [], flags: { Helpers_Name: true } });
+    expect(one(body, { operations: [helpers] })).toMatchObject({ faults: [], notChecked: [] });
+  });
+
+  it("changes nothing when it is not certain that the list can be empty, and gives one line for the table", () => {
+    const words = "If the owner has helpers, we need these facts of each one.";
+    const body = `${words}\n\n${list("H1 | Helper name | Text | Yes | ", "H2 | Helper age | Number | Yes | ")}`;
+    const helpers = (required: boolean) => rowsOf("Helpers", "MultiPage", "Extra helpers", col("Name", "Helper name", "Text", { required }), col("Age", "Helper age", "Number", { required }));
+    for (const required of [true, false]) expect(after(body, { operations: [helpers(required)] })).toMatchObject({ changes: [], kept: [], flags: { Helpers_Name: required, Helpers_Age: required } });
+    const { faults, notChecked } = one(body, { operations: [helpers(true)] });
+    expect(faults).toEqual([]);
+    expect(notChecked).toEqual([{ itemId: "Helpers", name: "Helpers", what: "required", text: expect.stringContaining(`"${words}"`) }]);
+    expect(notChecked[0]!.text).toContain("always checks its first row");
+    // The rows say that the columns are required, and the build has them as optional.
+    const optional = one(body, { operations: [helpers(false)] });
+    expect(optional.faults).toEqual([]);
+    expect(optional.notChecked).toEqual([{ itemId: "Helpers", name: "Helpers", what: "required", text: expect.stringMatching(/"Helper name", "Helper age"/) }]);
+  });
+
   it("follows the specification when the table always has an item", () => {
     expect(drivers("Repeat these questions for each helper.")).toMatchObject({ changes: [{ name: "Helpers_Name", required: true }], kept: [] });
   });
@@ -397,6 +419,15 @@ describe("other doubts", () => {
   it.each([["4.2 is omitted.", true], ["4.2: the referral is a rule.", false]])("reads a reference with one dot at the start of a sentence: %s", (notBuilt, isLeftOut) => {
     const found = one(list("4.2 | Floor area | Number | Yes | "), { notBuilt });
     expect(found).toMatchObject(isLeftOut ? { leftOut: [{ reason: notBuilt }], faults: [] } : { leftOut: [], faults: [{ kind: "missing", statement: notBuilt }] });
+  });
+
+  // SchemeServe cannot do this, but a question has two other forms, so it is no reason to leave the question out.
+  it.each(["Repair history (H2) is not built: a table cannot hold a table inside a row, and this section does not describe its questions.", "Repair history is not built, because nested tables are not possible.", "Repair history is left out, because SchemeServe can't have a grid in a row of a table."])("gives a fault for a table that is left out because it is in a row: %s", (notBuilt) => {
+    expect(one(list("H2 | Repair history | Table | Yes | "), { notBuilt })).toMatchObject({ leftOut: [], faults: [{ kind: "missing", isTableInRow: true }] });
+  });
+
+  it.each(["Repair history (H2) is not built, because the agent does not want it.", "Repair history is not built: the table of section 5 cannot change."])("keeps another reason as a reason: %s", (notBuilt) => {
+    expect(one(list("H2 | Repair history | Table | Yes | "), { notBuilt })).toMatchObject({ leftOut: [{ text: "Repair history" }], faults: [] });
   });
 
   it.each(["Floor area needs no change.", "H2: SchemeServe has a rule for this.", "Floor area is not built with a limit.", "If floor area is left out, the rate is wrong."])("does not read a leave-out in: %s", (notBuilt) => {

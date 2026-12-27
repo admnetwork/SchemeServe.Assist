@@ -71,6 +71,7 @@ export const CHAT_TEXT = {
     "bad-reply": `The model gave a reply that Assist cannot read. ${AGAIN}`,
     "bad-request": "The model refused the request. Start a new conversation.",
     "too-large": "The conversation is too large. Start a new conversation.",
+    repeated: "The model repeated itself, so Assist stopped the reply. Send the message again.",
     failed: `The model call failed. ${AGAIN}`,
     lost: `The connection ended before the end of the reply. ${AGAIN}`,
     unreachable: `Assist could not reach the Assist server. ${AGAIN}`,
@@ -110,6 +111,9 @@ export const CHAT_TEXT = {
   // A new proposal needs the messages of the open one, so the same request without the value does not help.
   openHoldsData: (kinds: readonly string[], draft: number) =>
     `Assist made no proposal, and sent nothing to the scheme edit. Your earlier messages for proposal ${draft} hold personal data: ${kinds.join(", ")}. A new proposal takes the place of proposal ${draft}, so it needs these messages. Choose "Use real data" and send the request again, or select "New conversation" and write the whole request without it.`,
+  // A note holds no data of a client, with each data choice.
+  noteHoldsData: (kinds: readonly string[]) =>
+    `The note editor did not open. The draft holds what looks like personal data: ${kinds.join(", ")}. A note must have none, because each administrator of the account can read it. Write the draft again without it.`,
   // The status line for a screen reader.
   status: {
     started: "Assist started a reply.",
@@ -473,6 +477,15 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             made.current.set(shown.data.proposal, { message: said.length - words.length + 1, changes: shown.data.changes });
           }
           return shown;
+        },
+        // The values of the open case count too, so code learns them first.
+        openNote: async (draft) => {
+          learnNow.current();
+          learnForm(true);
+          const hidden = labels.hideData(draft.text);
+          // An author of a note is a user of the account, and not a client. So only "Hide personal data" keeps that name out of a draft.
+          const kinds = kindsIn(hidden).filter((kind) => hides() || kind !== "note author");
+          return hidden === draft.text || kinds.length === 0 ? shared.openNote(draft) : { ok: false, refused: CHAT_TEXT.noteHoldsData(kinds) };
         },
         // Nothing of this goes to a model. The words show in the proposal only.
         proposeStatus: async (wanted) => {

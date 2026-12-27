@@ -3,7 +3,7 @@ import { addColumns, addPage, addTable, item } from "../../../test/spec-build";
 import { checklistOf, correction, fieldOf, kennel, list, pageNames, q, rows, triggersOf, version, when, type Reply } from "../../../test/spec-kennel";
 import { compareBuild } from "./spec-compare";
 import { applyCorrection, correctionReplySchema, faultId, parseCorrectionReply, sendableFaults } from "./spec-correct";
-import type { SpecBuild } from "./spec-build";
+import { conditionRecords, type SpecBuild } from "./spec-build";
 import type { Checklist } from "./spec-checklist";
 import { setRequired } from "./spec-required";
 
@@ -26,6 +26,18 @@ const faultsOf = (checklist: Checklist, build: SpecBuild) => compareBuild(checkl
 const ALARM = checklistOf(rows("K1 | Alarm type | Dropdown | Yes | None, bell, monitored", "K2 | Monitoring firm | Text | Conditional | Required where alarm type is monitored", "K3 | Kennel name | Text | Yes | "));
 const alarmBuild = (...options: string[]) =>
   kennel({ operations: [q("AlarmType", "Alarm type", "DropDown", list(...options)), q("Firm", "Monitoring firm"), q("KennelName", "Kennel name")], conditions: [when("AlarmType", [options.at(-1)!], "Firm")] });
+
+describe("a question that shows too early", () => {
+  const checklist = checklistOf(rows("K1 | Kennel type | Dropdown | Yes | Farm, home", "K2 | Has a run? | Yes/No | Conditional | Required if kennel type is farm", "K3 | Length of the run | Number | Yes | "));
+  const build = () => kennel({ operations: [q("KennelType", "Kennel type", "DropDown", list("Farm", "home")), q("RunYN", "Has a run?", "YesNo"), q("RunLength", "Length of the run", "Number")], conditions: [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")] });
+
+  it("gets the one condition of the reply in the place of both", () => {
+    const result = correct(checklist, build(), { conditions: [when("RunYN", ["Yes"], "RunLength")] });
+    expect(result.notKept).toBeNull();
+    expect(conditionRecords(result.build).filter(({ target }) => target === "RunLength").map(({ question }) => question)).toEqual(["RunYN"]);
+    expect(result.corrected.map(faultId)).toEqual(["condition:section-1/item:3"]);
+  });
+});
 
 describe("a new version of a question", () => {
   it("corrects the type in place, and keeps the required setting of the record", () => {
@@ -55,6 +67,13 @@ describe("a new version of a question", () => {
     expect(fieldOf(result.build, "Dogs")?.controlType).toBe("Number");
   });
 
+  it("adds a yes/no question whose options say only Yes and No", () => {
+    const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Has a run? | Yes/No | Yes | "));
+    const result = correct(checklist, kennel({ operations: [q("KennelName", "Kennel name")] }), { operations: [q("RunYN", "Has a run?", "YesNo", list("No", "Yes"))] });
+    expect(result.refused).toEqual([]);
+    expect(fieldOf(result.build, "RunYN")).toMatchObject({ controlType: "YesNo" });
+  });
+
   it("does not change a question into a table", () => {
     const checklist = checklistOf(rows("K1 | List of dogs | Table | Yes | "));
     const result = correct(checklist, kennel({ operations: [q("Dogs", "List of dogs", "Number")] }), { questions: [version("Dogs", "List of dogs", "MultiPage")] });
@@ -67,6 +86,48 @@ describe("a new version of a question", () => {
     expect(result.notKept).toMatchObject({ kind: "not-applied" });
     expect(result.build).toBe(result.start);
     expect(result.changes).toEqual([]);
+  });
+});
+
+describe("a part of the reply that SchemeServe does not accept", () => {
+  const checklist = checklistOf(rows("K1 | Kennel name | Text | Yes | ", "K2 | Kennel total | Number | Yes | ", "K3 | Correspondence address | Address | Yes | ", "K4 | Vet name | Text | Conditional | Only when there is a total"));
+  const start = () => kennel({ operations: [q("KennelName", "Kennel name", "Number")] });
+
+  it("gives a reserved name a free one, and loses no question of the reply", () => {
+    const operations = [q("Total", "Kennel total", "Number"), q("CorrespondenceAddress", "Correspondence address", "Address")];
+    const result = correct(checklist, start(), { operations });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Total2", "CorrespondenceAddress2"]);
+    expect(result.renamed).toMatchObject([{ from: "Total", to: "Total2", why: "reserved" }, { from: "CorrespondenceAddress", to: "CorrespondenceAddress2", why: "reserved" }]);
+  });
+
+  it("lets the conditions of the reply follow the new name", () => {
+    const list3 = checklistOf(rows("K1 | Notes kept | Yes/No | Yes | ", "K2 | Vet name | Text | Conditional | Only when notes kept is Yes"));
+    const result = correct(list3, kennel({ operations: [q("Vet", "Vet name")] }), { operations: [q("Notes", "Notes kept", "YesNo")], conditions: [when("Notes", ["Yes"], "Vet")] });
+    expect(result.notKept).toBeNull();
+    expect(triggersOf(result.build, "Vet")).toEqual([[["Notes2", "Yes"]]]);
+  });
+
+  it("keeps the other changes when one new question or one new version does not apply", () => {
+    const result = correct(checklist, start(), { questions: [version("KennelName", "Kennel name", "Slider")], operations: [q("KennelTotal", "Kennel total", "Slider"), q("Post", "Correspondence address", "Address")] });
+    expect(result.notKept).toBeNull();
+    expect(pageNames(result.build)).toEqual(["KennelName", "Post"]);
+    expect(result.refused).toMatchObject([{ what: "question", name: "KennelName", why: "not-applied", problems: [{}] }, { what: "add", text: "Kennel total", why: "not-applied", problems: [{}] }]);
+  });
+
+  it("keeps the good columns of a table, and leaves out only the wrong one", () => {
+    const dogs = checklistOf(rows("K1 | Dog name | Text | Yes | ", "K2 | Dog weight | Number | Yes | "));
+    const columns = [item("Name", { text: "Dog name" }), item("Weight", { text: "Dog weight", controlType: "Slider" })];
+    const result = correct(dogs, kennel({ operations: [q("Other", "Unrelated fact")] }), { operations: [addTable("PageKennel", "Dogs", [], { columns, text: "Dogs" })] });
+    expect(result.notKept).toBeNull();
+    expect(fieldOf(result.build, "Dogs_Name")).toBeDefined();
+    expect(result.refused).toMatchObject([{ what: "add", text: "Dog weight", why: "not-applied" }]);
+  });
+
+  it("uses nothing when no part applies", () => {
+    const result = correct(checklist, start(), { operations: [q("KennelTotal", "Kennel total", "Slider")] });
+    expect(result.notKept).toMatchObject({ kind: "not-applied" });
+    expect(result.build).toBe(result.start);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { matchInput, matchedUnits, openGroups, recordMatch, runGroupAgain, startMatch, type MatchGroup, type MatchOutcome, type MatchedUnit, type RuleMatch } from "../../domain/build/rules/match";
-import { runPool } from "../../domain/build/spec-schedule";
+import { CALLS_IN_FLIGHT, runPool } from "../../domain/build/spec-schedule";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { againIfSilent } from "./again-if-silent";
@@ -108,7 +108,7 @@ export function useRuleMatch({ send, onCall, onSessionEnded, sections, set }: Op
             running.delete(groupId);
             show();
           }
-        });
+        }, { limit: CALLS_IN_FLIGHT });
         if (stopped === "failures" && waiting.size > 0) change((old) => ({ ...old, stopped }));
       } finally {
         if (run.current === controller) {
