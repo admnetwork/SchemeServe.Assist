@@ -5,6 +5,7 @@ import { answerType } from "./spec-answer-types";
 import { isMultiRow } from "../question-set/control-types";
 import type { Question, TableColumn } from "../question-set/types";
 import type { PlaceDoubt, PlaceStay } from "./spec-place";
+import { PLACE_WORDS } from "./spec-checklist-text";
 import { plainWords } from "./spec-texts";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
@@ -83,7 +84,7 @@ const ASKING = new Set("a also an and are ask asked asks be broker client custom
 // "Dog by dog" has only words of the question "Name of the dog".
 const isPlaceless = (words: string, question: string) => {
   const own = new Set(plainWords(question).split(" "));
-  return !/\b(\w+) (?:by|per|to|for) \1\b/.test(plainWords(words)) && plainWords(words).split(" ").every((word) => word !== "by" && word !== "per" && (ASKING.has(word) || own.has(word)));
+  return !PLACE_WORDS.test(words) && !/\b(\w+) (?:by|per|to|for) \1\b/.test(plainWords(words)) && plainWords(words).split(" ").every((word) => word !== "by" && word !== "per" && (ASKING.has(word) || own.has(word)));
 };
 
 // Words that name a list of its own, such as "a schedule of the walks".

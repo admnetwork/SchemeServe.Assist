@@ -160,7 +160,7 @@ const CLAUSE = /[,;]\s+|\bbut\b|\band (?=(we|you|they|it) )/i;
 const LIMITED = /\b(if|when|where|unless|except|until|only)\b/i;
 // The next sentence is about the same fact: "It is optional for a farm."
 const GOES_ON = /^(it|this|that|they|these|those|the answer|both)\b/i;
-const PLACE_WORDS = /\b(each|every|per|all|policy|policies|whole|overall|once)\b/i;
+export const PLACE_WORDS = /\b(each|every|per|all|policy|policies|whole|overall|once)\b/i;
 
 // "We ask if there is a dog" asks for a fact, and it is no condition.
 const ASKS_IF = /\b(asks?|know|says?|states?|confirms?|checks?|tells? us)( (them|you|the (client|customer|proposer|owner|broker)))? if\b/gi;
@@ -406,7 +406,7 @@ function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readon
   const { options, optionsAre } = readOptions(draft);
   if (options !== null && draft.changed !== undefined) {
     // The model can leave out an old answer. It stays when no sentence takes it away.
-    const old = (item.options ?? []).filter((option) => !options.some((one) => optionKey(one) === optionKey(option)) && !takesAway(draft.changed?.list ?? [], option, options));
+    const old = (item.options ?? []).filter((option) => !options.some((one) => optionKey(one) === optionKey(option)) && !takesAway(draft.changed?.list ?? [], option));
     Object.assign(next, { options: [...old, ...options], optionsAre: item.optionsAre ?? { isOpen: optionsAre?.isOpen === true && item.options === null } });
   }
   const { required } = readSetting(draft);

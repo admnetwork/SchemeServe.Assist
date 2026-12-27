@@ -169,6 +169,12 @@ describe("partsNotChecked", () => {
       expect(found.notUsedClosed).toEqual([]);
     });
 
+    it("gives a place word to the person, also when the question has it", () => {
+      const checklist = checklistOf(rows("K1 | Name of each kennel | Text | Yes | "));
+      const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId: section.items[0]!.id, part: "place" as const, text: "We ask for the name of each kennel" }] } })) };
+      expect(partsNotChecked(read, kennel({ operations: [q("KennelName", "Name of each kennel")] })).notUsed).toHaveLength(1);
+    });
+
     it.each([[true, 0], [false, 1]])("reads the setting of a question with other words in the build (required: %s)", (required, count) => {
       const checklist = checklistOf(body);
       const itemId = checklist.sections[0]!.items[1]!.id;

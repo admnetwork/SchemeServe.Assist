@@ -967,7 +967,8 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
     - A sentence can change an earlier statement from a later place (`spec-changes.ts`). The call that finds the sections gives a quote of each one.
         - The calls that list, build, or correct an earlier section get these sentences as data. The later sentence wins, and the view shows them.
         - The checklist has the changed question, so a build with the old statement has a fault. A question that is taken back is a fault when the build has it.
-        - An old answer is a fault only when a later sentence takes it away or gives the complete new list. If not, it is a doubt.
+        - An old answer is a fault only when a later sentence names it with a take-away word. A new list alone is a doubt.
+        - When a later sentence changes the answers, the person always sees that sentence with the answers of the build.
         - When a sentence is more about another question, it changes nothing, and the view says that the change is not clear.
         - Follow-up, not built: later changes in a specification with headings. It has no such call, and Task 35 adds none for it.
     - Two sections can build the same question. The view then shows a doubt that names both, and Assist keeps both.

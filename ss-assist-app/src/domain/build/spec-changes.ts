@@ -57,26 +57,14 @@ export const takesBack = (sentence: string): boolean => TAKES_BACK.test(sentence
 
 // Words that take an answer away. A plain "not" is no such word, because "Not many use gravel" takes nothing away.
 const LEAVES = /\b(?:remove|drop(?![ -]?down)|delete|scrap|strike|forget|ignore|withdraw|leave out|take (?:out|away)|no longer|not\b.*\bany ?(?:more|longer))\b/i;
-const STAYS = /(?:\b(?:not|never|cannot)|n['\u2019]t) (?:remove|drop|delete|scrap|strike|forget|ignore|withdraw|leave out|take (?:out|away))\b|\b(?:keeps?|stays?)\b/i;
-const ADDS = /\b(?:add(?:s|ed|ing)?|also|too|as well|additional(?:ly)?|another|more|extra|further|plus|includ\w*|new)\b/i;
+const STAYS = /(?:\b(?:not|never|cannot)|n['\u2019]t) (?:remove|drop|delete|scrap|strike|forget|ignore|withdraw|leave out|take (?:out|away))\b|\b(?:keeps?|stays?|leaves?(?! (?:(?:it|that|this|them) )?out))\b/i;
 
 // True when the sentence can take an answer away.
 export const hasTakeAway = (sentence: string): boolean => LEAVES.test(sentence) && !STAYS.test(sentence);
 
-// True when the sentence has all the answers in one list, such as "grass, clay or slate". The words of two answers at different places are no list.
-function listsAll(sentence: string, options: readonly string[]): boolean {
-  const all = [...new Set(options.map(plainWords))].filter((one) => one !== "").sort((a, b) => b.length - a.length);
-  if (all.length < 2) return false;
-  const one = `(?:${all.join("|")})(?![\\p{L}\\p{N}])`;
-  const runs = plainWords(sentence).match(new RegExp(`(?<![\\p{L}\\p{N}])${one}(?:(?: or| and)? ${one})*`, "gu")) ?? [];
-  return runs.some((run) => all.every((option) => hasWords(run, option)));
-}
-
-// True when one of the later sentences takes the old answer away: it names the answer with such a word, or it gives the complete new list.
-export function takesAway(sentences: readonly string[], option: string, options: readonly string[]): boolean {
-  const isNamed = (sentence: string) => sentence.split(/[,;:]\s|\bbut\b/i).some((part) => hasWords(part, option) && hasTakeAway(part));
-  return sentences.some((sentence) => isNamed(sentence) || (!ADDS.test(sentence) && listsAll(sentence, options)));
-}
+// True when one of the later sentences names the old answer with such a word. A new list alone proves nothing, because "Put slate and grass first" is a
+// list too. The person then sees the sentence (compareType).
+export const takesAway = (sentences: readonly string[], option: string): boolean => sentences.some((sentence) => sentence.split(/[,;:]\s|\bbut\b/i).some((part) => hasWords(part, option) && hasTakeAway(part)));
 
 // True when the sentence names the type of the answer.
 export const namesType = (sentence: string, type: string): boolean => (type === "yes/no" ? hasWords(sentence, "yes or no") || hasWords(sentence, "yes no") : hasWords(sentence, type));

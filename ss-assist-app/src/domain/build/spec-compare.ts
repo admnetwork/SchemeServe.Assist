@@ -438,7 +438,7 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   const isOpen = item.optionsAre?.isOpen === true;
   // An answer that only the old words have is a fault when a later sentence takes it away. If not, the model can have left it out.
   const isOld = (option: string) => item.changed !== undefined && ` ${plainWords(item.changed.before)} `.includes(` ${plainWords(option)} `);
-  const isTaken = (option: string) => takesAway(item.changed?.list ?? [], option, asked);
+  const isTaken = (option: string) => takesAway(item.changed?.list ?? [], option);
   const more = extra.filter((option) => (isOld(option) ? isTaken(option) : !isOpen));
   const others = extra.filter((option) => !more.includes(option));
   return {
@@ -446,7 +446,8 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
     notChecked: [
       ...(pairs.length === 0 ? [] : [doubt(pairs.map(([one, other]) => `"${one}" and "${other}"`).join(", "))]),
       ...(split.length === 0 ? [] : [doubt(split.join(", "))]),
-      ...(others.length > 0 ? [doubt(isOpen ? `The list of the specification is open. The build also has: ${others.join(", ")}.` : `A later sentence of the specification changes the answers. The build still has: ${others.join(", ")}.`)] : []),
+      // For a list that is not open, the line of the later sentence has the answers of the build (compareType).
+      ...(others.length > 0 && isOpen ? [doubt(`The list of the specification is open. The build also has: ${others.join(", ")}.`)] : []),
     ],
   };
 }
@@ -462,6 +463,12 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
   const controlType = parseControlType(built.field.controlType);
   const doubt = (what: NotChecked["what"], text: string): NotChecked => ({ ...of, what, text });
   const notChecked: NotChecked[] = [];
+  // Code cannot prove that the new list is complete, so the person always sees the sentence with the answers of the build.
+  const changedList = item.changed?.list ?? [];
+  if (changedList.length > 0) {
+    const answers = answersOf(built) ?? [];
+    notChecked.push(doubt("options", `A later sentence of the specification changes the answers: "${changedList.join(" ")}" ${answers.length === 0 ? "The build has no list of answers." : `The build has: ${answers.join(", ")}.`}`));
+  }
   if (type !== null && type.accepted === null) notChecked.push(doubt("type", item.type!));
   if (type?.accepted) {
     const isYesNo = type.kind === "choice" && item.options?.length === 2 && ["yes", "no"].every((answer) => item.options!.some((option) => optionKey(option) === answer));
