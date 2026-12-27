@@ -51,6 +51,8 @@ export type Labels = {
   hide(text: string): string;
   // The same for a text that can hold JSON, such as a tool result. The JSON stays correct.
   hideData(text: string): string;
+  // The place where the text ends inside a known value, such as "Priya Exampl", or the length of the text.
+  unfinishedAt(text: string): number;
   restore(text: string): string;
   // The reader of one streamed reply. show gives the form of a real value for the page.
   reader(show: (value: string) => string): LabelReader;
@@ -298,6 +300,25 @@ export function createLabels(): Labels {
     }
   }
 
+  // The search starts at each word near the end. Three letters and digits or more count, because fewer say nothing. A value that is whole
+  // gets its label, so it does not count, also when a longer value starts with it.
+  function unfinishedAt(text: string): number {
+    const shift = Math.max(0, text.length - MAX_WALK * 2);
+    const { text: plain, classes, from } = fold(text.slice(shift));
+    const isUnfinished = (start: number): boolean => {
+      let node: Node | undefined = root;
+      let count = 0;
+      for (let at = start; at < plain.length && node; at += 1) {
+        if (classes[at] === OTHER) continue;
+        node = node.next.get(plain.charCodeAt(at));
+        count += 1;
+      }
+      return node !== undefined && count > 2 && node.end === undefined;
+    };
+    for (let at = 0; at < plain.length; at += 1) if (classes[at] !== OTHER && (at === 0 || classes[at - 1] !== classes[at]) && isUnfinished(at)) return shift + from[at];
+    return text.length;
+  }
+
   function labelOf(entry: Entry): string {
     if (entry.number === undefined) {
       entry.number = (counts.get(entry.kind) ?? 0) + 1;
@@ -462,6 +483,7 @@ export function createLabels(): Labels {
     know,
     hide,
     hideData,
+    unfinishedAt,
     restore: (text) => restorePart(text, "", same).text,
     reader(show) {
       let waits = "";
@@ -522,6 +544,16 @@ function canGrow(text: string): boolean {
   const numbered = (open === undefined ? /^([a-z ]+?) \d{1,6}$/ : /^([a-z ]+?) ?\d{1,6} ?\\?(?:\]s?)?$/).exec(plain);
   if (numbered) return kinds.some((kind) => kind.replaceAll(" ", "") === numbered[1].replaceAll(" ", ""));
   return kinds.some((kind) => `${kind} `.startsWith(plain));
+}
+
+// The end of the label around this place of a text, or the place itself when no label is around it.
+export function endOfLabel(text: string, at: number): number {
+  const from = Math.max(0, at - MAX_LABEL);
+  for (const { index, 0: label } of text.slice(from, at + MAX_LABEL).matchAll(LOOKS_LIKE_LABEL)) {
+    const start = from + index;
+    if (start < at && start + label.length > at) return start + label.length;
+  }
+  return at;
 }
 
 // The place where the text that must wait starts.

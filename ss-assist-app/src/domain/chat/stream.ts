@@ -14,6 +14,7 @@ import type { ToolCall } from "./tool";
 //   - end "complete": the whole reply came. calls has its tool calls, and it can be empty.
 //   - end "cut": the platform stopped the reply early. The text so far is good, and no tool call comes. Offer Fast.
 //   - error: the call failed. The text so far is not a full reply. For "time-limit", offer Fast.
+//     "repeated" means that Assist stopped the reply, because the model repeated itself.
 
 export const CHAT_STREAM_TYPE = "application/x-ndjson";
 

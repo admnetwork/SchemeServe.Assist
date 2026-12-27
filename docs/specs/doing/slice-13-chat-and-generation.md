@@ -189,6 +189,8 @@ The pause protects the shared limit of 20 requests a minute. It is not a limit o
 ### What it feels like
 
 - The reply streams, and each tool call shows as one line, such as "Read 121 rules". The person can open the line to see the arguments and the result.
+- When the model repeats the same words without end, Assist stops the reply, says so, and keeps the text on the page. The repeated words go back to the model one time only, and no tool call of that reply runs. A table with about 300 rows that are exactly the same, such as "| No | No |", also stops the reply.
+- A reply that stopped early can end in half of a value. With "Hide personal data", its unfinished last sentence does not go back to the model.
 - With each message, the page tells the model which scheme is open or opens. It does so again in a turn after a change of the scheme or a write. Before the first scheme opens, the page sends nothing about it, unless it sent a write after the last message. It uses the tool `read_open_scheme`. This call does not show as a line, because it reads nothing from SchemeServe and the page shows the open scheme. If the model calls the tool itself, the call shows as a line.
 - After a write or a check that uses a POST, the page tells the model that the earlier results can be out of date.
 - The chat can answer, ask, disagree, and suggest. It does not need an action to reply.

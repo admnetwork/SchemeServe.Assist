@@ -343,6 +343,18 @@ describe("the errors of the chat route", () => {
     expect(events).toMatchObject([{ status: 200, outcome: "cut" }]);
   });
 
+  it("stops a reply that repeats itself, with the text before it, no tool call, and no text in the usage event or the log", async () => {
+    const parts = [textPart(REPLY), callPart([{ index: 0, id: "call-a", name: "find_scheme", arguments: "{}" }]), ...Array.from({ length: 400 }, () => reasoningPart("Private thoughts again. "))];
+    const { response, settled } = await send(new FakeAi([streamStep(firstPart(), ...parts, callPart([], "tool_calls"), ...totalParts(600, 30))]));
+    expect(response.status).toBe(200);
+    const list = await read(response);
+    expect(list.filter(({ type }) => type !== "thinking")).toEqual([{ type: "text", text: REPLY }, { type: "error", error: "repeated", message: expect.any(String) }]);
+    await settled();
+    expect(events).toMatchObject([{ status: 200, outcome: "repeated" }]);
+    expect(logged()).toEqual([JSON.stringify({ event: "chat.model_error", kind: "repeated" })]);
+    expect(JSON.stringify([events, logged()])).not.toMatch(/private (reply|thoughts)/i);
+  });
+
   it("logs the kind and the numbers of a failure, and no text", async () => {
     const steps: FakeAiStep[] = [
       good(),

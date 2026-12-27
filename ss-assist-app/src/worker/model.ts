@@ -199,7 +199,7 @@ export interface Model {
   // onPhase gets the kind of each part that comes, and never its text.
   run(request: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply>;
   // One streamed chat call. It gives a ModelError for a platform failure and for a reply that Assist cannot read, also
-  // after onText had some text. An error of a listener function stops the call and comes back unchanged.
+  // after onText had some text. A reply that repeats itself gives the kind "repeated". An error of a listener function stops the call and comes back unchanged.
   chat(request: ChatRequest, listener: ChatListener): Promise<ChatReply>;
 }
 
@@ -588,7 +588,7 @@ function discard(stream: { cancel(): Promise<void> }): void {
 
 type Stop = Promise<typeof STOPPED>;
 
-// One piece of the stream: reasoning of the model, or text of the reply.
+// One piece of the stream: reasoning of the model, or text of the reply. The name and the arguments of a tool call are text of the reply too.
 export type ModelPiece = { kind: "thinking" | "writing"; text: string };
 // Looks for a model that repeats itself. A call gets its own watch, and the watch gets each piece in order. true stops the call as a failure of
 // the kind "repeated". The rule must look at repetition only. It must not limit the length, the time, or the reasoning (Nic).
@@ -643,7 +643,8 @@ async function accepted(call: Promise<unknown>, stopped: Stop, watch?: ChunkWatc
 }
 
 // Read a stream to its end. An abort stops each wait: for the next chunk, and for onText. STOPPED is first in each race, so that
-// a fast stream cannot hide an abort. With a watch, a silence of the model stops the wait for the next chunk.
+// a fast stream cannot hide an abort. With a watch, a silence of the model stops the wait for the next chunk. repeats reads the reasoning,
+// the text, and the tool calls.
 async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop, { onOpen, onThinking, onText }: Partial<ChatListener> = {}, watch?: ChunkWatch, repeats?: RepeatWatch): Promise<ChatEnd> {
   if (stream === STOPPED) return { end: "stopped" };
   if (!(stream instanceof ReadableStream)) throw new ModelError("bad-reply");
@@ -660,7 +661,8 @@ async function receive(stream: unknown, reader: ChatStreamReader, stopped: Stop,
       if (reader.fromModel) watch?.sign();
       if (!step.ok) throw step.error === undefined ? new ModelError("bad-reply") : chatError(step.error);
       if (reader.thought !== "" && repeats?.({ kind: "thinking", text: reader.thought })) throw new ModelError("repeated");
-      if (step.text !== "" && repeats?.({ kind: "writing", text: step.text })) throw new ModelError("repeated");
+      const written = step.text + reader.asked;
+      if (written !== "" && repeats?.({ kind: "writing", text: written })) throw new ModelError("repeated");
       if (step.text === "" && reader.thinking) onThinking?.();
       if (step.text !== "" && (await Promise.race([stopped, onText?.(step.text)])) === STOPPED) return { end: "stopped" };
     }
@@ -686,7 +688,8 @@ async function collect(call: Promise<unknown>, reader: ChatStreamReader, watch: 
 }
 
 // observer is optional. With no observer, the adapter works exactly as it does with one. The observer never changes
-// the inputs of env.AI.run. makeRepeatWatch gives the watch of each run call (repeat-watch.ts). A chat has none, because the person can stop it.
+// the inputs of env.AI.run. makeRepeatWatch gives the watch of each call (repeat-watch.ts). A chat has it too: the person can
+// press Stop, but the page never shows the reasoning or the arguments that still come.
 export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, observer?: ModelObserver, makeRepeatWatch: () => RepeatWatch = repeatWatch): Model {
   return {
     async run({ task, messages, output, effort, model: named, maxTokens }: ModelRequest, signal?: AbortSignal, onPhase?: (phase: ModelPhase) => void): Promise<ModelReply> {
@@ -748,7 +751,7 @@ export function workersAiModel(env: ModelEnv, clock: () => number = Date.now, ob
       let end: ChatEnd;
       try {
         const stopped = stopOf(listener.signal);
-        end = await receive(await accepted((async () => ai.run(model, inputs))(), stopped), reader, stopped, listener);
+        end = await receive(await accepted((async () => ai.run(model, inputs))(), stopped), reader, stopped, listener, undefined, makeRepeatWatch());
       } catch (error) {
         const durationMs = elapsed(clock, started);
         // An error that is not a ModelError comes from the listener, so the caller stopped the call.

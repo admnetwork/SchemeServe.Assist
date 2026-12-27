@@ -93,6 +93,72 @@ describe("sendChat with real data", () => {
   });
 });
 
+describe("a reply that ended early", () => {
+  const body = (content: string): ChatRequestBody => ({ ...BODY, messages: [{ role: "user", content: "Go" }, { role: "assistant", content, endedEarly: true }, { role: "user", content: "Next" }] });
+  const sentText = async (content: string, privacy: ChatPrivacy) => {
+    const { calls } = await send([done()], privacy, body(content));
+    const { messages } = JSON.parse(String(calls[0]?.init.body)) as ChatRequestBody;
+    expect(Object.keys(messages[1])).toEqual(["role", "content"]);
+    return messages[1].content;
+  };
+
+  it("goes out with its repetition one time, with labels and with real data, and the mark never goes out", async () => {
+    const text = `The roof is flat.\n${"Priya Exampleton asks. ".repeat(150)}`;
+    expect(await sentText(text, hiding())).toBe("The roof is flat.\n[Client name 1] asks.");
+    expect(await sentText(text, { data: "real" })).toBe("The roof is flat.\nPriya Exampleton asks.");
+    expect(await sentText("A part", { data: "real" })).toBe("A part");
+  });
+
+  it("sends no half of a known postcode", async () => {
+    const privacy = hiding();
+    privacy.labels?.know([{ kind: "Client postcode", text: "ZZ9 4QT", rule: "always" }]);
+    expect(await sentText(`The code YY1 4QT is wrong. ${"The code ZZ9 4QT is wrong. ".repeat(150)}`, privacy)).toBe("The code YY1 4QT is wrong. The code [Client postcode 1]");
+  });
+
+  // The reply came with real data, it stopped inside a value, and then the person turned on "Hide personal data".
+  const VALUES = [
+    { kind: "Client phone", text: "01632 960123", rule: "always" },
+    { kind: "Client postcode", text: "ZZ9 4QT", rule: "always" },
+    { kind: "Client address", text: "12 St. Quillby Road, Zumton", rule: "always" },
+    { kind: "Client name", text: "Priya Exampleton", rule: "always" },
+  ] as const;
+  const AROUND: [string, (value: string) => string][] = [["one sentence", (value) => `Look at ${value} now. `], ["one line", (value) => `Look at ${value}, `], ["lines", (value) => `Look\n${value}\n`]];
+  it.each(VALUES.flatMap((value) => AROUND.map(([name, block]) => [value.kind, name, value, block] as const)))("sends no part of a %s at each place of the stop, in %s", async (_kind, _name, value, block) => {
+    const whole = block(value.text);
+    const pieces = Array.from({ length: value.text.length - 2 }, (_, at) => value.text.slice(at, at + 3));
+    const bad: string[] = [];
+    for (const times of [0, 1, 150])
+      for (let at = 0; at <= whole.length; at += 1) {
+        const privacy = hiding();
+        privacy.labels?.know([value]);
+        const { calls } = await send([done()], privacy, body(`The roof is wide. ${whole.repeat(times)}${whole.slice(0, at)}`));
+        const { messages } = JSON.parse(String(calls[0]?.init.body)) as ChatRequestBody;
+        const sent = messages[1].content;
+        if (messages.length !== 3 || !sent.startsWith("The roof is wide.") || sent.length > 200 || pieces.some((piece) => sent.includes(piece))) bad.push(`${times} ${at} ${sent.slice(-60)}`);
+      }
+    expect(bad).toEqual([]);
+  });
+
+  it("does not send the unfinished end with labels, and sends it with real data", async () => {
+    const text = "The roof is flat. The walls of the bui";
+    expect(await sentText(text, hiding())).toBe("The roof is flat.");
+    expect(await sentText(text, { data: "real" })).toBe(text);
+  });
+
+  it("goes out of the request when nothing of it is finished", async () => {
+    const { calls } = await send([done()], hiding(), body("The walls of the bui"));
+    expect((JSON.parse(String(calls[0].init.body)) as ChatRequestBody).messages).toEqual([{ role: "user", content: "Go" }, { role: "user", content: "Next" }]);
+  });
+
+  it("keeps the label of a note author whole, with each data choice", async () => {
+    const privacy = hiding();
+    privacy.labels?.know([{ kind: "Note author", text: "Mark", rule: "name" }, { kind: "Note author", text: "Rose", rule: "name" }]);
+    privacy.labels?.hideData('{"author":"Mark"}\n{"author":"Rose"}');
+    const text = `[Note author 2] asks. ${"[Note author 1] asks. ".repeat(150)}`;
+    for (const choice of [privacy, { data: "real" } as const]) expect(await sentText(text, choice)).toBe("[Note author 2] asks. [Note author 1]");
+  });
+});
+
 describe("the path to the chat route", () => {
   const sources = import.meta.glob<string>(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}", "!../../worker/**"], { query: "?raw", import: "default", eager: true });
   const code = (text: string) => text.replace(/^\s*\/\/.*$/gm, "");
