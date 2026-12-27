@@ -971,9 +971,9 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the act task that writes the summary from the facts and the notes. Code checks the item that each sentence names.
 
 **Acceptance criteria:**
-- [ ] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
-- [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
-- [ ] A large scheme goes in units, and each unit has a coverage check.
+- [x] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
+- [x] The person can edit the summary, and an edited sentence loses the mark of the model.
+- [x] A large scheme goes in units, and each unit has a coverage check.
 
 **Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now must write no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only picks a subject for each one. A second review added the warnings, the list of the exclusions, and the check of a sentence that rests on questions only. Known limits:
 - No run on the real model exists yet. The size of a unit and the share of the rules in "Other rules" are not known. The evaluation measures them.
@@ -987,7 +987,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - The list of the rules makes the files longer, with one line for each rule that refers or declines.
 
 **Verification:**
-- [ ] The prompt, parser, and coverage tests pass with the fake AI.
+- [x] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
 - [ ] `pnpm test` and `pnpm build` pass.
 
