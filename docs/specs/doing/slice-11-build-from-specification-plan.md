@@ -1165,7 +1165,10 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - A question whose words ask about one item, such as "whether the boat is laid up", moves to the only table with these items. The questions that only its answer shows move with it.
   - On 39 saved runs, that moved 8 questions in 4 runs. Each move was right.
   - "One box for the name, the size, and the colour" is one question in the list. Code joins the parts only when the words are clear. No saved run that code could count has such words.
-  - A condition can have only words of another sentence near it. The line for the person now says that the specification has no words for it. That changed the text of 8 lines in 30 runs, and it added no line.
+  - A condition can have only words of another sentence near it. The line for the person now says that the specification has no words for it. It adds no line.
+  - Open: a build can make the one box with only a part of its things. The compare gives no fault for that.
+  - Open: a section title such as "Questions about the policy" does not stop the move of a question about one item.
+  - Open: a table can go on at the next scanned page. Code then adds the line under its first row there, so that row counts as a header.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.

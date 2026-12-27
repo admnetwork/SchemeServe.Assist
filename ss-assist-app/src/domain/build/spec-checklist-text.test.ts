@@ -373,13 +373,20 @@ describe("one box that holds more than one thing", () => {
 // The person must not take the words of another sentence for the condition of the question (slice 11 Task 35).
 it("says that the specification has no words for a condition, also when another sentence has words of a condition", () => {
   const build = kennel({ operations: [q("BiteYN", "Did a dog bite a person?", "YesNo"), q("StaffCount", "Number of staff", "Number")], conditions: [when("BiteYN", ["Yes"], "StaffCount")] });
-  const linesOf = (body: string) => {
+  const linesOf = (body: string, ...more: ListedQuestion[]) => {
     const sections = sectionsOf(body);
-    const list = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed("Did a dog bite a person", "Did a dog bite a person?", { type: "yes/no" }), listed("the number of staff", "Number of staff", { type: "number" })] } });
+    const list = withTextReads(specChecklist(sections), sections, ["section-1"], { "section-1": { questions: [listed("Did a dog bite a person", "Did a dog bite a person?", { type: "yes/no" }), listed("the number of staff", "Number of staff", { type: "number" }), ...more] } });
     return compareBuild(list, build).flatMap(({ notChecked }) => notChecked).filter(({ name, what }) => name === "StaffCount" && what === "condition").map(({ text }) => text);
   };
   const [line] = linesOf("Did a dog bite a person? The kennel is closed if the vet says so. We use the number of staff.\n");
   expect(line).toMatch(/^The build has a condition for this question\. The specification has no words for it that code can find\. The nearest words in the specification are: ".*if the vet says so/);
+  // The sentence before can ask for another question. Its condition is then not for this one.
+  expect(linesOf("Did a dog bite a person? If so, give us the date. We use the number of staff.\n", listed("give us the date", "Date of the event", { type: "date" }))[0]).toMatch(/no words for it/);
+  for (const words of ["If so, we need the number of staff.", "Where there was a bite, we need the number of staff.", "If yes, ask these. We need the number of staff.", "If the answer is yes, more questions follow. We need the number of staff."]) {
+    const lines = linesOf(`Did a dog bite a person? ${words}\n`);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toMatch(/no words for it/);
+  }
   // Words that name the question of the condition can be the right ones.
   expect(linesOf("Did a dog bite a person? If a dog did bite a person, tell the vet. We use the number of staff.\n")[0]).not.toMatch(/no words for it/);
 });

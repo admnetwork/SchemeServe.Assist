@@ -12,6 +12,7 @@ import { totalOf } from "./spec-totals";
 import type { ConditionRecord } from "./spec-conditions";
 import { faultWords, optionsCell } from "./spec-fault-words";
 import { namesCover } from "./spec-place-words";
+import { PAGE_LINES } from "./spec-quote";
 import { isPromptOption } from "./spec-rule-notes";
 import { canBeSame, canComeFrom, contentWords, isTableInRow, optionKey, plainWords, statementFor, withoutNote } from "./spec-texts";
 
@@ -660,6 +661,20 @@ function compareRequired(of: Of, match: Match, records: readonly ConditionRecord
   };
 }
 
+// "If so", "If yes, ask these", and "If the answer is yes, more questions follow".
+const IF_YES = /^(?:if|when|where) (?:so|yes|(?:the answer|it|this|that) is (?:a )?yes)\b/;
+
+// The sentence that can give the condition of a question that a model read: its own one, or the sentence before it when that one starts with "If so".
+// A sentence that asks for another question gives the condition of that question, so it does not count.
+function saidFor({ from }: ChecklistItem, { items, notRead }: ChecklistSection): string | null {
+  if (from === undefined) return null;
+  if (hasConditionWords(from.sentence)) return from.sentence;
+  const oneLine = (text: string) => text.replace(PAGE_LINES, " ").replace(/\s+/g, " ").trim();
+  const sentences = notRead.filter(({ kind }) => kind === "text").flatMap(({ text }) => oneLine(text).split(/(?<=[.!?])\s+(?=[^\sa-z])/));
+  const before = sentences[sentences.findIndex((one) => from.sentence.startsWith(one)) - 1];
+  return before !== undefined && IF_YES.test(plainWords(before)) && !items.some((one) => one.from?.sentence.includes(before)) ? before : null;
+}
+
 // The words of the specification that can give the condition of a question, when its own row does not.
 // isNear is true for words of a sentence that does not belong to the question or to a question of its condition.
 function wordsAround({ item }: Match, controllers: readonly ChecklistItem[], { section }: SectionPairs, sections: readonly SectionPairs[]): { words: string; isNear: boolean } {
@@ -668,6 +683,8 @@ function wordsAround({ item }: Match, controllers: readonly ChecklistItem[], { s
   const ofController = controllers.flatMap(({ notes }) => notes ?? []);
   const own = texts.slice(0, 3).find((text) => hasConditionWords(text)) ?? ofController[0];
   const near = own ?? texts.slice(3).find((text) => hasConditionWords(text) && !isRule(text));
+  const said = own === undefined && near !== undefined ? saidFor(item, section) : null;
+  if (said !== null) return { words: said, isNear: false };
   return { words: near ?? NO_WORDS, isNear: own === undefined && near !== undefined && near !== section.title };
 }
 
