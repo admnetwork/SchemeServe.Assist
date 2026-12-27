@@ -26,6 +26,7 @@ const LAYERS: typeof LAYER_TEXT = {
 const dayWords = (iso: string): string => dateWords(iso.slice(0, 10));
 const noteHead = ({ source, data }: FactOf<"note">): string => `Note of the author on ${itemWords(source)}, ${dayWords(data.savedAt)}`;
 const valuesText = (hasValues: boolean): string => (hasValues ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : "This document holds no rating values. It gives the name of each rating factor, and no figure.");
+const NO_VALUES = "This document does not have the values of this rating.";
 const EMPTY = "This document has no item here.";
 // The line on the rules that the document does not have. Nic decides on its words, so they stand in one place.
 const RULES_LEFT = (count: number): string => (count === 0 ? "This document leaves out no rule of the scheme that Assist read." : `This document leaves out ${counted(count, "rule")} of the scheme.`);
@@ -80,8 +81,8 @@ function ruleBlocks({ data: { ruleId, words, recordType, status, position, actio
   ];
 }
 
-function chargeText({ name, type, basis, riskGroup, value }: FactOf<"charge">["data"]): DocxText {
-  return [{ text: "Charge: ", bold: true }, joined([name ?? "", type && typeWords(type), `basis ${typeWords(basis).toLowerCase()}`, riskGroup && `risk group ${riskGroup}`, value !== undefined && `value ${value}`])];
+function chargeText({ name, type, basis, riskGroup, coverColumn, value }: FactOf<"charge">["data"]): DocxText {
+  return [{ text: "Charge: ", bold: true }, joined([name ?? "", type && typeWords(type), `basis ${typeWords(basis).toLowerCase()}`, riskGroup && `risk group ${riskGroup}`, coverColumn && `cover from ${coverColumn}`, value !== undefined && `value ${value}`])];
 }
 
 type Growing = { source?: FactSource; items: number; blocks: MarkdownBlock[] };
@@ -122,6 +123,7 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
     ["Rating values", valuesText(hasValues)],
   ];
 
+  const withValues = new Set(ofKind(facts.facts, "rating-values").map(({ source }) => sourceKey(source)));
   facts.facts.forEach((fact, index) => {
     switch (fact.kind) {
       case "scheme":
@@ -166,7 +168,7 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
       }
       case "rating": {
         const { ratingId, riskGroup, recordTypes, from, to, factors } = fact.data;
-        start(lists.ratings, fact.source, [heading(3, `Rating ${ratingId}: ${riskGroup}`), ...bullets([...line("Record types", recordTypes.map(typeWords).join(", ")), ...line("From", from), ...line("To", to), ...(factors?.flatMap(factorText) ?? line("Factors", "Assist did not read this rating."))])]);
+        start(lists.ratings, fact.source, [heading(3, `Rating ${ratingId}: ${riskGroup}`), ...bullets([...line("Record types", recordTypes.map(typeWords).join(", ")), ...line("From", from), ...line("To", to), ...(factors?.flatMap(factorText) ?? line("Factors", "Assist did not read this rating.")), ...(hasValues && factors !== null && !withValues.has(sourceKey(fact.source)) ? [NO_VALUES] : [])])]);
         break;
       }
       case "rating-values":

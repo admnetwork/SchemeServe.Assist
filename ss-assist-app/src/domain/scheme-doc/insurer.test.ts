@@ -100,8 +100,8 @@ describe("what stays out", () => {
     expect(version.left.filter(({ kind }) => kind === "trigger").map(({ source, why }) => [source.id, why])).toEqual([["Page1/3", "names-insurer"]]);
     // 5204 is a rule of this insurer, so it needs no decision.
     expect(version.asks.map(({ questions, texts }) => [questions, texts])).toEqual([
-      [["Preferred choice"], ["Preferred choice"]],
-      [["Which panel do you want?"], ["Which panel do you want?"]],
+      [["Preferred choice"], ["Preferred choice", "The trading name."]],
+      [["Which panel do you want?"], ["Which panel do you want?", "The trading name."]],
       [["Which panel do you want?"], ["Show: the question “Stock items”, when “Which panel do you want?” is “Retail”"]],
       [["Preferred choice"], ["Refers when the answer to “Preferred choice” is Panel B", "Capacity ends"]],
       [["Which panel do you want?"], ["Refers when the answer to “Which panel do you want?” is B", "Capacity ends"]],
@@ -156,15 +156,15 @@ describe("what stays out", () => {
     expect(row!.actions[1]!.name).toBe("Set risk group min net: Contents");
   });
 
-  it("has a rule on a question of the Published version only, and a trigger with a test that Assist does not know", () => {
+  it("has a rule on a question of the Published version only, and a trigger with a test that Assist has no words for", () => {
     const published = threeSet(({ questionPages: [page] }) => void page!.questions.push({ ...page!.questions[0]!, formName: "OldChoice", text: "Old choice" }));
     const own = threeSet(({ questionPages: [page] }) => {
       const [trigger] = page!.questionTriggers;
-      page!.questionTriggers.push({ ...trigger!, rules: [{ ...trigger!.rules[0]!, testType: "NEW_TEST" }] });
+      page!.questionTriggers.push({ ...trigger!, rules: [{ ...trigger!.rules[0]!, testType: "MULTI_CONTAINS" }] });
     });
     const version = versionOf({}, { questionSet: ok(own), publishedSet: ok(published), rules: ok([rawRule(5101, [{ type: "Get Answer", values: { QuestionName: "OldChoice" }, testValue: "Yes" }], [{ type: "Refer", values: { Reason: "x" } }])]) });
     expect(whyOf(version, "rule", "5101")).toBe("names");
-    expect(textOf(version)).not.toMatch(/Old choice|NEW_TEST/);
+    expect(textOf(version)).not.toMatch(/Old choice|MULTI_CONTAINS/);
     expect(whyOf(version, "trigger", "Page1/2")).toBe("unknown");
   });
 

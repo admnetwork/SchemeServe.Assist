@@ -158,7 +158,7 @@ describe("the search for the other insurers", () => {
 
   it("looks again after the decisions, and asks for a text that is new", () => {
     const { all, version, search } = make({}, withReason("Ask Quillon first"));
-    const change = (words: string) => ({ ...version, facts: { ...version.facts, facts: version.facts.facts.map((fact) => (fact.kind === "page" ? { ...fact, data: { ...fact.data, title: words } } : fact)) } }) as typeof version;
+    const change = (words: string) => ({ ...version, facts: { ...version.facts, facts: version.facts.facts.map((fact) => (fact.kind === "page" && fact.data.id === "1" ? { ...fact, data: { ...fact.data, title: words } } : fact)) } }) as typeof version;
     const now = (after: typeof version, before = version) => othersNow(before, after, all, search).map((one) => [nameOf(one), one.texts]);
     expect(now(version)).toEqual([["rule 5120", expect.anything()]]);
     expect(now(change("Page of Quillon"))).toEqual([["rule 5120", expect.anything()], ["page Page1 title", ["Page of Quillon"]]]);
@@ -269,19 +269,19 @@ describe("the search for the other insurers", () => {
 
 describe("the places of the normal words", () => {
   const words = [{ word: "Fire", of: "insurer “Fire Shop”" }, { word: "SHOP", of: "endorsement “SHOP”" }, { word: "Shop", of: "insurer “Fire Shop”" }, { word: "AQ", of: "insurer “AQ”" }, { word: "101", of: "endorsement “101”" }, { word: "Synthetic", of: "insurer “Synthetic General”" }];
-  const count = (...texts: string[]) => Object.fromEntries(placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, texts).map(({ word, places }) => [word, places.length]));
+  const count = (...texts: string[]) => Object.fromEntries(placesOf({ words }, { ...MUTUAL, onScheme: true }, texts).map(({ word, places }) => [word, places.length]));
 
   it("have each place, in each form of the word, and not the name of this insurer", () => {
     expect(count("A shop, or shops, and a bookshop", "FIRE&amp;shop", "Synthetic Mutual Limited", "Synthetic terms for 101 aq", "1010 aqua")).toEqual({ Fire: 1, SHOP: 3, AQ: 1, 101: 1, Synthetic: 1 });
   });
 
   it("have the words around the place", () => {
-    const [fire] = placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, [`${"a ".repeat(60)}fire ${"b ".repeat(60)}`]);
+    const [fire] = placesOf({ words }, { ...MUTUAL, onScheme: true }, [`${"a ".repeat(60)}fire ${"b ".repeat(60)}`]);
     expect(fire!.places[0]!.text).toMatch(/^…[a ]{40}fire [b ]{39}…$/);
   });
 
   it("show one time with a count, and the ones that look like a name come first", () => {
-    const [fire] = placesOf({ find: () => [], words, unknown: [] }, { ...MUTUAL, onScheme: true }, ["Is there a fire alarm?", "Fire risk too high", "Reason: Fire risk", "Is there a fire alarm?", "Ask Fire first", "Is there a fire alarm?"]);
+    const [fire] = placesOf({ words }, { ...MUTUAL, onScheme: true }, ["Is there a fire alarm?", "Fire risk too high", "Reason: Fire risk", "Is there a fire alarm?", "Ask Fire first", "Is there a fire alarm?"]);
     expect(countedPlaces(fire!.places)).toEqual([{ text: "Ask Fire first", count: 1 }, { text: "Is there a fire alarm?", count: 3 }, { text: "Fire risk too high", count: 1 }, { text: "Reason: Fire risk", count: 1 }]);
   });
 

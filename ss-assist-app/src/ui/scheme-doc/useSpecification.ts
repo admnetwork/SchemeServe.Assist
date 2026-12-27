@@ -180,12 +180,15 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
       const own = latest.current;
       const name = specificationFileName(whole, extension);
       setFile({ kind: "making" });
-      // The page can paint before the writer takes the time.
-      await pageWork.pause();
-      making.current = false;
-      if (latest.current !== own) return;
-      if (insurer !== undefined && !insurer.isNow()) return setFile(NO_FILE);
       try {
+        try {
+          // The page can paint before the writer takes the time.
+          await pageWork.pause();
+        } finally {
+          making.current = false;
+        }
+        if (latest.current !== own) return;
+        if (insurer !== undefined && !insurer.isNow()) return setFile(NO_FILE);
         const markdown = extension === "md" ? specificationMarkdown(whole) : undefined;
         const bytes = markdown === undefined ? specificationDocx(whole) : new TextEncoder().encode(markdown);
         if (insurer !== undefined) {

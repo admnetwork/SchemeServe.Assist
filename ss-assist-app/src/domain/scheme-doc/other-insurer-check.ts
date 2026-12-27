@@ -68,12 +68,12 @@ type NameWord = Readonly<{ shown: string; word: string }>;
 const nameWords = (name: string): NameWord[] => name.split(/[^\p{L}\p{M}\p{N}]+/u).flatMap((shown) => (squeeze(shown) === "" ? [] : [{ shown, word: squeeze(shown) }]));
 
 // whole has the name as it is, and with no legal form. shorter has the name with its last words removed one at a time, while more than one word
-// stays and one of them is not a usual word. words has each word that can say who the insurer is.
+// stays. One of them is not a usual word, or two of them say something, such as "Legal & General". words has each word that can say who the insurer is.
 function insurerNames(name: string): { whole: string[]; shorter: string[]; words: NameWord[] } {
   const parts = cleanText(name).split(/[\s(]+(?:t\s*\/\s*as?|trading\s+as|d\s*\/\s*b\s*\/\s*a|dba)[\s:]+/i);
   const each = parts.map((part) => {
     const all = nameWords(part);
-    const shorter = all.map((_, index) => all.slice(0, all.length - index)).filter((words) => words.length > 1 && words.some(({ word }) => !EMPTY_WORDS.has(word) && !isUsual(word)));
+    const shorter = all.map((_, index) => all.slice(0, all.length - index)).filter((words) => words.length > 1 && (words.filter(({ word }) => !EMPTY_WORDS.has(word)).length > 1 || words.some(({ word }) => !EMPTY_WORDS.has(word) && !isUsual(word))));
     const noForm = part.trim().replace(/[\s,]+(?:limited|ltd|plc|llp|inc|sa|se|ag|nv|bv)\.?$/i, "");
     return { whole: [part, noForm], shorter: shorter.map((words) => words.map(({ word }) => word).join("")), words: all.filter(({ word }) => !EMPTY_WORDS.has(word)) };
   });
@@ -272,13 +272,15 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
 // The places of the normal words
 
 // places has each place of the word in the document, with the words around it. of has all that the word belongs to.
-export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly string[] }>;
+// isName: the word has a capital letter inside a sentence, so it is more probably a name.
+export type Place = Readonly<{ text: string; isName: boolean }>;
+export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly Place[] }>;
 const NEAR = 40;
 
 // texts has the texts of the document that Assist did not write itself. The name of this insurer does not count as a place.
-export function placesOf({ words }: OtherInsurerSearch, insurer: InsurerName, texts: readonly string[]): WordPlaces[] {
+export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: InsurerName, texts: readonly string[]): WordPlaces[] {
   const needles = noNeedles();
-  const byKey = new Map<string, { word: string; of: Set<string>; places: string[] }>();
+  const byKey = new Map<string, { word: string; of: Set<string>; places: Place[] }>();
   for (const { word, of } of words) {
     const key = squeeze(word);
     const known = byKey.get(key) ?? { word: word.trim(), of: new Set(), places: [] };
@@ -289,9 +291,22 @@ export function placesOf({ words }: OtherInsurerSearch, insurer: InsurerName, te
   }
   for (const name of insurerNames(insurer.name).whole) if (!byKey.has(name)) needles.insurers.set(name, undefined);
   const find = finder(needles);
-  for (const text of texts) for (const { text: read, hits } of find(text)) for (const { key, from, to } of hits) byKey.get(key)!.places.push(`${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`);
+  for (const text of texts) for (const { text: read, hits } of find(text)) for (const { key, from, to } of hits) {
+    const start = read.slice(0, from).trimEnd();
+    const isName = /^\p{Lu}/u.test(read.slice(from)) && start !== "" && !/[.!?:;|(“”"]$/.test(start);
+    byKey.get(key)!.places.push({ text: `${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`, isName });
+  }
   return [...byKey.values()].map(({ word, of, places }) => ({ word, of: [...of], places }));
 }
+
+// Equal places are one line with a count. The places that look like a name come first.
+export function countedPlaces(places: readonly Place[]): { text: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const { text } of [...places.filter(({ isName }) => isName), ...places.filter(({ isName }) => !isName)]) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return [...counts].map(([text, count]) => ({ text, count }));
+}
+
+const ABOUT_INSURERS = ["insurer", "underwriter", "carrier", "panel"].map((word) => ({ word, of: "a word about insurers" }));
 
 // The matches
 
@@ -332,6 +347,11 @@ const ownField = (kind: Fact["kind"], field: string): string | undefined => (kin
 const FREE_FIELD = /(?:^|\.)(?:help|info|body)$/;
 // The reasons, the wordings, the help texts, and the notes. The summary has its own function.
 const isFree = ({ kind }: Fact, { field }: FactText): boolean => FREE_FIELD.test(field) || (kind === "note" && field === "text") || (kind === "rule" && /\.parameters\.\d+\.value$/.test(field));
+
+// The places of the words about insurers in the free texts of the document. "Panel B has no capacity for this" names no insurer, and the person
+// must see it.
+export const insurerWordPlaces = ({ facts: { facts }, insurer }: Pick<InsurerVersion, "facts" | "insurer">, more: readonly string[] = []): WordPlaces[] =>
+  placesOf({ words: ABOUT_INSURERS }, insurer, [...facts.flatMap((fact) => textsOf(fact.data).filter((text) => isFree(fact, text)).map(({ text }) => text)), ...more]);
 
 type Version = Pick<InsurerVersion, "facts" | "origins">;
 type Read = (text: string) => readonly Found[];
@@ -379,6 +399,15 @@ const sentencesIn = ({ sentences }: SchemeSummary, prefix: string, read: Read): 
 
 // Each item with data of another insurer, or with an id.
 export const othersIn = (version: Version, all: SchemeFacts, search: OtherInsurerSearch): Match[] => matchesIn(version, all, "other", search.find);
+// The matches before the decisions, and those that only the facts after the decisions have. A new number of a question is no new text.
+export function othersNow(before: Version, after: Version, all: SchemeFacts, search: OtherInsurerSearch): Match[] {
+  const seen = (match: Match) => `${match.key}\n${match.approval.replace(/\(question \d+\)/g, "")}`;
+  const [first, last] = [othersIn(before, all, search), othersIn(after, all, search)];
+  const known = new Set(first.map(seen));
+  const added = last.filter((match) => !known.has(seen(match)));
+  const keys = new Set(added.map(({ key }) => key));
+  return [...first.filter(({ key }) => !keys.has(key)), ...added];
+}
 export const othersInSummary = (summary: SchemeSummary, search: OtherInsurerSearch): Match[] => sentencesIn(summary, "other", search.find);
 
 // An amount with a currency sign or a percent sign, or with its words.
@@ -436,6 +465,15 @@ export function docxTexts(bytes: Uint8Array): string[] {
   );
 }
 
+// The signs and labels of the document that stand before and after a text.
+const isAlone = (before: string, after: string): boolean => /(?:^|[:;“(]|risk group)\s*$/.test(before) && /^\s*(?:$|[:;”()]|\. Insurer:)/.test(after);
+// A kept text of one word, such as "Quillon", counts only where it stands alone or beside its label. In other places it can be another text.
+function withoutKept(text: string, part: string): string {
+  const pieces = text.split(part);
+  if (wordsIn(cleanText(part)).length > 1) return pieces.join(" ");
+  return pieces.reduce((before, after, index) => `${before}${isAlone(before, pieces.slice(index).join(part)) ? " " : part}${after}`);
+}
+
 // The names in the texts of a file that no text of kept has. Nobody saw such a name, so the caller makes no file.
 export function notShown(search: OtherInsurerSearch, kept: readonly string[], texts: readonly string[]): string[] {
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -444,7 +482,7 @@ export function notShown(search: OtherInsurerSearch, kept: readonly string[], te
   const names = texts.flatMap((text) => {
     if (search.find(text).length === 0) return [];
     let rest = flat(text);
-    for (const part of parts) rest = rest.split(part).join(" ");
+    for (const part of parts) rest = withoutKept(rest, part);
     const found = search.find(rest);
     // The text of the file can be a part of a text that the person kept.
     return found.length === 0 || kept.some((one) => flat(one).includes(flat(rest))) ? [] : found.flatMap(({ hits }) => hits.map(({ name }) => name));

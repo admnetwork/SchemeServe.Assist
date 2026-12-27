@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { itemWords, upperFirst } from "../../domain/scheme-doc/document";
 import type { InsurerName, LeftItem, LeftReason } from "../../domain/scheme-doc/insurer";
-import { decisionOf, LEAVE, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
+import { countedPlaces, decisionOf, LEAVE, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
 import { plural } from "../text";
 import type { InsurerFile, InsurerState, Reader, Wait } from "./useInsurerVersion";
 
@@ -31,7 +31,7 @@ export const INSURER_TEXT = {
   leftNote: "Only you see this list. The document gives the number of the rules that it leaves out, and no reason.",
   nothingLeft: "Nothing stays out.",
   matches: "Data of other insurers, and ids",
-  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each item. A question about an insurer shows with its options, its rules, and its triggers, because they can be for one insurer only. A new or changed text asks again. When you leave an item out, the items that need it also stay out.",
+  matchesNote: "These texts have a name, a code, or an id that this insurer must not see. Decide on each item. A question about an insurer shows with its rules and its triggers, because they can be for one insurer only. A new or changed text asks again. When you leave an item out, the items that need it also stay out.",
   noMatches: "Assist found no name, code, or id of another insurer in the text of the document.",
   limits: "Assist looks only for the insurers that the items of this scheme name. It does not know an insurer from the past. It does not find a hint, a short form of a name, or a wrong spelling. Look for them in the document.",
   leave: (item: string) => `Leave out ${item}`,
@@ -43,8 +43,9 @@ export const INSURER_TEXT = {
   amountsNote: "You chose no rating values, and these texts have an amount. Read each one.",
   leaveAmount: (item: string) => `Leave out ${item}`,
   words: "Words to look at",
-  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. Read the places. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
+  wordsNote: "These words belong to other insurers or to items that stay out. They are also normal words, very short words, or words of this insurer. So Assist does not ask for a decision on each place. The words insurer, underwriter, carrier, and panel come from the reasons, help texts, wordings, notes, and the summary. Read the places. The places that look like a name come first. When a place shows another insurer, go back to the item in SchemeServe, or do not send the document.",
   wordPlaces: (word: string, count: number) => `“${word}”: ${plural(count, "place", "places")}`,
+  times: (count: number) => `(${count} times)`,
   notThere: (words: readonly string[]) => `Not in the document: ${words.map((word) => `“${word}”`).join(", ")}.`,
   looked: "I looked for these words in the document",
   waitsValues: "Answer “Include rating values?” before the download.",
@@ -261,28 +262,31 @@ const byNames = (matches: readonly Match[]): [string, Match[]][] => {
 
 function partWords({ kind, source, text, why }: LeftItem): string {
   const item = upperFirst(itemWords(source));
-  return why === "person" ? `${item}: the ${fieldWords(text)}. ${REASON_TEXT.person}` : `${item}, a part of ${kind === "rating-values" ? "a row" : "the factors"}: ${text}. ${REASON_TEXT.names}`;
+  if (why === "person") return `${item}: the ${fieldWords(text)}. ${REASON_TEXT.person}`;
+  return `${item}, ${kind === "rating-values" ? "" : "a factor: "}${text}. ${why === "other" ? "" : REASON_TEXT[why]}`;
 }
 
 const PLACES_AT_ONCE = 5;
 function WordList({ word, of, places }: WordPlaces) {
   const [isAll, setIsAll] = useState(false);
   const title = INSURER_TEXT.wordPlaces(word, places.length);
+  const lines = countedPlaces(places);
   return (
     <div role="group" aria-label={title}>
       <p>
         <strong>{title}</strong> ({of.join(", ")})
       </p>
       <ul>
-        {(isAll ? places : places.slice(0, PLACES_AT_ONCE)).map((text, index) => (
+        {(isAll ? lines : lines.slice(0, PLACES_AT_ONCE)).map(({ text, count }, index) => (
           <li key={index} className="spec__text">
             {text}
+            {count > 1 && ` ${INSURER_TEXT.times(count)}`}
           </li>
         ))}
       </ul>
-      {!isAll && places.length > PLACES_AT_ONCE && (
+      {!isAll && lines.length > PLACES_AT_ONCE && (
         <button type="button" className="spec__link" onClick={() => setIsAll(true)}>
-          {INSURER_TEXT.all(places.length)}
+          {INSURER_TEXT.all(lines.length)}
         </button>
       )}
     </div>
@@ -302,7 +306,8 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
     guard(alters(next), () => change({ decisions: next }));
   };
   const { left, parts } = own!.version;
-  const lines = [...left.map((item) => leftWords(item, insurers)), ...parts.map(partWords)];
+  // First what an item of the document lost.
+  const lines = [...parts.map(partWords), ...left.map((item) => leftWords(item, insurers))];
   return (
     <>
       <section className="export-card" aria-label={INSURER_TEXT.left}>
@@ -332,7 +337,7 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
                 <h3>{INSURER_TEXT.words}</h3>
                 <p>{INSURER_TEXT.wordsNote}</p>
                 {toLook.map((one) => (
-                  <WordList key={one.word} {...one} />
+                  <WordList key={`${one.word}, ${one.of.join(", ")}`} {...one} />
                 ))}
               </>
             )}
