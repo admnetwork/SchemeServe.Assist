@@ -11,12 +11,17 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
+import { decisionOf } from "../../domain/scheme-doc/other-insurer-check";
+import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
+import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
+import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
 import "./specification.css";
 import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
 import { useSpecification, type SpecificationOff } from "./useSpecification";
 import { useSummary } from "./useSummary";
+import { useInsurerFile, useInsurerVersion } from "./useInsurerVersion";
 
-// The product specification of the open scheme, for the internal reader (slice 13 Task 32). The person reads the scheme, reads the
+// The product specification of the open scheme, for the internal reader (slice 13 Task 32) or for one insurer (Task 34). The person reads the scheme, reads the
 // document on the page, and downloads it. The panel only reads, so it shows on each environment.
 // A scheme can have 2,000 rules and 1,500 questions. So a section shows its items only when it is open, and a part of them at a time.
 
@@ -46,7 +51,7 @@ export const SPEC_TEXT = {
   askRun: "The summary runs now. A new read stops it and drops the answers that came.",
   askRead: "Read again and drop the summary",
   askKeep: "Keep the summary",
-  noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `, by ${author}, ${date}, in “${section}”`,
+  noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `${author === "" ? "" : `, by ${author}`}, ${date}, in “${section}”`,
   // left is the number of the items of the section that do not show. The rows of the last item can also be left.
   more: (left: number, total: number, unit?: string) => (left === 0 ? "Show more rows" : `Show more: ${left} of ${countText(total, unit)} left`),
 } as const;
@@ -84,28 +89,76 @@ export type SpecificationPanelProps = {
 };
 
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
-  const { state, file, read, cancel, save, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const { state, file, read, cancel, save, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const focusBack = useFocusBack(root);
   const [goal, setGoal] = useState<Goal>();
-  const summary = useSummary({ session, fetch, onSessionEnded, facts: state.status === "ready" ? state.document.facts.facts : undefined });
+  const internal = state.status === "ready" ? state.document : undefined;
+  const version = useInsurerVersion(internal);
+  // Undefined for an insurer reader until the person picks the insurer. The summary takes the facts of the document that shows, and no others.
+  const facts = version.isInsurer ? version.own?.version.facts : internal?.facts;
+  const summary = useSummary({ session, fetch, onSessionEnded, facts: facts?.facts, isBlocked: version.open > 0 });
+  const insurerFile = useInsurerFile(version, summary.summary);
+  const fileNow = useRef(insurerFile?.document);
+  fileNow.current = insurerFile?.document;
+  const shown = version.isInsurer ? insurerFile?.shown : internal;
+  const waits = (insurerFile?.waits.length ?? 0) > 0;
   const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
   const isWriting = summary.run?.status === "working";
   const losesWork = edits > 0 || isWriting;
   const [asks, setAsks] = useState(false);
   // The question goes away with its reason, and it comes back only after a press.
   if (asks && !losesWork) setAsks(false);
+  // A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out gives other facts, so it drops the summary.
+  const [pending, setPending] = useState<{ make: () => void; asker: Asker }>();
+  const answer = (change?: () => void) => {
+    if (pending) focusBack(pending.asker.control);
+    setPending(undefined);
+    change?.();
+  };
+  // A summary costs time and money, so a change asks also when it has no edits. The question stays until the person answers. A question that
+  // goes away by itself moves the focus, and the next key then makes the change.
+  const hasSummary = isWriting || summary.run?.units.some(({ answer }) => answer !== null) === true;
+  const hasNow = useRef(hasSummary);
+  hasNow.current = hasSummary;
+  // The last change dropped a summary. The line stays until a new run or a download.
+  const [dropped, setDropped] = useState(false);
+  if (dropped && (hasSummary || file.kind === "done")) setDropped(false);
+  const askText = isWriting || edits > 0 ? [isWriting && INSURER_TEXT.askRun, edits > 0 && INSURER_TEXT.ask(edits)].filter(Boolean).join(" ") : hasSummary ? INSURER_TEXT.askDone : INSURER_TEXT.askNone;
+  const guard: Guard = (alters, change, asker) => {
+    const make = () => {
+      setPending(undefined);
+      if (alters) {
+        setGoal(undefined);
+        clearFile();
+      }
+      change();
+    };
+    const drop = () => {
+      make();
+      // The run can end with no answer while the question is open.
+      setDropped(hasNow.current);
+    };
+    if (alters && hasSummary) setPending({ make: drop, asker });
+    else make();
+  };
   const goTo = ({ kind, source }: SummaryItem) => {
-    const place = state.status === "ready" ? itemPlace(state.document, source) : undefined;
+    const place = shown === undefined ? undefined : itemPlace(shown, source);
     if (place) setGoal({ ...place, isItem: kind !== "note" });
   };
   const readScheme = () => {
+    // The button goes away with its question.
+    if (asks) heading.current?.focus();
     setAsks(false);
+    setPending(undefined);
+    setDropped(false);
     // The next document does not have the places of this one.
     setGoal(undefined);
     void read();
   };
   const isReading = state.status === "reading";
-  useUnsent(isUnsent(summary.summary) || isWriting, onUnsent);
+  useUnsent(isUnsent(summary.summary, insurerFile?.document) || isWriting, onUnsent);
   useEffect(() => heading.current?.focus(), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
@@ -114,8 +167,33 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     wasReading.current = isReading;
   }, [isReading]);
   const readOff = off !== undefined || isReading;
+  const warningOf = (key: string) => insurerFile?.warnings.find((match) => match.key.startsWith(`warning:sentence:${key}\n`));
+  const summaryPart = shown !== undefined && (
+    <SummaryPart
+      state={summary}
+      insurer={shown.forInsurer?.name}
+      hasGaps={shown.gapLine !== undefined}
+      allRules={shown.facts.counts.rules !== null}
+      titles={insurerFile && titlesOfItems(shown.facts.facts)}
+      blocked={version.open > 0 ? INSURER_TEXT.waitsSummary(version.open) : undefined}
+      mark={insurerFile && <OpenCount count={insurerFile.openWarnings} />}
+      reviewOf={
+        insurerFile &&
+        (({ key }) => {
+          const match = warningOf(key);
+          const isLeft = insurerFile.leftSentences.has(key);
+          return {
+            isLeft,
+            isDecided: isLeft || (match !== undefined && decisionOf(match, version.choices.decisions) !== undefined),
+            choice: match && <WarningChoice match={match} out={insurerFile.outs.get(match.key)} state={version} />,
+          };
+        })
+      }
+      onGo={goTo}
+    />
+  );
   return (
-    <article className="proposal export-panel spec" data-clarity-mask="true">
+    <article ref={root} className="proposal export-panel spec" data-clarity-mask="true">
       <header className="proposal__header">
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {SPEC_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
@@ -125,10 +203,10 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">
-        Version: {VERSION_TEXT[scheme.version]}. Reader: {INTERNAL_TEXT}
+        Version: {VERSION_TEXT[scheme.version]}. Reader: {version.isInsurer ? `${version.own?.version.insurer.name ?? INSURER_TEXT.readers.insurer}.` : INTERNAL_TEXT}
       </p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
+        <button type="button" className="small-button" data-control="read" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
           {state.status === "ready" ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -144,7 +222,14 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
             <button type="button" className="small-button" disabled={readOff} onClick={readScheme}>
               {SPEC_TEXT.askRead}
             </button>
-            <button type="button" className="small-button" onClick={() => setAsks(false)}>
+            <button
+              type="button"
+              className="small-button"
+              onClick={() => {
+                setAsks(false);
+                focusBack("read");
+              }}
+            >
               {SPEC_TEXT.askKeep}
             </button>
           </div>
@@ -163,41 +248,67 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           {state.text}
         </p>
       )}
-      {state.status === "ready" && (
+      {internal !== undefined && (
+        <AskContext.Provider value={pending && { ...pending.asker, text: askText, yes: INSURER_TEXT.askChange, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
+          <InsurerChoices state={version} guard={guard} />
+          {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
+        </AskContext.Provider>
+      )}
+      {shown !== undefined && (
         <>
-          {state.document.gapLine !== undefined && (
+          {/* For an insurer, the summary and the words come before the downloads, because each one can hold back the file. */}
+          {insurerFile !== undefined && (
+            <>
+              {summaryPart}
+              <InsurerWords state={version} file={insurerFile} />
+            </>
+          )}
+          {shown.gapLine !== undefined && (
             <div className="spec__gap-line">
-              <strong>{state.document.gapLine}</strong>
+              <strong>{shown.gapLine}</strong>
               <button type="button" className="spec__link" onClick={() => setGoal({ section: "gaps" })}>
                 {SPEC_TEXT.toGaps}
               </button>
             </div>
           )}
-          <div className="export-row">
-            {(["md", "docx"] as const).map((extension) => (
-              <button key={extension} type="button" className="small-button" disabled={file.kind === "making" || isWriting} aria-describedby={isWriting ? "spec-no-file" : undefined} onClick={() => void save(extension, summary.summary)}>
-                {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
-              </button>
-            ))}
+          <div className={insurerFile === undefined ? "spec__send" : "spec__send spec__send--stays"}>
+            <div className="export-row">
+              {(["md", "docx"] as const).map((extension) => (
+                <button
+                  key={extension}
+                  type="button"
+                  className="small-button"
+                  disabled={isWriting || waits}
+                  // A button that is off loses the focus. So this one stays on while Assist makes the file, and a press then does nothing.
+                  aria-disabled={file.kind === "making" || undefined}
+                  aria-describedby={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
+                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document })}
+                >
+                  {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
+                </button>
+              ))}
+            </div>
+            {dropped && <p role="status" className="spec__warning">{INSURER_TEXT.dropped}</p>}
+            {isWriting && (
+              <p id="spec-no-file" className="compare__note">
+                {SUMMARY_TEXT.noFile}
+              </p>
+            )}
+            {insurerFile !== undefined && waits && <InsurerWaits id="spec-waits" file={insurerFile} onGo={(wait) => goToOpen(root, wait)} />}
+            {file.kind === "failed" ? (
+              <p role="alert" className="compare__status compare__status--failed">
+                {file.text}
+              </p>
+            ) : (
+              <p role="status" className="compare__note">
+                {file.kind === "making" ? SPEC_TEXT.making : file.kind === "done" ? SPEC_TEXT.done(file.name) : ""}
+              </p>
+            )}
           </div>
-          {isWriting && (
-            <p id="spec-no-file" className="compare__note">
-              {SUMMARY_TEXT.noFile}
-            </p>
-          )}
-          {file.kind === "failed" ? (
-            <p role="alert" className="compare__status compare__status--failed">
-              {file.text}
-            </p>
-          ) : (
-            <p role="status" className="compare__note">
-              {file.kind === "making" ? SPEC_TEXT.making : file.kind === "done" ? SPEC_TEXT.done(file.name) : ""}
-            </p>
-          )}
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
           <p className="compare__note">{SPEC_TEXT.print}</p>
-          <SummaryPart state={summary} hasGaps={state.document.gapLine !== undefined} allRules={state.document.facts.counts.rules !== null} onGo={goTo} />
-          <Document document={state.document} goal={goal} onGo={setGoal} />
+          {insurerFile === undefined && summaryPart}
+          <Document key={shown.forInsurer?.name ?? "internal"} document={shown} goal={goal} onGo={setGoal} />
         </>
       )}
     </article>
@@ -206,11 +317,11 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
 
 const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps"]);
 
-function Document({ document: { sections, notes }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
+function Document({ document: { sections, notes, forInsurer }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
   return (
     <>
       {sections.map((section) => (
-        <Section key={section.id} section={section} goal={goal?.section === section.id ? goal : undefined}>
+        <Section key={section.id} section={section} layers={forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined}>
           {section.id === "note-list" && notes.length > 0 ? <NoteList notes={notes} onGo={onGo} /> : undefined}
         </Section>
       ))}
@@ -233,7 +344,7 @@ const NoteList = ({ notes, onGo }: { notes: readonly NotePlace[]; onGo: (goal: G
 );
 
 // children take the place of the entries.
-function Section({ section, goal, children }: { section: SpecSection; goal?: Goal; children?: ReactNode }) {
+function Section({ section, layers, goal, children }: { section: SpecSection; layers: typeof LAYER_TEXT; goal?: Goal; children?: ReactNode }) {
   const { id, title, layer, unit, lead, entries } = section;
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(OPEN_AT_START.has(id));
@@ -257,6 +368,18 @@ function Section({ section, goal, children }: { section: SpecSection; goal?: Goa
     place?.scrollIntoView?.({ block: goal.entry === undefined ? "start" : "center" });
     place?.focus({ preventScroll: true });
   }, [goal]);
+  // The button goes away with its last part. The focus then goes to the first new entry with a head, or to the title.
+  const [lastFrom, setLastFrom] = useState<number>();
+  const showMore = () => {
+    const next = nextPart(entries, shown);
+    if (next === entries.length) setLastFrom(shown);
+    setShown(next);
+  };
+  useEffect(() => {
+    if (lastFrom === undefined) return;
+    const heads = [...(box.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])];
+    (heads.find(({ dataset }) => Number(dataset.item) >= lastFrom) ?? box.current?.querySelector<HTMLElement>(".spec__toggle"))?.focus();
+  }, [lastFrom]);
   const itemsIn = (part: readonly SpecEntry[]) => part.reduce((sum, { items }) => sum + items, 0);
   return (
     <section ref={box} className="export-card" aria-label={title}>
@@ -266,7 +389,7 @@ function Section({ section, goal, children }: { section: SpecSection; goal?: Goa
         </button>
       </h2>
       <p className="spec__layer">
-        <span className={`spec__mark spec__mark--${layer}`}>{LAYER_TEXT[layer].name}</span> {LAYER_TEXT[layer].what}
+        <span className={`spec__mark spec__mark--${layer}`}>{layers[layer].name}</span> {layers[layer].what}
       </p>
       {lead !== undefined && <p>{lead}</p>}
       {isOpen && children && (
@@ -284,7 +407,7 @@ function Section({ section, goal, children }: { section: SpecSection; goal?: Goa
             </Fragment>
           ))}
           {shown < entries.length && (
-            <button type="button" className="small-button" onClick={() => setShown(nextPart(entries, shown))}>
+            <button type="button" className="small-button" onClick={showMore}>
               {SPEC_TEXT.more(itemsIn(entries.slice(shown)), itemsIn(entries), unit)}
             </button>
           )}

@@ -2043,6 +2043,44 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 
 Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not use a part of such a reply, because its JSON is not complete.
 
+### Eighteen builds at the effort high: 2026-12-27
+
+All steps ran at `high`: the sections, the list, the plan, the pages, the corrections, and the suggestions. The model is GLM 5.3. No call of the 18 builds had an endless reply.
+
+The code changed between the groups, so the groups do not compare as equal runs. L is `34033aee`, M is `da8eef8b`, N is `fa6ce3ea`, and O is `29ab688a`. The motor trade specification has a draft key that no expert approved. The author of the code never read that specification.
+
+| Run | Specification | Minutes | Result |
+| --- | --- | --- | --- |
+| `tablesL6` | Tables | 1.3 | Passes each mark |
+| `tablesM5` | Tables | 1.5 | Fails: 11 changed wordings. The mark is at most 3. |
+| `tablesN1` | Tables | 2.4 | Passes each mark |
+| `plainL1` | Plain language | 3.8 | Fails: two basic questions on the policy page, not on each property |
+| `plainL3` | Plain language | 4.2 | No failed mark |
+| `plainL5` | Plain language | 6.0 | Fails: one basic question on the policy page, with no message |
+| `plainM2` | Plain language | 3.7 | No failed mark |
+| `plainM4` | Plain language | 6.5 | Fails: the name of the contact became "Who should receive the documents?" |
+| `plainN2` | Plain language | 4.0 | Fails: the build adds a condition to the two totals of the claims, with no message |
+| `plainN4` | Plain language | 5.4 | Fails: two basic questions on the policy page, not on each property |
+| `plainO1` | Plain language | 3.6 | No failed mark |
+| `plainO2` | Plain language | 3.3 | No failed mark |
+| `motorL2` | Motor trade | 6.7 | No failed mark. It has a second box for notes, with a message. |
+| `motorL4` | Motor trade | 6.7 | No basic question is missing. One section failed, and the view names its question. |
+| `motorM1` | Motor trade | 6.1 | No failed mark |
+| `motorM3` | Motor trade | 5.1 | No failed mark |
+| `motorN3` | Motor trade | 6.2 | No failed mark |
+| `motorO3` | Motor trade | 5.6 | Wrong meaning, see below |
+
+"No failed mark" is the result of the scorer. For a specification in plain language, the scorer lists each changed wording for a person to read. One session read the wording of the basic questions in the three O builds. In the other builds, only the questions with doubtful words had such a look.
+
+**What each fault led to:**
+
+- **Basic questions in the wrong place (L1, L5, N4):** code now moves a question and its followers when its words are about one item. When code sees a doubt, a line tells the person.
+- **Changed wording (M5):** a second build call made sentences of the given questions. Code now puts the given wording back.
+- **An added condition (N2):** the page now says that the specification has no words for it.
+- **A wrong meaning (motor trade):** the specification says "the most we will pay", and the build asks for the most that "you" will pay. Seven of the 14 saved motor trade builds have this fault, and `motorO3` is the only one in this table. The rule in the prompt does not stop it each time, and the scorer does not find it. A check by code is in work.
+
+**A scan (2026-12-27):** the page reader of slice 5 read three pages with no text layer, turned by 0.6 degrees, with noise. Two pages of the plain specification had no wrong word in 1,415 words. A made-up page with a table kept its rows, its columns, and its empty cells. A page took 5 to 29 s. This is one clean scan. Nobody measured a bad copy or handwriting.
+
 ## The summary of a scheme (slice 13 Task 33): 2026-12-27
 
 `pnpm eval:summary`, on GLM 5.3 at the default effort. The two schemes are made up. The normal scheme is one unit and one call. It had 36 items with the first prompt. It had 37 with the second prompt, because it got an endorsement with an exclusion. The large scheme has 3,607 items in 12 units, and 4 calls run at the same time.

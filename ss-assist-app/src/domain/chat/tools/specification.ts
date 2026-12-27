@@ -7,7 +7,7 @@ import { shownResult, viewBlocked } from "./views";
 // It starts no read and no download, and it gives the model no text of the document.
 
 const NOTE =
-  'The page shows the panel "Product specification". You cannot press a button of it, and you do not get the document. The person presses "Read the scheme" there, and then "Download Markdown" or "Download DOCX". The document has the facts of the scheme, the notes of the authors, and the gaps. The person can also press "Send the facts and write the summary" there. That is a call of its own, and you do not see its text.';
+  'The page shows the panel "Product specification". You cannot press a button of it, and you do not get the document. The person presses "Read the scheme" there, and then "Download Markdown" or "Download DOCX". The document has the facts of the scheme, the notes of the authors, and the gaps. For a document that goes to an insurer, the person chooses "One insurer" there, and you cannot make that choice. The person can also press "Send the facts and write the summary" there. That is a call of its own, and you do not see its text.';
 
 export const openSpecification: ChatTool<Record<string, never>> = {
   name: "open_specification",

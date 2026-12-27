@@ -95,10 +95,10 @@ const TEXTS = {
     views: ["export"],
   },
   specification: {
-    what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account.",
+    what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account, or for one insurer.",
     // LoopWorkspace.tsx: onSpecification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
     where: '"Product specification" at the top, with a scheme open.',
-    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write what the product covers and who it is for, and pick a subject for each rule that refers or declines. The person can edit the sentences of the model. Assist writes nothing to SchemeServe, and it keeps no copy. The document has commercial data, such as rates, so it is not for an insurer or a broker.',
+    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write what the product covers and who it is for, and pick a subject for each rule that refers or declines. The person can edit the sentences of the model. Assist writes nothing to SchemeServe, and it keeps no copy. The document for the people of the account has commercial data, such as rates, so it is not for an insurer or a broker. For an insurer, the person chooses "One insurer" and picks the insurer. That document leaves out what belongs to other insurers. The person answers "Include rating values?" and decides on each text that can show another insurer.',
     tools: ["open_specification"],
     views: ["specification"],
   },

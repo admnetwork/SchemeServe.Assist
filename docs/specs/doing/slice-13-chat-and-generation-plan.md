@@ -1010,18 +1010,34 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the insurer reader, the choice of the notes, the choice of the rating values, and the check for the data of other insurers.
 
 **Acceptance criteria:**
-- [ ] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
-- [ ] The person must answer "Include rating values" before the download. The document says when it holds them.
-- [ ] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
-- [ ] The marks of the facts do not cover free text. Code looks for the names, the ids, the endorsement codes, and the document names of the other insurers in each text.
-- [ ] Code looks for figures in the refer reasons, the wordings, and the help texts. An amount with a percent sign or a currency sign shows to the person before the download.
-- [ ] A rule for each insurer that names an endorsement of one insurer is not in the version of another insurer. A code with no match is unknown, and an unknown item is internal.
-- [ ] A note stays out when its item is internal.
-- [ ] The rules get new numbers. The counts, the gaps, the left-out lines, and the cautions come from the facts that stay.
-- [ ] The document gives the count of the rules that it leaves out. It has no internal id.
+- [x] A scheme with three insurers gives a document with no name, rule, endorsement, or rating of the other two. A test plants each one.
+- [x] The person must answer "Include rating values" before the download. The document says when it holds them.
+- [x] A match of the check blocks the download until the person decides on it. The summary comes from the facts of this one insurer only.
+- [x] The marks of the facts do not cover free text. Code looks for the names, the ids, the endorsement codes, and the document names of the other insurers in each text.
+- [x] Code looks for figures in the refer reasons, the wordings, and the help texts. An amount with a percent sign or a currency sign shows to the person before the download.
+- [x] A rule for each insurer that names an endorsement of one insurer is not in the version of another insurer. A code with no match is unknown, and an unknown item is internal.
+- [x] A note stays out when its item is internal.
+- [x] The rules get new numbers. The counts, the gaps, the left-out lines, and the cautions come from the facts that stay.
+- [x] The document gives the count of the rules that it leaves out. It has no internal id.
+
+**Built (2026-12-27):** the filter of the facts, the document for one insurer, the check, and the choices in the panel. The rules are in the spec, "The version for one insurer". A test with fixed hashes proves that the internal files did not change. A review on the same day found holes in the search, and the search now runs on the facts and not on the finished text. A look in the browser found faults of use, and the spec has the new behaviour. Known limits, by which data of another insurer can still go out:
+- The check does not find initials, a nickname, or a wrong spelling. It does not find a hint with no name, such as "the other market". The page says this.
+- The check asks for no decision on a normal word of a name alone, such as "Royal". The page lists its places, and the person can give the tick and not read them. A name with small letters is in the closed list and asks for no tick. The same applies to a name at the start of a question, or of a sentence in a wording. It also applies to an endorsement code of digits only, such as "101". The page names these cases, but not the code. The lists of the normal words and of the words that say nothing, such as "Insurance", are in `other-insurer-check.ts`.
+- The last look at the file accepts a kept text of one word where it stands alone or beside a label. It does not know from which item the text comes.
+- When a trigger stays out, its question or page shows with no word on the condition. The page names the trigger. The document has only a general line in "Gaps", which is in each version.
+- A rating with a lookup, or with a field of the case in a formula, has no values in the document. So the document of such a scheme can have few rates.
+- An insurer from the past, which no item names, is not searched. The page says this.
+- A question, a page, a help text, or an option has no insurer in SchemeServe. When it is for one insurer only and does not name it, it goes in.
+- An item that a person marked "Any insurer" in SchemeServe by mistake goes in. The same applies to a figure for all insurers that comes from the terms of one insurer.
+- The search does not look for an id with fewer than 4 digits, except after the word "insurer".
+- Code finds a question about an insurer by four words only. A question such as "Which market?" asks for no decision.
+- A system id that is a normal word, such as "Postcode", shows no match.
+- An amount with no sign, such as "excess 250", does not show in the list of the amounts.
+- The person can keep a match, and can change the file after the download.
+- Only an insurer in the facts of the scheme is in the list. A prospective insurer is not there.
 
 **Verification:**
-- [ ] `insurer.test.ts` passes.
+- [x] `insurer.test.ts`, `insurer-document.test.ts`, and `InsurerPart.test.tsx` pass.
 - [ ] Manual check: Nic reads the version for one insurer.
 - [ ] `pnpm test` and `pnpm build` pass.
 
