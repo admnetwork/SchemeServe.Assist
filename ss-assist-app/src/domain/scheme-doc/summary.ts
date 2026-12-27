@@ -295,7 +295,7 @@ export function parseSummary(value: unknown): ModelSummary | null {
 // Why a sentence does not show. The first reason that applies counts.
 // - no-item: it names no item.
 // - unknown-item: it names an item that is not in its unit.
-// - decision: it names a rule that refers or declines, or it has a word of a decision. Code writes the decisions.
+// - decision: it names a rule that refers or declines, or a note about one, or it has a word of a decision. Code writes the decisions.
 // - insurer: it names an insurer that its items do not name.
 // - figure: it has a number, an amount, a percentage, or a date that its items do not have.
 // - question: it rests on questions and pages only, and it does not say that the product asks. A question proves no cover, and an option
@@ -387,7 +387,7 @@ function refusalOf({ text, ids }: ModelSentence, byId: ReadonlyMap<string, Summa
   if (ids.length === 0) return "no-item";
   const items = ids.flatMap((id) => byId.get(id) ?? []);
   if (items.length !== ids.length) return "unknown-item";
-  if (decisionWordOf(text) !== undefined || items.some(({ decision }) => decision !== undefined)) return "decision";
+  if (decisionWordOf(text) !== undefined || items.some(({ about, decision }) => decision !== undefined || (about !== undefined && byId.get(about)?.decision !== undefined))) return "decision";
   const named = new Set(items.flatMap((item) => [...insurersIn(item.text, insurers)]));
   if ([...insurersIn(text, insurers)].some((name) => !named.has(name))) return "insurer";
   if (!hasFigures(text, items.map((item) => item.text))) return "figure";

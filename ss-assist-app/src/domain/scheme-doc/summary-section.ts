@@ -63,7 +63,7 @@ const itemList = (items: readonly SummaryItem[]): string => items.map((item) => 
 
 // The mark of a sentence, before its items.
 export const markText = ({ isEdited }: Pick<SummarySentence, "isEdited">): string =>
-  isEdited ? "Edited by a person, and not checked. The sentence of the model named: " : "Written by the model from the items named: ";
+  isEdited ? "Edited by a person. Assist compared it with the rules, and did not check the rest. The sentence of the model named: " : "Written by the model from the items named: ";
 
 // Such as "part 2 (rule 5001 to rule 5400, 410 items)".
 export function unitWords({ number, items }: SummaryUnit): string {
