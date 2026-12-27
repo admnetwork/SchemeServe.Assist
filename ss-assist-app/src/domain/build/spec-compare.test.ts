@@ -232,6 +232,24 @@ describe("two conditions of one question", () => {
     expect(early(faultsOf(BODY, chain, [type, run, q("GateYN", "Is there a gate?", "YesNo"), text]))).toMatchObject([{ name: "RunLength" }]);
   });
 
+  it.each([
+    "Required if kennel type is farm or has a run is yes",
+    "Required when it is either a farm or a place with a run",
+    "Required for a kennel type of farm that has a run",
+  ])("give a line for the person and no fault when the words can ask for both: %s", (words) => {
+    const { faults, notChecked } = compare(BODY.replace("Required if has a run is yes", words), { operations: [type, run, length], conditions: [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")] });
+    expect(early(faults)).toEqual([]);
+    const lines = notChecked.filter(({ name, text }) => name === "RunLength" && text.includes("two conditions"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.text).toContain(words);
+    expect(lines[0]!.text).toContain('"Kennel type"');
+    expect(lines[0]!.text).not.toMatch(/KennelType|RunYN/);
+  });
+
+  it("give the fault when code cannot read the words, and they have no sign of two conditions", () => {
+    expect(early(faultsOf(BODY.replace("Required if has a run is yes", "Required where the dogs can go outside"), [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]))).toHaveLength(1);
+  });
+
   it("give one fault for a question that has another fault of its condition", () => {
     const found = faultsOf(BODY, [when("KennelType", ["Farm"], "RunYN", "RunLength"), when("RunYN", ["Yes"], "RunLength")]);
     expect(found.filter(({ kind }) => kind === "condition")).toHaveLength(1);

@@ -557,6 +557,43 @@ describe("a cover that a model read in the text", () => {
       expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [more[0]!.question.text], hasCondition: false } });
     });
 
+    const FIVE = "Is there a hull survey of the last 5 years?";
+    it.each([
+      "The hull survey of the last 5 years is asked once for the policy.",
+      "The survey is asked once for the policy.",
+      "We need the hull survey of the last 5 years for the whole fleet.",
+      "The hull survey of the last 5 years belongs to the policy, we think.",
+      "We look at the hull survey of the last 5 years. It is asked one time.",
+    ])("stays with a doubt when code cannot read with certainty that the text gives it to the policy: %s", (sentence) => {
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${FIVE} ${sentence}`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [FIVE] } });
+    });
+
+    it("goes in the table when only another subject has words for the policy", () => {
+      const { moves } = moved(`${EACH} ${ASKED} ${FIVE} The start date is asked once for the policy.`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
+      expect(moves.map(({ from }) => from)).toEqual(["HullYN", "SurveyYN"]);
+    });
+
+    it.each([
+      ["How many boats need hull cover?", "Number"],
+      ["Hull value of all boats", "Money"],
+      ["Does any boat have hull damage?", "YesNo"],
+      ["Hull age of each of the boats", "Text"],
+      ["Number of boats with a steel hull", "Number"],
+      ["Which boats have a steel hull?", "Text"],
+    ])("stays with a doubt when the question that needs it is about all the items: %s", (words, type) => {
+      const asked = words.replace(/\?$/, "");
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${asked}.`, [HULL_ITEM, listed(asked, words)], withMore([onCovers("SurveyYN", words, type)]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [words] } });
+    });
+
+    it("stays with a doubt when only the row of the specification says that the question is about all the items", () => {
+      const { moves } = moved(`${EACH} ${ASKED} We ask for a survey of all the boats.`, [HULL_ITEM, listed("a survey of all the boats", "Survey of all the boats")], withMore([onCovers("SurveyYN", "Survey of the hull")], [when("HullYN", ["Yes"], "SurveyYN")]));
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+    });
+
     it("stays with a doubt when a total of the policy depends on it, and the total has no doubt about its place", () => {
       const hullSum = listed("Where hull cover is selected, we need the hull sum insured", "Hull sum insured", { type: "money", conditionQuote: "Where hull cover is selected" });
       const { moves, doubts } = moved(`${EACH} ${ASKED} Where hull cover is selected, we need the hull sum insured.`, [HULL_ITEM, hullSum], withMore([onCovers("TotalSI", "Total hull sum insured for all boats", "Money")], [when("HullYN", ["Yes"], "TotalSI")]), rows("B1 | Boat name | Text | Yes | "));
