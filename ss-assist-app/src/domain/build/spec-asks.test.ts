@@ -64,6 +64,16 @@ describe("tellsOnly", () => {
     expect(tells(other, "each dog", "It should show one row for each dog.")).toBe(false);
   });
 
+  it("joins a sentence that a page break cuts after a comma, and no other parts", () => {
+    const text = "The certificate shows the name, the breed,\n\nPage 6\nthe age, and the vet.";
+    const [first, second] = ["The certificate shows the name, the breed,", "Page 6\nthe age, and the vet."];
+    expect(tellsOnly(text, placeOf(text, "the age"), [placeOf(text, second!)])).toBe(true);
+    expect(tellsOnly(text, placeOf(text, text), [placeOf(text, first!), placeOf(text, second!)])).toBe(true);
+    // A new part after a full stop is no part of the sentence.
+    const other = "The certificate shows the name.\n\nPage 6\nAlso the age.";
+    expect(tells(other, "the age", "Page 6\nAlso the age.")).toBe(false);
+  });
+
   it("reads the line that introduces a list", () => {
     const text = "We need these facts:\n\n- the breed\n- the age\n\nThe certificate shows:\n\n- the name\n";
     expect(tells(text, "the age", "- the age")).toBe(false);

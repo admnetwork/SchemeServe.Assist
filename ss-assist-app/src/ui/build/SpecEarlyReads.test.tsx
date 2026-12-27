@@ -86,14 +86,14 @@ describe("the calls that list questions before the plan", () => {
   });
 
   it("leave out a question whose own sentence asks for nothing, and show it", async () => {
-    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("what the team knows this year", "What the team knows this year")] : []) });
-    await make(api, TEXT.replace(RULE, "The certificate states what the team knows this year."));
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("whether the team knows this year", "What the team knows this year")] : []) });
+    await make(api, TEXT.replace(RULE, "The certificate states whether the team knows this year."));
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
     expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [] });
     expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).toBeNull();
     // Nothing of the part is built, so the list is open.
     const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent);
-    expect(items()).toEqual(['"Team": "What the team knows this year", from "The certificate states what the team knows this year."']);
+    expect(items()).toEqual(['"Team": "What the team knows this year", from "The certificate states whether the team knows this year."']);
     await confirm();
     await finished();
     expect(items()).toHaveLength(1);
