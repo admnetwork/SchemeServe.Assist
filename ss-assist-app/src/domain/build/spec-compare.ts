@@ -708,7 +708,7 @@ export const emptyListsOf = (build: SpecBuild): BuiltField[] => build.pages.flat
 // question when one of them is true (../SchemeServe.Core at 8274e3ec7, SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:216-218,
 // :250-252). A hidden question shows no other one (RuleEvaluationService.cs:114-120). So with "A shows for M" and "B shows for A", the condition
 // "B shows for M" is true each time that the one on A is true, and the one on A then has no effect.
-function tooEarly({ built }: SectionPairs, { records, sections }: Context): { name: string; reason: string }[] {
+function tooEarly({ built }: SectionPairs, { records, sections }: Context): { name: string; early: string; late: string }[] {
   const tables = new Map(sections.flatMap((one) => one.built).map(({ name, table }) => [name, table?.formName ?? null]));
   const conditionsOf = (name: string) => {
     const own = records.filter(({ target }) => target === name);
@@ -725,9 +725,10 @@ function tooEarly({ built }: SectionPairs, { records, sections }: Context): { na
     const own = records.filter(({ target }) => target === name);
     if (own.length < 2 || own.some(({ state }) => state !== "built")) return [];
     const pair = own.flatMap((late) => own.filter((early) => early !== late && early.question !== late.question && needs(late.question, early, [])).map((early) => ({ late, early })))[0];
-    return pair === undefined ? [] : [{ name, reason: `The condition on "${pair.early.question}" is true each time that the condition on "${pair.late.question}" is true. So the question shows before a person answers "${pair.late.question}".` }];
+    return pair === undefined ? [] : [{ name, early: pair.early.question, late: pair.late.question }];
   });
 }
+const earlyWords = (early: string, late: string) => `The condition on "${early}" is true each time that the condition on "${late}" is true. So the question shows before a person answers "${late}".`;
 
 const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [], notSaid: [] };
 
@@ -752,11 +753,19 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   judged.push(...pairs.several.map(compareBoxes));
   const lists = compareLists(pairs, context);
   // It is about the build only, so it needs no certain match. A question with another fault of its condition has that one.
-  const early = tooEarly(pairs, context).flatMap(({ name, reason }): Fault[] => {
+  const textOf = (name: string) => context.sections.flatMap(({ built }) => built).find((one) => one.name === name)?.text ?? name;
+  const earlyOf = tooEarly(pairs, context).flatMap(({ name, early, late }): Judged[] => {
     if (judged.some(({ faults }) => faults.some((fault) => fault.kind === "condition" && fault.name === name))) return [];
     const item = [...paired.matches, ...paired.doubts, ...lists.possible].find(({ built }) => built.name === name)?.item;
-    return [{ itemId: item?.id ?? name, name, kind: "condition", why: "too-early", asked: item?.condition ?? null, reasons: [reason] }];
+    const of = { itemId: item?.id ?? name, name };
+    // Words that code cannot read can ask for both conditions. A correction would then remove a right one, so the person decides.
+    const isRead = item !== undefined && item.condition !== null && resolveCondition(item.condition, item, context.items) !== null;
+    const words = item === undefined || isRead ? [] : [item.condition, item.doubt?.text, item.notes, item.from?.sentence].flatMap((one) => one ?? []);
+    const both = words.find((one) => /\b(?:or|either)\b/i.test(one) || [early, late].every((question) => namesCover(one, textOf(question))));
+    if (both !== undefined) return [{ faults: [], notChecked: [{ ...of, what: "condition", text: `The build has two conditions for it, and it shows when one of them is true. ${earlyWords(textOf(early), textOf(late))} The specification can ask for both: "${both}"` }] }];
+    return [{ faults: [{ ...of, kind: "condition", why: "too-early", asked: item?.condition ?? null, reasons: [earlyWords(early, late)] }], notChecked: [] }];
   });
+  const early = earlyOf.flatMap(({ faults }) => faults);
   // The words of the specification are in this fault, so the options have no other fault and no doubt.
   const empty = emptyListFaults(pairs, lists.unsure);
   const isOther = (name: string) => !empty.some((fault) => fault.name === name);
@@ -766,7 +775,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     const hasOne = (target: string) => context.records.some((record) => record.target === target && record.state === "built");
     return [...names].every((name) => hasOne(name) || pairs.built.some((one) => one.name === name && one.table !== null && hasOne(one.table.formName ?? "")));
   };
-  const own = [...judged.flatMap(({ notChecked }) => notChecked), ...lists.possible.flatMap((match) => linesFor(match, pairs, context, false, isShownOnly(match.item.id)))];
+  const own = [...[...judged, ...earlyOf].flatMap(({ notChecked }) => notChecked), ...lists.possible.flatMap((match) => linesFor(match, pairs, context, false, isShownOnly(match.item.id)))];
   // A line with the words of the specification for the columns of a table is enough.
   const lines = [...own, ...lists.notChecked.filter(({ name }) => !own.some((one) => one.name === name && one.what === "columns")), ...pairs.several.flatMap(({ item, boxes }) => boxes.slice(0, 1).flatMap((built) => linesFor({ item, built }, pairs, context, true)))];
   const keyOf = ({ name, what, text }: NotChecked) => JSON.stringify([name, what, text]);

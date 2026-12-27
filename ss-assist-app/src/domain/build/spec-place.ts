@@ -8,7 +8,7 @@ import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { NO_QUESTION, boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
 import { withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
-import { askedItems, coverIsForItems, coversAreForItems, generalItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, withoutItems, type CoverWords } from "./spec-place-words";
+import { askedItems, canBeForPolicy, coverIsForItems, coversAreForItems, generalItems, isAboutAllItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, withoutItems, type CoverWords } from "./spec-place-words";
 import { isTotalText } from "./spec-totals";
 import { hasAllWords, plainWords } from "./spec-texts";
 
@@ -314,8 +314,8 @@ function placeOf(name: string, sectionId: string, facts: Facts): Found {
 }
 
 // The questions on a page of the policy that only the cover shows, and that go to the table with it. Such a question and its cover hold each other
-// back. It is null when one of them can be a question of the policy: no words of the specification ask it, the specification gives it to the policy,
-// it is a total or a cover of its own, its section has no question in the table, or another question of the policy also shows it.
+// back. It is null when one of them can be a question of the policy: no words of the specification ask it, the specification can give it to the policy,
+// it is about all the items, it is a total or a cover of its own, its section has no question in the table, or another question of the policy also shows it.
 function heldBy({ name, text, sectionId, table, targets }: { name: string; text: string; sectionId: string; table: Question; targets: readonly string[] }, facts: Facts): Follower[] | null {
   const { build, checklist, records, totals } = facts;
   const inTable = new Set(table.columns.map((column) => columnName(table, column)));
@@ -332,7 +332,10 @@ function heldBy({ name, text, sectionId, table, targets }: { name: string; text:
     if (question === undefined || own === undefined || row === undefined || isMultiRow(question.controlType) || RESERVED_PAGE_IDS.includes(page?.questionPageId ?? "")) return null;
     if ((own !== sectionId && !isWithTable(own)) || totals.has(target)) return null;
     const words = question.text ?? "";
-    if (isTotalText(words) || isTotalText(row.text) || IS_LIMIT.test(plainWords(words)) || placeWords(checklist, { text: words, sectionId: own, rows: [row] }, table.text ?? "").policy !== null) return null;
+    const about: CoverWords = { text: words, sectionId: own, rows: [row] };
+    if (isTotalText(words) || isTotalText(row.text) || IS_LIMIT.test(plainWords(words)) || isAboutAllItems(checklist, about, table.text ?? "")) return null;
+    // A sentence that code cannot read with certainty also stops the move.
+    if (canBeForPolicy(checklist, about) || placeWords(checklist, about, table.text ?? "").policy !== null) return null;
     const beside = checklist.sections.find((section) => section.sectionId === own)?.items.filter((one) => one !== row).map((one) => one.text) ?? [];
     if (isYesNo(question) && choosesCover([words, row.text], beside, null)) return null;
     // The words can make it depend on more than the cover.

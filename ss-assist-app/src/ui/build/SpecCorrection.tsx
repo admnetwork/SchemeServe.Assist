@@ -189,7 +189,7 @@ function unsureText({ why, item, built, totalOf }: Unsure, model: ChecklistSecti
   // A row that code cannot read can have no question in the build that looks like it.
   if (why === "unread-text" && item !== null) return `Assist cannot read this row of the specification: "${item.text}".${built.length === 0 ? " Compare it with the build." : ` The build has ${quoted(built.map(({ text }) => text))}.`}`;
   const has = `The build has ${quoted(built.map(({ text }) => text))}`;
-  if (why === "total" && totalOf !== undefined) return `${quoted(built.map(({ text }) => text))} is an extra question. The specification does not ask for it. It can be calculated from "${totalOf.text}" of each item of "${totalOf.tableText}". Remove it if nobody must type the total.`;
+  if (why === "total" && totalOf !== undefined) return `${quoted(built.map(({ text }) => text))} is an extra question. Assist did not find it in the specification. It can be calculated from "${totalOf.text}" of each item of "${totalOf.tableText}". Remove it if nobody must type the total.`;
   if (why === "two-times") return `${has}. They can be one question, because the specification asks for it in two places. Keep one of them if they ask for the same fact.`;
   if (item === null && model?.state === "read") return `${has}. The model did not find it in the specification, but it can come from other words of the text.`;
   if (item === null) return `${has}. Assist did not find it in the tables of the specification, but it can come from the other text.`;
@@ -226,8 +226,8 @@ const REFUSED_WORDS = { "no-quote": "its words are not in the text", "other-word
 const DROPPED_WORDS = { options: "answers", required: "required setting", general: "sentence", condition: "condition", place: "place" } as const;
 
 // Words that the model read and that code did not use, with all the questions and sections that they are for.
-function notUsedText({ part, text, questions, sectionIds }: NotUsed, titleOf: (sectionId: string) => string): string {
-  const words = part === "general" ? `This sentence is about all questions, so Assist changed no setting from it: "${text}" Check which questions are required.` : `${quoted(questions)}: Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`;
+function notUsedText({ part, text, questions, sectionIds, built }: NotUsed, titleOf: (sectionId: string) => string): string {
+  const words = part === "general" ? `This sentence is about all questions, so Assist changed no setting from it: "${text}" Check which questions are required.` : built !== undefined ? `${quoted(questions)}: the build has ${questions.length === 1 ? "it" : "them"} as ${built}. Assist did not use the words that the model read for the required setting: "${text}".` : `${quoted(questions)}: Assist did not use the ${DROPPED_WORDS[part]} that the model read: "${text}".`;
   return `${words} ${sectionIds.length === 1 ? "Section" : "Sections"} ${quoted(sectionIds.map(titleOf))}.`;
 }
 

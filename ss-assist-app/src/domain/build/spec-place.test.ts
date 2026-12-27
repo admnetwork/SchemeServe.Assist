@@ -570,8 +570,11 @@ describe("a cover that a model read in the text", () => {
       expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [FIVE] } });
     });
 
-    it("goes in the table when only another subject has words for the policy", () => {
-      const { moves } = moved(`${EACH} ${ASKED} ${FIVE} The start date is asked once for the policy.`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
+    it.each([
+      "The start date is asked once for the policy.",
+      'Where there was no hull survey in the last 5 years, say "Please add one." For any claim, say "Please check that the claim is complete."',
+    ])("goes in the table when only another subject has words for the policy: %s", (sentence) => {
+      const { moves } = moved(`${EACH} ${ASKED} ${FIVE} ${sentence}`, [HULL_ITEM, listed("Is there a hull survey of the last 5 years", FIVE)], withMore([onCovers("SurveyYN", FIVE)]));
       expect(moves.map(({ from }) => from)).toEqual(["HullYN", "SurveyYN"]);
     });
 

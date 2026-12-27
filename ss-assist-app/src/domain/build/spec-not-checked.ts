@@ -30,7 +30,8 @@ import { conditionWords } from "./spec-fault-words";
 export type DecideRow = { sectionId: string; name: string; text: string; lines: string[]; shows: string | null; columns: string[] };
 export type CompareRow = { sectionId: string; name: string; text: string; asked: string[]; shows: string; columns: string[] };
 type Dropped = Extract<NonNullable<Checklist["sections"][number]["model"]>, { state: "read" }>["dropped"][number];
-export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[] };
+// built is the setting that the build has, for words about the required setting that do not agree with it.
+export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[]; built?: "required" | "optional" };
 export type PartsNotChecked = {
   decide: DecideRow[];
   compare: CompareRow[];
@@ -214,8 +215,10 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
       const canBe = names.length > 0 ? names : unsure.filter((other) => other.item?.id === one.itemId).flatMap(({ built }) => built.map(({ name }) => name));
       const saysNothing = (one.part === "required" && agrees(one, canBe)) || (one.part === "place" && isPlaceless(one.text, item?.text ?? ""));
       const rows = saysNothing ? closed : notUsed;
-      const key = `${one.part}\n${one.text}`;
-      const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };
+      const settings = new Set(saysNothing || one.part !== "required" ? [] : canBe.map((name) => requiredOf.get(name)));
+      const built = settings.size !== 1 ? undefined : settings.has(true) ? ("required" as const) : settings.has(false) ? ("optional" as const) : undefined;
+      const key = `${one.part}\n${one.text}\n${built ?? ""}`;
+      const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [], ...(built === undefined ? {} : { built }) };
       // A sentence about all questions has only the first question of its section.
       if (one.part !== "general") row.questions.push(item?.text ?? "");
       if (!row.sectionIds.includes(sectionId)) row.sectionIds.push(sectionId);
