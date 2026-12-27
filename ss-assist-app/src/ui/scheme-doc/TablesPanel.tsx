@@ -36,7 +36,7 @@ const CHOICES: ChoiceTexts<(typeof READERS)[number]> = {
 
 export const TABLES_TEXT = {
   title: "Export tables",
-  which: "Use this panel to filter the scheme in Excel, “Product specification” for one document to read, and “Export” for the files that copy the scheme to another environment.",
+  which: "Use this panel to filter the scheme in Excel, “Product specification” for a document to read or for the build of a new scheme, and “Export” for the files that copy the scheme to another environment.",
   internal: "This file is internal. Do not send it to an insurer.",
   eachSheet: "The check reads each sheet, also a sheet that you did not pick.",
   lead: "Assist reads the scheme and makes one Excel file, with a filter on each sheet. You can find an item of one sheet in another sheet by its id.",

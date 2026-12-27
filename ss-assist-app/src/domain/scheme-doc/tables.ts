@@ -406,7 +406,7 @@ export function internalTables(facts: SchemeFacts, made: Date, sheets: readonly 
         ...gaps.map(({ part, text, details = [] }): AboutRow => ["Gap", PART_TEXT[part], "", "", [text, ...details].join(" ")]),
         ...cautions.filter(({ part }) => TABLE_PARTS.has(part)).map(({ part, text }): AboutRow => ["What to know", PART_TEXT[part], "", "", text]),
         ...onPages.map((text): AboutRow => ["What to know", PART_TEXT.pages, "", "", text]),
-        ["Left out", "Other parts", "", "", "The file has no sheet for the insurers, the risk groups, the charges, the document templates, the lookups, and the ratings. The product specification has them."],
+        ["Left out", "Other parts", "", "", "The file has no sheet for the insurers, the risk groups, the charges, the document templates, the lookups, and the ratings. The product specification for the people of the account has them."],
         ...leftOut.filter(({ part, count }) => TABLE_PARTS.has(part) && part !== "riskGroups" && count !== 0).map(({ part, what, count, reason, items = [] }): AboutRow => ["Left out", PART_TEXT[part], count ?? "Not counted", "", [`${upperFirst(what)}.`, reason.replace(IN_SPEC, "").trim(), items.length > 0 && `Items: ${items.map(itemWords).join(", ")}.`].filter(Boolean).join(" ")]),
       ],
     }),
