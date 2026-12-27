@@ -13,12 +13,17 @@ import { sourceKey, type Fact, type FactOf, type FactSource, type PartName, type
 // and date. So the words of a person never stand between the facts.
 // Each name, text, and value is source text. The page shows it as plain text, and each writer escapes it.
 
-export type Layer = "about" | "fact" | "note";
+export type Layer = "about" | "fact" | "note" | "summary";
 
 // The words of each mark. The page shows them too.
 export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>> = {
   about: { name: "About this document", what: "Assist wrote this part from its reads of SchemeServe." },
   fact: { name: "Facts", what: "Assist read these facts from SchemeServe. An author's note between them has a frame, a name, and a date." },
+  // Code checks each sentence (summary.ts). It cannot prove that one is true, so the words say that.
+  summary: {
+    name: "Summary",
+    what: "The model wrote this part from the items named. Assist checked that the items exist, and that they have each number and date of the sentence. That does not prove that a sentence is true. A sentence that a person edited has its own mark, and nothing checked its new text.",
+  },
   note: { name: "Author's notes", what: "These are the words of the authors. They are not facts from SchemeServe." },
 };
 
@@ -26,7 +31,7 @@ export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>>
 // the entry has, such as 1 for a question and 0 for the head of its page.
 export type SpecEntry = Readonly<{ source?: FactSource; items: number; blocks: readonly MarkdownBlock[] }>;
 
-export type SectionId = "scheme" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes";
+export type SectionId = "scheme" | "summary" | "note-list" | "gaps" | "insurers" | "pages" | "page-triggers" | "risk-groups" | "rules" | "endorsements" | "documents" | "lookups" | "ratings" | "notes";
 
 // count is the sum of the items of the entries, or null when Assist did not read them in full. Undefined for a section with no items.
 // In "gaps" it is the number of the parts with a gap. unit names one item, when the title has more than one kind.
@@ -92,7 +97,7 @@ function tableEntries(head: readonly string[], rows: readonly (readonly string[]
 }
 
 // An item in words, such as "risk group Main" or "trigger 2 of the page Page1".
-function itemWords({ kind, id }: FactSource): string {
+export function itemWords({ kind, id }: FactSource): string {
   if (kind === "scheme") return "the scheme";
   if (kind === "risk-group") return `risk group ${id}`;
   if (kind !== "trigger") return `${kind} ${id}`;
@@ -573,6 +578,16 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
     notes,
     sections: [withNotes(first), noteListSection(facts, notes), gapsSection(facts), ...body.map(withNotes)],
   };
+}
+
+// The first place of an item in the document, for a link. entry is absent for an item that is a row of a table.
+export function itemPlace({ sections }: Pick<Specification, "sections">, source: FactSource): { section: SectionId; entry?: number } | undefined {
+  if (source.kind === "insurer") return { section: "insurers" };
+  for (const { id: section, layer, entries } of sections) {
+    const entry = layer === "note" ? -1 : entries.findIndex((one) => one.source !== undefined && sourceKey(one.source) === sourceKey(source));
+    if (entry !== -1) return { section, entry };
+  }
+  return undefined;
 }
 
 // The files

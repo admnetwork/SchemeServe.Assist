@@ -108,3 +108,39 @@
   margin: 8px 0 0;
   white-space: pre-wrap;
 }
+
+/* The summary (slice 13 Task 33). The items stand below their sentence. */
+.spec__sentences {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spec__sentences p,
+.spec__rests {
+  margin: 0 0 6px;
+}
+
+.spec__rests {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.spec__edit {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.spec__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--warning-text);
+}
+
+.spec__ask p {
+  margin: 0;
+}

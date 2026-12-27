@@ -98,7 +98,7 @@ const TEXTS = {
     what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account.",
     // LoopWorkspace.tsx: onSpecification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
     where: '"Product specification" at the top, with a scheme open.',
-    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Assist writes nothing to SchemeServe, and it keeps no copy. The document has commercial data, such as rates, so it is not for an insurer or a broker.',
+    person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write a summary, which the person can edit. Assist writes nothing to SchemeServe, and it keeps no copy. The document has commercial data, such as rates, so it is not for an insurer or a broker.',
     tools: ["open_specification"],
     views: ["specification"],
   },

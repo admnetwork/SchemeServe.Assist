@@ -6,6 +6,8 @@ import { StaleSessionError, type Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { DOCX_MIME } from "../../domain/office/docx";
 import { specification, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
+import type { SchemeSummary } from "../../domain/scheme-doc/summary";
+import { withSummary } from "../../domain/scheme-doc/summary-section";
 import type { SchemeFacts } from "../../domain/scheme-doc/types";
 import { downloadFile } from "../bundle/download";
 import { slowDownText } from "../bundle/useExport";
@@ -81,8 +83,8 @@ function useReadQueue(session: Session, fetch: FetchLike): () => ReadQueue {
 export function useSpecification({ session, fetch, onSessionEnded, scheme, off }: Options) {
   const [state, setState] = useState<SpecificationState>({ status: "none" });
   const [file, setFile] = useState<FileState>(NO_FILE);
-  // True after the person downloaded the document that shows.
-  const [isDownloaded, setDownloaded] = useState(false);
+  // The last download of the document that shows, with the summary that the file has.
+  const [downloaded, setDownloaded] = useState<{ summary?: SchemeSummary }>();
   const queueNow = useReadQueue(session, fetch);
   // The read of this number is the only one that can change the state.
   const latest = useRef(0);
@@ -129,7 +131,7 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
     reading.current = true;
     noteSaved.current = false;
     setFile(NO_FILE);
-    setDownloaded(false);
+    setDownloaded(undefined);
     setState({ status: "reading", startedAt });
     let progress: FactsProgress | undefined;
     try {
@@ -162,8 +164,9 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
 
   const document = state.status === "ready" ? state.document : undefined;
   const save = useCallback(
-    async (extension: "md" | "docx") => {
+    async (extension: "md" | "docx", summary?: SchemeSummary) => {
       if (document === undefined) return;
+      const whole = summary === undefined ? document : withSummary(document, summary);
       const own = latest.current;
       const name = specificationFileName(document, extension);
       setFile({ kind: "making" });
@@ -171,10 +174,10 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
       await pageWork.pause();
       if (latest.current !== own) return;
       try {
-        if (extension === "md") downloadFile(name, new TextEncoder().encode(specificationMarkdown(document)), "text/markdown");
-        else downloadFile(name, specificationDocx(document), DOCX_MIME);
+        if (extension === "md") downloadFile(name, new TextEncoder().encode(specificationMarkdown(whole)), "text/markdown");
+        else downloadFile(name, specificationDocx(whole), DOCX_MIME);
         setFile({ kind: "done", name });
-        setDownloaded(true);
+        setDownloaded({ summary });
       } catch (error) {
         console.error("Assist product specification:", error);
         setFile({ kind: "failed", text: extension === "docx" ? SPEC_ERROR.docx(error instanceof Error ? error.message : "") : SPEC_ERROR.markdown });
@@ -183,7 +186,7 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
     [document],
   );
 
-  // What the person loses when the panel closes: a read that runs, or a document that they did not download.
-  const isUnsent = state.status === "reading" || (state.status === "ready" && !isDownloaded);
+  // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.
+  const isUnsent = (summary?: SchemeSummary) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary));
   return { state, file, read, cancel, save, isUnsent };
 }
