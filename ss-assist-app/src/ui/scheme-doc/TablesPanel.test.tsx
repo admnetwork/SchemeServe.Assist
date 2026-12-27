@@ -247,7 +247,7 @@ describe("the file for one insurer", () => {
     pick();
     expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDecisions);
     expect(select.parentElement!.contains(screen.getByRole("alert"))).toBe(true);
-    press(SPEC_TEXT.askKeep);
+    press(INSURER_TEXT.askInsurerKeep);
     expect(document.activeElement).toBe(select);
     expect(select.value).toBe(String(MUTUAL.insurerId));
     pick();

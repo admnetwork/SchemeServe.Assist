@@ -82,6 +82,7 @@ export const INSURER_TEXT = {
   askChange: "Make the change and drop the summary",
   askDecisions: "Another insurer drops your answers and decisions for this insurer, and the notes that you picked.",
   askInsurer: "Change the insurer and drop the decisions",
+  askInsurerKeep: "Keep this insurer",
 } as const;
 
 const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {

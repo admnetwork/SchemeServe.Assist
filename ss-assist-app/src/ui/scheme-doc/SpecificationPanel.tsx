@@ -258,7 +258,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         </p>
       )}
       {internal !== undefined && (
-        <AskContext.Provider value={pending && { ...pending.asker, text: pendingText!, yes: pending.losesSummary ? INSURER_TEXT.askChange : INSURER_TEXT.askInsurer, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
+        <AskContext.Provider value={pending && { ...pending.asker, text: pendingText!, yes: pending.losesSummary ? INSURER_TEXT.askChange : INSURER_TEXT.askInsurer, no: pending.losesSummary ? SPEC_TEXT.askKeep : INSURER_TEXT.askInsurerKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
           <InsurerChoices state={version} guard={guard} readers={READERS} texts={INSURER_TEXT} />
           {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
         </AskContext.Provider>

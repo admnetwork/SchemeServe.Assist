@@ -37,7 +37,7 @@ const CHOICES: ChoiceTexts<(typeof READERS)[number]> = {
 export const TABLES_TEXT = {
   title: "Export tables",
   which: "Use this panel to filter the scheme in Excel, “Product specification” for a document to read or for the build of a new scheme, and “Export” for the files that copy the scheme to another environment.",
-  internal: "This file is internal. Do not send it to an insurer.",
+  internal: "This file is internal. Do not send it to an insurer or a broker.",
   eachSheet: "The check reads each sheet, also a sheet that you did not pick.",
   lead: "Assist reads the scheme and makes one Excel file, with a filter on each sheet. You can find an item of one sheet in another sheet by its id.",
   readOnly: "This panel only reads. It writes nothing to SchemeServe, and Assist keeps no copy of the file.",
@@ -161,7 +161,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
         </p>
       )}
       {document !== undefined && (
-        <AskContext.Provider value={pending && { ...pending.asker, text: INSURER_TEXT.askDecisions, yes: INSURER_TEXT.askInsurer, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
+        <AskContext.Provider value={pending && { ...pending.asker, text: INSURER_TEXT.askDecisions, yes: INSURER_TEXT.askInsurer, no: INSURER_TEXT.askInsurerKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
           <section className="export-card" aria-label={TABLES_TEXT.sheets}>
             <fieldset className="spec__choices">
               <legend>{TABLES_TEXT.sheets}</legend>

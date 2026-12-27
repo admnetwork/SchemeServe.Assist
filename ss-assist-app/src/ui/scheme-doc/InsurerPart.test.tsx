@@ -182,7 +182,7 @@ describe("a change of the insurer", () => {
     pick(FABRIKANT.insurerId);
     expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDecisions);
     expect(insurer()).toBe(String(MUTUAL.insurerId));
-    press(SPEC_TEXT.askKeep);
+    press(INSURER_TEXT.askInsurerKeep);
     expect((screen.getByRole("radio", { name: INSURER_TEXT.values.yes }) as HTMLInputElement).checked).toBe(true);
     pick(FABRIKANT.insurerId);
     press(INSURER_TEXT.askInsurer);
