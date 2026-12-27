@@ -4,7 +4,7 @@ import { MISSING_QUESTIONS, SUPPORTED_QUESTIONS } from "./answer-key";
 import { loadE4 } from "./build";
 import { perfectBuild } from "./perfect-build";
 import { scoreSuggestions, suggestionsText } from "./suggest";
-import { e4InputHash, e4PromptHash, e4SuggestPromptHash } from "../prompt";
+import { e4InputHash, e4PromptHash, e4SuggestInputHash, e4SuggestPromptHash, e4SuggestWorkerHash } from "../prompt";
 import { SUGGESTED } from "./suggested-reply";
 
 // The score of the suggestions against the six cases of the answer key (slice 11 Task 34). No model call.
@@ -81,6 +81,11 @@ describe("the hashes", () => {
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
+    // The lines of a specification with later sentences have a hash of their own, so the other saved lines stay comparable.
+    const input = { sections: [], pages: [] };
+    expect(await e4SuggestInputHash({ ...input, changes: [] })).toBe(await e4SuggestInputHash(input));
+    expect(await e4SuggestInputHash({ ...input, changes: ["A."] })).not.toBe(await e4SuggestInputHash(input));
+    expect(await e4SuggestWorkerHash()).not.toBe(await e4SuggestPromptHash());
     expect(SUGGEST_REPLY_SCHEMA).toHaveProperty("properties.suggestions");
   });
 });

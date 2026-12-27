@@ -26,6 +26,28 @@ describe("earlySections", () => {
     expect(early([{ ...one!, text: "Is there a dog?\n" }, two!])).toEqual(["section-1"]);
   });
 
+  it.each([
+    "Ask whether the kennel is in good order, and refer it when it is not.",
+    "Whether the dog has a chip matters to us.",
+    "We want the age of the dog.",
+    "We also need the name of the vet.",
+    "We need to know how the dog sleeps.",
+    "Tell us about the fence.",
+    "The owner must state the number of runs.",
+    "The owner should confirm that the gate locks.",
+    "Please give the date of the last visit.",
+    "The questions are the breed and the age.",
+    "The owner selects the kind of floor.",
+  ])("gives a section that asks nothing for the model, when its words ask: %s", (text) => {
+    const [one, two] = sectionsWith(false, false);
+    expect(early([{ ...one!, text: `${text}\n` }, two!])).toEqual(["section-1"]);
+  });
+
+  it.each(["Refer it if the dog bites.", "We refer each kennel over 20 dogs.", "Decline a kennel with no fence, unless an underwriter agrees.", "We do not want racing dogs.", "The rate is 2% for a big dog."])("does not give a section that only has a rule: %s", (text) => {
+    const [one] = sectionsWith(false);
+    expect(early([{ ...one!, text: `${text}\n` }])).toEqual([]);
+  });
+
   it("gives none for a specification with headings", () => {
     expect(early(specSections("1. Owner\nThe owner gives a name.\n2. Dogs\nEach dog needs a breed.\n"))).toEqual([]);
   });
@@ -52,6 +74,12 @@ describe("planQuestions", () => {
 
   it("gives only what the first call said when no call read the section", () => {
     expect(input(sectionsWith(true, undefined), { "section-1": { failure: "The call failed." } })).toEqual([{ id: "section-1", title: "Title 1", asks: true }, { id: "section-2", title: "Title 2" }]);
+  });
+
+  it("says that a section asks when its words ask, also when the first call said no and no call read it", () => {
+    const [one, two] = sectionsWith(false, false);
+    const sections = [{ ...one!, text: "Ask whether the dog bites.\n" }, two!];
+    expect(input(sections, { "section-1": { failure: "The call failed." } })).toEqual([{ id: "section-1", title: "Title 1", asks: true }, { id: "section-2", title: "Title 2", asks: false }]);
   });
 
   it("says that a section asks when code refused its questions", () => {
@@ -118,6 +146,11 @@ describe("placeAsked", () => {
 describe("leftOutAsks", () => {
   const plan = (...ids: string[]) => ({ notUsed: ids.map((sectionId) => ({ sectionId })) });
   const asks = (sections: SpecSection[], ids: string[], reads: Parameters<typeof leftOutAsks>[3]) => leftOutAsks(specChecklist(sections), sections, plan(...ids), reads);
+
+  it("gives a section whose words ask, when the first call said no and no call read it", () => {
+    const [one] = sectionsWith(false);
+    expect(asks([{ ...one!, text: "Ask whether the dog bites.\n" }], ["section-1"], {})).toEqual([{ sectionId: "section-1", questions: null }]);
+  });
 
   it("gives the questions that the model read in a section on no page", () => {
     const sections = sectionsWith(true, true, false);

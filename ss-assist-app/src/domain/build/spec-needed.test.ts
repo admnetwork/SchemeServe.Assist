@@ -61,6 +61,22 @@ describe("a sentence that needs each answer", () => {
     expect(partsNotChecked(sections, conditional).optional).toEqual([]);
   });
 
+  describe("for a question that the specification asks only in some cases", () => {
+    const SOME = `${HEAD}| Name of the beekeeper | Text | |\n| Colour of the hive | Text | Only if the hive is painted |\n`;
+    const shownBuild = (fields: object, conditions = [when("Keeper", ["A"], "Colour")]) => kennel({ operations: [q("Keeper", "Name of the beekeeper", "DropDown", list("A", "B")), q("Colour", "Colour of the hive", "Text", fields)], conditions });
+
+    it.each([CERTAIN, "Every answer in this part is needed."])("gives a row when the build has the condition and the question is optional: %s", (sentence) => {
+      expect(partsNotChecked(check(sentence, SOME), shownBuild(optional)).optional).toEqual([{ sentence, questions: ["Colour of the hive"] }]);
+      expect(requiredFaults(sentence, optional, SOME)).toEqual([]);
+    });
+
+    it("gives no row when it is required, when it always shows, or when the text calls it optional", () => {
+      expect(partsNotChecked(check(CERTAIN, SOME), shownBuild({})).optional).toEqual([]);
+      expect(partsNotChecked(check(CERTAIN, SOME), shownBuild(optional, [])).optional).toEqual([]);
+      expect(partsNotChecked(check(CERTAIN, `${SOME}\nThe colour of the hive is optional.\n`), shownBuild(optional)).optional).toEqual([]);
+    });
+  });
+
   it("changes nothing for a sentence that makes the answers optional", () => {
     const sentence = "All answers are optional.";
     expect(check(sentence)).toEqual(specChecklist(sectionsOf(TABLE, `${sentence}\n`)));

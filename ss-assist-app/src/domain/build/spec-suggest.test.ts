@@ -358,6 +358,16 @@ describe("the state of the suggestions", () => {
     expect(input.pages).toEqual(suggestInput(SET, SECTIONS, PART).pages);
   });
 
+  it("gives each part the later sentences that change it, and no earlier one", () => {
+    const [one, two, three] = specParts(THREE);
+    const changes = [THREE[1]!, THREE[2]!].map(({ start }, index) => ({ text: `Change ${index + 1}.`, start: start + 1, end: start + 9 }));
+    expect(suggestInput(SET, THREE, one!, changes).changes).toEqual(["Change 1.", "Change 2."]);
+    expect(suggestInput(SET, THREE, two!, changes).changes).toEqual(["Change 1.", "Change 2."]);
+    expect(suggestInput(SET, THREE, three!, changes).changes).toEqual(["Change 2."]);
+    expect(suggestInput(SET, THREE, one!, [])).not.toHaveProperty("changes");
+    expect(suggestInput(SET, THREE, one!)).not.toHaveProperty("changes");
+  });
+
   it("gives the same list for each order of the replies, in the order of the specification", () => {
     const other = [...full].reverse().reduce((state, [id, outcome]) => record(state, id, outcome), begin());
     expect(texts(first)).toEqual([COUNT.question, BITE.question]);
