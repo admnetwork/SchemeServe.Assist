@@ -332,18 +332,62 @@ describe("the cases of the review", () => {
     expect(isOff()).toBe(true);
   });
 
-  it("a rule or a trigger that tests a question about an insurer stays out", async () => {
-    const set = threeSet(({ questionPages: [page] }) => {
-      const like = page!.questions.find(({ formName }) => formName === "ShopName")!;
-      page!.questions.push({ ...like, formName: "PreferredInsurer", text: "Preferred choice" }, { ...like, formName: "Choice", text: "Which panel do you want?" });
+  const askedSet = () =>
+    threeSet(({ questionPages: [page] }) => {
+      const like = page!.questions.find(({ formName }) => formName === "ShopType")!;
+      page!.questions.push({ ...like, formName: "PreferredInsurer", text: "Preferred insurer", options: [{ key: "1", value: "Panel A" }, { key: "2", value: "Panel B" }] });
       const [trigger] = page!.questionTriggers;
       page!.questionTriggers.push({ ...trigger!, rules: [{ ...trigger!.rules[0]!, testQuestionName: "PreferredInsurer", testValue: "Panel B" }] });
     });
-    await openFor({ set, rules: [by(5101, "Capacity ends", tests("PreferredInsurer", "Panel B")), by(5102, "Bad losses", tests("Choice", "B")), by(5103, "Terms", tests("ShopType", "Quillon")), by(5104, "Stays", tests("ShopType", "Retail"))] });
-    ready();
+  const asked: Over = { set: askedSet(), rules: [by(5101, "Capacity ends", tests("PreferredInsurer", "Panel B")), by(5102, "Bad losses", tests("PreferredInsurer", "Panel A")), by(5103, "Terms", tests("ShopType", "Quillon")), by(5104, "Stays", tests("ShopType", "Retail"))] };
+
+  it("asks for a decision on the rules, the triggers, and the options of a question about an insurer", async () => {
+    await openFor(asked);
+    choose(INSURER_TEXT.values.no);
+    tick();
+    const list = region(INSURER_TEXT.matches);
+    for (const text of ["“Preferred insurer”", "Panel A", "Panel B", "Capacity ends", "Bad losses", "Refers when the answer to “Preferred insurer” is Panel B"]) expect(list.textContent).toContain(text);
+    for (const name of ["Leave out rule 5101", "Keep rule 5101", "Keep question PreferredInsurer"]) expect((within(list).getByRole("radio", { name }) as HTMLInputElement).checked).toBe(false);
+    expect(isOff()).toBe(true);
+    // The value is the name of another insurer, so that rule has no choice.
+    expect(region(INSURER_TEXT.left).textContent).toContain("Rule 5103");
+    fireEvent.click(within(list).getByRole("button", { name: "Keep all 4" }));
+    for (const text of await bothTexts()) {
+      for (const own of ["Capacity ends", "Bad losses", "Stays", "Panel A"]) expect(text).toContain(own);
+      expect(text).not.toMatch(/Terms|Quillon/);
+    }
+    fireEvent.click(within(list).getByRole("button", { name: "Leave out all 4" }));
+    tick();
     expect(screen.getByRole("button", { name: "Rules (1)" })).toBeTruthy();
-    expect(region(INSURER_TEXT.left).textContent).toContain("Rule 5101");
-    for (const text of await bothTexts()) expect(text).not.toMatch(/Capacity ends|Bad losses|Terms|Quillon|Panel B/);
+    for (const text of await bothTexts()) expect(text).not.toMatch(/Capacity ends|Bad losses|Preferred insurer|Panel/);
+  });
+
+  it("lists the places of a normal word, and asks again for a new place", async () => {
+    await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Shop Insurance" }] });
+    choose(INSURER_TEXT.values.no);
+    const list = region(INSURER_TEXT.matches);
+    expect(list.textContent).toContain("Not in the document: “Fire”.");
+    const word = within(list).getByRole("group", { name: /^“Shop”/ });
+    expect(word.textContent).toContain("Your shop");
+    expect(within(word).getAllByRole("listitem")).toHaveLength(5);
+    fireEvent.click(within(word).getByRole("button", { name: /^Show all/ }));
+    expect(within(word).getAllByRole("listitem").length).toBeGreaterThan(5);
+    expect(isOff()).toBe(true);
+    tick();
+    expect(isOff()).toBe(false);
+    await write();
+    press(`${SUMMARY_TEXT.edit}: sentence 1`);
+    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "It covers fire." } });
+    expect(within(list).getByRole("group", { name: /^“Fire”/ }).textContent).toContain("It covers fire.");
+    expect(isOff()).toBe(true);
+  });
+
+  it("needs no tick when no word has a place", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    expect(region(INSURER_TEXT.matches).textContent).toContain("Not in the document: “Fire”, “Marine”.");
+    expect(screen.queryByRole("checkbox", { name: INSURER_TEXT.looked })).toBeNull();
+    expect(isOff()).toBe(false);
   });
 
   it("leaves out the whole rule, and the numbers and the counts follow", async () => {
@@ -420,8 +464,8 @@ describe("the cases of the review", () => {
   ])("a normal word or a short number gives few false matches: %s", async (_name, over, count) => {
     await openFor(over);
     expect(within(region(INSURER_TEXT.matches)).queryAllByRole("radio", { name: KEEP })).toHaveLength(count);
-    // The person must look for the word.
-    expect(screen.getByRole("checkbox", { name: INSURER_TEXT.looked })).toBeTruthy();
+    // The page has the word, with its places or in the line of the words with no place.
+    expect(region(INSURER_TEXT.matches).textContent).toMatch(/“(?:Shop|Fire|SHOP|101)”/);
   });
 
   it("puts the matches of one name together, and one decision needs all the texts in view", async () => {
