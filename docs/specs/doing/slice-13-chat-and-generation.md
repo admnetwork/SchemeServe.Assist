@@ -642,16 +642,20 @@ What it refers and what it declines:
 
 What the product covers and who it is for:
 
+- The prompt asks for a short summary, with at most about 6 sentences for each part. This is a guide and no token cap. One sentence joins the questions about one subject.
+- The model chooses what to leave out. So the page and the files give the number of the questions, pages, and endorsements that no sentence names. They also list these endorsements by title, because an endorsement can limit the cover.
 - Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
   1. It names no item.
   2. It names an item that is not in its unit.
-  3. It names a rule that refers or declines, or a note about such a rule. The same applies when it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`.
+  3. It names a rule that refers or declines, or a note about such a rule. The same applies when it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`. The name of an insurer, such as "Testley Underwriting", does not count.
   4. It names an insurer that its items do not name.
-  5. It has a number, an amount, a percentage, or a date that its items do not have. A number word that code cannot read must be in an item as the same word.
+  5. It has a number, an amount, a percentage, or a date that its items do not have. A number word of an item counts as its number, so "one location" carries "1 location". A number word that code cannot read must be in an item as the same word.
   6. All its items are questions or pages, and it does not say that the product asks about something. A question proves no cover, and an option of a list proves no audience.
   7. It names a note and does not say that an author wrote it, or it says so and names no note.
 - A sentence can still say the reverse of a rule. An example is "The product is for jewellers" when a rule declines jewellers. So code compares each sentence with the values in words that the rules of all parts test.
-- A sentence with such a value shows with a warning and a link: "Rule 6007 declines on Jeweller. Check this sentence." The files have the warning too. Code also compares an edited sentence.
+- A sentence with such a value shows with a warning and a link: "Rule 6007 declines on Jeweller. Check this sentence." The files have the warning too. A sentence has one warning for each decision, with all its values and rules.
+- A sentence that starts with "The product asks", and that names only questions and pages, gets no warning. It does not say who the product takes. Code always compares an edited sentence.
+- Code compares only the values on which a rule refers or declines. A test for each other value gives none, such as "not equal" or a formula with NOT. The panel counts the rules with such a test. A value that says nothing alone, such as "Other" or "Not known", gives no warning.
 - Code lists the endorsements that have a word with "exclu" in the title or the wording. The model does not write about exclusions. A line always says this, and it says that Assist found the endorsements by the word only.
 - The checks do not read the meaning. The mark on the page and in the files says so. It also asks the reader to check the items before they send the text to a person.
 - Each sentence shows with its items, and each item is a link to its place on the page. A rule also shows its words and its insurer. An endorsement shows its title and its insurer.
