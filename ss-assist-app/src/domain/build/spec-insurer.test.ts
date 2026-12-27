@@ -33,6 +33,7 @@ describe("the role of the insurer", () => {
     ["the length of the hull, which we use for the rate", "Do you use the boat for racing?"],
     ["Send the form to our address", "What is your address?"],
     ["Have we had any claims in the last 5 years", "Have you had any claims in the last 5 years?"],
+    ["For each collision of the boat, say whether our side was to blame", "Was your side to blame for the collision?"],
     ["the date our policy starts", "When does your policy start?"],
     ["the most we will pay for one boat", "What is the most that we will pay for one boat?"],
     ["the most we will pay for one boat and the most you will pay", "What is the most that you will pay for one boat?"],

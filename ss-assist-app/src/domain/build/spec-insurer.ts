@@ -14,8 +14,8 @@ const setOf = (words: string) => new Set(words.split(" "));
 const MODALS = setOf("will would can could may might shall should must do does did not never also only then to normally usually");
 // A specification asks with these verbs, or the client also does it.
 const NOT_OF_INSURER = setOf("need want ask require know see hear tell give like think look get expect receive say write wish have has had having is are was were be been being own make made suffer suffered lose lost claim employ run live work trade keep use a an the any all each every no one this that these those it");
-// The person who answers has these things too.
-const NOT_OF_LIMIT = setOf("policy policies cover covers insurance quote quotes quotation premium premiums contract agreement certificate client clients customer customers insured broker brokers insurer proposer address name email phone contact business company office staff claim claims loss losses question questions form");
+// The person who answers has these things too. "Our side" in an accident is the side of the client.
+const NOT_OF_LIMIT = setOf("policy policies cover covers insurance quote quotes quotation premium premiums contract agreement certificate client clients customer customers insured broker brokers insurer proposer address name email phone contact business company office staff claim claims loss losses question questions form side");
 const ADJECTIVES = setOf("own current standard usual normal new existing latest first last main total average highest lowest overall");
 // Only an insurer has these in an insurance form, so no other word must be the same.
 const OF_INSURER = setOf("limit limits maximum minimum appetite underwriter underwriters");
