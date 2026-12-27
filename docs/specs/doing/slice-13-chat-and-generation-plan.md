@@ -975,12 +975,14 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
 - [ ] A large scheme goes in units, and each unit has a coverage check.
 
-**Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now writes no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only groups them. Known limits:
+**Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now must write no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only picks a subject for each one. A second review added the warnings, the list of the exclusions, and the check of a sentence that rests on questions only. Known limits:
 - No run on the real model exists yet. The size of a unit and the share of the rules in "Other rules" are not known. The evaluation measures them.
 - The checks do not read the meaning of a sentence. "Under" in place of "over" passes, and so does a wrong subject with the right figure.
+- The warning compares words. It does not find another word for the same thing, such as "goldsmith" for "Jeweller". It also does not find a rule on a number, or on Yes or No. It can warn on a word that only looks the same.
+- Code refuses the usual words of a decision only. The list of the exclusions also comes from a word only.
 - Code refuses some true sentences. An example is "2 or more claims" for "over 1", because an answer can be 1.5. A sentence with the word "exclusion" also fails.
 - Code finds an insurer only by its full name, or by its name with no "Limited", "Ltd", "plc", or "LLP".
-- Two units can use two subjects for the same kind of rules. Then two groups show.
+- Nothing checks that the subject of a rule fits.
 - A name in the text of a note goes to the model. Only the name of its author stays out.
 - The list of the rules makes the files longer, with one line for each rule that refers or declines.
 

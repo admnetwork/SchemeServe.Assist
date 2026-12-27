@@ -628,17 +628,16 @@ The summary (Task 33):
 
 What it refers and what it declines:
 
-- The model writes no sentence about a referral or a decline, because a word check cannot prove the direction of a decision.
-- For these rules, the model gives groups only: a subject of at most 8 words, and the ids of the rules.
-- Code writes the rest: the decision, the number of rules, and the words of each rule with its insurer and record type. An example is "Refers: Roof and construction (12 rules)".
+- The model must write no sentence about a referral or a decline. The reason: a word check cannot prove the direction of a decision. The prompt forbids it, and code refuses the usual words.
+- For these rules, the model only picks a subject for each rule from a fixed list of 15. The list is `SUBJECTS` in `summary.ts`. Assist does not check that the subject fits, and the page says so.
+- Code writes the rest: the decision, the number of rules, and the words of each rule. Each rule also shows its insurer, its record type, and the status of the case. An example is "Refers: Construction (12 rules)".
 - Code takes the decision from the actions of the rule. A group with both kinds becomes two groups. A rule that refers and also declines has a heading of its own.
-- Each of these rules is in exactly one group. Code makes the group "Other rules" for four kinds of rules, and the panel gives the count of each kind:
+- Each of these rules is in exactly one group. "Other rules" has four kinds of rules, and the panel gives the count of each kind:
   1. The part of the scheme has no answer.
   2. The model left the rule out.
-  3. The model put the rule in two groups.
-  4. The subject did not pass the check.
-- A subject passes with no figure, no word of a decision, and no name of an insurer. Groups of different units with the same subject join.
-- A group is closed at first on the page. The files give one line for each rule: its id, words, insurer, and record type. The section "Rules" has the parts of each rule.
+  3. The model gave the rule two subjects.
+  4. The model gave the rule the subject "Other".
+- A group is closed at first on the page. The files give one line for each rule. The section "Rules" has the parts of each rule.
 - When Assist did not read all the rules, the lines on the rules say so.
 
 What the product covers and who it is for:
@@ -646,18 +645,22 @@ What the product covers and who it is for:
 - Code refuses a sentence for the first of these reasons that applies. The panel and the document give the count for each reason.
   1. It names no item.
   2. It names an item that is not in its unit.
-  3. It names a rule that refers or declines, or it has a word of a decision. These are all forms of refer, decline, accept, exclude, refuse, and reject.
+  3. It names a rule that refers or declines, or it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`.
   4. It names an insurer that its items do not name.
   5. It has a number, an amount, a percentage, or a date that its items do not have. A number word that code cannot read must be in an item as the same word.
-  6. It names a note and does not say that an author wrote it, or it says so and names no note.
+  6. All its items are questions or pages, and it does not say that the product asks about something. A question proves no cover, and an option of a list proves no audience.
+  7. It names a note and does not say that an author wrote it, or it says so and names no note.
+- A sentence can still say the reverse of a rule. An example is "The product is for jewellers" when a rule declines jewellers. So code compares each sentence with the values in words that the rules of all parts test.
+- A sentence with such a value shows with a warning and a link: "Rule 6007 declines on Jeweller. Check this sentence." The files have the warning too. Code also compares an edited sentence.
+- Code lists the endorsements that have a word with "exclu" in the title or the wording. The model does not write about exclusions. A line always says this, and it says that Assist found the endorsements by the word only.
 - The checks do not read the meaning. The mark on the page and in the files says so. It also asks the reader to check the items before they send the text to a person.
-- Each sentence shows with its items, and each item is a link to its place on the page. A rule also shows its words.
+- Each sentence shows with its items, and each item is a link to its place on the page. A rule also shows its words and its insurer. An endorsement shows its title and its insurer.
 
 The run and the edits:
 
 - The answers show while the other parts wait. The two download buttons are off until the run ends or the person stops it.
-- The panel names each part with no answer, and each part where no sentence shows. The person can send each of the two kinds again. An old answer stays until a new one comes.
-- The person can edit or remove each sentence, and edit the subject of a group. An edited text loses the mark of the model. The document says that nothing checked it. An edit stays when another part answers later.
+- The panel names each part with no answer, and each part where no sentence shows. The person can send each of the two kinds again. A part that goes again for its sentences keeps its groups.
+- The person can edit or remove each sentence. An edited sentence loses the mark of the model, and the document says so. An edit stays when another part answers later.
 - The summary stands directly after "The scheme" in the Markdown and in the DOCX. Without a summary, the document does not change.
 - A new read of the scheme drops the summary. With edits, or while the summary runs, the panel asks the person first.
 
