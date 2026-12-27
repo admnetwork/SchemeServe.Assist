@@ -650,7 +650,7 @@ What the product covers and who it is for:
   3. It names a rule that refers or declines, or a note about such a rule. The same applies when it has a usual word of a decision. Examples are refer, decline, exclude, underwriter, approval, eligible, and "not cover". The list is `DECISION_WORDS` in `summary.ts`. The name of an insurer, such as "Testley Underwriting", does not count.
   4. It names an insurer that its items do not name.
   5. It has a number, an amount, a percentage, or a date that its items do not have. A number word of an item counts as its number, so "one location" carries "1 location". A number word that code cannot read must be in an item as the same word.
-  6. All its items are questions or pages, and it does not say that the product asks about something. A question proves no cover, and an option of a list proves no audience.
+  6. All its items are questions or pages, and it does not say that the product asks. Code accepts "asks about", "asks for", "asks if", and "asks" with a question word, such as "asks how many". A question proves no cover, and an option of a list proves no audience.
   7. It names a note and does not say that an author wrote it, or it says so and names no note.
 - A sentence can still say the reverse of a rule. An example is "The product is for jewellers" when a rule declines jewellers. So code compares each sentence with the values in words that the rules of all parts test.
 - A sentence with such a value shows with a warning and a link: "Rule 6007 declines on Jeweller. Check this sentence." The files have the warning too. A sentence has one warning for each decision, with all its values and rules.

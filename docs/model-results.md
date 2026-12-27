@@ -53,6 +53,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [Hidden instructions after the security review (slice 13 Task 20): 2026-12-25](#hidden-instructions-after-the-security-review-slice-13-task-20-2026-12-25)
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 - [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
+- [The summary of a scheme (slice 13 Task 33): 2026-12-27](#the-summary-of-a-scheme-slice-13-task-33-2026-12-27)
 
 ## How to read this page
 
@@ -1980,3 +1981,23 @@ The other 13 cases passed each check. The median of a whole reply was between 1.
 - No agent read the replies of the last three runs with a verdict file. The author of this section read them. The run on e4e74787 has 17 of 18 replies, because the computer was low on memory.
 
 The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-check-note`, `2026-12-25-e7-counts`, and `2026-12-25-e7-compare-count`.
+
+## The summary of a scheme (slice 13 Task 33): 2026-12-27
+
+`pnpm eval:summary --only normal`, on GLM 5.3 at the default effort. The scheme is made up, and it is one unit and one call. The first prompt had 36 items. The second prompt had 37, because the scheme got an endorsement with an exclusion.
+
+| Measure | First prompt (c448fe7f), 2 runs | Second prompt (cf9e021b), 2 runs |
+|---|---|---|
+| Time of a run | 173 s and 207 s | 103 s and 163 s |
+| Cost of a run | 0.108 and 0.134 USD | 0.084 to 0.120 USD |
+| Sentences that show | 15 and 17 | 8 and 7 |
+| False sentences | 0 | 0 |
+| Good sentences that code refused | 1 in each run | 2, both in run 2 |
+| False warnings | 1 in each run | 0 |
+
+- With the first prompt, almost each question had a sentence of its own. The second prompt joins the questions about one subject.
+- The first prompt lost the sentence from the note, because code did not read "one" as 1. The false warning came from two words that only look the same. Code now handles both.
+- The two refused sentences of the second prompt used "asks" with a question word, such as "asks how many". Code accepts this form now. No run measured that change.
+- The coordinator read the replies. No expert gave an answer key or pass marks. These runs do not cover the large scheme.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-summary-1` and `2026-12-27-summary-2`.

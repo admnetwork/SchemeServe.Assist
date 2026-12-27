@@ -976,8 +976,8 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 - [x] A large scheme goes in units, and each unit has a coverage check.
 
 **Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now must write no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only picks a subject for each one. A second review added the warnings, the list of the exclusions, and the check of a sentence that rests on questions only. Known limits:
-- The first runs on the real model were on 2026-12-27, with two summaries of the made-up normal scheme. The text was a list of questions, so the prompt changed. No run of the new prompt exists yet.
-- One unit of 36 items took 173 s and 207 s, and it cost 0.11 to 0.13 USD. The large made-up scheme gives 12 units, so 12 calls. No run measured it.
+- The first runs on the real model were on 2026-12-27, with two summaries of the made-up normal scheme. The text was a list of questions, so the prompt changed. Two runs of the new prompt gave 8 and 7 sentences, and none was false. The results are in `docs/model-results.md`.
+- The large made-up scheme gives 12 units, so 12 calls. No run measured it.
 - The checks do not read the meaning of a sentence. "Under" in place of "over" passes, and so does a wrong subject with the right figure.
 - The warning compares words. It does not find another word for the same thing, such as "goldsmith" for "Jeweller". It also does not find a rule on a number, or on Yes or No.
 - All the words of a value must be in the sentence. So "for plumbers" gives no warning for the value "Plumbing & heating engineer".
