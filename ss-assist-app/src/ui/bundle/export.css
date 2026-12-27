@@ -755,9 +755,9 @@
 
 /* The words of the specification for a question or a reason, slice 11 Task 35. The same mark as in the submission text. */
 .spec-text mark {
-  background: var(--selected);
-  color: var(--text-strong);
-  outline: 1px solid var(--accent);
+  background: var(--warning-surface);
+  color: var(--text);
+  outline: 1px solid var(--warning-text);
 }
 
 /* The rows of the compare view, slice 11 Task 17. A question text can be long, so it wraps. */
