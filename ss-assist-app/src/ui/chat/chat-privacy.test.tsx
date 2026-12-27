@@ -156,7 +156,6 @@ describe("a conversation with Hide personal data", () => {
 
   // The repetition goes back one time only. The place of the cut must not take a part of a value or of a label.
   it.each([
-    ["a postcode", "The code YY1 4QT is wrong. ", "The code ZZ9 4QT is wrong. ", "The code [Postcode 1] is wrong. The code [Postcode 2]", /ZZ9|4QT/],
     ["a phone number", "The phone is 01632 960999, and I check it. Phone 960123, and I check it. ", "The phone is 01632 960123, and I check it. ", "The phone is [Phone 1], and I check it. Phone 960123, and I check it. The phone is [Phone 2]", /01632/],
     ["a text in the form of a label", "[Note author 2] asks. ", "[Note author 1] asks. ", "[Quoted text 1] asks. [Quoted text 2]", /Note author/],
   ])("sends no part of %s of a reply that repeated itself", async (_, before, block, expected, never) => {

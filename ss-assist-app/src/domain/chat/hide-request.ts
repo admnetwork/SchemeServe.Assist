@@ -1,6 +1,7 @@
 import type { Labels } from "../privacy/labels";
 import type { ChatRequestBody, ChatTurnMessage } from "./request";
 import type { ToolCall } from "./tool";
+import { withoutRepeat } from "./without-repeat";
 
 // The text of a chat request, with the data choice of the person (slice 13 Task 12). It is the one place that makes the text,
 // and each text of the body goes through it. A failure throws, and then nothing goes out.
@@ -32,7 +33,7 @@ const CALL: Rules<ToolCall> = {
 
 const MESSAGE: { [Role in ChatTurnMessage["role"]]: Rules<MessageOf<Role>> } = {
   user: { role: fixed, content: text },
-  assistant: { role: fixed, content: text, calls: (calls, labels, body) => calls.map((call) => hideFields(CALL, call, labels, body)) },
+  assistant: { role: fixed, content: text, calls: (calls, labels, body) => calls.map((call) => hideFields(CALL, call, labels, body)), endedEarly: fixed },
   tool: { role: fixed, callId: fixed, content: text },
 };
 
@@ -58,6 +59,13 @@ function hideFields<Item extends object>(rules: Rules<Item>, item: Item, labels:
   return result as Item;
 }
 
+// The message as it goes out, with no mark of the page. It runs after the labels are in the text, so that a cut takes no part of a value.
+function readyToSend(message: ChatTurnMessage): ChatTurnMessage {
+  if (message.role !== "assistant" || message.endedEarly === undefined) return message;
+  const { endedEarly: _mark, ...rest } = message;
+  return { ...rest, content: withoutRepeat(rest.content) };
+}
+
 // The hidden form of each message. A long conversation goes out again with each model call, and a message never changes.
 const kept = new WeakMap<Labels, WeakMap<ChatTurnMessage, { revision: number; hidden: ChatTurnMessage }>>();
 
@@ -70,7 +78,7 @@ function hideMessage(message: ChatTurnMessage, labels: Labels, body: ChatRequest
   if (!Object.hasOwn(MESSAGE, message.role)) throw new Error("A message of the chat request has no rule for personal data.");
   // The table has the rules of the same role.
   const rules = MESSAGE[message.role] as Rules<ChatTurnMessage>;
-  const hidden = hideFields(rules, message, labels, body);
+  const hidden = readyToSend(hideFields(rules, message, labels, body));
   messages.set(message, { revision, hidden });
   return hidden;
 }
@@ -78,7 +86,7 @@ function hideMessage(message: ChatTurnMessage, labels: Labels, body: ChatRequest
 // hasLabels comes from the data choice here, so that it always agrees with the text. The history of the page has the real values. The one
 // exception is the label of an author whose name is one common word: after a change to real data, it stays in an older reply.
 export function outgoingText(body: ChatRequestBody, privacy: ChatPrivacy): OutgoingText {
-  if (privacy.data === "real") return JSON.stringify({ ...body, hasLabels: false }) as OutgoingText;
+  if (privacy.data === "real") return JSON.stringify({ ...body, messages: body.messages.map(readyToSend), hasLabels: false }) as OutgoingText;
   if (privacy.data !== "hide" || privacy.labels === undefined) throw new Error("Assist cannot hide the personal data.");
   return JSON.stringify(hideFields(BODY, { ...body, hasLabels: true }, privacy.labels, body)) as OutgoingText;
 }

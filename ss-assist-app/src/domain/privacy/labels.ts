@@ -524,6 +524,16 @@ function canGrow(text: string): boolean {
   return kinds.some((kind) => `${kind} `.startsWith(plain));
 }
 
+// The end of the label around this place of a text, or the place itself when no label is around it.
+export function endOfLabel(text: string, at: number): number {
+  const from = Math.max(0, at - MAX_LABEL);
+  for (const { index, 0: label } of text.slice(from, at + MAX_LABEL).matchAll(LOOKS_LIKE_LABEL)) {
+    const start = from + index;
+    if (start < at && start + label.length > at) return start + label.length;
+  }
+  return at;
+}
+
 // The place where the text that must wait starts.
 function tailOf(text: string, before: string): number {
   for (let at = Math.max(0, text.length - MAX_LABEL); at < text.length; at += 1) {

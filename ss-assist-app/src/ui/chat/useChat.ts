@@ -11,7 +11,6 @@ import { caseFacts, MAX_CALLS_PER_MESSAGE, type ChatMode, type ChatTurnMessage }
 import { keepShared, sourcesOf, START_SHARES, type CallStamp, type Shares, type Stamp } from "../../domain/chat/sources";
 import { claimsOpened, claimsProposal, noProposalResult, nothingOpenedResult } from "../../domain/chat/proposal-claim";
 import { conversationOf } from "../../domain/chat/said";
-import { withoutRepeat } from "../../domain/chat/without-repeat";
 import type { ChatPorts, ChatProposal, ChatState, SentCheck, OpenScheme, Personal, ToolCall } from "../../domain/chat/tool";
 import { openCase as openCaseTool } from "../../domain/chat/tools/views";
 import { proposeStatus } from "../../domain/chat/tools/propose-case";
@@ -386,13 +385,13 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
     }
   }, []);
 
-  // Keep the text of the last model reply. An empty text goes nowhere, because the Worker refuses it. A repetition at the end of a
-  // reply that stopped early goes in one time only, so that the model does not go on with it.
+  // Keep the text of the last model reply. An empty text goes nowhere, because the Worker refuses it. A reply that
+  // ended early gets a mark, so that outgoingText sends a repetition at its end one time only.
   const keepText = useCallback((turn: Turn, isComplete = false): boolean => {
-    const text = isComplete ? turn.text : withoutRepeat(turn.text);
+    const { text } = turn;
     turn.text = "";
     if (text.trim() === "") return false;
-    history.current.push({ role: "assistant", content: text });
+    history.current.push({ role: "assistant", content: text, ...(isComplete ? {} : { endedEarly: true }) });
     return true;
   }, []);
 
@@ -568,8 +567,8 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       const isOpen = () => session.current() === session.identity;
       const send = jobs.send(turn.job);
       // The words of the person are in the history, so the person can send them again with one button. That try has its own job.
-      const fail = (note: string) => {
-        const partial = keepText(turn);
+      const fail = (note: string, isComplete = false) => {
+        const partial = keepText(turn, isComplete);
         rest(turn, note, CHAT_TEXT.status.failed);
         jobs.end(turn.job, "failed");
         if (isOpen()) wait({ kind: "again", turn, partial, outcome: "failed" });
@@ -653,7 +652,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
             return;
           }
           // The Worker refuses a message with more calls, and then also each later message of the conversation.
-          if (asked.length > MAX_CALLS_PER_MESSAGE) return fail(CHAT_TEXT.tooManyCalls);
+          if (asked.length > MAX_CALLS_PER_MESSAGE) return fail(CHAT_TEXT.tooManyCalls, true);
           const message: ChatTurnMessage = { role: "assistant", content: turn.text, calls: asked };
           history.current.push(message);
           stamps.current.calls.set(message, sent);

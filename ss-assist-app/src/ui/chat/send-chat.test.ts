@@ -109,6 +109,12 @@ describe("a reply that ended early", () => {
     expect(await sentText("A part", hiding())).toBe("A part");
   });
 
+  it("sends no half of a known postcode", async () => {
+    const privacy = hiding();
+    privacy.labels?.know([{ kind: "Client postcode", text: "ZZ9 4QT", rule: "always" }]);
+    expect(await sentText(`The code YY1 4QT is wrong. ${"The code ZZ9 4QT is wrong. ".repeat(150)}`, privacy)).toBe("The code YY1 4QT is wrong. The code [Client postcode 1]");
+  });
+
   it("keeps the label of a note author whole, with each data choice", async () => {
     const privacy = hiding();
     privacy.labels?.know([{ kind: "Note author", text: "Mark", rule: "name" }, { kind: "Note author", text: "Rose", rule: "name" }]);
