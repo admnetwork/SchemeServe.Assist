@@ -102,6 +102,8 @@ export function correctionInput(build: SpecBuild, checklist: Checklist, section:
   // the questions with a word of the condition, and with no such question those of the section.
   const inSection = matchedBy(checklist.sections.find(({ sectionId }) => sectionId === section.id)?.items.map(({ id }) => id) ?? []);
   const controlsOf = (fault: Fault): Named[] => {
+    // A sentence beside a table names the question. The build has a certain match for it.
+    if (fault.kind === "condition" && fault.controller !== undefined) return fields.filter((one) => matchedBy([fault.controller!]).has(one.name));
     const item = itemOf(fault);
     const words = item?.condition ?? item?.doubt?.text ?? (item?.required === "conditional" ? (item.notes ?? "") : null);
     if (item === undefined || words === null || (fault.kind !== "condition" && fault.kind !== "missing")) return [];
