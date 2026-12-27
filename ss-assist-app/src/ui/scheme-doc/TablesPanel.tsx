@@ -22,7 +22,10 @@ import { useInsurerOutput, useOutputFile, type InsurerOutput } from "./useInsure
 // The scheme tables of the open scheme as one Excel file (slice 13 Task 46). The read is that of the product specification. The choices, the
 // decisions, and the check for one insurer are those of Task 34. The panel only reads, so it shows on each environment. Nothing goes to a model.
 
-const CHOICES: ChoiceTexts = {
+// The readers of the product specification can be more. Here, each one that is not "insurer" would give the data of all insurers.
+const READERS = ["internal", "insurer"] as const;
+
+const CHOICES: ChoiceTexts<(typeof READERS)[number]> = {
   who: "Which insurers does the file have?",
   readers: { internal: "All insurers", insurer: "One insurer" },
   before: "Pick the insurer. Then you can check the file and download it.",
@@ -47,6 +50,7 @@ export const TABLES_TEXT = {
   about: "About this file",
   aboutNote: "This is the sheet About of the file.",
   againNote: "The file has the scheme at the time of the read. After a change or a new note, read the scheme again. A new read starts with “All insurers” and drops your decisions.",
+  who: CHOICES.who,
   readers: CHOICES.readers,
   values: CHOICES.valuesNote,
   failed: (reason: string) => `Assist could not make the Excel file. ${reason}`,
@@ -84,9 +88,9 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   // What goes in the file. The check of one insurer reads each sheet, and this has only the sheets that the person picked.
   const tables = useMemo(() => {
     if (document === undefined) return undefined;
-    if (!version.isInsurer) return internalTables(document.facts, document.made, picked);
+    if (version.choices.reader === "internal") return internalTables(document.facts, document.made, picked);
     return own && insurerTables(own, document.made, hasValues, document.facts, picked);
-  }, [document, version.isInsurer, own, hasValues, picked]);
+  }, [document, version.choices.reader, own, hasValues, picked]);
   const { file, save, clearFile, isDownloaded } = useTablesFile(document, tables, insurerFile);
   const isReading = state.status === "reading";
   useUnsent(isReading || (document !== undefined && !isDownloaded), onUnsent);
@@ -170,7 +174,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
               {version.isInsurer && <p className="compare__note">{TABLES_TEXT.notesNote}</p>}
             </fieldset>
           </section>
-          <InsurerChoices state={version} guard={guard} texts={CHOICES} />
+          <InsurerChoices state={version} guard={guard} readers={READERS} texts={CHOICES} />
           {insurerFile !== undefined && (
             <>
               <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />

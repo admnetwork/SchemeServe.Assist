@@ -79,6 +79,8 @@ export function nextPart(entries: readonly SpecEntry[], from: number): number {
 // Where the person wants to go: a section, the note in one entry of it, or the head of the entry (isItem). Each press makes a new one.
 type Goal = { section: SpecSection["id"]; entry?: number; isItem?: boolean };
 
+const READERS = ["internal", "insurer", "build"] as const;
+
 export type SpecificationPanelProps = {
   session: Session;
   fetch: FetchLike;
@@ -257,7 +259,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       )}
       {internal !== undefined && (
         <AskContext.Provider value={pending && { ...pending.asker, text: pendingText!, yes: pending.losesSummary ? INSURER_TEXT.askChange : INSURER_TEXT.askInsurer, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
-          <InsurerChoices state={version} guard={guard} />
+          <InsurerChoices state={version} guard={guard} readers={READERS} texts={INSURER_TEXT} />
           {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
         </AskContext.Provider>
       )}

@@ -143,7 +143,7 @@ const TRIGGERS: readonly Column<TriggerRow>[] = [
   ["all", "Always hidden", ({ data }) => yesOnly(data.hidden)],
   ["all", "Target", ({ data }) => upperFirst(data.targetKind)],
   ["internal", "Target id", ({ data, target }) => (data.targetKind === "page" ? data.target : target?.question)],
-  ["insurer", "Target number", ({ data, target }) => made((data.targetKind === "page" ? data.target : target?.question))],
+  ["insurer", "Target number", ({ data, target }) => made(data.targetKind === "page" ? data.target : target?.question)],
   ["internal", "Target column id", ({ target }) => target?.column],
   ["insurer", "Target column number", ({ target }) => made(target?.column)],
   ["all", "Target name", ({ target, pageTitle }) => pageTitle ?? target?.text],
@@ -214,6 +214,10 @@ const RULES: readonly Column<RuleRow>[] = [
 // A formula can also name a field of the case, such as [Record] or [Policy.EndDate]. A question that the scheme does not have now keeps its name.
 const isQuestionName = (name: string): boolean => name.trim() !== "" && name !== "Record" && !name.includes(".");
 
+// A reference can have a suffix that the formula parser does not remove, such as _RowCount, or one in another case (formula/parse.ts,
+// change/system-id-references.ts). A question can also have such a name, so the search for the whole name comes first.
+const SUFFIX = /_(?:DateValue|Value|Cover|Result|Rate|Fee|CoverBefore|RowCount|DeletedRowCount)$/i;
+
 type PartRow = Readonly<{ rule: string; kind: "Condition" | "Action"; number: number; part: RulePart; words: string; questions: string; columns: string; codes: string }>;
 
 // rawOf gives the rule of SchemeServe, for the names of its questions and endorsements. The facts of an insurer do not have them. Only a name with a
@@ -225,7 +229,9 @@ function partRows(facts: readonly Fact[], refs: Refs, isInsurer: boolean, rawOf:
       parts.map((part, index): PartRow => {
         const own = given[index]!;
         const column = own.parameters?.find(({ name }) => name === "ColumnName")?.value;
-        const found = testedQuestions([own]).flatMap((name) => {
+        const whole = new Set((own.parameters ?? []).flatMap(({ name, value }) => (/^QuestionName\d*$/i.test(name ?? "") && value ? [value] : [])));
+        const found = testedQuestions([own]).flatMap((given) => {
+          const name = whole.has(given) || refIn(refs, given) ? given : given.replace(SUFFIX, "");
           const ref = (column && refIn(refs, `${name}_${column}`)) || refIn(refs, name);
           return ref ?? (!isInsurer && isQuestionName(name) ? { question: name, text: "", ...(column ? { column } : {}) } : []);
         });
@@ -272,7 +278,7 @@ const NOTES: readonly Column<FactOf<"note">>[] = [
   ["all", "Item", ({ source }) => upperFirst(source.kind)],
   ["internal", "Item id", ({ source }) => source.id],
   // The scheme has no number.
-  ["insurer", "Item number", ({ source }) => made((source.kind === "scheme" ? "" : source.id))],
+  ["insurer", "Item number", ({ source }) => made(source.kind === "scheme" ? "" : source.id)],
   ["internal", "Name of the item at the last save", ({ data }) => data.name],
   ["all", "Note", ({ data }) => data.text],
   ["internal", "Author", ({ data }) => data.author],
@@ -363,7 +369,7 @@ function schemeTables({ facts: { facts, counts }, sheets: picked, isInsurer, ref
       const { rows } = all[id];
       if (!shown.includes(id)) return ["Sheet", SHEET_NAME[id], NOT_HERE, "", ""];
       const count = xlsxRowCount(all[id]);
-      return ["Sheet", SHEET_NAME[id], counts[PART_OF[id]] === null ? NOT_FULL : rows.length, counts[PART_OF[id]] !== null && count === rows.length ? "" : count, [SHEET_WHAT[id](word), ...(count > rows.length ? [CONTINUES] : [])].join(" ")];
+      return ["Sheet", SHEET_NAME[id], counts[PART_OF[id]] === null ? NOT_FULL : rows.length, count, [SHEET_WHAT[id](word), ...(count > rows.length ? [CONTINUES] : [])].join(" ")];
     }),
     ...end,
   ];
