@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
-import { MAX_FAILED_CALLS, MAX_ROUNDS, openFaults } from "../../domain/build/spec-correct-loop";
+import { MAX_FAILED_CALLS, MAX_ROUNDS, isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -440,7 +440,7 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
   const { plan, planProblems, build } = spec;
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = openSuggestions(spec);
-  const faults = spec.corrections === undefined ? 0 : openFaults(spec.corrections).filter(({ id }) => !id.startsWith("no-options:")).length;
+  const faults = spec.corrections === undefined ? 0 : openFaults(spec.corrections).filter((fault) => !fault.id.startsWith("no-options:") && !isToDecide(fault)).length;
   const actions = [...(faults === 0 ? [] : [CORRECTION_TEXT.canCheck(faults)]), ...(open === 0 ? [] : [SUGGEST_TEXT.canAccept(open)])];
   const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
   const parts = spec.notCheckedCounts;
@@ -454,7 +454,7 @@ function statusText(spec: SpecBuildState, counts: Counts, reasons = 0): string {
 
 // How far the build is, for the compare view (Task 17).
 export function progressText(spec: SpecBuildState): string {
-  const left = !isBuilding(spec.work) && spec.corrections !== undefined ? openFaults(spec.corrections).length : 0;
+  const left = !isBuilding(spec.work) && spec.corrections !== undefined ? openFaults(spec.corrections).filter((fault) => !isToDecide(fault)).length : 0;
   return `${leadText(spec, countsOf(spec))}${left === 0 ? "" : ` ${CORRECTION_TEXT.left(left)}`}`;
 }
 

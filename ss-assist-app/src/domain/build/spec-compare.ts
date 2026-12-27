@@ -11,6 +11,7 @@ import { emptyWords, isSameList, type EmptyWords } from "./spec-empty-table";
 import { totalOf } from "./spec-totals";
 import type { ConditionRecord } from "./spec-conditions";
 import { optionsCell, personFaultWords, typeWords } from "./spec-fault-words";
+import { insurerAsPerson, type InsurerAsPerson } from "./spec-insurer";
 import { namesCover } from "./spec-place-words";
 import { PAGE_LINES } from "./spec-quote";
 import { isPromptOption } from "./spec-rule-notes";
@@ -38,6 +39,8 @@ export type Fault =
   // A list with no options (isEmptyList). It takes the place of an options fault. itemId is the row of the question, or null
   // for a question on no row of the checklist. given is the text of a row that code did not read, when it names the question.
   | { kind: "no-options"; itemId: string | null; name: string; text: string; given: string | null }
+  // The question gives the role of the insurer to the person who answers (spec-insurer.ts). The fault is about the text only.
+  | (Of & InsurerAsPerson & { kind: "wording" })
   // expected is what the build must have. It differs from asked when a rule of Core wins (expectedRequired).
   // by is present when a model read the setting in the text. Code then changes nothing, and the fault goes to the correction call.
   // because says which rule of SchemeServe gives the setting, when it is not the words of the specification.
@@ -859,6 +862,19 @@ function emptyTableLines({ built }: SectionPairs, { emptyTables: empty, records,
   });
 }
 
+// The words of the specification for the question. A row of a table has only its text.
+export const insurerWords = ({ text, from }: ChecklistItem): string[] => (from === undefined ? [text] : [from.quote, from.sentence]);
+
+// Also for a pair that is not certain, because the phrase itself shows that the question comes from these words. A question has one such fault.
+function insurerFaults(matches: readonly Match[]): Fault[] {
+  const byName = new Map<string, Fault>();
+  for (const { item, built } of matches) {
+    const found = byName.has(built.name) || isTextOnly(built) ? null : insurerAsPerson(insurerWords(item), built.text);
+    if (found !== null) byName.set(built.name, { itemId: item.id, name: built.name, kind: "wording", ...found });
+  }
+  return [...byName.values()];
+}
+
 const NOTHING = { matches: [], faults: [], leftOut: [], unsure: [], notChecked: [], notSaid: [] };
 
 function compareSection(pairs: SectionPairs, context: Context): SectionComparison {
@@ -913,7 +929,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     sectionId,
     state: "compared",
     matches: [...matches.map((match) => ({ itemId: match.item.id, name: match.built.name, ...(staysOptional(match, context.records) ? { staysOptional: true as const } : {}) })), ...pairs.several.flatMap(({ item, boxes }) => boxes.map(({ name }) => ({ itemId: item.id, name })))],
-    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...early, ...empty],
+    faults: [...lists.faults, ...judged.flatMap(({ faults }) => faults).filter((fault) => fault.kind !== "options" || isOther(fault.name)), ...early, ...empty, ...insurerFaults([...matches, ...lists.possible])],
     leftOut: lists.leftOut,
     unsure: lists.unsure,
     notChecked: lines.filter((one) => (one.what !== "options" || isOther(one.name)) && !seen.has(keyOf(one)) && seen.add(keyOf(one)) !== undefined),
@@ -924,7 +940,10 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
 // The compare of each section of the specification, in order.
 export function compareBuild(checklist: Checklist, build: SpecBuild): SectionComparison[] {
   const context = contextOf(checklist, build);
-  return withTwoTimes(context.sections.map((pairs) => compareSection(pairs, context)), context);
+  // Two sections can have a doubt about one question. It has one fault of its wording.
+  const seen = new Set<string>();
+  const once = (fault: Fault) => fault.kind !== "wording" || (!seen.has(fault.name) && seen.add(fault.name) !== undefined);
+  return withTwoTimes(context.sections.map((pairs) => compareSection(pairs, context)).map((one) => ({ ...one, faults: one.faults.filter(once) })), context);
 }
 
 // Words that change what a question asks, so two texts are the same only when both have them.

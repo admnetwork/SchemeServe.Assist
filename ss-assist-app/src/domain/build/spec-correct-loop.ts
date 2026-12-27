@@ -122,6 +122,9 @@ function seenOf({ set }: SpecBuild): string {
   return JSON.stringify(set.questionPages.flatMap((page) => page.questions).map((question) => [partsOf(question), question.columns.map(partsOf)]));
 }
 
+// True for a fault that the person sees in the parts to decide (partsNotChecked), and not in the list of the faults.
+export const isToDecide = ({ id }: Pick<OpenFault, "id">): boolean => id.startsWith("wording:");
+
 // The faults of the build as it is now, in words, with the reason of the model or null. Code sets each required setting, so
 // a required fault is here only when a rule of the set prevents it.
 export function openFaults(state: Pick<CorrectionState, "build" | "checklist" | "answers" | "calls" | "problems" | "given">): OpenFault[] {
@@ -194,7 +197,7 @@ function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "
   if (moves.length === 0) return state;
   const names = new Map(moves.map(({ from, name }) => [from, name]));
   const renamed = <R extends { name: string }>(record: R): R => ({ ...record, name: names.get(record.name) ?? record.name });
-  const ids = new Map(moves.map(({ from, name }) => [`invented:${from}`, `invented:${name}`]));
+  const ids = new Map<string, string>(moves.flatMap(({ from, name }) => ["invented", "wording"].map((kind) => [`${kind}:${from}`, `${kind}:${name}`] as const)));
   const answers = Object.fromEntries(Object.entries(state.answers).map(([id, answer]) => [ids.get(id) ?? id, answer]));
   return { ...state, answers, required: state.required.map(renamed), texts: state.texts.map(renamed), given: state.given.map(renamed), changes: state.changes.map(renamed) };
 }

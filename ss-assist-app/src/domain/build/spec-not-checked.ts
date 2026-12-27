@@ -117,16 +117,18 @@ function namesList(text: string): boolean {
   return LIST_WORDS.test(text) || (/s$/.test(last) && !/(?:ss|us|is)$/.test(last));
 }
 
-function unclearOf(checklist: Checklist, build: SpecBuild): Pick<PartsNotChecked, "unclear" | "unclearGiven"> {
+// ofInsurer has the names of the questions with a line about "you" already.
+function unclearOf(checklist: Checklist, build: SpecBuild, ofInsurer: ReadonlySet<string>): Pick<PartsNotChecked, "unclear" | "unclearGiven"> {
   const given = givenTexts(checklist);
   const fields = new Map<string, Question | TableColumn>(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question) => [[question.formName ?? "", question] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column] as const)]));
   const [unclear, unclearGiven] = [new Map<string, Unclear>(), new Map<string, Unclear>()];
   for (const item of build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : []))) {
     if (item.kind !== "question" && item.kind !== "table" && item.kind !== "column") continue;
-    const field = fields.get(item.kind === "column" ? `${item.formName}_${item.column}` : item.formName);
+    const name = item.kind === "column" ? `${item.formName}_${item.column}` : item.formName;
+    const field = fields.get(name);
     const text = field?.text ?? "";
     if (field === undefined || NO_QUESTION.includes(parseControlType(field.controlType))) continue;
-    const words = unclearWords(text);
+    const words = unclearWords(text).filter((word) => !ofInsurer.has(name) || !/^yours?$|^you$/.test(word));
     if (words.length === 0 && (item.kind === "column" || !hasNoSubject(text))) continue;
     const rows = given.has(plainWords(text)) ? unclearGiven : unclear;
     const key = `${item.sectionId}\n${words.join(" ")}`;
@@ -193,7 +195,10 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
   const itemById = new Map(checklist.sections.flatMap(({ items }) => items).map((item) => [item.id, item]));
   const kept = new Map<string, string[]>();
   const inTable: { sectionId: string; name: string; type: string }[] = [];
-  for (const { sectionId, notChecked } of comparisons) {
+  for (const { sectionId, faults, notChecked: doubts } of comparisons) {
+    // Only the person can say what a question about the insurer must ask, when the correction does not change it.
+    const ofInsurer = faults.flatMap((fault): NotChecked[] => (fault.kind === "wording" ? [{ itemId: fault.itemId, name: fault.name, what: "text", text: `The specification speaks of the insurer: "${fault.insurer}". The build asks the person: "${fault.person}".` }] : []));
+    const notChecked = [...ofInsurer, ...doubts];
     const byName = new Map<string, NotChecked[]>();
     // The type "table" of two or more questions that are columns of one table says only that they are in a table. Their own type is then not given.
     // Each of them can also be a list of its own. Then the person must see it.
@@ -317,7 +322,7 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
     const own = toCompare.filter((one) => one.sectionId === sectionId);
     return { sectionId, tableText: own[0]!.tableText, questions: own.map(({ text }) => text) };
   });
-  const { unclear, unclearGiven } = unclearOf(checklist, build);
+  const { unclear, unclearGiven } = unclearOf(checklist, build, new Set(comparisons.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "wording" ? [fault.name] : [])))));
   const toDecide = withOneRow(decide, tableOf);
   return { decide: toDecide, compare, optional, policyCovers, besideTable, unclear, unclearGiven, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: toDecide.length + optional.length + notUsed.size + unclear.length, compare: compare.length + besideTable.length + unclearGiven.length + (policyCovers.length === 0 ? 0 : 1) } };
 }

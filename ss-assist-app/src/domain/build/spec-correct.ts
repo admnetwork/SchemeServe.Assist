@@ -6,7 +6,7 @@ import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { answerType, isPartOfAddress } from "./spec-answer-types";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
-import { compareBuild, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
+import { compareBuild, insurerWords, isTermChoice, isTextOf, type Fault, type SectionComparison } from "./spec-compare";
 import { askedConditions, conditionsSchema, readConditions, withConditions, recordsOf, type AskedCondition, type ConditionRecord, type SpecCondition } from "./spec-conditions";
 import {
   applyUsable,
@@ -34,6 +34,7 @@ import {
 } from "./spec-build";
 import { takenIn, withFreeNames } from "./spec-free-names";
 import { conditionWords } from "./spec-fault-words";
+import { insurerAsPerson } from "./spec-insurer";
 import { setFreedOptional, setRequired, withSettings, type RequiredChange } from "./spec-required";
 import { canBeSame, hasAllWords, optionKey, plainWords } from "./spec-texts";
 
@@ -73,7 +74,7 @@ export type FaultReason = { fault: string; reason: string };
 
 // The identity of a fault in all rounds. A question can have one fault of each kind.
 export function faultId(fault: Fault): string {
-  return `${fault.kind}:${fault.kind === "invented" || fault.kind === "no-options" ? fault.name : fault.itemId}`;
+  return `${fault.kind}:${fault.kind === "invented" || fault.kind === "no-options" || fault.kind === "wording" ? fault.name : fault.itemId}`;
 }
 
 // The faults of a section that the model can correct. Code sets required itself from a table, so such a fault does not go to the model. A
@@ -401,12 +402,15 @@ function permittedVersion(set: QuestionSet, version: NewVersion, faults: readonl
   const isRenamed = open.some(({ kind }) => kind === "invented") && take(wanted.open, SAME_TEXT, version.text) !== undefined;
   // A list becomes the first tick box of its question, and the text then has the words of one answer.
   const isFirstBox = ofType?.kind === "type" && needsBoxes(items.get(ofType.itemId)!) && take(wanted.open, [asAnswer], version.text, version.controlType) !== undefined;
+  // The new text is about the same fact, and it does not have the fault.
+  const ofWording = open.find((fault) => fault.kind === "wording");
+  const isReworded = ofWording?.kind === "wording" && canBeSame(old.text ?? "", version.text) && insurerAsPerson(insurerWords(items.get(ofWording.itemId)!), version.text) === null;
   // Only another type can hold the answers of a TermChoice (isEmptyList).
   const isEmptyTerm = isTermChoice(oldType) && open.some(({ kind }) => kind === "no-options");
   const listType = isSelect(version.controlType) ? version.controlType : "DropDown";
   const controlType = isRenamed || ofType !== undefined ? version.controlType : isEmptyTerm ? listType : oldType;
   const canList = isRenamed || open.some(({ kind }) => kind === "options" || kind === "no-options") || !isSelect(oldType);
-  const next: NewVersion = { name: version.name, text: isRenamed || isFirstBox ? version.text : (old.text ?? ""), controlType, options: !isSelect(controlType) ? [] : canList ? version.options : oldOptions };
+  const next: NewVersion = { name: version.name, text: isRenamed || isFirstBox || isReworded ? version.text : (old.text ?? ""), controlType, options: !isSelect(controlType) ? [] : canList ? version.options : oldOptions };
   const values = (options: NewVersion["options"]) => JSON.stringify(options.map(({ value }) => value));
   const isSameType = (a: string, b: string) => (parseControlType(a) ?? a) === (parseControlType(b) ?? b);
   const refused: VersionPart[] = [
@@ -680,7 +684,10 @@ function whyNotKept({ build, checklist, faults, options = {} }: CorrectionJob, n
   if (checkIds.length > 0) return { kind: "check-failed", checkIds };
   const [old, now] = [compareBuild(checklist, build), compareBuild(checklist, next)];
   const matched = new Set(now.flatMap(({ matches }) => matches).map(({ itemId }) => itemId));
-  const lostMatches = old.flatMap(({ matches }) => matches).filter(({ itemId }) => !matched.has(itemId));
+  // The list of the model can have the same mistake as the question, and the right text then has no certain match.
+  const wordings = now.flatMap((section) => section.faults).filter(({ kind }) => kind === "wording").map(faultId);
+  const isReworded = (name: string) => faults.some((fault) => fault.kind === "wording" && fault.name === name && !wordings.includes(faultId(fault)));
+  const lostMatches = old.flatMap(({ matches }) => matches).filter(({ itemId, name }) => !matched.has(itemId) && !isReworded(name));
   if (lostMatches.length > 0) return { kind: "match-lost", names: lostMatches.map(({ name }) => name) };
   const before = old.flatMap((section) => section.faults);
   const after = now.flatMap((section) => section.faults);
