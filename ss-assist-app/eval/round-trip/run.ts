@@ -12,7 +12,7 @@ import { correctionsOf, E4_PLAN_ID, isFailedFix, nextCorrection, planBody, planO
 import { listedSection } from "../e4/list-id";
 import { e4BuildWorkerHash, e4InputHash, e4ListWorkerHash, PRODUCT_EFFORTS } from "../prompt";
 import { E4_CONFIGURATIONS, isDone, readLines, runE4Calls, type CommandIo, type E1Line } from "../runner";
-import { roundTripFacts, roundTripSet } from "./scheme";
+import { roundTripFacts, roundTripSet } from "../../test/round-trip-scheme";
 
 // The round trip of the build version (slice 13 Task 35): a made-up scheme, its specification for the build, the build of slice 11 with the
 // model, and the compare of the bundles. It uses the calls and the code of E4 (eval/e4/build.ts). It has no answer key, because the scheme

@@ -2129,7 +2129,7 @@ The layout test gives the specification of each made-up scheme to the reader of 
 
 ### The first round trip on the real model
 
-GLM 5.3 built the made-up scheme of `eval/round-trip/scheme.ts` from its specification. This is one run of one made-up scheme of 42 questions, columns, and tables. It does not prove a real scheme or a large scheme. The code is commit `1127d2dc`.
+GLM 5.3 built the made-up scheme of `test/round-trip-scheme.ts` from its specification. This is one run of one made-up scheme of 42 questions, columns, and tables. It does not prove a real scheme or a large scheme. The code is commit `1127d2dc`.
 
 | Measure | Result |
 |---|---|

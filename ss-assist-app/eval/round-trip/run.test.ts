@@ -8,7 +8,7 @@ import { FakeAi, choicesReply, withUsage } from "../../test/fake-ai";
 import { correction } from "../../test/spec-kennel";
 import worker from "../worker";
 import { NOT_IN_FACTS, readable, reportOf, runRoundTrip, type RoundTripIo, type RoundTripReport } from "./run";
-import { roundTripFacts, roundTripSet } from "./scheme";
+import { roundTripFacts, roundTripSet } from "../../test/round-trip-scheme";
 
 // The round trip offline: the runner, the eval Worker, and a fake model. No test calls a real model.
 

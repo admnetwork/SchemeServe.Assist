@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SCHEMES } from "../../../eval/summary/schemes";
-import { roundTripFacts } from "../../../eval/round-trip/scheme";
+import { SCHEMES } from "../../../test/summary-schemes";
+import { roundTripFacts } from "../../../test/round-trip-scheme";
 import { hide, page, propertyOwnersSet, q, col, rule, setOf, show } from "../../../test/property-owners-set";
 import { ok, readsWith } from "../../../test/scheme-facts";
 import { threeFacts } from "../../../test/three-insurers";

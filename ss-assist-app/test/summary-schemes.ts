@@ -1,9 +1,9 @@
-import { rawRule } from "../../test/chat-reads";
-import { column, question, setWithPages } from "../../test/question-set-builder";
-import { endorsement, noteFor, notesLookup, ok, readsWith } from "../../test/scheme-facts";
-import { schemeFacts } from "../../src/domain/scheme-doc/facts";
-import type { Fact } from "../../src/domain/scheme-doc/types";
-import type { Question } from "../../src/domain/question-set/types";
+import { rawRule } from "./chat-reads";
+import { column, question, setWithPages } from "./question-set-builder";
+import { endorsement, noteFor, notesLookup, ok, readsWith } from "./scheme-facts";
+import { schemeFacts } from "../src/domain/scheme-doc/facts";
+import type { Fact } from "../src/domain/scheme-doc/types";
+import type { Question } from "../src/domain/question-set/types";
 
 // The made-up schemes of the evaluation of the summary (slice 13 Task 33). They go through the facts of the product, so the texts
 // have the form of a real read. Each name, rule, and reason is made up.

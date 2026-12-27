@@ -1,10 +1,10 @@
-import { newSchemeSet } from "../../src/domain/build/new-scheme-set";
-import { newColumn, newPage, newQuestion, newTable } from "../../src/domain/change/apply";
-import type { Question, QuestionSet, QuestionTrigger, Rule, TableColumn } from "../../src/domain/question-set/types";
-import { schemeFacts } from "../../src/domain/scheme-doc/facts";
-import type { SchemeFacts } from "../../src/domain/scheme-doc/types";
-import { ok, readsWith } from "../../test/scheme-facts";
-import { validSet } from "../../test/question-set-builder";
+import { newSchemeSet } from "../src/domain/build/new-scheme-set";
+import { newColumn, newPage, newQuestion, newTable } from "../src/domain/change/apply";
+import type { Question, QuestionSet, QuestionTrigger, Rule, TableColumn } from "../src/domain/question-set/types";
+import { schemeFacts } from "../src/domain/scheme-doc/facts";
+import type { SchemeFacts } from "../src/domain/scheme-doc/types";
+import { ok, readsWith } from "./scheme-facts";
+import { validSet } from "./question-set-builder";
 
 // The made-up scheme of the round trip (slice 13 Task 35): a boat yard with 40 questions and columns, and 2 tables. It goes through the
 // facts of the product, so the document has the form of a real read. Each name and each answer is made up.

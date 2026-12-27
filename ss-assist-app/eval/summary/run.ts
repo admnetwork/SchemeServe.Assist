@@ -4,7 +4,7 @@ import { buildSummary, checkSentences, decisionWordOf, OTHER_REASONS, SUMMARY_PA
 import { coverageTexts, groupTitle, endorsementDetails, PART_TITLE, ruleDetails, summaryItemWords, unnamedEndorsements, warningText } from "../../src/domain/scheme-doc/summary-section";
 import { runSummaryUnits, waitingUnit } from "../../src/ui/scheme-doc/summary-run";
 import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
-import { SCHEMES } from "./schemes";
+import { SCHEMES } from "../../test/summary-schemes";
 
 // The runner of the evaluation of the summary (slice 13 Task 33). It uses the items, the units, the calls, and the check of the
 // product. The schemes are made up.
