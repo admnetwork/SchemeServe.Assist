@@ -41,8 +41,11 @@ export type SpecSection = Readonly<{ id: SectionId; title: string; layer: Layer;
 // Where a note stands. entry is the place in the entries of the section. head is that of the frame of the note.
 export type NotePlace = Readonly<{ item: string; author: string; date: string; section: SectionId; sectionTitle: string; entry: number; head: string }>;
 
-// gapLine names the parts that Assist did not read in full. It is absent when there is none.
-export type Specification = Readonly<{ facts: SchemeFacts; made: Date; title: string; gapLine?: string; notes: readonly NotePlace[]; sections: readonly SpecSection[] }>;
+// What a file for one insurer has in place of the words of the internal document (slice 13 Task 34). plainTitle has no name of the scheme.
+export type ForInsurer = Readonly<{ name: string; plainTitle: string; header: string; fileName: string; layers: typeof LAYER_TEXT }>;
+
+// gapLine names the parts that Assist did not read in full. It is absent when there is none. forInsurer is absent for the internal document.
+export type Specification = Readonly<{ facts: SchemeFacts; made: Date; title: string; gapLine?: string; notes: readonly NotePlace[]; sections: readonly SpecSection[]; forInsurer?: ForInsurer }>;
 
 export const countText = (count: number, unit?: string): string => (unit === undefined ? String(count) : counted(count, unit));
 
@@ -54,7 +57,7 @@ export const VERSION_TEXT = { saved: "Saved", published: "Published" } as const;
 
 export const INTERNAL_TEXT = "Internal. This document has commercial data, such as rates. Do not send it to an insurer or a broker.";
 
-const PART_TEXT: Readonly<Record<PartName | "scheme", string>> = {
+export const PART_TEXT: Readonly<Record<PartName | "scheme", string>> = {
   scheme: "Scheme",
   insurers: "Insurers",
   pages: "Pages",
@@ -77,18 +80,18 @@ const nothingElse = (_rest: Record<string, never>): void => undefined;
 
 // The parts of an entry
 
-const heading = (level: 3 | 4, text: string): MarkdownBlock => ({ kind: "heading", level, text });
-const bullets = (items: readonly DocxText[]): MarkdownBlock[] => (items.length === 0 ? [] : [{ kind: "list", ordered: false, items }]);
-const paragraph = (text: string): MarkdownBlock => ({ kind: "paragraph", text });
+export const heading = (level: 3 | 4, text: string): MarkdownBlock => ({ kind: "heading", level, text });
+export const bullets = (items: readonly DocxText[]): MarkdownBlock[] => (items.length === 0 ? [] : [{ kind: "list", ordered: false, items }]);
+export const paragraph = (text: string): MarkdownBlock => ({ kind: "paragraph", text });
 
 // "Label: value", or nothing when there is no value.
-const line = (label: string, value: string | number | null | undefined): DocxText[] => (value === undefined || value === null || value === "" ? [] : [[{ text: `${label}: `, bold: true }, String(value)]]);
-const yesNo = (value: boolean): string => (value ? "Yes" : "No");
-const joined = (parts: readonly (string | false | undefined)[]): string => parts.filter(Boolean).join("; ");
+export const line = (label: string, value: string | number | null | undefined): DocxText[] => (value === undefined || value === null || value === "" ? [] : [[{ text: `${label}: `, bold: true }, String(value)]]);
+export const yesNo = (value: boolean): string => (value ? "Yes" : "No");
+export const joined = (parts: readonly (string | false | undefined)[]): string => parts.filter(Boolean).join("; ");
 
 // The rows of one table in a list. A long table goes in parts, so that the page can show a part of it.
 const TABLE_ROWS = 100;
-function tableEntries(head: readonly string[], rows: readonly (readonly string[])[], widths: readonly number[], source?: FactSource): SpecEntry[] {
+export function tableEntries(head: readonly string[], rows: readonly (readonly string[])[], widths: readonly number[], source?: FactSource): SpecEntry[] {
   return Array.from({ length: Math.ceil(rows.length / TABLE_ROWS) }, (_, index) => {
     const part = rows.slice(index * TABLE_ROWS, (index + 1) * TABLE_ROWS);
     // The rows of an item are not items of the section.
@@ -107,7 +110,7 @@ export function itemWords({ kind, id }: FactSource): string {
   return page === "pages" ? `trigger ${id.slice(cut + 1)} of the pages` : `trigger ${id.slice(cut + 1)} of the page ${page}`;
 }
 
-const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 const noteHead = ({ source, data: { author, savedAt } }: FactOf<"note">): string => `Author's note on ${itemWords(source)} by ${author}, ${timeWords(savedAt)}`;
 
@@ -126,7 +129,7 @@ function noteBlocks(note: FactOf<"note">, isAlone = false): MarkdownBlock[] {
 }
 
 type QuestionData = FactOf<"question">["data"];
-type ColumnData = NonNullable<QuestionData["columns"]>[number];
+export type ColumnData = NonNullable<QuestionData["columns"]>[number];
 // What a question and a column have in common.
 type ControlData = Omit<ColumnData, "includeHour">;
 // T with no field that ControlData does not have.
@@ -134,12 +137,12 @@ type Known<T> = T & Readonly<Record<Exclude<keyof T, keyof ControlData>, never>>
 
 const optionText = (option: NonNullable<QuestionData["options"]>[number]): string => (option === null ? "(empty)" : typeof option === "string" ? option : `${option.value ?? "(empty)"} (key ${option.key ?? "(empty)"})`);
 
-type Part = readonly [label: string, value: string | number | null | undefined];
-const yesOnly = (value: boolean | undefined): string | undefined => (value ? "Yes" : undefined);
+export type Part = readonly [label: string, value: string | number | null | undefined];
+export const yesOnly = (value: boolean | undefined): string | undefined => (value ? "Yes" : undefined);
 const isThere = (value: unknown): boolean => value !== undefined && value !== null && value !== "";
 
 // The pairs of a label and a value. The caller shows the name and the text.
-function controlParts<T extends ControlData>(control: Known<T>): Part[] {
+export function controlParts<T extends ControlData>(control: Known<T>): Part[] {
   const { name: _name, text: _text, type, required, readOnly, quoteTypes, options, lookup, help, info, linkText, ...more }: ControlData = control;
   const { minDays, maxDays, minMonths, maxMonths, minYears, maxYears, minDateOffset, maxDateOffset, includeTime, maxWordLength, uploadTypes, ...rest } = more;
   nothingElse(rest);
@@ -202,7 +205,7 @@ function chargeText({ name, systemId, type, basis, riskGroup, coverColumn, insur
 // The triggers
 
 // A comparison with no words here shows as SchemeServe names it.
-const COMPARISON_TEXT: Partial<Record<ComparisonType, string>> = {
+export const COMPARISON_TEXT: Partial<Record<ComparisonType, string>> = {
   EQUAL: "is",
   NOT_EQUAL: "is not",
   GREATER_THAN: "is more than",
@@ -291,14 +294,14 @@ function ratingItemText({ name, parameter, value, rangeMin, rangeMax, withheld, 
   return [name, parameter, isThere(value) && `= ${value}`, isThere(rangeMin) && `from ${rangeMin}`, isThere(rangeMax) && `to ${rangeMax}`, withheld && "(Assist held back a part)"].filter(Boolean).join(" ");
 }
 
-function ratingRow({ table, row, conditions, actions, ...rest }: RatingRow): string[] {
+export function ratingRow({ table, row, conditions, actions, ...rest }: RatingRow): string[] {
   nothingElse(rest);
   // Markdown has no line end in a cell, so the sign shows where the next item starts.
   const items = (list: RatingRow["conditions"]) => list.map(ratingItemText).join(";\n");
   return [String(table), String(row), items(conditions), items(actions)];
 }
 
-function factorText({ kind, name, questions, withheld, ...rest }: RatingFactor): DocxText[] {
+export function factorText({ kind, name, questions, withheld, ...rest }: RatingFactor): DocxText[] {
   nothingElse(rest);
   return line(kind === "condition" ? "Condition" : "Action", `${name}${questions.length > 0 ? ` on ${questions.join(", ")}` : ""}${withheld ? ` (${HELD_BACK})` : ""}`);
 }
@@ -358,7 +361,7 @@ const itemsText = (items: readonly FactSource[] = []): string => (items.length =
 // The parts with a gap, each one once.
 const gapParts = ({ gaps }: SchemeFacts): string[] => [...new Set(gaps.map(({ part }) => PART_TEXT[part]))];
 
-function gapLineOf(facts: SchemeFacts): string | undefined {
+export function gapLineOf(facts: SchemeFacts): string | undefined {
   const parts = gapParts(facts);
   if (parts.length === 0) return undefined;
   const line = `${counted(parts.length, "part")} ${parts.length === 1 ? "was" : "were"} not read in full: ${parts.join(", ")}.`;
@@ -389,7 +392,7 @@ function gapsSection(facts: SchemeFacts): SpecSection {
   };
 }
 
-const NOT_FULL = "Assist did not read this part in full. See “Gaps”.";
+export const NOT_FULL = "Assist did not read this part in full. See “Gaps”.";
 type PartSection = (id: SectionId, title: string, name: PartName, entries: readonly SpecEntry[], unit?: string) => SpecSection;
 
 // The number of insurers is that of the scheme, as in the table of the numbers. The table can have more of them.
@@ -436,7 +439,7 @@ const isNoteOf = (note: FactOf<"note">, item: Fact | undefined): item is Fact =>
 // Only the made part of an entry changes, while the sections grow.
 type Growing = { source?: FactSource; items: number; blocks: MarkdownBlock[] };
 
-const ofKind = <Kind extends Fact["kind"]>(facts: readonly Fact[], kind: Kind): Extract<Fact, { kind: Kind }>[] => facts.filter((fact): fact is Extract<Fact, { kind: Kind }> => fact.kind === kind);
+export const ofKind = <Kind extends Fact["kind"]>(facts: readonly Fact[], kind: Kind): Extract<Fact, { kind: Kind }>[] => facts.filter((fact): fact is Extract<Fact, { kind: Kind }> => fact.kind === kind);
 
 // made is the time when the read ended. The caller makes the document at once after the read.
 export function specification(facts: SchemeFacts, made: Date): Specification {
@@ -582,7 +585,7 @@ export function specification(facts: SchemeFacts, made: Date): Specification {
 
 // The first place of an item in the document, for a link. entry is absent for an item that is a row of a table.
 export function itemPlace({ sections }: Pick<Specification, "sections">, source: FactSource): { section: SectionId; entry?: number } | undefined {
-  if (source.kind === "insurer") return { section: "insurers" };
+  if (source.kind === "insurer") return { section: sections.some(({ id }) => id === "insurers") ? "insurers" : "scheme" };
   for (const { id: section, layer, entries } of sections) {
     const entry = layer === "note" ? -1 : entries.findIndex((one) => one.source !== undefined && sourceKey(one.source) === sourceKey(source));
     if (entry !== -1) return { section, entry };
@@ -592,15 +595,16 @@ export function itemPlace({ sections }: Pick<Specification, "sections">, source:
 
 // The files
 
-function documentBlocks({ title, gapLine, sections }: Specification): MarkdownBlock[] {
+function documentBlocks({ title, gapLine, sections, forInsurer }: Specification): MarkdownBlock[] {
   return [
     { kind: "heading", level: 1, text: title },
     ...(gapLine === undefined ? [] : [paragraph(`${gapLine} See “Gaps”.`)]),
     ...sections.flatMap((section): MarkdownBlock[] => {
       const { layer, lead, entries } = section;
+      const { name, what } = (forInsurer?.layers ?? LAYER_TEXT)[layer];
       return [
         { kind: "heading", level: 2, text: sectionTitle(section) },
-        { kind: "paragraph", text: [{ text: `${LAYER_TEXT[layer].name}. `, bold: true }, LAYER_TEXT[layer].what] },
+        { kind: "paragraph", text: [{ text: `${name}. `, bold: true }, what] },
         ...(lead === undefined ? [] : [paragraph(lead)]),
         ...entries.flatMap(({ blocks }) => blocks),
       ];
@@ -616,7 +620,7 @@ export function specificationDocx(document: Specification): Uint8Array<ArrayBuff
   return writeDocx({
     title: document.title,
     date: document.made,
-    header: `Internal. Scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, read started ${timeWords(readAt)}`,
+    header: document.forInsurer?.header ?? `Internal. Scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, read started ${timeWords(readAt)}`,
     pageNumbers: true,
     keepRows: true,
     // The end of an item stays with its note.
@@ -627,5 +631,5 @@ export function specificationDocx(document: Specification): Uint8Array<ArrayBuff
   });
 }
 
-export const specificationFileName = ({ facts: { scheme, environment, readAt } }: Specification, extension: "md" | "docx"): string =>
-  `product-specification-internal-${environment}-${scheme.schemeId}-${scheme.version}-${readAt.slice(0, 10)}.${extension}`;
+export const specificationFileName = ({ facts: { scheme, environment, readAt }, forInsurer }: Specification, extension: "md" | "docx"): string =>
+  forInsurer ? `${forInsurer.fileName}.${extension}` : `product-specification-internal-${environment}-${scheme.schemeId}-${scheme.version}-${readAt.slice(0, 10)}.${extension}`;

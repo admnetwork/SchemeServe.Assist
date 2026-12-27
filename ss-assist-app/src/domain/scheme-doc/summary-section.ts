@@ -78,12 +78,17 @@ export function unitWords({ number, items }: SummaryUnit): string {
 }
 
 const partsText = (count: number): string => `${counted(count, "part")} of the scheme`;
+// The words for a file that goes to one insurer. The internal words can say that a scheme has more than one insurer.
+const INSURER_REFUSALS: typeof REFUSAL_TEXT = { ...REFUSAL_TEXT, insurer: "named the insurer, but its items do not name it" };
+export const NOT_SENT_FOR_INSURER =
+  "These kinds of items did not go to the model: the triggers, the charges, the document templates, and the ratings. So the model did not see a condition that shows or hides a question.";
+
 const reasonsText = <Key extends string>(keys: readonly Key[], counts: Readonly<Record<Key, number>>, texts: Readonly<Record<Key, string>>): string =>
   keys.filter((key) => counts[key] > 0).map((key) => `${counts[key]} ${texts[key]}`).join("; ");
 
 // What the summary does not have, and what the checks found, one text for each line. allRules is false when Assist did not read the rules
 // in full.
-export function coverageTexts({ sentences, units, refused, other, unnamed, notCompared, deciding, counts }: SchemeSummary, allRules: boolean): string[] {
+export function coverageTexts({ sentences, units, refused, other, unnamed, notCompared, deciding, counts }: SchemeSummary, allRules: boolean, isForInsurer = false): string[] {
   const total = REFUSALS.reduce((sum, reason) => sum + refused[reason], 0);
   const removed = sentences.filter(({ text }) => text.trim() === "").length;
   const unitsIn = (wanted: string) => units.filter(({ state }) => state === wanted).map(({ unit }) => unitWords(unit));
@@ -94,7 +99,7 @@ export function coverageTexts({ sentences, units, refused, other, unnamed, notCo
   return [
     ...(open.length === 0 ? [] : [`The model gave no answer for ${partsText(open.length)}, of ${units.length}: ${open.join("; ")}. The summary has no sentence from there.`]),
     ...(empty.length === 0 ? [] : [`The model answered, but no sentence shows for ${partsText(empty.length)}, of ${units.length}: ${empty.join("; ")}. Read these items yourself.`]),
-    total === 0 ? "Assist refused no sentence of the model." : `Assist refused ${counted(total, "sentence")} of the model: ${reasonsText(REFUSALS, refused, REFUSAL_TEXT)}.`,
+    total === 0 ? "Assist refused no sentence of the model." : `Assist refused ${counted(total, "sentence")} of the model: ${reasonsText(REFUSALS, refused, isForInsurer ? INSURER_REFUSALS : REFUSAL_TEXT)}.`,
     ...(warned === 0 ? [] : [`${counted(warned, "sentence")} ${warned === 1 ? "has" : "have"} a word on which a rule refers or declines. Each one has a warning.`]),
     ...(notCompared === 0 ? [] : [`Assist did not compare the sentences with a value in words of ${counted(notCompared, "rule")}. Such a rule tests for each other value, or it has a test that Assist does not read.`]),
     ...(left.length === 0 ? [] : [`No sentence names ${left.length < 3 ? left.join(" and ") : `${left.slice(0, -1).join(", ")}, and ${left.at(-1)}`}.`]),
@@ -104,7 +109,7 @@ export function coverageTexts({ sentences, units, refused, other, unnamed, notCo
       ? "No rule that Assist read, and that runs, refers or declines."
       : `${counted(deciding, "rule")} that Assist read, and that ${deciding === 1 ? "runs, refers or declines" : "run, refer or decline"}. Each one is in exactly one group.`,
     ...(others === 0 ? [] : [`“${OTHER_RULES}” has ${counted(others, "rule")}: ${reasonsText(OTHER_REASONS, other, OTHER_TEXT)}.`]),
-    ...inputTexts(counts),
+    ...inputTexts(counts, isForInsurer),
   ];
 }
 
@@ -112,9 +117,9 @@ export const NOT_SENT =
   "These kinds of items did not go to the model: the triggers, the charges, the default insurers, the document templates, the lookups, and the ratings. So the model did not see a condition that shows or hides a question.";
 
 // What did not go to the model.
-export function inputTexts({ rulesOff, notesLeft, hidden, held }: InputCounts): string[] {
+export function inputTexts({ rulesOff, notesLeft, hidden, held }: InputCounts, isForInsurer = false): string[] {
   return [
-    NOT_SENT,
+    isForInsurer ? NOT_SENT_FOR_INSURER : NOT_SENT,
     ...(rulesOff === 0 ? [] : [`${counted(rulesOff, "rule")} did not go to the model, because ${rulesOff === 1 ? "it does" : "they do"} not run.`]),
     ...(hidden === 0 ? [] : [`${counted(hidden, "page or question", "pages or questions")} did not go to the model in full, because a trigger always hides ${hidden === 1 ? "it, or a column of it" : "them, or a column of them"}.`]),
     ...(notesLeft === 0 ? [] : [`${counted(notesLeft, "note")} did not go to the model, because the item of ${notesLeft === 1 ? "the note" : "each note"} did not go.`]),
@@ -143,7 +148,7 @@ function rulesSection({ groups, deciding }: SchemeSummary): SpecSection {
   return { id: "summary-rules", title: SUMMARY_RULES_TITLE, layer: "fact", count: deciding, lead: GROUPS_LEAD, entries };
 }
 
-function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection {
+function summarySection(summary: SchemeSummary, allRules: boolean, isForInsurer: boolean): SpecSection {
   const { sentences, groups } = summary;
   const endorsements = (lead: string, items: readonly SummaryItem[]) => [paragraph(lead), bullets(items.map((item) => `${upperFirst(summaryItemWords(item))}${endorsementDetails(item)}`))];
   const unnamed = unnamedEndorsements(summary);
@@ -165,14 +170,14 @@ function summarySection(summary: SchemeSummary, allRules: boolean): SpecSection 
     if (own.length === 0) return none === undefined ? [] : [heading(3, title), paragraph(none)];
     return [heading(3, title), paragraph(GROUPS_LEAD), ...(isLong(summary) ? [paragraph(RULES_PLACE), bullets(own.map(groupTitle))] : own.flatMap(groupBlocks))];
   });
-  const missing = [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules))];
+  const missing = [heading(3, "What the summary does not have"), bullets(coverageTexts(summary, allRules, isForInsurer))];
   return { id: "summary", title: "Summary", layer: "summary", entries: [...parts, ...decisions, missing].map((blocks) => ({ items: 0, blocks })) };
 }
 
 // The document with the summary directly after the scheme, and a long list of its rules at the end. Without a summary, the caller uses the document as it is.
 export function withSummary(document: Specification, summary: SchemeSummary): Specification {
   const [first, ...rest] = document.sections;
-  const section = summarySection(summary, document.facts.counts.rules !== null);
+  const section = summarySection(summary, document.facts.counts.rules !== null, document.forInsurer !== undefined);
   const own = document.gapLine === undefined ? section : { ...section, lead: `${document.gapLine} The summary can miss what stands there.` };
   return { ...document, sections: [first!, own, ...rest, ...(isLong(summary) ? [rulesSection(summary)] : [])] };
 }
