@@ -144,6 +144,7 @@ describe("the choices", () => {
     await openFor();
     const list = screen.getByRole("region", { name: INSURER_TEXT.left });
     expect(list.textContent).toContain(`Rule 5103: Refers when the answer to “Shop type” is Alpaca. It belongs to ${FABRIKANT.name}.`);
+    fireEvent.click(within(list).getByRole("button", { name: /^Show all/ }));
     expect(list.textContent).toContain("Endorsement 8105: UNK3: Cerulean wording.");
   });
 

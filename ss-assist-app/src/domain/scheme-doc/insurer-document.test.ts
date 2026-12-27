@@ -94,6 +94,7 @@ describe("the search for the other insurers", () => {
     ["a line break", "Ask Fabrikant Fire &\nMarine first"],
     ["a word that a hyphen breaks", "Ask Fabri-\nkant Fire & Marine first"],
     ["the first words only", "Ask Quillon first"],
+    ["the first word of a name with more own words", "Ask Fabrikant first"],
     ["a name with no space", "Ask QuillonAssurance first"],
     ["the id of an insurer", "Ask insurer 7005 first"],
     ["the code of an endorsement", "Add FAB9 first"],
