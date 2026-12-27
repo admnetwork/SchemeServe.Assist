@@ -1,10 +1,13 @@
 import { counted } from "../chat/index-text";
-import { hasConditionWords, isRule } from "../build/spec-checklist";
+import { hasConditionWords, isRule, sectionLimit, specChecklist, type ChecklistItem } from "../build/spec-checklist";
+import { resolveCondition } from "../build/spec-condition-text";
+import { specSections } from "../build/spec-sections";
 import { writeDocx, type DocxText } from "../office/docx";
 import { markdownLayout, plainOf, type MarkdownBlock } from "../office/markdown";
 import { isNumberControl } from "../ingest/check-mapping";
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
-import { bullets, heading, LAYER_TEXT, ofKind, paragraph, timeWords, triggerText, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "./document";
+import type { ComparisonType } from "../question-set/types";
+import { bullets, COMPARISON_TEXT, heading, LAYER_TEXT, ofKind, paragraph, timeWords, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "./document";
 import type { FactOf, TriggerCondition } from "./types";
 
 // The build version of the specification (slice 13 Task 35). The build of slice 11 reads its file. Spec:
@@ -21,6 +24,12 @@ import type { FactOf, TriggerCondition } from "./types";
 // - The columns of a table stand in a section of their own, with words that say that they repeat (spec-place-words.ts).
 // - A text with a "?" or with more than 200 characters gives one more model call for the section (needsRead in spec-checklist-text.ts). So a
 //   section has a short text before its table and one after it.
+// - The layout reads its own file back with that reader, and it writes a condition only when the reader gets the same question and the same
+//   answers. The reader gives no result for a tick box, a number, and two questions with "or". The model of the build reads those three forms.
+// - SchemeServe gives a question only the triggers of its own page (TemplateParser.cs:114, :485-509, and :559-583 of QuestionSetsApi in
+//   ../SchemeServe.Core at 8274e3ec7). So a trigger with a target on another page gives no condition.
+// - A question that loses a trigger is optional in the file. It shows in more cases than in the scheme, and a required one would stop the quote.
+//   The build has the same rule (spec-conditions.ts).
 // The file has questions only. A list of what the build cannot take would give the build text to read, so the page shows that list.
 
 // The words of spec-answer-types.ts for each type that the build can make from words. Each other type goes on the list of the page.
@@ -85,12 +94,13 @@ type Row = Readonly<{ ref: string; text: string; answer: string; required: boole
 // table is the text of the table whose columns the section has. after has the sentences below the rows.
 export type BuildSection = Readonly<{ title: string; intro: readonly string[]; after: readonly string[]; rows: readonly Row[]; table?: string }>;
 // document has the sections of the page. sections has those of the file. tables is the number of the tables that have a section.
-export type BuildVersion = Readonly<{ document: Specification; sections: readonly BuildSection[]; limits: readonly Limit[]; questions: number; tables: number }>;
+// triggersNotInFile has the source ids of the triggers that no condition of the file has.
+export type BuildVersion = Readonly<{ document: Specification; sections: readonly BuildSection[]; limits: readonly Limit[]; questions: number; tables: number; triggersNotInFile: readonly string[] }>;
 
 type Question = FactOf<"question">["data"];
 type Control = Omit<Question, "page" | "riskGroup" | "columns" | "terms" | "maxPageLimit" | "maxQuestionsPerPage" | "text"> & Readonly<{ text?: string | null }>;
 // A question or a column that the file has. name is the form name, or "<table>_<column>".
-type Item = { control: Control; name: string; own: string; table?: Question; section: number; ref: string };
+type Item = { control: Control; name: string; own: string; table?: Question; section: number; ref: string; page: string; terms: readonly string[] };
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const labelOf = ({ text, name }: Pick<Control, "text" | "name">): string => oneLine(text ?? "") || (name ?? "No name");
@@ -117,13 +127,26 @@ function answerCell(control: Control, terms: readonly string[] = []): string {
   return answers.length === 0 ? words : `${words}: ${answers.join(answers.some((one) => one.includes(";")) ? "\n" : "; ")}`;
 }
 
+// The answer of a pattern for one whole answer, such as "^£1,000,000$", or null. The build writes an answer with a digit or the name of a month in
+// this form (textTest in spec-conditions.ts). A sign with a meaning in a pattern has a "\" before it.
+const SIGN = String.raw`\\[\\^$.*+?()[\]{}|]`;
+const PLAIN = String.raw`(?:[^\\^$.*+?()[\]{}|]|${SIGN})+`;
+const plainOfPattern = (text: string): string => text.replace(new RegExp(SIGN, "g"), (sign) => sign.slice(1));
+const SIMPLE = new RegExp(`^(\\^?)(${PLAIN})(\\$?)$`);
+export function exactAnswer(pattern: string): string | null {
+  const [, start, text, end] = SIMPLE.exec(pattern) ?? [];
+  return start && end ? plainOfPattern(text!) : null;
+}
+
 // The answer of the condition in words, or null when the build has no such test (spec-conditions.ts).
 function testWords({ control }: Item, { comparison, value, parameter, withheld }: TriggerCondition): string | null {
   if (withheld || parameter || value === null || value.trim() === "") return null;
   const type = control.type ?? "";
   if (isNumberControl(type) && /^\d{1,15}(\.\d{1,6})?$/.test(value)) return comparison === "GREATER_THAN" ? `is more than ${value}` : comparison === "EQUAL" && Number(value) !== 0 ? `is ${value}` : null;
-  if (comparison !== "EQUAL") return null;
-  const same = (text: string | null) => text?.trim().toLowerCase() === value.trim().toLowerCase();
+  const exact = comparison === "REGEX" ? exactAnswer(value) : null;
+  if (comparison !== "EQUAL" && exact === null) return null;
+  const wanted = (exact ?? value).trim().toLowerCase();
+  const same = (text: string | null) => text?.trim().toLowerCase() === wanted;
   if (type === "CheckBox") return same("checked") ? "is ticked" : null;
   if (YES_NO.includes(type)) return same("Yes") ? "is Yes" : same("No") ? "is No" : null;
   if (!LISTS.includes(type)) return null;
@@ -133,9 +156,16 @@ function testWords({ control }: Item, { comparison, value, parameter, withheld }
 
 type Trigger = FactOf<"trigger">["data"];
 
+type Target = { name: string; table?: Question; section: number; page: string; reader: ChecklistItem | undefined };
+
+// What the reader of slice 11 takes from the file without its conditions. A condition changes no other cell.
+type Reader = { items: readonly ChecklistItem[]; byRef: ReadonlyMap<string, ChecklistItem> };
+
+const sameAnswers = (one: readonly string[], other: readonly string[]) => one.length === other.length && one.every((text) => other.includes(text));
+
 // The words of all the Show triggers of one target, or null when the build cannot make one of them. A part of them would show the target in
 // other cases than the scheme does. SchemeServe joins the triggers with "or", and the conditions of one trigger with "and".
-function conditionOf(target: { name: string; table?: Question; section: number }, triggers: readonly Trigger[], items: ReadonlyMap<string, Item>, isOnce: (text: string) => boolean): string | null {
+function conditionOf(target: Target, triggers: readonly Trigger[], items: ReadonlyMap<string, Item>, isOnce: (text: string) => boolean, reader: Reader): string | null {
   const tests = new Map<Item, string[]>();
   for (const { conditions } of triggers) {
     const [condition, second] = conditions;
@@ -148,14 +178,52 @@ function conditionOf(target: { name: string; table?: Question; section: number }
     if (words === null) return null;
     tests.set(item, [...new Set([...(tests.get(item) ?? []), words])]);
   }
-  return [...tests].map(([item, words]) => {
+  const parts = [...tests].map(([item, words]) => {
     const text = labelOf(item.control);
-    const name = item.section === target.section || !isOnce(text) ? item.ref : quoted(text);
+    const name = item.section === target.section ? item.ref : isOnce(text) ? quoted(text) : `${quoted(text)} (system ID ${item.own})`;
     // "is A or B" for two answers of one question.
     const canJoin = words.every((one) => !one.startsWith("is more than "));
-    return canJoin ? `${name} is ${words.map((one) => one.slice(3)).join(" or ")}` : words.map((one) => `${name} ${one}`).join(" or ");
-  }).join(" or ");
+    const after = canJoin ? `is ${words.map((one) => one.slice(3)).join(" or ")}` : null;
+    return { item, answers: words.map((one) => one.slice(3)), name, after, text: after === null ? words.map((one) => `${name} ${one}`).join(" or ") : `${name} ${after}` };
+  });
+  // The reader gives null when it cannot read the words, and then the model of the build reads them.
+  const { reader: own } = target;
+  if (own === undefined) return null;
+  const read = (words: string) => resolveCondition(words, own, reader.items);
+  for (const { item, answers, name, after, text } of parts) {
+    const isRight = (words: string) => {
+      const found = read(words);
+      return found === null ? null : found.itemId === reader.byRef.get(item.ref)?.id && sameAnswers(found.answers, answers);
+    };
+    const result = isRight(text);
+    if (result === false) return null;
+    if (result || ![...LISTS, ...YES_NO].includes(item.control.type ?? "")) continue;
+    // The reader does not know a system ID, so the reference proves the answers.
+    if (name === item.ref || name === quoted(labelOf(item.control)) || isRight(`${item.ref} ${after}`) !== true) return null;
+  }
+  const whole = parts.map(({ text }) => text).join(" or ");
+  return parts.length > 1 && read(whole) !== null ? null : whole;
 }
+
+// The trigger in the words of a person, for the list of the page.
+function patternWords(pattern: string, isNot: boolean): string {
+  const [, start, text, end] = SIMPLE.exec(pattern) ?? [];
+  if (text === undefined) return `${isNot ? "does not fit" : "fits"} the text rule ${quoted(pattern)}`;
+  const words = start && end ? ["is", "is not"] : start ? ["starts with", "does not start with"] : end ? ["ends with", "does not end with"] : ["contains", "does not contain"];
+  return `${words[isNot ? 1 : 0]} ${quoted(plainOfPattern(text))}`;
+}
+function triggerWords({ action, targetKind, target, conditions }: Trigger, nameOf: (id: string | null, table?: string) => string, pageOf: (id: string | null) => string): string {
+  const tableOf = conditions.length > 0 && targetKind === "question" ? (target ?? undefined) : undefined;
+  const when = conditions.map(({ question, comparison, value, parameter, withheld }) => {
+    const isPattern = comparison === "REGEX" || comparison === "NOT_REGEX";
+    const test = value !== null && isPattern ? patternWords(value, comparison === "NOT_REGEX") : `${COMPARISON_TEXT[comparison as ComparisonType] ?? comparison} ${value === null ? (withheld ? "a value that Assist held back" : "no value") : quoted(value)}`;
+    return `${nameOf(question, tableOf)} ${test}${parameter ? ` (with the parameter ${quoted(parameter)})` : ""}`;
+  });
+  return `${action} ${targetKind === "page" ? `the page ${pageOf(target)}` : nameOf(target)} ${when.length === 0 ? "with no condition" : `when ${when.join(" and ")}`}`;
+}
+
+// True when the reader takes the words as a limit of all the questions of their section.
+const limitsAll = (text: string): boolean => sectionLimit({ sectionId: "", title: "", items: [], notRead: [{ kind: "text", text }] }) !== null;
 
 // The settings of a question that no change of the build has (NewQuestion in one-change.ts).
 function settingsOf({ readOnly, lookup, help, info, linkText, minDays, maxDays, minMonths, maxMonths, minYears, maxYears, minDateOffset, maxDateOffset, includeTime, maxWordLength, uploadTypes, ...control }: Control, isTable: boolean): string[] {
@@ -174,29 +242,51 @@ function settingsOf({ readOnly, lookup, help, info, linkText, minDays, maxDays, 
   return names.filter(([, value]) => Boolean(value)).map(([name]) => name);
 }
 
+type Draft = { title: string; intro: string[]; after: string[]; items: Item[]; page: string; table?: Question };
+const wasRequired = (label: string, required: boolean) => `${label}${required ? " (required in the scheme)" : ""}`;
+
 // internal is the document of the last read. Its facts have each question of the scheme.
 export function buildVersion(internal: Specification): BuildVersion {
   const { facts } = internal;
   const all = facts.facts;
   const pages = ofKind(all, "page");
   const questions = ofKind(all, "question").map(({ data }) => data);
-  const lost = { pages: [] as string[], types: [] as string[], texts: [] as string[], places: [] as string[], settings: [] as string[], required: [] as string[] };
-  const drafts: { title: string; intro: string[]; after: string[]; items: Item[]; table?: Question }[] = [];
+  const lost = { pages: [] as string[], types: [] as string[], texts: [] as string[], hidden: [] as string[], places: [] as string[], options: [] as string[], settings: [] as string[], open: [] as string[], required: [] as string[] };
+  const drafts: Draft[] = [];
   const items = new Map<string, Item>();
   const seen = new Set<string>();
   let refs = 0;
 
-  const add = (control: Control, table: Question | undefined, section: number, place: string): Item[] => {
+  const triggers = ofKind(all, "trigger");
+  const byTarget = new Map<string, Trigger[]>();
+  const keyOf = (kind: string, target: string, page = "") => JSON.stringify([kind, target, page]);
+  for (const { data } of triggers) {
+    const key = keyOf(data.targetKind, data.target ?? "", data.targetKind === "page" ? "" : data.page);
+    byTarget.set(key, [...(byTarget.get(key) ?? []), data]);
+  }
+  const triggersOf = (name: string, page: string): readonly Trigger[] => (name === "" ? [] : (byTarget.get(keyOf("question", name, page)) ?? []));
+  const triggersOfPage = (page: string): readonly Trigger[] => byTarget.get(keyOf("page", page)) ?? [];
+  // SchemeServe shows a target when one of its Show triggers is true, and the trigger that the editor makes to hide it is never true.
+  const isNever = (own: readonly Trigger[]) => {
+    const shows = own.filter(({ action }) => action === "Show");
+    return shows.length > 0 && shows.every(({ hidden }) => hidden);
+  };
+  const pagesOf = new Map<string, string[]>();
+  for (const { name, page, columns = [] } of questions) for (const one of name ? [name, ...columns.map((column) => `${name}_${column.name}`)] : []) pagesOf.set(one, [...(pagesOf.get(one) ?? []), page]);
+
+  const add = (control: Control, table: Question | undefined, section: number, page: string, place: string, terms: readonly string[] = []): Item[] => {
     const label = `${table ? `${labelOf(table)}, column ` : ""}${labelOf(control)}`;
-    if (typeOf(control.type) === undefined) return lost.types.push(`${label} (${control.type ?? "no type"})`), [];
-    if (oneLine(control.text ?? "") === "") return lost.texts.push(`${label}, on the page ${place}`), [];
-    refs += 1;
     const own = control.name ?? "";
-    const item: Item = { control, own, name: table ? `${table.name}_${own}` : own, ...(table ? { table } : {}), section, ref: `Q${refs}` };
+    const name = table ? `${table.name}_${own}` : own;
+    if (table && isNever(triggersOf(name, page))) return lost.hidden.push(label), [];
+    if (typeOf(control.type) === undefined) return lost.types.push(`${label} (${control.type ?? "no type"})`), [];
+    // The reader takes a text without a letter or a digit as an empty row.
+    if (!/[\p{L}\p{N}]/u.test(control.text ?? "")) return lost.texts.push(`${label}, on the page ${place}`), [];
+    refs += 1;
+    const item: Item = { control, own, name, ...(table ? { table } : {}), section, ref: `Q${refs}`, page, terms };
     if (own !== "") items.set(item.name, item);
     const settings = settingsOf(control, false);
     if (settings.length > 0) lost.settings.push(`${label}: ${settings.join(", ")}`);
-    if (control.required && table?.type === "TableControl") lost.required.push(label);
     return [item];
   };
 
@@ -207,37 +297,50 @@ export function buildVersion(internal: Specification): BuildVersion {
       lost.pages.push(`${place}: ${counted(own.length, "question")}`);
       return;
     }
+    if (isNever(triggersOfPage(source.id))) {
+      lost.pages.push(`${place}: hidden at all times, with ${counted(own.length, "question")}`);
+      return;
+    }
     const { title, intro } = titleOf(place, `Page ${index + 1}`, "page");
     const limit = page.quoteTypes === undefined ? [] : [`The page is for these quote types: ${page.quoteTypes.join(", ") || "none"}.`];
     if (page.isPostQuote) lost.settings.push(`Page ${place}: it shows after the quote`);
     const first = own.filter((question) => {
       if (question.name === null || question.name === "") return true;
+      if (isNever(triggersOf(question.name, source.id))) return lost.hidden.push(labelOf(question)), false;
       if (seen.has(question.name)) return lost.places.push(`${labelOf(question)}, on the page ${place}`), false;
       return seen.add(question.name), true;
     });
     const section = drafts.length;
     const simple: Item[] = [];
-    drafts.push({ title, intro: [...intro, ...limit], after: [], items: simple });
+    drafts.push({ title, intro: [...intro, ...limit], after: [], items: simple, page: source.id });
     for (const question of first) {
-      const { page: _page, riskGroup: _group, columns = [], terms: _terms, maxPageLimit, maxQuestionsPerPage: _most, ...control } = question;
+      const { page: _page, riskGroup: _group, columns = [], terms = [], maxPageLimit, maxQuestionsPerPage, ...control } = question;
       if (!isMultiRow(question.type)) {
-        simple.push(...add(control, undefined, section, place));
+        simple.push(...add(control, undefined, section, source.id, place, question.type === "TermChoice" ? terms : []));
         continue;
       }
       const at = drafts.length;
-      const name = titleOf(`${title}: ${labelOf(control)}`, `${title}: table ${at - section}`, "table");
-      const rows = columns.flatMap(({ includeHour: _hour, ...column }) => add(column, question, at, place));
+      const label = labelOf(control);
+      const name = titleOf(`${title}: ${label}`, `${title}: table ${at - section}`, "table");
+      const rows = columns.flatMap(({ includeHour, ...column }) => {
+        const made = add(column, question, at, source.id, place);
+        if (made.length > 0 && includeHour) lost.settings.push(`${label}, column ${labelOf(column)}: hour of the date`);
+        return made;
+      });
       if (rows.length === 0) {
-        lost.types.push(`${labelOf(control)} (${question.type} with no column that the build can make)`);
+        lost.types.push(`${label} (${question.type} with no column that the build can make)`);
         continue;
       }
-      const settings = settingsOf(control, true);
-      if (settings.length > 0) lost.settings.push(`${labelOf(control)}: ${settings.join(", ")}`);
+      const settings = [...settingsOf(control, true), ...(maxQuestionsPerPage ? ["maximum number of questions on a page"] : [])];
+      if (settings.length > 0) lost.settings.push(`${label}: ${settings.join(", ")}`);
+      const lead = `The following questions should be repeated for each item of ${quoted(label)}.`;
       drafts.push({
         title: name.title,
         table: question,
+        page: source.id,
         items: rows,
-        intro: [`The following questions should be repeated for each item of ${quoted(labelOf(control))}.`],
+        // The label "Losses (if any)" in the sentence of the questions would limit each question.
+        intro: limitsAll(lead) ? ["The following questions should be repeated for each item.", `The text of the table is ${quoted(label)}.`] : [lead],
         after: [
           [`SchemeServe type: ${question.type}`, control.name && `System ID: ${control.name}`, control.linkText && `Link text: ${quoted(control.linkText)}`, maxPageLimit && `Row limit: ${maxPageLimit}`].filter(Boolean).join(". ") + ".",
           ...(control.quoteTypes === undefined ? [] : [`The table is for these quote types: ${control.quoteTypes.join(", ") || "none"}.`]),
@@ -251,57 +354,121 @@ export function buildVersion(internal: Specification): BuildVersion {
       else lost.pages.push(`${place}: ${own.length === 0 ? "no question" : "no question that the build can take from this page"}`);
     }
   });
+  // The words of the scheme can limit a section only when they say "this section" and "if". The file is then without them.
+  for (const draft of drafts) {
+    draft.intro = draft.intro.filter((sentence) => {
+      if (!limitsAll(sentence)) return true;
+      lost.settings.push(`${draft.title}: this sentence is not in the file, because it would limit each question: ${sentence}`);
+      return false;
+    });
+  }
 
   const texts = new Map<string, number>();
   for (const { control } of items.values()) texts.set(labelOf(control).toLowerCase(), (texts.get(labelOf(control).toLowerCase()) ?? 0) + 1);
   const isOnce = (text: string) => texts.get(text.toLowerCase()) === 1;
 
+  const title = `Questions of ${facts.scheme.name || `scheme ${facts.scheme.schemeId}`}`;
+  const plainRow = ({ control, ref, own, terms }: Item): Row => ({ ref, text: control.text!.trim(), answer: answerCell(control, terms), required: control.required, condition: "", ...(control.quoteTypes === undefined ? {} : { quoteTypes: control.quoteTypes }), systemId: own, type: control.type ?? "" });
+  const used = drafts.flatMap((draft, section) => (draft.items.length === 0 ? [] : [{ ...draft, section }]));
+  const plain = used.map(({ title: name, intro, after, items: own }): BuildSection => ({ title: name, intro, after, rows: own.map(plainRow) }));
+  const readBack = specChecklist(specSections(fileText(title, plain))).sections.flatMap(({ items: own }) => own);
+  const reader: Reader = { items: readBack, byRef: new Map(readBack.flatMap((item) => (item.ref === null ? [] : [[item.ref, item] as const]))) };
+
   // The conditions, and the triggers that no cell has.
-  const triggers = ofKind(all, "trigger").map(({ data }) => data);
-  const shows = new Map<string, Trigger[]>();
-  for (const trigger of triggers) if (trigger.targetKind === "question" && trigger.action === "Show" && !trigger.hidden && trigger.target !== null) shows.set(trigger.target, [...(shows.get(trigger.target) ?? []), trigger]);
   const written = new Set<Trigger>();
-  const conditionFor = (target: Parameters<typeof conditionOf>[0]): string => {
-    const own = shows.get(target.name) ?? [];
-    const words = own.length === 0 ? null : conditionOf(target, own, items, isOnce);
-    if (words === null) return "";
+  const conditionFor = (target: Target, canUse: (words: string) => boolean = () => true): string => {
+    const own = triggersOf(target.name, target.page).filter(({ action, hidden }) => action === "Show" && !hidden);
+    const words = own.length === 0 ? null : conditionOf(target, own, items, isOnce, reader);
+    if (words === null || !canUse(words)) return "";
     for (const trigger of own) written.add(trigger);
     return words;
   };
-  const sections = drafts.flatMap(({ title, intro, after, items: own, table }, section): BuildSection[] => {
-    if (own.length === 0) return [];
-    const condition = table === undefined ? "" : conditionFor({ name: table.name ?? "", section });
+  // True when the target shows in more cases than in the scheme. SchemeServe joins the triggers of each place of a question (ValidationData.cs:210-226 of QuoteApi).
+  const isOpen = ({ name, page }: Pick<Target, "name" | "page">) => [page, ...(pagesOf.get(name) ?? [])].some((one) => triggersOf(name, one).some((trigger) => !trigger.hidden && !written.has(trigger)));
+  const tableCondition = (words: string) => `Show the table only if ${words.replaceAll("?", "")}.`;
+  const sections = used.map(({ title: name, intro, after, items: own, table, page, section }): BuildSection => {
+    const pageIsOpen = triggersOfPage(page).some(({ hidden }) => !hidden);
+    const first = reader.byRef.get(own[0]!.ref);
+    const target: Target = { name: table?.name ?? "", section, page, reader: first && { ...first, id: "" } };
+    const condition = table === undefined ? "" : conditionFor(target, (words) => !limitsAll(tableCondition(words)));
+    const ownIsOpen = table !== undefined && isOpen(target);
+    const tableIsOpen = pageIsOpen || ownIsOpen;
+    if (ownIsOpen || (table?.required && tableIsOpen)) lost.open.push(wasRequired(labelOf(table!), table!.required));
     const rows = own.map((item): Row => {
       const { control } = item;
-      const { terms } = questions.find(({ name }) => item.table === undefined && name === control.name) ?? {};
-      return { ref: item.ref, text: control.text!.trim(), answer: answerCell(control, control.type === "TermChoice" ? terms : []), required: control.required, condition: conditionFor(item), ...(control.quoteTypes === undefined ? {} : { quoteTypes: control.quoteTypes }), systemId: item.own, type: control.type ?? "" };
+      const label = `${item.table ? `${labelOf(item.table)}, column ` : ""}${labelOf(control)}`;
+      const row = { ...plainRow(item), condition: conditionFor({ ...item, reader: reader.byRef.get(item.ref) }) };
+      const answers = LISTS.includes(control.type ?? "") ? [...answersOf(control), ...item.terms].map((text) => text.trim()) : [];
+      if (answers.length > 0 && JSON.stringify(reader.byRef.get(item.ref)?.options) !== JSON.stringify(answers)) lost.options.push(label);
+      const open = isOpen(item);
+      if (open || (control.required && tableIsOpen)) lost.open.push(wasRequired(label, control.required));
+      const required = control.required && !open && !tableIsOpen;
+      if (required && table?.type === "TableControl") lost.required.push(label);
+      return { ...row, required };
     });
-    return [{ title, intro, after: [...after, ...(condition === "" ? [] : [`Show the table only if ${condition.replaceAll("?", "")}.`])], rows, ...(table === undefined ? {} : { table: labelOf(table) }) }];
+    return {
+      title: name,
+      intro,
+      after: [...after, ...(table?.required && !tableIsOpen ? ["The table is required."] : []), ...(condition === "" ? [] : [tableCondition(condition)])],
+      rows,
+      ...(table === undefined ? {} : { table: labelOf(table) }),
+    };
   });
 
-  const names = { questions: new Map(questions.flatMap(({ name, text }) => (name && text ? [[name, text] as const] : []))), pages: new Map(pages.flatMap(({ data }) => (data.id && data.title ? [[data.id, data.title] as const] : []))) };
-  const lostTriggers = ofKind(all, "trigger").filter(({ data }) => !written.has(data)).map((fact) => plainOf(triggerText(fact, names)));
+  // A name in the words of the page. A condition of a column can have the name of the column alone.
+  const labels = new Map<string, string>();
+  for (const { name, columns = [], ...question } of [...questions].reverse()) {
+    if (!name) continue;
+    labels.set(name, labelOf({ ...question, name }));
+    for (const column of columns) labels.set(`${name}_${column.name}`, `${labelOf({ ...question, name })}, column ${labelOf(column)}`);
+  }
+  const uses = new Map<string, number>();
+  for (const label of labels.values()) uses.set(label, (uses.get(label) ?? 0) + 1);
+  const nameOf = (id: string | null, target?: string): string => {
+    const table = target === undefined || id === null || labels.has(id) ? undefined : questions.find(({ name, columns = [] }) => name && target.startsWith(`${name}_`) && columns.some((column) => column.name === id));
+    const key = table ? `${table.name}_${id}` : (id ?? "");
+    const label = labels.get(key);
+    return label === undefined ? id || "a question with no name" : `${quoted(label)}${(uses.get(label) ?? 0) > 1 ? ` (system ID ${key})` : ""}`;
+  };
+  const pageTitles = new Map(pages.map(({ source, data }, index) => [source.id, quoted(oneLine(data.title ?? "") || `Page ${index + 1}`)]));
+  const isGone = ({ targetKind, target, page = "" }: Trigger) => (targetKind === "page" ? isNever(triggersOfPage(target ?? "")) : isNever(triggersOf(target ?? "", page)));
+  const lostTriggers = triggers.flatMap(({ data }) => {
+    if (written.has(data) || data.hidden || isGone(data)) return [];
+    const words = triggerWords(data, nameOf, (id) => pageTitles.get(id ?? "") ?? id ?? "with no name");
+    const places = data.targetKind === "question" ? (pagesOf.get(data.target ?? "") ?? []) : [];
+    if (places.length === 0) return [words];
+    if (!places.includes(data.page ?? "")) return [`${words}. SchemeServe ignores it, because the question is on another page.`];
+    const inFile = items.get(data.target!)?.page ?? drafts.find(({ table }) => table?.name === data.target)?.page;
+    return [inFile === undefined || inFile === data.page ? words : `${words}. It is on the page of the second place of the question.`];
+  });
+
   const charges = new Map<string, number>();
   for (const { data, source } of ofKind(all, "charge")) charges.set(`${source.kind === "question" ? "Question" : "Risk group"} ${source.id}`, (charges.get(`${source.kind === "question" ? "Question" : "Risk group"} ${source.id}`) ?? 0) + (data.insurer === undefined ? 1 : 0));
+  const tables = sections.filter(({ table }) => table !== undefined).length;
   const limits: Limit[] = [
-    { title: "Triggers", text: "The build can show a question for an answer of one other question. It cannot make these triggers.", items: lostTriggers },
+    { title: "Triggers", text: "The build can show a question for an answer of one other question. It does not make these triggers.", items: lostTriggers },
+    { title: "Questions that show in more cases after the build", text: "The file does not have each trigger of these questions. So the file says that they are optional, because a required question would stop the quote in the cases where the scheme hides it. After the build, add the triggers and then make the questions required again.", items: lost.open },
+    { title: "Questions that are hidden at all times", text: "These questions are not in the file, because the editor of SchemeServe hides them.", items: lost.hidden },
+    { title: "Options that the build reads in another way", text: "The file has the options of these questions, but code cannot read them back as they are. Compare them on the page of the build.", items: lost.options },
     { title: "Risk groups", text: "The build makes no risk group.", items: ofKind(all, "risk-group").map(({ data }) => data.name?.trim() || "No name") },
     { title: "Charges, discounts, and loads", text: "The build makes none.", items: [...charges].filter(([, count]) => count > 0).map(([name, count]) => `${name}: ${count}`) },
     { title: "Questions with a type that the build cannot make", text: "These questions are not in the file.", items: lost.types },
     { title: "Questions with no text", text: "These questions are not in the file, because the build finds a question by its text.", items: lost.texts },
     { title: "Second places of a question", text: "The file has the question at its first place only.", items: lost.places },
-    { title: "Pages that are not in the file", text: "SchemeServe makes its own pages for the price and the endorsements. A page with no question gives nothing to build.", items: lost.pages },
+    { title: "Pages that are not in the file", text: "SchemeServe makes its own pages for the price and the endorsements. A page with no question, or a page that is hidden at all times, gives nothing to build.", items: lost.pages },
     { title: "Settings of questions and pages", text: "The question or the page is in the file, without these settings.", items: lost.settings },
     { title: "Required columns", text: "The file says that these columns are required. The build makes them optional, because SchemeServe refuses a quote when the table has no row.", items: lost.required },
   ].filter(({ items: own }) => own.length > 0);
   const always: Limit[] = [
+    ...(tables === 0 ? [] : [{ title: "Order of the tables", text: "In the file, the tables of a page come after its other questions. Move them after the build if the scheme has another order.", items: [] }]),
     { title: "Validators and default values", text: "Assist does not read them for this document, so it cannot say which questions have one.", items: [] },
     { title: "Display settings and cancellation settings", text: "Assist does not read them for this document. The key column of a table is one of them.", items: [] },
     { title: "Rules, ratings, endorsements, document templates, lookups, and authors’ notes", text: "This version has questions only.", items: [] },
   ];
   const whole = [...limits, ...always];
   const count = sections.reduce((sum, { rows }) => sum + rows.length, 0);
-  return { sections, limits: whole, questions: count, tables: sections.filter(({ table }) => table !== undefined).length, document: pageDocument(internal, sections, whole, count) };
+  const triggersNotInFile = triggers.filter(({ data }) => !written.has(data)).map(({ source }) => source.id);
+  return { sections, limits: whole, questions: count, tables, triggersNotInFile, document: pageDocument(internal, title, sections, whole, count) };
 }
 
 // The file
@@ -325,7 +492,7 @@ function sectionBlocks({ title, intro, after, rows }: BuildSection, index: numbe
   ];
 }
 
-const fileBlocks = ({ document: { title }, sections }: BuildVersion): MarkdownBlock[] => [{ kind: "heading", level: 1, text: title }, ...sections.flatMap(sectionBlocks)];
+const fileBlocks = (title: string, sections: readonly BuildSection[]): MarkdownBlock[] => [{ kind: "heading", level: 1, text: title }, ...sections.flatMap(sectionBlocks)];
 
 // The reader of slice 11 takes the text of a cell back (cellText in spec-checklist.ts). The model reads the file as it is, so only the signs
 // that change a table have a mark.
@@ -339,7 +506,8 @@ const cellWords = (text: DocxText): string =>
     .replace(/<br(\s*\/?)>/gi, "<br$1\\>")
     .replace(/\r\n|[\r\n\u2028\u2029]/g, "<br>");
 
-export const buildMarkdown = (version: BuildVersion): string => markdownLayout(fileBlocks(version), lineWords, cellWords);
+const fileText = (title: string, sections: readonly BuildSection[]): string => markdownLayout(fileBlocks(title, sections), lineWords, cellWords);
+export const buildMarkdown = ({ document: { title }, sections }: BuildVersion): string => fileText(title, sections);
 
 // It throws when the writer cannot write a block in full (domain/office/docx.ts).
 export function buildDocx(version: BuildVersion): Uint8Array<ArrayBuffer> {
@@ -351,7 +519,7 @@ export function buildDocx(version: BuildVersion): Uint8Array<ArrayBuffer> {
     header: `For the build of Assist. Scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, read started ${timeWords(readAt)}`,
     pageNumbers: true,
     keepRows: true,
-    blocks: fileBlocks(version).flatMap((block) => (block.kind === "quote" ? [] : [block])),
+    blocks: fileBlocks(title, version.sections).flatMap((block) => (block.kind === "quote" ? [] : [block])),
   });
 }
 
@@ -360,8 +528,8 @@ export const buildFileName = ({ document: { facts } }: BuildVersion, extension: 
 
 // The page
 
-function pageDocument({ facts, made, gapLine, sections: internal }: Specification, sections: readonly BuildSection[], limits: readonly Limit[], count: number): Specification {
-  const limitEntries = limits.map(({ title, text, items }): SpecEntry => ({ items: 0, blocks: [heading(3, items.length === 0 ? title : `${title} (${items.length})`), paragraph(text), ...bullets(items)] }));
+function pageDocument({ facts, made, gapLine, sections: internal }: Specification, title: string, sections: readonly BuildSection[], limits: readonly Limit[], count: number): Specification {
+  const limitEntries = limits.map(({ title: name, text, items }): SpecEntry => ({ items: 0, blocks: [heading(3, items.length === 0 ? name : `${name} (${items.length})`), paragraph(text), ...bullets(items)] }));
   const own: SpecSection[] = [
     { id: "build", title: BUILD_TEXT.title, layer: "about", entries: [{ items: 0, blocks: BUILD_TEXT.purpose.map(paragraph) }] },
     { id: "build-limits", title: BUILD_TEXT.limits, layer: "about", lead: BUILD_TEXT.limitsLead, entries: limitEntries },
@@ -379,7 +547,7 @@ function pageDocument({ facts, made, gapLine, sections: internal }: Specificatio
   return {
     facts,
     made,
-    title: `Questions of ${facts.scheme.name || `scheme ${facts.scheme.schemeId}`}`,
+    title,
     ...(gapLine === undefined ? {} : { gapLine }),
     notes: [],
     sections: own,

@@ -4,9 +4,9 @@ import { MAX_FAILED_CALLS } from "../../src/domain/build/spec-schedule";
 import { compareBundles, type CompareItem } from "../../src/domain/bundle/compare";
 import { questionSetRecords } from "../../src/domain/bundle/question-set";
 import { CALCULATION_PAGE_ID } from "../../src/domain/question-set/calculation-page";
-import type { QuestionSet, QuestionTrigger } from "../../src/domain/question-set/types";
-import { buildMarkdown, buildVersion, type BuildVersion } from "../../src/domain/scheme-doc/build-layout";
-import { specification } from "../../src/domain/scheme-doc/document";
+import type { QuestionSet, QuestionTrigger, Rule } from "../../src/domain/question-set/types";
+import { buildMarkdown, buildVersion, exactAnswer, type BuildVersion } from "../../src/domain/scheme-doc/build-layout";
+import { COMPARISON_TEXT, specification } from "../../src/domain/scheme-doc/document";
 import { refuseOtherRuns } from "../active-runs";
 import { correctionsOf, E4_PLAN_ID, isFailedFix, nextCorrection, planBody, planOf, runSections, type E4Input, type TimedLine } from "../e4/build";
 import { listedSection } from "../e4/list-id";
@@ -34,8 +34,11 @@ export type RoundTripReport = {
   // The number of the questions with a difference in each other field.
   otherFields: Record<string, number>;
   extra: string[];
-  // These two are not faults of the document.
-  triggers: { of: number; built: number; missing: string[]; added: string[] };
+  // titles: a page with another title. moved: a question on another page. order: a question or a column at another place among the others.
+  places: { titles: string[]; moved: string[]; order: string[] };
+  // lostByBuild has the triggers that the file has as a condition. notInFile has the others, and they are not a fault of the build. A trigger
+  // counts as often as it is there.
+  triggers: { of: number; built: number; lostByBuild: string[]; notInFile: string[]; added: string[] };
   riskGroups: { of: string[]; built: string[] };
   note: string;
 };
@@ -46,9 +49,79 @@ type Fields = Record<string, unknown>;
 const fieldsOf = (set: QuestionSet): Map<string, Fields> =>
   new Map(set.questionPages.flatMap(({ questions }) => questions).flatMap((question): [string, Fields][] => [[question.formName ?? question.text ?? "", question as unknown as Fields], ...question.columns.map((column): [string, Fields] => [`${question.formName}_${column.formName ?? column.text ?? ""}`, column as unknown as Fields])]));
 
-const triggersOf = (set: QuestionSet): QuestionTrigger[] => set.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
-// The target and the questions that it tests. The build can write the test of an answer in another form, so the values do not count.
-const triggerWords = ({ action, targetQuestion, rules }: QuestionTrigger, nameIn: (name: string) => string): string => `${action} ${nameIn(targetQuestion ?? "")} by ${[...new Set(rules.map(({ testQuestionName }) => nameIn(testQuestionName ?? "")))].join(" and ")}`;
+type NamedTrigger = { id: string; words: string };
+
+// Each trigger in one form, so that two forms of the same test are equal: the build writes "^£1,000,000$" as a pattern for one answer, and a set
+// can hold the key of an option and not its value. The conditions of a trigger join with "and", so their order does not count.
+function triggersOf(set: QuestionSet, nameIn: (name: string) => string = (name) => name): NamedTrigger[] {
+  const fields = fieldsOf(set);
+  const ruleWords = ({ testQuestionName, testType, testValue, testParameter }: Rule): string => {
+    const exact = testType === "REGEX" ? exactAnswer(testValue ?? "") : null;
+    const value = exact ?? testValue ?? "";
+    const options = (fields.get(testQuestionName ?? "")?.options ?? []) as readonly { key?: string | null; value?: string | null }[];
+    const answer = options.some((option) => option.value === value) ? value : (options.find(({ key }) => key === value)?.value ?? value);
+    return `${nameIn(testQuestionName ?? "")} ${COMPARISON_TEXT[exact === null ? testType : "EQUAL"] ?? testType} "${answer}"${testParameter ? ` with the parameter ${testParameter}` : ""}`;
+  };
+  return set.questionPages.flatMap(({ questionPageId, questionTriggers }) =>
+    questionTriggers.map(({ action, targetQuestion, rules }, index) => ({ id: `${questionPageId}/${index + 1}`, words: `${action} ${nameIn(targetQuestion ?? "")} when ${rules.map(ruleWords).sort().join(" and ")}` })),
+  );
+}
+
+// The triggers of the first list that the second one does not have, with the number of each.
+function without(own: readonly NamedTrigger[], other: readonly NamedTrigger[]): NamedTrigger[] {
+  const left = new Map<string, number>();
+  for (const { words } of other) left.set(words, (left.get(words) ?? 0) + 1);
+  return own.filter(({ words }) => {
+    const count = left.get(words) ?? 0;
+    left.set(words, count - 1);
+    return count <= 0;
+  });
+}
+
+// The names that are not in the longest part with the right order, so that one moved question gives one name.
+function outOfOrder(names: readonly string[], placeOf: (name: string) => number): string[] {
+  const best: string[][] = [];
+  for (const [index, name] of names.entries()) {
+    const before = best.slice(0, index).filter((_, other) => placeOf(names[other]!) < placeOf(name));
+    best.push([...before.reduce<string[]>((longest, one) => (one.length > longest.length ? one : longest), []), name]);
+  }
+  const kept = best.reduce<string[]>((longest, one) => (one.length > longest.length ? one : longest), []);
+  return names.filter((name) => !kept.includes(name));
+}
+
+type Placed = { name: string; page: number; table: string | null };
+// Each question and each column of the set, in order. page is the place of its page.
+const placesOf = (set: QuestionSet, nameIn: (name: string) => string = (name) => name): Placed[] =>
+  set.questionPages.flatMap(({ questions }, page) =>
+    questions.flatMap((question): Placed[] => {
+      const own = question.formName ?? question.text ?? "";
+      return [{ name: nameIn(own), page, table: null }, ...question.columns.map((column) => ({ name: nameIn(`${own}_${column.formName ?? column.text ?? ""}`), page, table: nameIn(own) }))];
+    }),
+  );
+
+function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name: string) => string): RoundTripReport["places"] {
+  const after = new Map(placesOf(built, nameIn).map((one, index) => [one.name, { ...one, index }]));
+  const result: RoundTripReport["places"] = { titles: [], moved: [], order: [] };
+  const titleOf = (set: QuestionSet, page: number) => `“${set.questionPages[page]?.pageTitle ?? "no title"}”`;
+  const all = placesOf(reference).filter(({ name }) => after.has(name));
+  for (const [page, { isCalculationPage, isUnwritingPage }] of reference.questionPages.entries()) {
+    const own = all.filter((one) => one.page === page);
+    const questions = own.filter(({ table }) => table === null);
+    if (isCalculationPage || isUnwritingPage || questions.length === 0) continue;
+    // The page of the build that has the most of its questions.
+    const counts = new Map<number, number>();
+    for (const { name } of questions) counts.set(after.get(name)!.page, (counts.get(after.get(name)!.page) ?? 0) + 1);
+    const [builtPage] = [...counts].reduce((most, one) => (one[1] > most[1] ? one : most));
+    if (titleOf(reference, page) !== titleOf(built, builtPage)) result.titles.push(`${titleOf(reference, page)} became ${titleOf(built, builtPage)}`);
+    const isMoved = ({ name }: Placed) => after.get(name)!.page !== builtPage;
+    result.moved.push(...questions.filter(isMoved).map(({ name }) => `${name}: from ${titleOf(reference, page)} to ${titleOf(built, after.get(name)!.page)}`));
+    for (const table of new Set(own.map((one) => one.table))) {
+      const names = own.filter((one) => one.table === table && (table !== null || !isMoved(one))).map(({ name }) => name);
+      result.order.push(...outOfOrder(names, (name) => after.get(name)!.index));
+    }
+  }
+  return result;
+}
 
 const optionsOf = (value: unknown) => (Array.isArray(value) ? value.map((one) => (one as { value?: unknown }).value) : value);
 
@@ -68,13 +141,20 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
     const main: Partial<Record<MainField, Side<unknown>>> = {};
     for (const field of row.differs) {
       const label = MAIN[field as keyof typeof MAIN];
-      if (label === undefined) otherFields[field] = (otherFields[field] ?? 0) + 1;
-      else main[label] = { reference: optionsOf(before.get(name)?.[field]), built: optionsOf(after.get(builtName)?.[field]) };
+      const [one, other] = [optionsOf(before.get(name)?.[field]), optionsOf(after.get(builtName)?.[field])];
+      // The words are the same, so only the keys that the scheme stores are different.
+      const isKeys = label === "options" && JSON.stringify(one) === JSON.stringify(other);
+      const otherField = isKeys ? "option keys" : field;
+      if (label === undefined || isKeys) otherFields[otherField] = (otherFields[otherField] ?? 0) + 1;
+      else main[label] = { reference: one, built: other };
     }
     return Object.keys(main).length === 0 ? [] : [{ name, ...main }];
   });
   const base = new Set(fieldsOf(newSchemeSet()).keys());
-  const [ofTriggers, ownTriggers] = [triggersOf(reference).map((one) => triggerWords(one, (name) => name)), triggersOf(built).map((one) => triggerWords(one, (name) => builtNames.get(name) ?? name))];
+  const nameIn = (name: string) => builtNames.get(name) ?? name;
+  const [ofTriggers, ownTriggers] = [triggersOf(reference), triggersOf(built, nameIn)];
+  const missing = without(ofTriggers, ownTriggers);
+  const notInFile = new Set(version.triggersNotInFile);
   const found = rows.filter((row) => row.found);
   return {
     questions: { of: rows.length, inFile: version.questions + version.tables, found: found.length, byName: found.filter((row) => row.found && row.matchedBy === "form-name").length },
@@ -82,13 +162,20 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
     changed,
     otherFields,
     extra: compared.extra.built.filter((item) => isOwn(item) && !base.has(nameOf(item))).map(nameOf),
-    triggers: { of: ofTriggers.length, built: ownTriggers.length, missing: [...new Set(ofTriggers)].filter((one) => !ownTriggers.includes(one)), added: [...new Set(ownTriggers)].filter((one) => !ofTriggers.includes(one)) },
+    places: placeChanges(reference, built, nameIn),
+    triggers: {
+      of: ofTriggers.length,
+      built: ownTriggers.length,
+      lostByBuild: missing.filter(({ id }) => !notInFile.has(id)).map(({ words }) => words),
+      notInFile: missing.filter(({ id }) => notInFile.has(id)).map(({ words }) => words),
+      added: without(ownTriggers, ofTriggers).map(({ words }) => words),
+    },
     riskGroups: { of: reference.riskGroups.map(({ name }) => name ?? ""), built: built.riskGroups.map(({ name }) => name ?? "") },
     note: NOT_IN_FACTS,
   };
 }
 
-export function readable({ questions, lost, changed, otherFields, extra, triggers, riskGroups, note }: RoundTripReport): string {
+export function readable({ questions, lost, changed, otherFields, extra, places, triggers, riskGroups, note }: RoundTripReport): string {
   const list = (items: readonly string[]) => (items.length === 0 ? ["- None"] : items.map((item) => `- ${item}`));
   const main = (["type", "options", "required", "text"] as const).map((field) => `${field} ${changed.filter((one) => one[field] !== undefined).length}`).join(", ");
   return [
@@ -110,9 +197,16 @@ export function readable({ questions, lost, changed, otherFields, extra, trigger
     "## Added by the build",
     ...list(extra),
     "",
-    "## Triggers, not a fault of the document",
+    "## Pages and order",
+    ...list([...places.titles.map((one) => `Title: ${one}`), ...places.moved.map((one) => `Another page: ${one}`), ...places.order.map((one) => `Another place: ${one}`)]),
+    "",
+    "## Triggers that the build lost or changed",
     `${triggers.built} built, ${triggers.of} in the scheme.`,
-    ...list([...triggers.missing.map((one) => `Missing: ${one}`), ...triggers.added.map((one) => `Added: ${one}`)]),
+    ...list([...triggers.lostByBuild.map((one) => `Lost: ${one}`), ...triggers.added.map((one) => `Added: ${one}`)]),
+    "",
+    "## Triggers that are not in the file",
+    "The specification names them on its page, so the build cannot have them.",
+    ...list(triggers.notInFile),
     "",
     "## Risk groups, not a fault of the document",
     `In the scheme: ${riskGroups.of.join(", ") || "none"}. In the build: ${riskGroups.built.join(", ") || "none"}.`,

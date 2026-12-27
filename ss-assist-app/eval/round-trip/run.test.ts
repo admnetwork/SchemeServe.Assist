@@ -126,7 +126,7 @@ describe("the round trip", () => {
 
   it("gives no difference for the same set", () => {
     const { lost, changed, extra, triggers, places } = reportOf(set, set, version);
-    expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 14, built: 14, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
+    expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 13, built: 13, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
   });
 
   describe("a build with one fault", () => {
@@ -165,7 +165,7 @@ describe("the round trip", () => {
       expect(places).toEqual({ titles: ["“The yard” became “Premises”"], moved: [], order: [] });
     });
     it("does not name an option key as another option", () => {
-      const { changed, otherFields } = withFault((pageOf) => (pageOf("PageClient").questions[4]!.options = pageOf("PageClient").questions[4]!.options.map(({ value }, index) => ({ key: String(index), value }))));
+      const { changed, otherFields } = withFault((pageOf) => (pageOf("PageClient").questions[4]!.options = pageOf("PageClient").questions[4]!.options!.map(({ value }, index) => ({ key: String(index), value }))));
       expect(changed).toEqual([]);
       expect(otherFields["option keys"]).toBe(1);
     });

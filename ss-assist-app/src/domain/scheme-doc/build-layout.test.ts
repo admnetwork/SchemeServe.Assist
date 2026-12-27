@@ -16,7 +16,7 @@ import { BUILD_TEXT, buildDocx, buildFileName, buildMarkdown, buildVersion, type
 import { INTERNAL_TEXT, LAYER_TEXT, ofKind, specification } from "./document";
 import { schemeFacts } from "./facts";
 import { docxTexts } from "./other-insurer-check";
-import type { SchemeFacts } from "./types";
+import type { FactOf, SchemeFacts } from "./types";
 
 // The build version against the reader of slice 11, with no model (slice 13 Task 35). All data is made up.
 
@@ -86,7 +86,8 @@ function countsOf(facts: SchemeFacts, version: BuildVersion) {
 // The settings, the options, and the conditions that the reader gives, against the facts and not against the code of the version.
 function expectFacts(facts: SchemeFacts, version: BuildVersion, items: readonly ChecklistItem[]): void {
   const triggers = ofKind(facts.facts, "trigger").map(({ data }) => data);
-  const known = new Map(ofKind(facts.facts, "question").flatMap(({ data }) => [[data.name, { ...data, table: "" }] as const, ...(data.columns ?? []).map((column) => [`${data.name}_${column.name}`, { ...column, page: data.page, table: data.name ?? "" }] as const)]).reverse());
+  type Known = Pick<FactOf<"question">["data"], "name" | "text" | "type" | "required" | "options" | "page"> & { table: string };
+  const known = new Map<string | null, Known>(ofKind(facts.facts, "question").flatMap(({ data }) => [[data.name, { ...data, table: "" }] as const, ...(data.columns ?? []).map((column) => [`${data.name}_${column.name}`, { ...column, text: column.text ?? null, page: data.page, table: data.name ?? "" }] as const)]).reverse());
   const named = version.sections.flatMap(({ rows, table }) => rows.map(({ systemId }) => {
     const parent = table === undefined ? undefined : [...known].find(([, one]) => one.table !== "" && one.name === systemId && [...known].some(([name, other]) => name === one.table && (other.text ?? "").trim() === table));
     return parent?.[0] ?? systemId;
@@ -217,8 +218,8 @@ describe("the build version", () => {
     const settings = limitOf(version, "Settings of questions and pages");
     expect(settings.find((text) => text.startsWith("Choice with keys"))).toContain("other keys for the options");
     expect(settings.find((text) => text.startsWith("Shown for two"))).toContain("help text");
-    expect(limitOf(version, "Required columns")).toEqual(["Shops, column Town"]);
     const trip = versionOf(roundTripFacts());
+    expect(limitOf(trip, "Required columns")).toEqual(["Losses, column Date of the loss", "Losses, column Cause of the loss", "Losses, column Amount paid", "Losses, column Is the claim open?"]);
     expect(limitOf(trip, "Risk groups")).toHaveLength(2);
     expect(limitOf(trip, "Triggers")).toHaveLength(2);
     expect(trip.limits.map(({ title }) => title)).toContain("Validators and default values");
@@ -263,7 +264,7 @@ describe("the conditions of the build version", () => {
   const made = (...pages: Parameters<typeof setOf>[0]) => versionOf(factsOf(setOf(pages)));
   const rowOf = (version: BuildVersion, label: string) => version.sections.flatMap(({ rows }) => rows).find((row) => row.text === label);
   const triggersOf = (version: BuildVersion) => limitOf(version, "Triggers");
-  const open = (version: BuildVersion) => limitOf(version, "Questions that always show after the build");
+  const open = (version: BuildVersion) => limitOf(version, "Questions that show in more cases after the build");
 
   it("makes a question optional when it loses a trigger, and says so", () => {
     const version = versionOf(roundTripFacts());
@@ -347,7 +348,7 @@ describe("the other parts of the build version", () => {
   it("does not count a question with signs only", () => {
     const version = made(q("A", "Text", { text: "---" }), q("B", "Text", { text: "Name" }));
     expect(version.questions).toBe(1);
-    expect(limitOf(version, "Questions with no text")).toEqual(["---, on the page Page 1"]);
+    expect(limitOf(version, "Questions with no text")).toEqual(["---, on the page Synthetic P1"]);
   });
 
   it("does not let the text of a table limit its questions", () => {
