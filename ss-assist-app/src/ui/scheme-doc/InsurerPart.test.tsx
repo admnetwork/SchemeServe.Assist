@@ -391,6 +391,18 @@ describe("the cases of the review", () => {
     expect(isOff()).toBe(false);
   });
 
+  it("says in the summary on the page that no rule of this document declines, and gives the reason of a hidden part in words that are true", async () => {
+    await openFor({ rules: [], endorsements: [], rating: rawRating(9001, [{ name: "HasTag", value: "Old" }, { name: "Formula", parameter: "[Record.RecordType] = 1", value: "true" }], [{ name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 }) });
+    choose(INSURER_TEXT.values.yes);
+    const { textContent } = region(INSURER_TEXT.left);
+    expect(textContent).toContain("HasTag Old. It uses something that this document cannot explain.");
+    expect(textContent).toContain("[Record.RecordType] = 1 true. It uses a field of the case record.");
+    await write();
+    const summary = region(SUMMARY_TEXT.title).textContent;
+    for (const line of ["No rule in this document only declines.", "No rule in this document refers or declines.", "Assist found no endorsement with the word in this document."]) expect(summary).toContain(line);
+    expect(summary).not.toContain("that Assist read, and that");
+  });
+
   it("shows equal places one time with a count", async () => {
     await openFor({ insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Insurance" }], rules: Array.from({ length: 9 }, (_, index) => by(5101 + index, "Has no fire alarm")) });
     const word = within(region(INSURER_TEXT.matches)).getByRole("group", { name: "“Fire”: 9 places" });

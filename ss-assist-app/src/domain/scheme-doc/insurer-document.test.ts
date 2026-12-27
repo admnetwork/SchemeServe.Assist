@@ -45,7 +45,36 @@ const blindOf = ({ words, unknown }: OtherInsurerSearch): string => [...words.ma
 const nameOf = ({ source, field, place }: Match) => [source ? `${source.kind} ${source.id}` : place, field].filter(Boolean).join(" ");
 const withReason = (Reason: string): Partial<FactReads> => ({ rules: ok([...threeRules(), rawRule(5120, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }])]) });
 
+const RATE = { name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" };
+const rated = (conditions: Parameters<typeof rawRating>[1], actions: Parameters<typeof rawRating>[2] = [RATE]): Partial<FactReads> => ({ ratingRecords: new Map([[9001, ok(rawRating(9001, conditions, actions, { insurerId: 7041 }))]]) });
+
 describe("the files for one insurer", () => {
+  it("say what they hold of the ratings, and nothing false when a factor or a rating has no place in them", () => {
+    const row = (over: Partial<FactReads>, ratingValues: boolean) => markdownTexts(specificationMarkdown(make({ ratingValues }, over).document)).find((text) => /^This document holds/.test(text));
+    const gone = rated([{ name: "Answer", parameter: "GoneQuestion", value: "Yes" }]);
+    for (const over of [{}, gone]) expect(row(over, false)).toBe("This document holds no rating values. It gives names of rating factors, and no figure. A rating can have a factor that this document does not show.");
+    expect(row({}, true)).toMatch(/^This document holds rating values/);
+    // The charges and the rules can still have a figure.
+    expect(row(gone, true)).toBe("This document holds no values of a rating. A charge or a rule can have a figure. A rating can have a factor that this document does not show.");
+  });
+
+  it("speak only of the rules and the endorsements of this document in the summary", () => {
+    const text = (over: Partial<FactReads>) => bothFiles(make({}, over, { text: "It covers shops." }).document);
+    const none = text({ rules: ok([]), endorsements: ok({ items: [], reported: 0 }) });
+    for (const line of ["No rule in this document only refers.", "No rule in this document only declines.", "No rule in this document refers or declines.", "Assist found no endorsement with the word in this document."]) expect(none).toContain(line);
+    const some = text({ endorsements: ok({ items: [endorsement(8101, 0, { title: "Flood exclusion" })], reported: 1 }) });
+    expect(some).toContain("2 rules in this document refer or decline. Each one is in exactly one group.");
+    expect(some).toContain("Assist found these endorsements in this document by the word only.");
+    expect(`${none}${some}`).not.toMatch(/that Assist read, and that|in those that it read/);
+  });
+
+  it("have the record type in words, in the summary and in a row of a rating", () => {
+    const text = bothFiles(make({ ratingValues: true }, { ...rated([{ name: "RecordType", value: "FirstPremium" }]), rules: ok([rawRule(5101, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason: "x" } }], { caseRecordType: "FirstPremium" })]) }, { text: "It covers shops." }).document);
+    expect(text).toContain("Record type: First premium. Status");
+    expect(text).toContain("Record type = First premium");
+    expect(text).not.toContain("FirstPremium");
+  });
+
   it.each([["no rating values", false], ["rating values", true]])("have no data of another insurer and no internal id, with %s, each note, and a summary", (_name, ratingValues) => {
     const { document, matches } = make({ ratingValues, notes: ALL_NOTES }, {}, { text: "The product is for Wholesale shops." });
     const text = bothFiles(document);
@@ -323,6 +352,19 @@ describe("the last look at the file", () => {
     const names = (text: string) => notShown(search, ["Quillon"], [text]);
     for (const text of ["Quillon", "Page 1: Quillon", "Options: Retail; Quillon; Other", "Show: the page “Quillon” (page 1), when it is so", "Charge: Quillon; basis rate; risk group Quillon", "Quillon (Edited by a person."]) expect(names(text)).toEqual([]);
     for (const text of ["Footer of Quillon", "Ask Quillon Assurance Ltd", "Quillon rate 0.2", "QUILLON"]) expect(names(text)).toEqual([`insurer “${QUILLON.name}”`]);
+  });
+
+  it.each<[string, Partial<FactReads>]>([
+    ["one condition", rated([{ name: "Answer", parameter: "ShopType", value: "Quillon" }])],
+    ["two conditions in one cell", rated([{ name: "Answer", parameter: "ShopType", value: "Quillon" }, { name: "Answer", parameter: "ShopName", value: "Retail|Quillon" }])],
+    ["an excess", rated([{ name: "Answer", parameter: "ShopType", value: "Retail" }], [RATE, { name: "AddExcess", parameter: "Quillon", value: "250" }, { name: "SetExcess:Quillon", value: "100" }])],
+  ])("accepts a kept word in a row of a rating: %s", (_name, over) => {
+    const { document, search, kept, matches } = make({ ratingValues: true }, over);
+    expect(matches.map(({ place }) => place)).toEqual(["rating-values"]);
+    for (const texts of [markdownTexts(specificationMarkdown(document)), docxTexts(specificationDocx(document))]) {
+      expect(notShown(search, [], texts)).toHaveLength(1);
+      expect(notShown(search, kept, texts)).toEqual([]);
+    }
   });
 
   // The words of Assist cannot stop the file, because the search does not look for a name that they have.

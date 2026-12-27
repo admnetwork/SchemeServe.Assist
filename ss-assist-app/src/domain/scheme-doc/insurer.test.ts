@@ -141,6 +141,33 @@ describe("what stays out", () => {
     expect(whyOf(version, "rating", "9001")).toMatch(/^names/);
   });
 
+  it.each<[string, Parameters<typeof rated>[0][number], string]>([
+    ["a lookup", { name: "AnswerLookup", parameter: "ShopType|Heliotrope", value: "B1" }, "names-unknown"],
+    ["a tag", { name: "HasTag", value: "Old" }, "no-words"],
+    ["an account", { name: "AccountRef", value: "A1" }, "no-words"],
+    ["a field of the case", { name: "Formula", parameter: '[Record.RecordType] = "x"', value: "true" }, "case-field"],
+    ["the insurer of a risk group", { name: "Formula", parameter: '[RiskGroup_1.Insurer.Name] = "x"', value: "true" }, "names-insurer"],
+    ["a question", { name: "Formula", parameter: "[GoneQ_Value] > [Record.RecordType]", value: "true" }, "names"],
+  ])("gives the right reason for a hidden part of a rating: %s", (_name, condition, why) => {
+    const { parts } = versionOf({ ratingValues: true }, rated([RETAIL, condition]));
+    expect(parts.map((part) => part.why)).toEqual([why]);
+  });
+
+  it("does not take a plain value or a risk group for the question with the same system id", () => {
+    const set = ok(threeSet(({ questionPages: [page] }) => void page!.questions.push({ ...page!.questions[0]!, formName: "Contents", text: "Sum of the contents" })));
+    const over = { ...rated([{ name: "Answer", parameter: "ShopType", value: "Contents" }, { name: "Formula", parameter: "[Contents_Value] > 5", value: "true" }], [RATE, { name: "SetRiskGroupMinNet:Contents", value: "20" }]), questionSet: set, publishedSet: set };
+    const all = threeFacts(over);
+    const rowOf = (version: InsurerVersion) => ofKind(version.facts, "rating-values")[0]!.data.rows[0]!;
+    const { conditions, actions } = rowOf(versionOf({ ratingValues: true }, {}, all));
+    expect(conditions[0]!.value).toBe("Contents");
+    expect(conditions[1]!.parameter).toMatch(/^“Sum of the contents” \(question \d+\) > 5$/);
+    expect(actions[1]!.name).toBe("Set risk group min net: Contents");
+    // The option stays also when the document does not have the question.
+    const plain = threeFacts({ ...over, ...rated([{ name: "Answer", parameter: "ShopType", value: "Contents" }]) });
+    const at = plain.facts.findIndex(({ kind, source }) => kind === "question" && source.id === "Contents");
+    expect(rowOf(versionOf({ ratingValues: true, leave: [String(at)] }, {}, plain)).conditions[0]!.value).toBe("Contents");
+  });
+
   it("has the values of a rating whose question the person leaves out, and the factors that tell of it", () => {
     const all = threeFacts();
     const version = versionOf({ ratingValues: true, leave: [String(all.facts.findIndex(({ kind, source }) => kind === "question" && source.id === "ShopType"))] }, {}, all);
