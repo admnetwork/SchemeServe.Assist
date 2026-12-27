@@ -59,9 +59,9 @@
 // - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
 //   with no match (slice 13 Task 49). The body holds those values, their questions, and the options only. The browser sends it
 //   only with "Use real data", and takes an option only when it is in the list (src/ui/ingest/list-run.ts).
-// - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the sentences of a summary from one unit of
-//   the facts and the notes of a scheme (slice 13 Task 33). The body holds the texts and the ids that code gave only. The browser
-//   makes the units, and checks each sentence against the items that it names (src/domain/scheme-doc/summary.ts).
+// - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the summary of one unit of the facts and
+//   the notes of a scheme (slice 13 Task 33): sentences, and groups of the rules that refer or decline. The body holds the texts and the ids that code gave only. The browser
+//   makes the units, and checks each sentence and each group against the items (src/domain/scheme-doc/summary.ts).
 // The route of the Worker is actReply (act-stream.ts). It calls act, and it keeps the connection to the browser open in a long call.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
@@ -107,7 +107,7 @@ import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
 import { parseMatches, type OptionMatch } from "../../domain/ingest/match-options";
 import { matchOptionsRequest, readMatchOptionsInput } from "../prompts/match-options";
 import { findPersonalRequest, readFindPersonalInput } from "../prompts/find-personal";
-import { parseSentences, type ModelSentence } from "../../domain/scheme-doc/summary";
+import { parseSummary, type ModelSummary } from "../../domain/scheme-doc/summary";
 import { readSchemeSummaryInput, schemeSummaryRequest } from "../prompts/scheme-summary";
 import { parseBlocks, type SectionBlock } from "../../domain/synthetic/presentation";
 import { readWriteSubmissionInput, writeSubmissionRequest } from "../prompts/write-submission";
@@ -201,10 +201,10 @@ export type FindPersonalReply = { items: ModelItem[] | null; model: string; dura
 // issues then holds one blocking issue. The Worker stores and logs none of them.
 export type MatchOptionsReply = { matches: OptionMatch[] | null; model: string; durationMs: number; issues: Issue[] };
 
-// The reply of the scheme-summary task. sentences is null when the model reply is not a list of sentences, and issues then holds
-// one blocking issue. A sentence can name an id that does not exist, because the browser checks the ids and counts the refused
+// The reply of the scheme-summary task. summary is null when the model reply has another form, and issues then holds one
+// blocking issue. A sentence can name an id that does not exist, because the browser checks the ids and counts the refused
 // sentences. The Worker stores and logs none of them.
-export type SchemeSummaryReply = { sentences: ModelSentence[] | null; model: string; durationMs: number; issues: Issue[] };
+export type SchemeSummaryReply = { summary: ModelSummary | null; model: string; durationMs: number; issues: Issue[] };
 
 // One body limit for every task.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
@@ -369,8 +369,8 @@ const UNREADABLE_MATCHES: Issue = {
 
 const UNREADABLE_SUMMARY: Issue = {
   id: "act:unreadable-summary",
-  title: "The model did not give sentences that Assist can read",
-  reason: "The reply of the model is not one list of sentences in the expected form. The summary has nothing from this unit. Send the unit again.",
+  title: "The model did not give a summary that Assist can read",
+  reason: "The reply of the model does not have the expected form. Send this part of the scheme again.",
   blocking: true,
 };
 
@@ -971,7 +971,7 @@ async function schemeSummaryTask(body: Record<string, unknown>, model: Model): P
   }
   const reply = await runModel(model, request);
   if ("status" in reply) return reply;
-  const sentences = parseSentences(reply.value);
-  const result: SchemeSummaryReply = { sentences, model: reply.model, durationMs: reply.durationMs, issues: sentences === null ? [UNREADABLE_SUMMARY] : [] };
+  const summary = parseSummary(reply.value);
+  const result: SchemeSummaryReply = { summary, model: reply.model, durationMs: reply.durationMs, issues: summary === null ? [UNREADABLE_SUMMARY] : [] };
   return { status: 200, body: result };
 }

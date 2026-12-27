@@ -12,7 +12,7 @@ import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
 import "./specification.css";
-import { SummaryPart } from "./SummaryPart";
+import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
 import { useSpecification, type SpecificationOff } from "./useSpecification";
 import { useSummary } from "./useSummary";
 
@@ -41,9 +41,10 @@ export const SPEC_TEXT = {
   docx: "Download DOCX",
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
-  // Before a new read, when the summary has edits.
+  // Before a new read, when the summary has edits or runs.
   ask: (count: number) => `A new read drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
-  askRead: "Read again and drop my edits",
+  askRun: "The summary runs now. A new read stops it and drops the answers that came.",
+  askRead: "Read again and drop the summary",
   askKeep: "Keep the summary",
   noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `, by ${author}, ${date}, in “${section}”`,
   // left is the number of the items of the section that do not show. The rows of the last item can also be left.
@@ -87,9 +88,13 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const heading = useRef<HTMLHeadingElement>(null);
   const [goal, setGoal] = useState<Goal>();
   const summary = useSummary({ session, fetch, onSessionEnded, facts: state.status === "ready" ? state.document.facts.facts : undefined });
-  // While the calls run, the summary does not show, but its edits are still there.
-  const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? summary.run?.edits.size ?? 0;
+  const { sentences = [], groups = [] } = summary.summary ?? {};
+  const edits = [...sentences, ...groups].filter(({ isEdited }) => isEdited).length;
+  const isWriting = summary.run?.status === "working";
+  const losesWork = edits > 0 || isWriting;
   const [asks, setAsks] = useState(false);
+  // The question goes away with its reason, and it comes back only after a press.
+  if (asks && !losesWork) setAsks(false);
   const goTo = ({ kind, source }: SummaryItem) => {
     const place = state.status === "ready" ? itemPlace(state.document, source) : undefined;
     if (place) setGoal({ ...place, isItem: kind !== "note" });
@@ -101,7 +106,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     void read();
   };
   const isReading = state.status === "reading";
-  useUnsent(isUnsent(summary.summary) || summary.run?.status === "working", onUnsent);
+  useUnsent(isUnsent(summary.summary) || isWriting, onUnsent);
   useEffect(() => heading.current?.focus(), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
@@ -124,7 +129,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         Version: {VERSION_TEXT[scheme.version]}. Reader: {INTERNAL_TEXT}
       </p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (edits > 0 ? setAsks(true) : readScheme())}>
+        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
           {state.status === "ready" ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -133,9 +138,9 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           </button>
         )}
       </div>
-      {asks && edits > 0 && !isReading && (
+      {asks && losesWork && !isReading && (
         <div role="alert" className="spec__ask">
-          <p>{SPEC_TEXT.ask(edits)}</p>
+          <p>{[isWriting && SPEC_TEXT.askRun, edits > 0 && SPEC_TEXT.ask(edits)].filter(Boolean).join(" ")}</p>
           <div className="export-row">
             <button type="button" className="small-button" disabled={readOff} onClick={readScheme}>
               {SPEC_TEXT.askRead}
@@ -171,11 +176,16 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           )}
           <div className="export-row">
             {(["md", "docx"] as const).map((extension) => (
-              <button key={extension} type="button" className="small-button" disabled={file.kind === "making"} onClick={() => void save(extension, summary.summary)}>
+              <button key={extension} type="button" className="small-button" disabled={file.kind === "making" || isWriting} aria-describedby={isWriting ? "spec-no-file" : undefined} onClick={() => void save(extension, summary.summary)}>
                 {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
               </button>
             ))}
           </div>
+          {isWriting && (
+            <p id="spec-no-file" className="compare__note">
+              {SUMMARY_TEXT.noFile}
+            </p>
+          )}
           {file.kind === "failed" ? (
             <p role="alert" className="compare__status compare__status--failed">
               {file.text}
@@ -187,7 +197,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           )}
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
           <p className="compare__note">{SPEC_TEXT.print}</p>
-          <SummaryPart state={summary} hasGaps={state.document.gapLine !== undefined} onGo={goTo} />
+          <SummaryPart state={summary} hasGaps={state.document.gapLine !== undefined} allRules={state.document.facts.counts.rules !== null} onGo={goTo} />
           <Document document={state.document} goal={goal} onGo={setGoal} />
         </>
       )}

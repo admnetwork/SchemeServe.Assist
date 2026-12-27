@@ -10,7 +10,7 @@
 //   --base <url>      The eval Worker on localhost. Default http://localhost:8790.
 //
 // The folder gets results.jsonl (one line for each scheme and run) and <name>-<run>.md, with the sentences, the texts of their
-// items, and the refused sentences with the reason. A person reads these files, because no key says if a sentence is true.
+// items, the groups of the rules, and the refused sentences with the reason. A person reads these files, because no key says if a sentence is true.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -41,9 +41,10 @@ try {
       const result = await runScheme(name, run, sendTo(values.base, values.effort), unitChars);
       appendFileSync(join(values.out, "results.jsonl"), `${JSON.stringify({ ...result, effort: values.effort ?? null })}\n`);
       writeFileSync(join(values.out, `${name}-${run}.md`), readable(result));
-      const { calls, coverage, empty, failures, followed, items, measures, refused, refusedByReason, shown, units } = result;
+      const { calls, coverage, deciding, empty, failedSubjects, failures, followed, groups, items, measures, other, otherShare, refused, refusedByReason, shown, units } = result;
       console.log(`${name} ${run}: ${items} items, ${units} units, ${shown.length} sentences, ${refused.length} refused, ${failures.length} units failed, ${empty.length} units with no sentence, ${calls.length} calls, slowest ${Math.max(0, ...calls.map((call) => call.seconds))} s, ${costText(measures)}`);
-      console.table(refusedByReason);
+      console.log(`  ${deciding} rules refer or decline, in ${groups.length} groups. ${(otherShare * 100).toFixed(1)}% are in "Other rules". ${other["left-out"]} left out by the model. ${failedSubjects.length} subjects failed.`);
+      console.table({ ...refusedByReason, ...Object.fromEntries(Object.entries(other).map(([reason, count]) => [`other rules: ${reason}`, count])) });
       for (const text of coverage) console.log(`  ${text}`);
       for (const text of followed) console.log(`  look at: ${text}`);
     }

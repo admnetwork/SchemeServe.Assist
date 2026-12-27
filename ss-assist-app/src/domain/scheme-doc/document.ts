@@ -19,10 +19,10 @@ export type Layer = "about" | "fact" | "note" | "summary";
 export const LAYER_TEXT: Readonly<Record<Layer, { name: string; what: string }>> = {
   about: { name: "About this document", what: "Assist wrote this part from its reads of SchemeServe." },
   fact: { name: "Facts", what: "Assist read these facts from SchemeServe. An author's note between them has a frame, a name, and a date." },
-  // Code checks each sentence (summary.ts). It cannot prove that one is true, so the words say that.
+  // The checks of summary.ts do not read the meaning of a sentence, so the words say that.
   summary: {
     name: "Summary",
-    what: "The model wrote this part from the items named. Assist checked that the items exist, and that they have each number and date of the sentence. That does not prove that a sentence is true. A sentence that a person edited has its own mark, and nothing checked its new text.",
+    what: "The model wrote the sentences from the items named. Assist checked that each item exists and that each figure is in it. Assist did not check the meaning, such as over or under, yes or no, or a condition that is missing. Read the items before you send this text to a person.",
   },
   note: { name: "Author's notes", what: "These are the words of the authors. They are not facts from SchemeServe." },
 };
