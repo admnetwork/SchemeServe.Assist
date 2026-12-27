@@ -371,12 +371,14 @@ export function gapLineOf(facts: SchemeFacts): string | undefined {
   return isOther ? `${line} SchemeServe can hide other parts, because the scheme can be of another account.` : line;
 }
 
+export const gapBullets = ({ gaps }: Pick<SchemeFacts, "gaps">): MarkdownBlock[] => bullets(gaps.flatMap(({ part, text, details = [] }) => line(PART_TEXT[part], [text, ...details].join(" "))));
+
 export function gapsSection(facts: SchemeFacts): SpecSection {
   const { gaps, cautions, leftOut } = facts;
   const rows = leftOut
     .filter(({ count }) => count !== 0)
     .map(({ part, what, count, reason, items }) => [PART_TEXT[part], what, count === null ? "Not counted" : String(count), [reason.replace(IN_SPEC, "").trim(), itemsText(items)].filter(Boolean).join(" ")]);
-  const missing = bullets(gaps.flatMap(({ part, text, details = [] }) => line(PART_TEXT[part], [text, ...details].join(" "))));
+  const missing = gapBullets(facts);
   const entries: SpecEntry[] = [
     ...(missing.length === 0 ? [] : [{ items: 0, blocks: missing }]),
     { items: 0, blocks: [heading(3, "What to know about the facts"), ...bullets(cautions.flatMap(({ part, text }) => line(PART_TEXT[part], text)))] },

@@ -503,7 +503,7 @@ describe("the list of what the build cannot take", () => {
   it("names the links to document templates, also of a question that is not in the file", () => {
     const version = versionOf(factsOf(setOf([page("P1", [q("Terms", "CheckBox", { text: "Do you agree?", termsConditionsTemplateId: "71" }), q("Form", "DownloadDocument", { text: "Download the form", downloadDocumentTemplateId: "72" })])])));
     expect(limitOf(version, "Links to document templates")).toEqual(["“Do you agree?”", "“Download the form” (the question is not in the file)"]);
-    expect(limitOf(version, "Settings of questions and pages")).toEqual([]);
+    expect(limitOf(version, "Settings of questions and pages").join()).not.toContain("template");
   });
 
   it("says in the list which part Assist did not read, as the page does", () => {

@@ -9,7 +9,7 @@ import { ALL_QUOTES, LEFT_OUT } from "../chat/tools/question-set";
 import { isNumberControl } from "../ingest/check-mapping";
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
 import type { ComparisonType } from "../question-set/types";
-import { bullets, COMPARISON_TEXT, gapLineOf, gapsSection, heading, LAYER_TEXT, ofKind, paragraph, timeWords, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "./document";
+import { bullets, COMPARISON_TEXT, gapBullets, gapLineOf, gapsSection, heading, LAYER_TEXT, ofKind, paragraph, timeWords, VERSION_TEXT, type Specification, type SpecEntry, type SpecSection } from "./document";
 import { TEMPLATE_LINKS } from "./facts";
 import type { FactOf, PartName, SchemeFacts, TriggerCondition } from "./types";
 
@@ -96,7 +96,7 @@ export const BUILD_TEXT = {
   limits: "What the build cannot take",
   limitsLead: "The file does not have these parts. Add them to the new scheme after the import.",
   where: [
-    "In Assist, you can ask in the chat to make a question required or optional, or to change its help text or its quote types. “Load endorsements” adds endorsements from a file.",
+    "In Assist, you can ask in the chat to add a question or an option, to make a question required or optional, or to change its help text, its information text, or its quote types. “Load endorsements” adds endorsements from a file.",
     "Add the other parts in SchemeServe, such as triggers, risk groups, charges, validators, and default values.",
   ],
   listNote: "The specification does not have this list. Copy it or download it now, because you need it after the import.",
@@ -107,6 +107,7 @@ export const BUILD_TEXT = {
   downloaded: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   filesNote: "The two files have the questions only. The list in “What the build cannot take” has its own file.",
   again: "The document has the scheme at the time of the read. After a change to the scheme, read it again.",
+  listGaps: "Parts that Assist did not read in full",
   listTitle: (name: string) => `Parts to add after the import: ${name}`,
   questions: "Questions in the file",
   none: "The file would have no question, so there is no download.",
@@ -213,7 +214,9 @@ function readTrigger(target: Target, { conditions }: Trigger, items: ReadonlyMap
   if (item === undefined) return { why: `${nameOf(condition.question, target.name)} is not in the file` };
   if (item.name === target.name) return { why: "it tests the answer of its own question" };
   const isOwnTable = item.table?.name === target.table?.name;
-  if (item.table !== undefined && !isOwnTable && (target.table !== undefined || item.table.type !== "MultiPage" || item.table.name === target.name)) return { why: "it tests a column of a table from outside that table" };
+  if (item.table !== undefined && item.table.name === target.name) return { why: "the table would depend on its own column" };
+  if (item.table !== undefined && !isOwnTable && target.table !== undefined) return { why: "it tests a column of another table" };
+  if (item.table !== undefined && !isOwnTable && item.table.type !== "MultiPage") return { why: `the table ${quoted(labelOf(item.table))} shows its items as rows (TableControl), and the build can test a column from outside its table only when each item has its own page (MultiPage)` };
   if (item.table === undefined && target.table?.type === "TableControl") return { why: "a column of a TableControl cannot depend on a question outside the table" };
   const test = testOf(item, condition);
   return "why" in test ? test : { item, words: test.words };
@@ -539,17 +542,20 @@ export function buildVersion(internal: Specification): BuildVersion {
   // The facts name the items with these parts, and they do not have the values. SchemeServe makes its own pages for a new scheme.
   const itemsWith = (what: string) => facts.leftOut.find((one) => one.part === "questions" && one.what === what)?.items ?? [];
   const isOwnPage = (page: string) => pageData.get(page)?.kind === undefined;
-  const ownQuestions = (what: string) =>
+  const ownQuestions = (what: string, after: (id: string) => string = () => "") =>
     itemsWith(what).flatMap(({ id }) => {
       const pagesOfItem = pagesOf(id);
       if (pagesOfItem.length > 0 && !pagesOfItem.some(isOwnPage)) return [];
-      return [`${nameOf(id)}${questions.some(({ name, type }) => name === id && isMultiRow(type)) ? " or one of its columns" : ""}`];
+      return [`${nameOf(id)}${questions.some(({ name, type }) => name === id && isMultiRow(type)) ? " or one of its columns" : ""}${after(id)}`];
     });
   const checks = [
     ...itemsWith(LEFT_OUT.validators).flatMap(({ id }) => (isOwnPage(id) ? [`Page ${pageTitles.get(id) ?? id}: validators`] : [])),
     ...ownQuestions(LEFT_OUT.defaults).map((name) => `${name}: default value`),
   ];
-  const settings = [...lost.settings, ...ownQuestions(TEMPLATE_LINKS).map((name) => `${name}: link to a document template`)];
+  // A question with a link can have a type that the build cannot make, such as DownloadDocument.
+  const inFile = new Set([...items.values()].map(({ name, table }) => table?.name ?? name));
+  const isNotInFile = (id: string) => questions.some(({ name }) => name === id) && !inFile.has(id);
+  const links = ownQuestions(TEMPLATE_LINKS, (id) => (isNotInFile(id) ? " (the question is not in the file)" : ""));
 
   const charges = new Map<string, number>();
   for (const { data, source } of ofKind(all, "charge")) {
@@ -568,7 +574,8 @@ export function buildVersion(internal: Specification): BuildVersion {
     { title: "Questions with no text", text: "These questions are not in the file, because the build finds a question by its text.", items: lost.texts },
     { title: "Second places of a question", text: "SchemeServe has these questions in more than one place. The file has each one time only, without the place that this list names.", items: places },
     { title: "Pages that are not in the file", text: "SchemeServe makes its own pages for the price and the endorsements. A page with no question, or a page that is hidden at all times, gives nothing to build.", items: lost.pages },
-    { title: "Settings of questions and pages", text: "The question or the page is in the file, without these settings.", items: settings },
+    { title: "Settings of questions and pages", text: "The question or the page is in the file, without these settings.", items: lost.settings },
+    { title: "Links to document templates", text: "The file does not have these links.", items: links },
     { title: "Validators and default values", text: "The file does not have them. A validator checks the answers of a page. A default value is the answer that SchemeServe fills in first.", items: checks },
     { title: "Required columns", text: "The file says that these columns are required. The build makes them optional, because SchemeServe refuses a quote when the table has no row.", items: lost.required },
   ].filter(({ items: own }) => own.length > 0);
@@ -640,12 +647,14 @@ export const buildFileName = ({ document: { facts } }: BuildVersion, extension: 
   `product-specification-build-${facts.environment}-${facts.scheme.schemeId}-${facts.scheme.version}-${facts.readAt.slice(0, 10)}.${extension}`;
 
 // The list of what the build cannot take, as a file of its own. The person needs it after the import.
-export function buildListMarkdown({ document: { facts }, limits }: BuildVersion): string {
+export function buildListMarkdown({ document: { facts, gapLine }, limits }: BuildVersion): string {
   const { scheme, environment, readAt } = facts;
   return markdownLayout([
     { kind: "heading", level: 1, text: BUILD_TEXT.listTitle(scheme.name || `scheme ${scheme.schemeId}`) },
     paragraph(`From scheme ${scheme.schemeId}, ${environment}, ${VERSION_TEXT[scheme.version]}, read started ${timeWords(readAt)}. The specification for the build does not have these parts. Add them to the new scheme after the import.`),
     ...BUILD_TEXT.where.map(paragraph),
+    // A part that Assist did not read has no group below, so the list names it as the page does.
+    ...(gapLine === undefined ? [] : [{ kind: "heading" as const, level: 2 as const, text: BUILD_TEXT.listGaps }, paragraph(gapLine), ...gapBullets(usedOf(facts))]),
     ...limits.flatMap((limit) => limitBlocks(limit, 2)),
   ]);
 }

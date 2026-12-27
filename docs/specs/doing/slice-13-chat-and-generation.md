@@ -762,6 +762,8 @@ The person makes this document to build a new scheme with the same questions (Ta
 - The page names each page with validators and each question with a default value. It does not have their values. It says that it cannot name the questions with settings of the layout.
 - Each trigger in the list has its reason, such as "“Retail” is not an option of “Shop type”".
 - The person can copy the list or download it as a Markdown file of its own. The specification does not have the list, and the person needs it after the import.
+- The list also names each part that Assist did not read in full, with the words of the page.
+- The page lists each question with a link to a document template. It says when the question is not in the file.
 - The page gives the steps from the download to the import, and it says which parts the person can add in Assist.
 - The page names a gap only in a part that this version uses: pages, questions, triggers, and risk groups.
 - The DOCX has wide pages, so that fewer words break in the narrow columns.
