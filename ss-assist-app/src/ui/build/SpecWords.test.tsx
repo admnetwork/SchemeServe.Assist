@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
 import { checklistOf, kennel, list, q, rows, sectionsOf, when } from "../../../test/spec-kennel";
 import { startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
@@ -7,6 +8,8 @@ import { NotUsed, SPEC_PLAN_TEXT } from "./SpecPlan";
 import { SPEC_WORDS_TEXT, SpecWords, SpecWordsProvider } from "./SpecWords";
 
 // From a question or a reason to its words in the specification (slice 11 Task 35, Part D). Synthetic values only.
+
+afterEach(cleanup);
 
 const BODY = rows("K1 | Kennel size | Dropdown | Yes | Small, big", "K2 | Licence number | Text | Conditional | Required where many dogs stay", "K3 | Is it heated? | Yes/No | Yes | ");
 const sections = sectionsOf(BODY, "We also ask for the vet. A dog that bites is declined.\n");

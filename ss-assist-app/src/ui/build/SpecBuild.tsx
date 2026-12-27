@@ -20,10 +20,11 @@ import type { Stage } from "../Proposal";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { BuiltSetView } from "./BuiltSetView";
+import { SpecWords, SpecWordsProvider } from "./SpecWords";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
-import { CORRECTION_TEXT, SpecCorrection, TextList } from "./SpecCorrection";
+import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, type Line } from "./SpecCorrection";
 import type { ModelProgress } from "../parts/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
@@ -184,7 +185,17 @@ type Props = {
   progress?: ModelProgress;
 };
 
-export function SpecBuild({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
+// The lists use the names of the questions of the build with its corrections.
+export function SpecBuild(props: Props) {
+  const { sections, corrections, asked, build } = props.spec;
+  return (
+    <SpecWordsProvider sections={sections} checklist={corrections?.checklist ?? asked} build={corrections?.build ?? build}>
+      <BuildSteps {...props} />
+    </SpecWordsProvider>
+  );
+}
+
+function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
@@ -542,7 +553,7 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
       </div>
       {!running && state.state === "failed" && <FailureText failure={state.failure} />}
-      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked} />}
+      {!running && state.state === "failed" && <NoteList lead={asked.length === 0 ? SPEC_BUILD_TEXT.lostUnknown : SPEC_BUILD_TEXT.lostQuestions} texts={asked.map((text) => ({ text, words: { sectionId: section.id, about: [text] }, of: text }))} />}
       {state.state === "built" && state.skipped !== undefined && <NoteList lead={SPEC_BUILD_TEXT.skipped} texts={state.skipped.map(skippedText)} />}
       {!running && firstStays !== undefined && <p className="error">{firstStays}</p>}
       {!off && isInPart && cannotRun && <p className="compare__note">{SPEC_BUILD_TEXT.goOnFirst}</p>}
@@ -566,13 +577,16 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
           {recordText(record)}
         </p>
       ))}
-      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ text, words }) => SPEC_BUILD_TEXT.leftOutCondition(text, words))} />}
+      {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ itemId, text, words }) => ({ text: SPEC_BUILD_TEXT.leftOutCondition(text, words), words: { sectionId: section.id, about: [itemId], quotes: [words] }, of: text }))} />}
       {items.length > 0 && (
         <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
           {() => (
             <ul className="build-limits">
               {items.map((item, index) => (
-                <li key={index}>{itemText(item, set, withOptions)}</li>
+                <li key={index}>
+                  {itemText(item, set, withOptions)}
+                  {item.kind !== "page" && <SpecWords target={{ sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] }} of={itemText(item, set, withOptions)} />}
+                </li>
               ))}
             </ul>
           )}
@@ -628,14 +642,14 @@ function skippedText({ what, text, problems, checkIds }: SkippedPart): string {
   return `${PART_WORDS[what]} "${text}". ${[...new Set(why)].join(" ")}`;
 }
 
-function NoteList({ lead, texts }: { lead: string; texts: readonly string[] }) {
+function NoteList({ lead, texts }: { lead: string; texts: readonly (string | Line)[] }) {
   return (
     <>
       <p className="compare__note">{lead}</p>
       {texts.length > 0 && (
         <ul className="build-limits" aria-label={lead}>
-          {texts.map((text, index) => (
-            <li key={index}>{text}</li>
+          {texts.map((line, index) => (
+            <LineItem key={index} line={line} />
           ))}
         </ul>
       )}

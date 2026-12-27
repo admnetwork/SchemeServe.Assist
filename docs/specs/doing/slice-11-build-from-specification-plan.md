@@ -914,7 +914,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
 - [x] Nic decides the effort of the reading calls. On 2026-12-26 he chose `high` for `build-sections`, `build-checklist`, and `build-suggest`. Each other build call keeps the default. The runner of E4 can measure the plan, the section, and the correction calls at other efforts. The [record](../../model-results.md#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26) has the two runs.
 - [ ] Each item of the checklist has a quote that is in the text. Code refuses an item with no such quote.
 - [ ] No part of the text is lost: each part is built, or the view names it with a reason.
-- [ ] From a question or a reason, the underwriter can go to its words in the specification.
+- [x] From a question or a reason, the underwriter can go to its words in the specification.
 - [ ] A PDF of scanned pages gives a clear message, or uses the page reader of slice 5.
 
 **Verification:**
@@ -1139,6 +1139,11 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - Its line is in the parts to decide. The line is in the closed parts to compare when the specification gives the text.
   - The 25 saved runs with the old prompt have 0 to 3 open lines each, so the line can stay open.
   - The check reads words and not grammar, so it can miss a word. It is a line for the person and never a change.
+- From a question or a reason, a button opens the text of its section with the words marked (`spec-words.ts`, `SpecWords.tsx`).
+  - The button is on each fault, on each part to decide or compare, and on each line of the closed lists.
+  - It is also on each built item of a section.
+  - Code finds each place in the text of the specification. A mark is never text of the model.
+  - The view says when the place is not certain, and when Assist did not find the words. It then shows the whole section with no mark.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - Follow-up, not built: when that question is the only one of its section, the section fails.

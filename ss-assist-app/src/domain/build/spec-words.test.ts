@@ -47,6 +47,15 @@ describe("specWords", () => {
     expect(wordsOf({ quotes: ["the cat sleeps"] })).toEqual([]);
   });
 
+  it("takes the place of a short quote that is nearest to the question", () => {
+    const own = sectionsOf(rows("K1 | Kennel size | Dropdown | Required for farms | Small, big", "K2 | Kennel name | Text | Required for farms | "));
+    const [found] = specWords({ sections: own, checklist: specChecklist(own), build })({ sectionId: "section-1", about: ["KennelName"], quotes: ["Required for farms"] });
+    const [name, words] = found!.marks;
+    expect(found!.marks).toHaveLength(2);
+    expect(words!.start).toBe(own[0]!.text.lastIndexOf("Required for farms"));
+    expect(words!.start).toBeGreaterThan(name!.end);
+  });
+
   it("says that a place is not certain when only the same words are there", () => {
     const parts = { sections, build, checklist: specChecklist(sectionsOf("", "")) };
     expect(wordsOf({ sectionId: "section-1", about: ["KennelName"] }, parts)).toEqual([["section-1", ["Kennel name"], false]]);

@@ -10,6 +10,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
+import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "./spec-read";
 import type { SpecDivision, SpecSource } from "./useSpecBuild";
 
@@ -237,7 +238,10 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
     <ul className="build-limits" aria-label={SPEC_PLAN_TEXT.noAskTitle}>
       {parts.flatMap(({ sectionId, questions }) =>
         [...new Set(questions.map(({ sentence }) => sentence))].map((sentence) => (
-          <li key={`${sectionId}/${sentence}`}>{SPEC_PLAN_TEXT.noAsk(byId.get(sectionId)?.title ?? sectionId, sentence, questions.filter((one) => one.sentence === sentence).map(({ text }) => text))}</li>
+          <li key={`${sectionId}/${sentence}`}>
+            {SPEC_PLAN_TEXT.noAsk(byId.get(sectionId)?.title ?? sectionId, sentence, questions.filter((one) => one.sentence === sentence).map(({ text }) => text))}
+            <SpecWords target={{ sectionId, quotes: [sentence] }} of={questions.filter((one) => one.sentence === sentence).map(({ text }) => text).join(", ")} />
+          </li>
         )),
       )}
     </ul>

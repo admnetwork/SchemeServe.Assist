@@ -4,6 +4,7 @@ import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refu
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
+import type { WordsTarget } from "../../domain/build/spec-words";
 import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed, type PartsNotChecked, type Unclear } from "../../domain/build/spec-not-checked";
 import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
@@ -17,6 +18,7 @@ import { problemText } from "../change-problems";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
+import { SpecWords } from "./SpecWords";
 import { SECTION_NOTE_TEXT } from "./SpecSectionNotes";
 
 // The correction of a build for the person (slice 11 Task 33): what Assist changed, the faults that stay with the reason of
@@ -155,16 +157,20 @@ const NOT_MOVED_WORDS: Readonly<Record<PlaceDoubt["why"], string>> = {
 };
 const coverNames = (covers: readonly { text: string; dependents?: string[] }[]) => covers.map(({ text, dependents = [] }) => `"${text}"${dependents.length === 0 ? "" : ` (with ${quoted(dependents)})`}`).join(", ");
 // The covers of a general sentence with no sum insured or value need less attention, so they come last and in one line.
-function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) => string): string[] {
+function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) => string): Line[] {
   const isOther = ({ isGeneral, hasAmount, isAmount }: PlaceDoubt) => isGeneral === true && hasAmount !== true && isAmount !== true;
   const others = doubts.filter(isOther);
-  const single = (list: readonly PlaceDoubt[]) => list.map((doubt) => notMovedText(doubt) + from(doubt.sectionId));
+  const single = (list: readonly PlaceDoubt[]) => list.map((doubt) => lineOf(notMovedText(doubt) + from(doubt.sectionId), doubt.sectionId, [doubt.name], doubt.text));
   const own = doubts.filter((doubt) => !isOther(doubt));
   const first = [...own.filter(({ isGeneral }) => isGeneral === true), ...own.filter(({ isGeneral }) => isGeneral !== true)];
   if (others.length < 2) return single([...first, ...others]);
   const names = coverNames(others);
-  return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
+  const text = `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`;
+  return [...single(first), lineOf(text, undefined, others.map(({ name }) => name), ofAll(others.map((one) => one.text)))];
 }
+// The line for some questions of one section. quotes has the words of the specification that the line is about.
+const lineOf = (text: string, sectionId: string | undefined, about: readonly string[], of: string, quotes: readonly string[] = []): Line => ({ text, words: { ...(sectionId === undefined ? {} : { sectionId }), about, quotes }, of });
+const ofAll = (questions: readonly string[]) => questions.join(", ");
 function unclearText({ words, questions }: Unclear): string {
   const named = words.map((word) => `"${word}"`).join(" and ");
   return `${questions.length === 1 ? "This question does" : "These questions do"} not say who or what ${named} ${words.length === 1 ? "means" : "mean"}: ${quoted(questions)}.`;
@@ -173,8 +179,12 @@ function stayedText(table: string, own: readonly string[]): string {
   return `Assist asks other questions of the same section for each item of "${table}". But it asks ${own.length === 1 ? "this question" : "these questions"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
 }
 // One line for each table.
-function stayedTexts(stayed: readonly PlaceStay[]): string[] {
-  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => stayedText(table, stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text)));
+function stayedTexts(stayed: readonly PlaceStay[]): Line[] {
+  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => {
+    const own = stayed.filter(({ tableText }) => tableText === table);
+    const texts = own.map(({ text }) => text);
+    return lineOf(stayedText(table, texts), undefined, own.map(({ name }) => name), ofAll(texts));
+  });
 }
 function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
@@ -323,7 +333,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const items = useMemo(() => new Map(matchesOf(checklist, build).map(({ item, built }) => [built.name, item])), [checklist, build]);
   const hasUnlisted = (change: CorrectionState["changes"][number]) => unlistedAnswers(newAnswers(change), items.get(change.name)).length > 0;
   const models = new Map(checklist.sections.map(({ sectionId, model }) => [sectionId, model]));
-  const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => unsureText(item, models.get(sectionId)) + from(sectionId)));
+  const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.map((item) => lineOf(unsureText(item, models.get(sectionId)) + from(sectionId), sectionId, item.item === null ? item.built.map(({ name }) => name) : [item.item.id], item.item?.text ?? ofAll(item.built.map(({ text }) => text)))));
   const refused = refusedReads(checklist);
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
   const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
@@ -335,7 +345,13 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       return NO_PARTS;
     }
   }, [checklist, build, notMoved, stayed]);
-  const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf)), ...parts.unclear.map((row) => `A broker reads each question alone. ${unclearText(row)}${from(row.sectionId)}`)];
+  const notUsedLine = (row: NotUsed) => lineOf(notUsedText(row, titleOf), row.sectionIds[0], [], row.questions.length === 0 ? row.text : ofAll(row.questions), [row.text]);
+  const decide: Line[] = [
+    ...parts.decide.map((row) => lineOf(decideText(row) + from(row.sectionId), row.sectionId, [row.name], row.text)),
+    ...parts.optional.map(({ sentence, questions }) => lineOf(CORRECTION_TEXT.optional(sentence, quoted(questions)), undefined, [], ofAll(questions), [sentence])),
+    ...parts.notUsed.map(notUsedLine),
+    ...parts.unclear.map((row) => lineOf(`A broker reads each question alone. ${unclearText(row)}${from(row.sectionId)}`, row.sectionId, row.questions, ofAll(row.questions))),
+  ];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
@@ -365,6 +381,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
                 {cause !== null && corrections.next === null && <p className="compare__note">{CORRECTION_TEXT.causes[cause]}</p>}
                 {cause !== null && reason !== null && <p className="compare__note">{CORRECTION_TEXT.oldReason}</p>}
                 {reason !== null && <AssistSays text={withoutNames(reason, texts, true)} />}
+                <SpecWords target={{ sectionId, about: [faultKey.slice(faultKey.indexOf(":") + 1)] }} of={text} />
                 {emptyLists.has(faultKey) && <OptionsForm fault={emptyLists.get(faultKey)!} place={places.get(emptyLists.get(faultKey)!.name)} off={off} texts={texts} onAdd={onAddOptions} />}
               </li>
             ))}
@@ -397,8 +414,8 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
         <>
           <p className="compare__note">{CORRECTION_TEXT.decideLead}</p>
           <ul className="build-limits" aria-label={CORRECTION_TEXT.decide}>
-            {decide.map((text, index) => (
-              <li key={index}>{text}</li>
+            {decide.map((line, index) => (
+              <LineItem key={index} line={line} />
             ))}
           </ul>
         </>
@@ -410,16 +427,19 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
               {parts.compare.length > 0 && <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>}
               {parts.compare.length > 0 && <CompareRows rows={parts.compare} titleOf={titleOf} />}
               {parts.besideTable.map(({ sectionId, tableText, questions }) => (
-                <p key={sectionId} className="compare__note">
-                  {stayedText(tableText, questions) + from(sectionId)}
-                </p>
+                <div key={sectionId}>
+                  <p className="compare__note">{stayedText(tableText, questions) + from(sectionId)}</p>
+                  <SpecWords target={{ sectionId, about: questions }} of={ofAll(questions)} />
+                </div>
               ))}
               {parts.unclearGiven.map((row) => (
-                <p key={`${row.sectionId} ${row.words.join(" ")}`} className="compare__note">
-                  {`The specification gives the text, so Assist did not change it. ${unclearText(row)}${from(row.sectionId)}`}
-                </p>
+                <div key={`${row.sectionId} ${row.words.join(" ")}`}>
+                  <p className="compare__note">{`The specification gives the text, so Assist did not change it. ${unclearText(row)}${from(row.sectionId)}`}</p>
+                  <SpecWords target={{ sectionId: row.sectionId, about: row.questions }} of={ofAll(row.questions)} />
+                </div>
               ))}
               {parts.policyCovers.length > 0 && <p className="compare__note">{CORRECTION_TEXT.policyCovers(coverNames(parts.policyCovers))}</p>}
+              {parts.policyCovers.length > 0 && <SpecWords target={{ about: parts.policyCovers.map(({ text }) => text) }} of={ofAll(parts.policyCovers.map(({ text }) => text))} />}
             </>
           )}
         </Disclosure>
@@ -429,7 +449,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
           {() => (
             <ul className="build-limits">
               {parts.kept.map(({ text, questions }) => (
-                <li key={text}>{`${quoted(questions)}: ${text}`}</li>
+                <LineItem key={text} line={lineOf(`${quoted(questions)}: ${text}`, undefined, questions, ofAll(questions))} />
               ))}
             </ul>
           )}
@@ -440,7 +460,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
           {() => (
             <ul className="build-limits">
               {parts.notUsedClosed.map((row) => (
-                <li key={`${row.part} ${row.text}`}>{notUsedText(row, titleOf)}</li>
+                <LineItem key={`${row.part} ${row.text}`} line={notUsedLine(row)} />
               ))}
             </ul>
           )}
@@ -457,7 +477,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
                 {() => (
                   <ul className="build-limits">
                     {lists.map(({ sectionId, questions }) => (
-                      <li key={sectionId}>{`Section "${titleOf(sectionId)}": ${questions.map(notSaidText).join(", ")}.`}</li>
+                      <LineItem key={sectionId} line={lineOf(`Section "${titleOf(sectionId)}": ${questions.map(notSaidText).join(", ")}.`, sectionId, questions.map(({ text }) => text), `the questions of ${titleOf(sectionId)}`)} />
                     ))}
                   </ul>
                 )}
@@ -490,6 +510,7 @@ function CompareRows({ rows, titleOf }: { rows: readonly CompareRow[]; titleOf: 
               <p className="compare__note">{CORRECTION_TEXT.asked(asked)}</p>
               <p className="compare__note">{CORRECTION_TEXT.built(shows)}</p>
               {columns.length > 0 && <p className="compare__note">{CORRECTION_TEXT.sameColumns(quoted(columns))}</p>}
+              <SpecWords target={{ sectionId, about: [name], quotes: asked }} of={text} />
             </li>
           ))}
       </ul>
@@ -565,15 +586,28 @@ function OptionsForm({ fault: { name, text }, place = "", off, texts, onAdd }: {
   );
 }
 
-export function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly string[] }) {
+// A line of a list, with the way to its words in the specification. of names the line for a screen reader.
+export type Line = { text: string; words: WordsTarget; of: string };
+
+export function LineItem({ line }: { line: string | Line }) {
+  if (typeof line === "string") return <li>{line}</li>;
+  return (
+    <li>
+      {line.text}
+      <SpecWords target={line.words} of={line.of} />
+    </li>
+  );
+}
+
+export function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly (string | Line)[] }) {
   if (texts.length === 0) return null;
   return (
     <>
       <h3 className="export-card__label">{title}</h3>
       {lead !== undefined && <p className="compare__note">{lead}</p>}
       <ul className="build-limits" aria-label={title}>
-        {texts.map((text, index) => (
-          <li key={index}>{text}</li>
+        {texts.map((line, index) => (
+          <LineItem key={index} line={line} />
         ))}
       </ul>
     </>
