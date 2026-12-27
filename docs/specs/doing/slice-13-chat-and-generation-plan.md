@@ -1436,11 +1436,11 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add `docs/chat.md`: the turn, the registry, the boundary, the data choice, and how to add a tool. Update the brief, `docs/index.md`, and the README of the package.
 
 **Acceptance criteria:**
-- [ ] A developer can add a read tool from the doc alone.
-- [ ] The brief gives the order and the result of slice 13.
+- [x] A developer can add a read tool from the doc alone.
+- [x] The brief gives the order and the result of slice 13.
 
 **Verification:**
-- [ ] The links resolve.
+- [x] The links resolve.
 - [ ] The STE linter gives 0 hard violations.
 - [ ] `pnpm test` and `pnpm build` pass.
 
