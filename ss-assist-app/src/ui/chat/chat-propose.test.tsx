@@ -526,6 +526,31 @@ describe("an answer to a question of the chat", () => {
     expect(writes(api)).toEqual([]);
   });
 
+  // The Worker takes at most 20,000 characters.
+  it("sends and shows a repetition of a stopped reply one time only", async () => {
+    const api = server([[say(`${ASKED}\n${"I check the page again. ".repeat(1000)}`), { type: "error", error: "repeated", message: "x" }], propose("c1", { from: "Add a question", answersQuestion: true })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await send(REQUEST);
+    await send("2");
+    await proposal(2);
+    const sent = `${ASKED}\nI check the page again.`;
+    expect(acts(api)[0].answered).toBe(sent);
+    expect(question().querySelector("blockquote")?.textContent).toBe(sent);
+  });
+
+  it("sends no half of a value of a stopped reply with Hide personal data", async () => {
+    localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
+    const api = server([[say("1. A new page, or 2. the page Page1? I ask for Exampl"), { type: "error", error: "unavailable", message: "x" }], propose("c1", { from: "Add a question", answersQuestion: true })], { [ACT_URL]: () => edit(ROOF_AGE) });
+    await start(api);
+    await openScheme();
+    await openCase();
+    await send(REQUEST);
+    await send("2");
+    await waitFor(() => expect(acts(api)).toHaveLength(1));
+    expect(acts(api)[0].answered).toBe("1. A new page, or 2. the page Page1?");
+  });
+
   it("sends nothing with Hide personal data when the question holds a value of the open case", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
     const api = server([[say("Is it the roof of Mrs Exampleton, or 2. each roof?"), done()], propose("c1", { from: "Add a question", answersQuestion: true })], { [ACT_URL]: () => edit(ROOF_AGE) });
