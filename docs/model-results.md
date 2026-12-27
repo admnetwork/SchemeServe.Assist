@@ -2077,7 +2077,7 @@ The code changed between the groups, so the groups do not compare as equal runs.
 - **Basic questions in the wrong place (L1, L5, N4):** code now moves a question and its followers when its words are about one item. When code sees a doubt, a line tells the person.
 - **Changed wording (M5):** a second build call made sentences of the given questions. Code now puts the given wording back.
 - **An added condition (N2):** the page now says that the specification has no words for it.
-- **A wrong meaning (motor trade):** the specification says "the most we will pay", and the build asks for the most that "you" will pay. Seven of the 14 saved motor trade builds have this fault, and `motorO3` is the only one in this table. The rule in the prompt does not stop it each time, and the scorer does not find it. A check by code is in work.
+- **A wrong meaning (motor trade):** the specification says "the most we will pay", and the build asks for the most that "you" will pay. Five of the 14 saved motor trade builds ask this question, and `motorO3` is the only one in this table. The rule in the prompt does not stop it each time, and the scorer does not find it. A check by code is in work.
 
 **A scan (2026-12-27):** the page reader of slice 5 read three pages with no text layer, turned by 0.6 degrees, with noise. Two pages of the plain specification had no wrong word in 1,415 words. A made-up page with a table kept its rows, its columns, and its empty cells. A page took 5 to 29 s. This is one clean scan. Nobody measured a bad copy or handwriting.
 
