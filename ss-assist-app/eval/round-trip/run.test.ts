@@ -129,6 +129,19 @@ describe("the round trip", () => {
     expect({ lost, changed, extra, triggers, places }).toEqual({ lost: [], changed: [], extra: [], triggers: { of: 13, built: 13, lostByBuild: [], notInFile: [], added: [] }, places: { titles: [], moved: [], order: [] } });
   });
 
+  it("reports a trigger of a page, with the title of the page", () => {
+    const reference: QuestionSet = { ...roundTripSet(), pageTriggers: [{ action: "Show", pageName: "PageBoats", rules: structuredClone(roundTripSet().questionPages.find(({ questionPageId }) => questionPageId === "PageClient")!.questionTriggers[0]!.rules) }] };
+    const own = roundTripFacts(reference);
+    const words = 'Show the page “Boats” when LegalForm is "Limited company"';
+    expect(reportOf(reference, set, buildVersion(specification(own, new Date(own.readAt)))).triggers).toMatchObject({ of: 14, built: 13, lostByBuild: [], notInFile: [words] });
+    expect(reportOf(reference, set, version).triggers.lostByBuild).toEqual([words]);
+    // The build can give the page another id and another title.
+    const renamed = structuredClone(reference);
+    Object.assign(renamed.questionPages.find(({ questionPageId }) => questionPageId === "PageBoats")!, { questionPageId: "Page9", pageTitle: "Fleet" });
+    renamed.pageTriggers[0]!.pageName = "Page9";
+    expect(reportOf(reference, renamed, version).triggers).toMatchObject({ lostByBuild: [], added: [] });
+  });
+
   describe("a build with one fault", () => {
     const withFault = (edit: (pageOf: (id: string) => QuestionSet["questionPages"][number]) => void) => {
       const built = roundTripSet();

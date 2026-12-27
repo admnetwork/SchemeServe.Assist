@@ -121,8 +121,8 @@ export function roundTripSet(): QuestionSet {
   return { ...base, questionPages: [client, yard, fleet, covers, ...own], riskGroups: valid.riskGroups };
 }
 
-export function roundTripFacts(): SchemeFacts {
-  const set = ok(roundTripSet() as unknown);
+export function roundTripFacts(given: QuestionSet = roundTripSet()): SchemeFacts {
+  const set = ok(given as unknown);
   const none = ok({ items: [], reported: 0 });
   return schemeFacts(
     readsWith({ scheme: { schemeId: 40035, name: "Synthetic boat yards", version: "saved" }, questionSet: set, publishedSet: set, rules: ok([]), endorsements: none, documents: none, ratings: ok([]), ratingRecords: new Map(), insurers: ok([]) }),

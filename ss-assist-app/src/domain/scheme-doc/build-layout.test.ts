@@ -8,7 +8,8 @@ import { answerType } from "../build/spec-answer-types";
 import { needsRead } from "../build/spec-checklist-text";
 import { sectionLimit, specChecklist, type ChecklistItem } from "../build/spec-checklist";
 import { resolveCondition } from "../build/spec-condition-text";
-import { neededBySentence } from "../build/spec-needed";
+import { emptyWords } from "../build/spec-empty-table";
+import { neededBySentence, withNeeded } from "../build/spec-needed";
 import { specSections } from "../build/spec-sections";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
 import type { QuestionSet } from "../question-set/types";
@@ -200,7 +201,7 @@ describe("the build version", () => {
     const boats = versionOf(roundTripFacts()).sections.find(({ table }) => table === "Boats")!;
     expect(boats.title).toBe("Boats: Boats");
     expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”."]);
-    expect(boats.after).toEqual(["SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30."]);
+    expect(boats.after).toEqual(["SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30.", "The table is optional."]);
   });
 
   it("gives a page another title when the reader would misread its words, and says the real one", () => {
@@ -320,6 +321,51 @@ describe("the conditions of the build version", () => {
     expect(rowOf(version, "Name")).toMatchObject({ required: true, condition: "“Is it open?” (system ID Same) is Yes" });
   });
 
+  describe("for a question on two pages", () => {
+    const use = choice("A", "Use", "Shop", "Bar", "Cafe");
+    const two = (first: ReturnType<typeof show>[], second: ReturnType<typeof show>[], over = {}) => made(page("P1", [use, text("X", "Name")], first), page("P2", [text("Y", "Town"), text("X", "Name")], second, over));
+    const never = show("X", rule("A", "EQUAL", "String", HIDDEN_TRIGGER_VALUE));
+
+    it("writes the Show triggers of both pages", () => {
+      const version = two([show("X", eq("A", "Shop"))], [show("X", eq("A", "Bar"))]);
+      expect(rowOf(version, "Name")).toMatchObject({ required: true, condition: "Q1 is Shop or Bar" });
+      expect([triggersOf(version), open(version), version.triggersNotInFile]).toEqual([[], [], []]);
+    });
+    it("writes the triggers of the second page alone", () => {
+      expect(rowOf(two([], [show("X", eq("A", "Bar"))]), "Name")).toMatchObject({ required: true, condition: "Q1 is Bar" });
+    });
+    it("writes none when the build cannot make one of them", () => {
+      const version = two([show("X", eq("A", "Shop"))], [show("X", rule("A", "NOT_EQUAL", "String", "Bar"))]);
+      expect(rowOf(version, "Name")).toMatchObject({ required: false, condition: "" });
+      expect(triggersOf(version)).toHaveLength(2);
+      expect(open(version)).toEqual(["Name (required in the scheme)"]);
+    });
+    it("writes none when the pages have different quote types", () => {
+      const version = two([show("X", eq("A", "Shop"))], [show("X", eq("A", "Bar"))], { showOnMtaQuote: false });
+      expect(rowOf(version, "Name")).toMatchObject({ required: false, condition: "" });
+      expect(triggersOf(version)).toHaveLength(2);
+      expect(triggersOf(version)[0]).toContain("different quote types");
+    });
+    it("does not say that a question is not in the file when only its first place is hidden", () => {
+      const version = two([never], []);
+      expect(rowOf(version, "Name")).toMatchObject({ required: false, condition: "" });
+      expect(limitOf(version, "Questions that are hidden at all times")).toEqual([]);
+      expect(limitOf(version, "Second places of a question")).toEqual(["Name, on the page Synthetic P1"]);
+      expect(open(version)).toEqual(["Name (required in the scheme)"]);
+      expect(rowOf(two([never], [show("X", eq("A", "Bar"))]), "Name")).toMatchObject({ required: true });
+    });
+    it("names a question one time when each place is hidden", () => {
+      const version = two([never], [never]);
+      expect(rowOf(version, "Name")).toBeUndefined();
+      expect(limitOf(version, "Questions that are hidden at all times")).toEqual(["Name"]);
+    });
+  });
+
+  it("gives the system ID when two texts differ only in signs and capital letters", () => {
+    const version = made(page("P1", [q("S1", "YesNo", { text: "Staff" }), q("S2", "YesNo", { text: "staff?" })]), page("P2", [text("B", "Name")], [show("B", eq("S1", "Yes"))]));
+    expect(rowOf(version, "Name")!.condition).toBe("“Staff” (system ID S1) is Yes");
+  });
+
   it("reads a pattern for one answer as that answer", () => {
     const limit = choice("L", "Limit", "£1,000,000", "3+");
     const version = made(page("P1", [limit, text("B", "First"), text("C", "Second"), text("D", "Third")], [show("B", rule("L", "REGEX", "String", "^£1,000,000$")), show("C", rule("L", "REGEX", "String", "^3\\+$")), show("D", rule("L", "REGEX", "String", "^3+$"))]));
@@ -337,6 +383,32 @@ describe("the other parts of the build version", () => {
     expect(settings.find((one) => one.startsWith("Rooms:"))).toContain("questions on a page");
     expect(settings.find((one) => one.startsWith("Rooms, column Date:"))).toContain("hour of the date");
     expect(neededBySentence("The table is required.")).toBeNull();
+  });
+
+  it("says that a table is optional, and the sentence changes no column and no other question", () => {
+    const table = (name: string, text: string) => q(name, "MultiPage", { text, required: false, columns: [col("Town", "Text", { text: "Table number", required: true }), col("Note", "Text", { text: "Optional note", required: false })] });
+    const version = made(q("A", "Text", { text: "Name of the table", required: true }), table("T", "Tables"), table("U", "Pool tables"), table("V", "Losses"));
+    expect(version.sections.map(({ after }) => after.includes("The table is optional."))).toEqual([false, true, true, true]);
+    const sections = specSections(buildMarkdown(version));
+    const checklist = specChecklist(sections);
+    const items = checklist.sections.flatMap(({ items: own }) => own);
+    expect(items.map(({ required }) => required)).toEqual(["required", ...["T", "U", "V"].flatMap(() => ["required", "optional"])]);
+    expect(items.filter(({ doubt, condition }) => doubt !== undefined || condition !== null)).toEqual([]);
+    expect(checklist.sections.map(sectionLimit).filter((limit) => limit !== null)).toEqual([]);
+    expect(checklist.sections.filter(({ items: own }) => own.length > 0).filter(needsRead)).toEqual([]);
+    expect(neededBySentence("The table is optional.")).toBeNull();
+    // Another sentence of the text that needs each answer does not use this one as an exception.
+    expect(withNeeded(checklist, sections, [{ text: "The broker must answer all questions." }]).sections).toEqual(checklist.sections);
+    // Code of slice 11 makes the columns optional when the text says that a table can be empty.
+    const tables = version.sections.filter(({ table: own }) => own !== undefined);
+    const withItems = checklist.sections.filter(({ items: own }) => own.length > 0).slice(1);
+    expect(tables.map(({ table: own, rows }, index) => emptyWords({ text: own!, columns: rows.map(({ text }) => text) }, withItems[index]!, []))).toEqual([null, null, null]);
+  });
+
+  it("leaves out a link text that would limit the questions of the table", () => {
+    const version = made(q("T", "MultiPage", { text: "Rooms", linkText: "Add this question if needed", columns: [col("Town", "Text", { text: "Town" })] }));
+    expect(specChecklist(specSections(buildMarkdown(version))).sections.map(sectionLimit).filter((limit) => limit !== null)).toEqual([]);
+    expect(limitOf(version, "Settings of questions and pages").find((one) => one.startsWith("Rooms:"))).toContain("link text");
   });
 
   it("names each list of options that the reader does not give back", () => {
