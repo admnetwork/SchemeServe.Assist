@@ -205,8 +205,11 @@ describe("buildPageFixedPart", () => {
     expect(line).toMatch(/reads each question alone/);
     expect(line).toMatch(/gives the text of a question.*do not change a word/);
     expect(line).toMatch(/who or what/);
-    expect(line).toMatch(/"we", "us", and "our" .* are the insurer/);
-    expect(line).toMatch(/Keep the tense, the period/);
+    expect(line).toMatch(/Never make a full sentence of a short row/);
+    expect(line).toMatch(/follows another one also says what it is about/);
+    expect(line).toMatch(/"We", "us", and "our" are the insurer.*about events of the client, they can mean the client/);
+    expect(line).toMatch(/Keep the tense, the period.*Joined parts keep their own tense/);
+    expect(line).toMatch(/names the thing to ask for, keep that name/);
   });
 
   it("has no token cap or reasoning setting", () => {

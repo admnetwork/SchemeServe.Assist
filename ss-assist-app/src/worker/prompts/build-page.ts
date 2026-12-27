@@ -69,12 +69,12 @@ export const RESERVED_JOINED = reservedNames(/^[a-z][a-z0-9]*_[a-z][a-z0-9]*$/i)
 // gives as a question stays (Nic).
 export const QUESTION_TEXT_RULE = [
   "A broker reads each question alone and does not see the specification.",
-  "When the specification gives the text of a question, use that text and do not change a word. It gives the text in a row of a list of questions, in a complete question that ends with a question mark, or in quotation marks as the words to show.",
-  "In each other case, the specification only describes what to ask. Then write the text with the words of the specification, and make it clear alone:",
-  '(a) Name who or what the question is about, such as "the skipper" or "the boat". Do not use "you", "they", "it", "these", "those", or "the same" for a person or a thing that the same question does not name. In a column of a list of people, name the person of the row, and do not write "you".',
-  '(b) The words "we", "us", and "our" of the specification are the insurer. Never change them into "you" or into the client: "our limit for salvage" is a limit of the insurer.',
-  '(c) Keep the tense, the period, and each limit. "Holds a certificate" is about now, and "held a certificate" is about an earlier time.',
-  '(d) Keep the meaning, and add no fact. For example, "Some skippers sail alone. Ask how often they do so in a season" gives "How often does the skipper sail alone in a season?".',
+  'When the specification gives the text of a question, use that text and do not change a word. It gives the text in a row of a list of questions, in a complete question that ends with a question mark, or in quotation marks as the words to show. Never make a full sentence of a short row: "Mooring fee paid?" stays "Mooring fee paid?".',
+  "In each other case, write the text with the words of the specification, and make it clear alone:",
+  '(a) Name who or what the question is about, such as "the skipper" or "the boat". Do not use "you", "they", "it", "these", "those", or "the same" for a person or a thing that the same question does not name. In a list of people, name the person of the row. A question that follows another one also says what it is about: "What happened in the collision?", and not "What happened?".',
+  '(b) "We", "us", and "our" are the insurer: "our limit for salvage" is a limit of the insurer. Never change them into "you". In a sentence about events of the client, they can mean the client. Then name the client or the business.',
+  '(c) Keep the tense, the period, and each limit. "Held a certificate" is about an earlier time. Joined parts keep their own tense: "has been stranded, or has a cracked hull".',
+  '(d) Keep the meaning, and add no fact. When the text names the thing to ask for, keep that name: "Give a berth number, so that we can find the boat" asks for the berth number, and not where the boat is.',
 ].join(" ");
 
 const TASK = [
