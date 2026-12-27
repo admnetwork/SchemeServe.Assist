@@ -339,7 +339,7 @@ export type Refusal = (typeof REFUSALS)[number];
 // The words that a sentence from a note must have. The prompt gives them.
 export const AUTHOR_WORDS = "An author wrote";
 const SAYS_AUTHOR = /(?<!\p{L})authors? wrote(?!\p{L})/iu;
-const SAYS_ASKS = /(?<!\p{L})asks? (?:about|for|if|whether)(?!\p{L})/iu;
+const SAYS_ASKS = /(?<!\p{L})asks? (?:about|for|if|whether|what|which|how|when|where|who)(?!\p{L})/iu;
 // The words of a decision, by kind. "Reference" and "referee" are not forms of refer. Other words can state a decision too, so this
 // finds the usual ones only.
 const DECISION_WORDS: Readonly<Record<string, RegExp>> = {
