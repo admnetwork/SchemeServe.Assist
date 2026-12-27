@@ -29,7 +29,7 @@ const noteHead = ({ source, data }: FactOf<"note">): string => `Note of the auth
 const FACTORS = "A rating can have a factor that this document does not show.";
 // hasRows is false when no rating of the document has its values.
 function valuesText(hasValues: boolean, hasRows: boolean): string {
-  if (!hasValues) return `This document holds no rating values. It gives names of rating factors, and no figure. ${FACTORS}`;
+  if (!hasValues) return `This document holds no rating values. It gives names of rating factors, and no figure of a rating. A text can have an amount. ${FACTORS}`;
   return hasRows ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : `This document holds no values of a rating. A charge or a rule can have a figure. ${FACTORS}`;
 }
 // This line is in each version, so it does not tell if a trigger stays out.

@@ -38,6 +38,7 @@ export const SUMMARY_TEXT = {
   text: "Text of the sentence",
   hint: "Assist looks only for words on which a rule refers or declines. Nothing else checks your text. An empty text removes the sentence.",
   warning: "Warning:",
+  left: "You left this sentence out:",
   removed: "You removed this sentence:",
   all: showAllText,
   size: (items: number, units: number) => `Assist sends ${plural(items, "item", "items")} in ${partsText(units)}, with one call for each part.`,
@@ -108,8 +109,9 @@ function ItemLines({ items, details, onGo }: { items: readonly SummaryItem[]; de
 }
 
 // Each change of the text counts at once, so a download never misses one.
-// choice is the decision on its warnings, in the version for one insurer.
-function Sentence({ sentence, number, titles, choice, onEdit, onGo }: { sentence: SummarySentence; number: number; titles?: Titles; choice?: ReactNode; onEdit: SummaryState["edit"]; onGo: OnGo }) {
+// What the version for one insurer knows of a sentence: the decision on its warnings, and if a decision takes it out of the document.
+type SentenceReview = { choice?: ReactNode; isDecided: boolean; isLeft: boolean };
+function Sentence({ sentence, number, titles, review, onEdit, onGo }: { sentence: SummarySentence; number: number; titles?: Titles; review?: SentenceReview; onEdit: SummaryState["edit"]; onGo: OnGo }) {
   const { key, text, original, items, isEdited, warnings } = sentence;
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
@@ -134,16 +136,20 @@ function Sentence({ sentence, number, titles, choice, onEdit, onGo }: { sentence
         <p>
           {SUMMARY_TEXT.removed} <del>{original}</del>
         </p>
+      ) : review?.isLeft ? (
+        <p className="spec__left">
+          <strong>{SUMMARY_TEXT.left}</strong> <del>{text}</del>
+        </p>
       ) : (
         <p>{text}</p>
       )}
       {warnings.map((warning) => (
-        <p key={warning.decision} className="spec__warning">
+        <p key={warning.decision} className={review?.isDecided ? "spec__left" : "spec__warning"}>
           <strong>{SUMMARY_TEXT.warning}</strong> <ItemLinks items={warning.rules} onGo={onGo} hasDetails={false} />
           {warningText(warning)}
         </p>
       ))}
-      {choice}
+      {review?.choice}
       <p className="spec__rests">
         {markText({ isEdited })}
         <ItemLinks items={items} onGo={onGo} titles={titles} />
@@ -182,9 +188,9 @@ function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
 }
 
 // allRules is false when Assist did not read the rules in full. insurer is there for the document of one insurer.
-// blocked says why no call can start now. mark stands beside the title. choiceOf gives the decision on the warnings of a sentence.
-type SummaryPartProps = { state: SummaryState; insurer?: string; blocked?: string; hasGaps: boolean; allRules: boolean; titles?: Titles; mark?: ReactNode; choiceOf?: (sentence: SummarySentence) => ReactNode; onGo: OnGo };
-export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, titles, mark, choiceOf, onGo }: SummaryPartProps) {
+// blocked says why no call can start now. mark stands beside the title.
+type SummaryPartProps = { state: SummaryState; insurer?: string; blocked?: string; hasGaps: boolean; allRules: boolean; titles?: Titles; mark?: ReactNode; reviewOf?: (sentence: SummarySentence) => SentenceReview; onGo: OnGo };
+export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, titles, mark, reviewOf, onGo }: SummaryPartProps) {
   const { input, units, run, summary, progress, write, stop, edit } = state;
   const status = useRef<HTMLParagraphElement>(null);
   const isWorking = run?.status === "working";
@@ -274,7 +280,7 @@ export function SummaryPart({ state, hasGaps, allRules, insurer, blocked, titles
                 {own.length > 0 ? (
                   <ul className="spec__sentences">
                     {own.map((sentence) => (
-                      <Sentence key={sentence.key} sentence={sentence} number={(number += 1)} titles={titles} choice={choiceOf?.(sentence)} onEdit={edit} onGo={onGo} />
+                      <Sentence key={sentence.key} sentence={sentence} number={(number += 1)} titles={titles} review={reviewOf?.(sentence)} onEdit={edit} onGo={onGo} />
                     ))}
                   </ul>
                 ) : (

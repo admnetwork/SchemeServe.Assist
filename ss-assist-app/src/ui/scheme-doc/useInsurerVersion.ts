@@ -53,7 +53,15 @@ export function useInsurerVersion(document: Specification | undefined) {
   const made = document?.made;
   const choices = last.facts === facts ? last : START;
   const { reader, insurerId, ratingValues, notes, decisions } = choices;
-  const change = useCallback((next: Partial<Choices>) => setChoices((old) => ({ ...(old.facts === facts ? old : START), facts, ...next })), [facts]);
+  // A function gets the choices at the time of the change, because a question can stand between the press and the change.
+  const change = useCallback(
+    (next: Partial<Choices> | ((now: Choices) => Partial<Choices>)) =>
+      setChoices((old) => {
+        const now = old.facts === facts ? old : START;
+        return { ...now, facts, ...(typeof next === "function" ? next(now) : next) };
+      }),
+    [facts],
+  );
   const isInsurer = reader === "insurer";
   // No answer gives the facts of the answer No, so the answer No does not drop the summary.
   const hasValues = ratingValues === true;
@@ -116,7 +124,9 @@ export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, 
     const amounts = [...own.amounts, ...inSummary.amounts];
     const summary = given && withoutSentences(given, [...matches, ...amounts, ...inSummary.warnings], decisions);
     const outs: Outs = new Map([...own.outs, ...outsOf([{ block: "matches", items: inSummary.matches }, { block: "amounts", items: inSummary.amounts }, { block: "summary", items: inSummary.warnings }], decisions)]);
-    return { matches, amounts, warnings: inSummary.warnings, outs, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
+    // The keys of the sentences that a decision takes out of the document.
+    const leftSentences = new Set(summary?.sentences.flatMap(({ key, text }, index) => (text === "" && given!.sentences[index]!.text !== "" ? [key] : [])));
+    return { matches, amounts, warnings: inSummary.warnings, leftSentences, outs, document: summary === undefined ? own.document : withSummary(own.document, summary), kept: keptTexts(own.version, summary, own.search, matches, decisions) };
   }, [own, given, inSummary, decisions]);
   const words = useMemo(() => {
     if (own === undefined) return [];

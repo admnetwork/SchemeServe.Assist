@@ -5,6 +5,7 @@ import { decisionOf, LEAVE, type Match } from "../../domain/scheme-doc/other-ins
 import { plural } from "../text";
 import { AskSlot, type Guard } from "./ask-first";
 import { ShowAll, useShowAll } from "./show-all";
+import { SUMMARY_TEXT } from "./SummaryPart";
 import type { InsurerFile, InsurerState, Out, Reader, Wait, WordLine, WordToSee } from "./useInsurerVersion";
 
 // The choices for the version of one insurer, and what the person must look at before the download (slice 13 Task 34). The names of the
@@ -72,6 +73,11 @@ export const INSURER_TEXT = {
   waitsWarnings: (count: number) => `Decide on ${plural(count, "sentence", "sentences")} with a warning.`,
   waitsLooked: "Look at the words in the list, and say that you did.",
   ask: (count: number) => `This change drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
+  // The summary is finished and has no edits, or the run gave no answer.
+  askDone: "This change drops the summary. To keep it, download the document first.",
+  askNone: "The run of the summary gave no answer, so this change drops nothing.",
+  dropped: "The document has no summary now. The change dropped it.",
+  leftSentence: SUMMARY_TEXT.left,
   askRun: "The summary runs now. This change stops it and drops the answers that came.",
   askChange: "Make the change and drop the summary",
 } as const;
@@ -213,9 +219,8 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
                   disabled={!canPick}
                   checked={canPick && notes.has(key)}
                   onChange={() => {
-                    const next = new Set(notes);
-                    if (!next.delete(key)) next.add(key);
-                    guard(true, () => change({ notes: next }), { slot: `note ${key}`, control: `note ${key}` });
+                    const toggle = (old: ReadonlySet<string>) => new Set(old.has(key) ? [...old].filter((one) => one !== key) : [...old, key]);
+                    guard(true, () => change((now) => ({ notes: toggle(now.notes) })), { slot: `note ${key}`, control: `note ${key}` });
                   }}
                 />{" "}
                 <strong>{upperFirst(itemWords(source))}:</strong> <span className="spec__text">{text}</span> {!canPick && <em>{INSURER_TEXT.cannotPick}</em>}
@@ -413,12 +418,15 @@ export function InsurerReview({ state: { choices, change, insurers, own, alters 
   const { decisions } = choices;
   const { matches, amounts, open, outs } = file;
   const decide: Decide = (some, decision, asker) => {
-    const next = new Map(decisions);
-    for (const { key, approval } of some) {
-      if (decision === undefined) next.delete(key);
-      else next.set(key, decision === "leave" ? LEAVE : approval);
-    }
-    guard(alters(next), () => change({ decisions: next }), asker);
+    const after = (old: typeof decisions) => {
+      const next = new Map(old);
+      for (const { key, approval } of some) {
+        if (decision === undefined) next.delete(key);
+        else next.set(key, decision === "leave" ? LEAVE : approval);
+      }
+      return next;
+    };
+    guard(alters(after(decisions)), () => change((now) => ({ decisions: after(now.decisions) })), asker);
   };
   const { left, parts } = own!.version;
   // First what an item of the document lost.
@@ -474,7 +482,7 @@ export function WarningChoice({ match, out, state: { choices: { decisions }, cha
   const id = useId();
   if (out !== undefined) return <p className="compare__note">{outText(out)}</p>;
   const decision = decisionOf(match, decisions);
-  const pick = (value: string) => change({ decisions: new Map(decisions).set(match.key, value) });
+  const pick = (value: string) => change((now) => ({ decisions: new Map(now.decisions).set(match.key, value) }));
   return (
     <div role="group" aria-label={INSURER_TEXT.warned} data-open={decision === undefined ? "warnings" : undefined}>
       <p>

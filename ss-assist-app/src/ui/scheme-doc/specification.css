@@ -131,6 +131,11 @@
   color: var(--warning-text);
 }
 
+.spec__left,
+.spec__left strong {
+  color: var(--muted);
+}
+
 .spec__edit {
   display: block;
   width: 100%;
@@ -171,6 +176,7 @@
 }
 
 .spec__send .compare__note,
+.spec__send .spec__warning,
 .spec__send .compare__status {
   margin: 0;
 }

@@ -272,6 +272,7 @@ describe("the summary", () => {
     await write();
     expect(acts(api)[0]).toContain("Alpaca");
     choose(INSURER_TEXT.readers.insurer);
+    press(INSURER_TEXT.askChange);
     pick(MUTUAL.insurerId);
     choose(INSURER_TEXT.values.no);
     tick();
@@ -282,6 +283,7 @@ describe("the summary", () => {
     expect([...OTHERS, ...INTERNAL_IDS, AUTHOR, "Made-up note"].filter((text) => body.includes(text))).toEqual([]);
     // It does not come back with the internal reader.
     choose(INSURER_TEXT.readers.internal);
+    press(INSURER_TEXT.askChange);
     expect(screen.queryByText("The product covers synthetic shops.")).toBeNull();
   });
 

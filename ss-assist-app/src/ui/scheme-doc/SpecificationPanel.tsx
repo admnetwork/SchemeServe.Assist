@@ -11,6 +11,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
+import { decisionOf } from "../../domain/scheme-doc/other-insurer-check";
 import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
@@ -116,7 +117,15 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     setPending(undefined);
     change?.();
   };
-  if (pending && !losesWork) answer();
+  // A summary costs time and money, so a change asks also when it has no edits. The question stays until the person answers. A question that
+  // goes away by itself moves the focus, and the next key then makes the change.
+  const hasSummary = isWriting || summary.run?.units.some(({ answer }) => answer !== null) === true;
+  const hasNow = useRef(hasSummary);
+  hasNow.current = hasSummary;
+  // The last change dropped a summary. The line stays until a new run or a download.
+  const [dropped, setDropped] = useState(false);
+  if (dropped && (hasSummary || file.kind === "done")) setDropped(false);
+  const askText = isWriting || edits > 0 ? [isWriting && INSURER_TEXT.askRun, edits > 0 && INSURER_TEXT.ask(edits)].filter(Boolean).join(" ") : hasSummary ? INSURER_TEXT.askDone : INSURER_TEXT.askNone;
   const guard: Guard = (alters, change, asker) => {
     const make = () => {
       setPending(undefined);
@@ -126,7 +135,12 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       }
       change();
     };
-    if (alters && losesWork) setPending({ make, asker });
+    const drop = () => {
+      make();
+      // The run can end with no answer while the question is open.
+      setDropped(hasNow.current);
+    };
+    if (alters && hasSummary) setPending({ make: drop, asker });
     else make();
   };
   const goTo = ({ kind, source }: SummaryItem) => {
@@ -138,6 +152,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     if (asks) heading.current?.focus();
     setAsks(false);
     setPending(undefined);
+    setDropped(false);
     // The next document does not have the places of this one.
     setGoal(undefined);
     void read();
@@ -162,10 +177,18 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       titles={insurerFile && titlesOfItems(shown.facts.facts)}
       blocked={version.open > 0 ? INSURER_TEXT.waitsSummary(version.open) : undefined}
       mark={insurerFile && <OpenCount count={insurerFile.openWarnings} />}
-      choiceOf={({ key }) => {
-        const match = warningOf(key);
-        return match && <WarningChoice match={match} out={insurerFile!.outs.get(match.key)} state={version} />;
-      }}
+      reviewOf={
+        insurerFile &&
+        (({ key }) => {
+          const match = warningOf(key);
+          const isLeft = insurerFile.leftSentences.has(key);
+          return {
+            isLeft,
+            isDecided: isLeft || (match !== undefined && decisionOf(match, version.choices.decisions) !== undefined),
+            choice: match && <WarningChoice match={match} out={insurerFile.outs.get(match.key)} state={version} />,
+          };
+        })
+      }
       onGo={goTo}
     />
   );
@@ -226,7 +249,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         </p>
       )}
       {internal !== undefined && (
-        <AskContext.Provider value={pending && { ...pending.asker, text: [isWriting && INSURER_TEXT.askRun, edits > 0 && INSURER_TEXT.ask(edits)].filter(Boolean).join(" "), yes: INSURER_TEXT.askChange, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
+        <AskContext.Provider value={pending && { ...pending.asker, text: askText, yes: INSURER_TEXT.askChange, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
           <InsurerChoices state={version} guard={guard} />
           {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
         </AskContext.Provider>
@@ -265,6 +288,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                 </button>
               ))}
             </div>
+            {dropped && <p role="status" className="spec__warning">{INSURER_TEXT.dropped}</p>}
             {isWriting && (
               <p id="spec-no-file" className="compare__note">
                 {SUMMARY_TEXT.noFile}
