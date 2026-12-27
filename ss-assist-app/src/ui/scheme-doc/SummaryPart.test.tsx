@@ -169,7 +169,8 @@ describe("the result", () => {
     await openWritten(server(usual, undefined, [endorsement(1), endorsement(2, 0, { title: "Flood exclusion" })]));
     expect(partText()).toContain(EXCLUSIONS_LEAD);
     expect(part().getByRole("button", { name: "endorsement 2" }).closest("li")!.textContent).toMatch(/^endorsement 2: SYN2: Flood exclusion\. Insurer: .*\.$/);
-    expect(part().queryByRole("button", { name: "endorsement 1" })).toBeNull();
+    // The other one stands in the list below.
+    expect(partText()).toMatch(/Flood exclusion\. Insurer: [^.]*\.No sentence names these endorsements\..*endorsement 1: /);
   });
 
   it("lists the endorsements that no sentence names by title, and gives the count of the questions, after the run", async () => {

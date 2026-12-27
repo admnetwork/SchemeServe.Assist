@@ -82,7 +82,7 @@ describe("runScheme", () => {
     const text = readable(result);
     expect(text).toContain("## Refers: Other rules (");
     expect(text).toContain("## Endorsements with an exclusion, by the word only\n- endorsement 3: SYN3: Flood exclusion. Insurer: Any insurer.");
-    expect(text).toMatch(/## Endorsements that no sentence names\n- endorsement 1: .*\n- endorsement 2: .*\n- endorsement 3: /);
+    expect(text).toMatch(/## Endorsements that no sentence names\n- endorsement 1: .*\n- endorsement 2: .*\n## /);
     expect(text).toContain("- unit 1, figure, covers: It has 77 shops. [F1]");
     expect(text).toContain("    - the scheme: Scheme: Made-up High Street Shops");
   });

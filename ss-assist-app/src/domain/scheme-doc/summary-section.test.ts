@@ -70,7 +70,7 @@ describe("the summary in the document", () => {
       const document = documentOf({ endorsements: ok({ items, reported: items.length }) });
       return summaryPart(specificationMarkdown(withSummary(document, summaryOf(document, usual))));
     };
-    expect(textOf([endorsement(1), endorsement(2, 41, { title: "Flood exclusion" })])).toContain(`${EXCLUSIONS_LEAD}\n\n- Endorsement 2: SYN2: Flood exclusion. Insurer: Synthetic Mutual.\n\n### Who it is for`);
+    expect(textOf([endorsement(1), endorsement(2, 41, { title: "Flood exclusion" })])).toContain(`${EXCLUSIONS_LEAD}\n\n- Endorsement 2: SYN2: Flood exclusion. Insurer: Synthetic Mutual.\n\n${UNNAMED_LEAD}\n\n- Endorsement 1: SYN1: Synthetic wording 1. Insurer: Any insurer.\n\n### Who it is for`);
     expect(textOf([endorsement(1)])).toContain(NO_EXCLUSIONS);
   });
 
