@@ -41,6 +41,7 @@ export const SAVE_NOTE_TEXT = {
     "SchemeServe does not have the same notes as Assist sent. Another person can have saved at the same time.\n1. Download the file. It holds all notes as Assist sent them. It does not have a newer change of another person.\n2. Load the notes again, then compare them with the file.",
   more: (count: number) => (count === 1 ? "There is 1 more difference." : `There are ${count} more differences.`),
   readFailed: "Assist could not read all the notes.",
+  unexpected: "An error in Assist stopped the read. Load the notes again.",
   renamed: "The name of the data lookup of the notes changed during the read, so Assist did not use it. Load the notes again.",
   // The save of another person can show this state for a moment, between the drop and the rename of the table.
   noTable: (name: string, id: number) =>
@@ -61,7 +62,7 @@ const DIFFERENCE_LINES = 10;
 // warning is a text for the person, or null. It names a second lookup of the same name, or a lookup with no rows.
 export type LoadedNotes = { ok: true; lookupId: number | null; notes: Note[]; warning: string | null } | NotRead;
 // failure is the read that failed. It is absent when the read passed, and the lookup is not one that Assist can use.
-type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order"; status?: number } };
+type NotRead = { ok: false; message: string; failure?: { kind: StepFailureKind | "unstable-order" | "unexpected"; status?: number } };
 
 export type SaveNoteResult = { message: string; warning: string | null } & (
   // notes are all the notes, from the read-back.
@@ -106,9 +107,10 @@ async function findLookup(api: ApiClient, schemeId: number): Promise<FoundResult
     if (read.data.displayName !== name) return { ok: false, message: SAVE_NOTE_TEXT.renamed };
     return { ok: true, record: read.data, warning: others.length === 0 ? null : SAVE_NOTE_TEXT.twoLookups(name, id, others) };
   } catch (error) {
-    // Only these two say that the session ended or changed during the read. Another error is a fault, and the caller must see it.
-    if (!(error instanceof StaleSessionError || error instanceof ReadStoppedError)) throw error;
-    return readFailure({ kind: "session-ended" });
+    // Only these two say that the session ended or changed during the read. Another error is a fault with a kind of its own, so
+    // that nobody signs out for it. It is not thrown, because a save must give the file of the notes after its write.
+    if (error instanceof StaleSessionError || error instanceof ReadStoppedError) return readFailure({ kind: "session-ended" });
+    return { ok: false, message: `${SAVE_NOTE_TEXT.readFailed} ${SAVE_NOTE_TEXT.unexpected}`, failure: { kind: "unexpected" } };
   }
 }
 

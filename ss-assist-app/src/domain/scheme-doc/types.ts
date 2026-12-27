@@ -42,7 +42,8 @@ export type RatingFactor = Readonly<{ kind: "condition" | "action"; name: string
 type FactData = {
   // questionSetId is the id of the version, when SchemeServe gave one.
   scheme: { schemeId: number; name: string; version: OpenScheme["version"]; questionSetId?: number };
-  insurer: { insurerId: number; name: string | null; onScheme: boolean };
+  // onScheme is null when Assist does not know the insurers of the scheme.
+  insurer: { insurerId: number; name: string | null; onScheme: boolean | null };
   page: Omit<PageItem, "questions">;
   // page is the id of the source of the page.
   question: QuestionItem & { page: string; riskGroup?: string };

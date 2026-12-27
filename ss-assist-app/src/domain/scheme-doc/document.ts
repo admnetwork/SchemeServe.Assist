@@ -317,7 +317,7 @@ function ratingBlocks({ data }: FactOf<"rating">): MarkdownBlock[] {
 
 const orId = (value: string | null | undefined, id: number): string => value?.trim() || `No name (id ${id})`;
 
-const insurerRow = ({ insurerId, name, onScheme, ...rest }: FactOf<"insurer">["data"]): string[] => (nothingElse(rest), [String(insurerId), orId(name, insurerId), yesNo(onScheme)]);
+const insurerRow = ({ insurerId, name, onScheme, ...rest }: FactOf<"insurer">["data"]): string[] => (nothingElse(rest), [String(insurerId), orId(name, insurerId), onScheme === null ? "Not known" : yesNo(onScheme)]);
 const documentRow = ({ id, name, insurer, ...rest }: FactOf<"document">["data"]): string[] => (nothingElse(rest), [String(id), orId(name, id), insurer]);
 const lookupRow = ({ id, name, ...rest }: FactOf<"lookup">["data"]): string[] => (nothingElse(rest), [String(id), orId(name, id)]);
 
@@ -355,7 +355,11 @@ const gapParts = ({ gaps }: SchemeFacts): string[] => [...new Set(gaps.map(({ pa
 
 function gapLineOf(facts: SchemeFacts): string | undefined {
   const parts = gapParts(facts);
-  return parts.length === 0 ? undefined : `${counted(parts.length, "part")} ${parts.length === 1 ? "was" : "were"} not read in full: ${parts.join(", ")}.`;
+  if (parts.length === 0) return undefined;
+  const line = `${counted(parts.length, "part")} ${parts.length === 1 ? "was" : "were"} not read in full: ${parts.join(", ")}.`;
+  // A question set with no risk groups can be of a scheme of another account (setFacts in facts.ts).
+  const isOther = facts.counts.questions !== null && facts.counts.riskGroups === null;
+  return isOther ? `${line} SchemeServe can hide other parts, because the scheme can be of another account.` : line;
 }
 
 function gapsSection(facts: SchemeFacts): SpecSection {
@@ -392,7 +396,11 @@ function insurersSection(part: PartSection, insurers: readonly FactOf<"insurer">
   }));
   const section = part("insurers", "Insurers", "insurers", entries);
   if (others === 0) return section;
-  const more = `The table also has ${counted(others, "insurer")} that an item names and that ${others === 1 ? "is" : "are"} not on the scheme.`;
+  // One list gives the mark of each insurer, so all the others have the same one.
+  const isKnown = insurers.every(({ data }) => data.onScheme !== null);
+  const more = isKnown
+    ? `The table also has ${counted(others, "insurer")} that an item names and that ${others === 1 ? "is" : "are"} not on the scheme.`
+    : `The table has ${counted(others, "insurer")} that an item names. Assist does not know if ${others === 1 ? "it is" : "they are"} on the scheme.`;
   return { ...section, lead: [section.lead, more].filter(Boolean).join(" ") };
 }
 

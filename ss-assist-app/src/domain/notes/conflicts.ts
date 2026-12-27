@@ -17,7 +17,7 @@ function moveReason(problem: MoveProblem): string {
   const start = `It cannot move to ${keyText(problem.to)}`;
   switch (problem.kind) {
     case "taken":
-      return `${start}, because another note has that system id.`;
+      return `${start}, because another note has that system id, or also moves to it.`;
     case "linked":
       return `${start}, because it moves together with another note that cannot move.`;
     case "bad-key":

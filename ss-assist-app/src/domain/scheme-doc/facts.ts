@@ -110,7 +110,7 @@ export function insurersToRead(reads: Omit<FactReads, "otherInsurers" | "ratingR
 function insurerFacts({ insurers, otherInsurers }: FactReads, made: Made): { facts: Fact[]; names: ReadonlyMap<number, string> } {
   const names = new Map<number, string>();
   const facts: Fact[] = [];
-  const add = (insurerId: number, name: string, onScheme: boolean) => {
+  const add = (insurerId: number, name: string, onScheme: boolean | null) => {
     const source = { kind: "insurer", id: String(insurerId) } as const;
     if (name.trim() !== "") names.set(insurerId, name);
     else made.gaps.push({ part: "insurers", source, text: `SchemeServe gave no name for insurer ${insurerId}. Its items show the id.` });
@@ -121,14 +121,16 @@ function insurerFacts({ insurers, otherInsurers }: FactReads, made: Made): { fac
     made.counts.insurers = insurers.data.length;
     if (insurers.data.length === 0) made.cautions.push(emptyList("insurers", "insurer"));
   } else made.gaps.push({ part: "insurers", text: notRead("the insurers of the scheme", insurers) });
+  // A list that Assist did not read, or an empty list, does not prove that an insurer is not on the scheme (emptyList).
+  const others = insurers.ok && insurers.data.length > 0 ? false : null;
   for (const [id, read] of [...otherInsurers].sort(([a], [b]) => a - b)) {
     if (read.ok) {
-      add(id, read.data, false);
+      add(id, read.data, others);
       continue;
     }
     const source = { kind: "insurer", id: String(id) } as const;
     made.gaps.push({ part: "insurers", source, text: `${notRead(`the name of insurer ${id}`, read)} Its items show the id.` });
-    facts.push({ kind: "insurer", source, mark: markOf(id), data: { insurerId: id, name: null, onScheme: false } });
+    facts.push({ kind: "insurer", source, mark: markOf(id), data: { insurerId: id, name: null, onScheme: others } });
   }
   return { facts, names };
 }

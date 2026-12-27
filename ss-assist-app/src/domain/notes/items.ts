@@ -196,8 +196,10 @@ export function renameNotes(notes: readonly Note[], changes: readonly ChangeSyst
       const move = moveProblems.get(index);
       const [was, now] = [questionOf(note, "before"), questionOf(renamed[index], "after")];
       const list = move === undefined ? [] : [move];
-      // A note that did not move and that no question shows has its entry already.
-      if (was === now || (now === null && move !== undefined)) return list;
+      // A note that did not move and that no question shows has its entry already. When two system ids then differ only in
+      // case, it has a second entry, because the id is not gone.
+      const isShared = questions.some(({ after }) => foldKey(after) === foldKey(note.item.id));
+      if (was === now || (now === null && move !== undefined && !isShared)) return list;
       return [...list, { kind: "other-item", note: itemKey(note.item), was, now }];
     }),
   };
