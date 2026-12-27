@@ -811,4 +811,89 @@ describe("the use of the page", () => {
     choose("Leave out rule 5101");
     expect(region(INSURER_TEXT.amounts).textContent).toContain(INSURER_TEXT.leftIn(INSURER_TEXT.matches));
   });
+
+  const summaryOf = () => region(SUMMARY_TEXT.title);
+  it("asks also before the loss of a summary with no edits, and says after the change that the document has no summary", async () => {
+    await openFor({ rules: [by(5101, "Ask Quillon first")] });
+    choose(INSURER_TEXT.values.no);
+    choose("Keep rule 5101");
+    tick();
+    await write();
+    choose("Leave out rule 5101");
+    expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDone);
+    press(SPEC_TEXT.askKeep);
+    expect(within(summaryOf()).getByText("The product covers synthetic shops.")).toBeTruthy();
+    expect(screen.queryByText(INSURER_TEXT.dropped)).toBeNull();
+    choose("Leave out rule 5101");
+    press(INSURER_TEXT.askChange);
+    const line = screen.getByText(INSURER_TEXT.dropped);
+    // It stands in the block that stays in view.
+    expect(line.closest(".spec__send")).toBeTruthy();
+    // The line goes with a new summary.
+    await write();
+    expect(screen.queryByText(INSURER_TEXT.dropped)).toBeNull();
+    choose("Keep rule 5101");
+    press(INSURER_TEXT.askChange);
+    tick();
+    // The line also goes with a download.
+    await download(SPEC_TEXT.markdown);
+    expect(screen.queryByText(INSURER_TEXT.dropped)).toBeNull();
+  });
+
+  it("does not ask about a run that gave no answer", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    choose(INSURER_TEXT.values.yes);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(INSURER_TEXT.dropped)).toBeNull();
+  });
+
+  it("keeps the question until the person answers, also when the run ends", async () => {
+    let release = () => undefined as void;
+    await openFor({ act: new Promise<void>((resolve) => (release = resolve)) });
+    choose(INSURER_TEXT.values.no);
+    tick();
+    press(SUMMARY_TEXT.start);
+    choose(INSURER_TEXT.values.yes);
+    const question = screen.getByRole("alert");
+    expect(question.textContent).toContain(INSURER_TEXT.askRun);
+    release();
+    await screen.findByRole("heading", { name: SUMMARY_TEXT.missing }, { timeout: 5_000 });
+    expect(screen.getByRole("alert")).toBe(question);
+    expect(question.textContent).toContain(INSURER_TEXT.askDone);
+    expect(question.textContent).not.toContain(INSURER_TEXT.askRun);
+    expect(document.activeElement).toBe(question);
+    expect(radio(INSURER_TEXT.values.yes).checked).toBe(false);
+    press(SPEC_TEXT.askKeep);
+    expect(within(summaryOf()).getByText("The product covers synthetic shops.")).toBeTruthy();
+  });
+
+  it("does not lose another decision that the person makes while the question is open", async () => {
+    await openFor({ rules: [by(5101, "Ask Quillon first"), by(5102, "Ask Quillon again")], sentences: ["The product is for shops."] });
+    choose(INSURER_TEXT.values.no);
+    fireEvent.click(screen.getByRole("button", { name: "Keep all 2" }));
+    tick();
+    await write();
+    choose("Leave out rule 5101");
+    tick();
+    press(INSURER_TEXT.askChange);
+    expect(radio("Leave out rule 5101").checked).toBe(true);
+    expect(radio("Keep rule 5102").checked).toBe(true);
+  });
+
+  it("shows a sentence that the person left out as left out, and takes the warning colour away after a decision", async () => {
+    await openFor({ sentences: ["The product is for Wholesale shops."] });
+    choose(INSURER_TEXT.values.no);
+    tick();
+    await write();
+    const warning = () => within(summaryOf()).getByText(SUMMARY_TEXT.warning).closest("p")!;
+    expect(warning().className).toContain("spec__warning");
+    choose(INSURER_TEXT.keepSentence);
+    expect(warning().className).not.toContain("spec__warning");
+    expect(summaryOf().textContent).not.toContain(INSURER_TEXT.leftSentence);
+    choose(INSURER_TEXT.leaveSentence);
+    const left = within(summaryOf()).getByText(INSURER_TEXT.leftSentence).closest("p")!;
+    expect(left.querySelector("del")!.textContent).toBe("The product is for Wholesale shops.");
+    expect(warning().className).not.toContain("spec__warning");
+  });
 });

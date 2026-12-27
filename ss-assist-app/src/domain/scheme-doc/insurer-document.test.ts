@@ -53,7 +53,7 @@ describe("the files for one insurer", () => {
   it("say what they hold of the ratings, and nothing false when a factor or a rating has no place in them", () => {
     const row = (over: Partial<FactReads>, ratingValues: boolean) => markdownTexts(specificationMarkdown(make({ ratingValues }, over).document)).find((text) => /^This document holds/.test(text));
     const gone = rated([{ name: "Answer", parameter: "GoneQuestion", value: "Yes" }]);
-    for (const over of [{}, gone]) expect(row(over, false)).toBe("This document holds no rating values. It gives names of rating factors, and no figure. A rating can have a factor that this document does not show.");
+    for (const over of [{}, gone]) expect(row(over, false)).toBe("This document holds no rating values. It gives names of rating factors, and no figure of a rating. A text can have an amount. A rating can have a factor that this document does not show.");
     expect(row({}, true)).toMatch(/^This document holds rating values/);
     // The charges and the rules can still have a figure.
     expect(row(gone, true)).toBe("This document holds no values of a rating. A charge or a rule can have a figure. A rating can have a factor that this document does not show.");
@@ -375,7 +375,6 @@ describe("the places of the normal words", () => {
     ["the title of an endorsement", wording("Royal cyber terms", "Text"), ["Endorsement: Royal cyber terms"]],
     ["the title of a page", setWith(({ questionPages }) => void (questionPages[0]!.pageTitle = "Royal questions")), ["Page: Royal questions"]],
     ["the name of a risk group", setWith(({ riskGroups }) => void (riskGroups[1]!.name = "Royal section")), ["Risk group: Royal section"]],
-    ["the name of a charge", setWith(({ riskGroups }) => void (riskGroups[0]!.modifiers[0]!.text = "Royal discount")), ["Charge: Royal discount"]],
     ["the title of a column", setWith(({ questionPages }) => void (questionPages[0]!.questions[2]!.columns![0]!.text = "Royal rate")), ["Column: Royal rate"]],
     ["a question in sentence case", question(0, { text: "Is the risk with Royal now?" }), ["Question: Is the risk with Royal now?"]],
     ["the options with the word alone or at the start", options("Royal", "Sun terms", "Royal terms"), ["Option: Royal", "Option: Royal terms"]],
@@ -393,10 +392,11 @@ describe("the places of the normal words", () => {
 
   it("look like a name in a note, also as the first word of a sentence", () => {
     const text = "First line.\n\nRoyal left the panel. The market is small.";
-    expect(firstGroup({ notes: notesLookup(noteFor("rule", "5101", text)) })).toEqual(["Royal left the panel. The market is smal…"]);
+    expect(firstGroup({ notes: notesLookup(noteFor("rule", "5101", text)) })).toEqual(["Royal left the panel. The market is small."]);
   });
 
-  it("look like a name in the name of an excess", () => {
+  it("look like a name in the name of an excess and of a charge", () => {
+    expect(firstGroup(setWith(({ riskGroups }) => void (riskGroups[0]!.modifiers[0]!.text = "Royal discount")), undefined, { ratingValues: true })).toEqual(["Charge: Royal discount"]);
     expect(firstGroup(rated([{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "SetExcess", parameter: "Royal excess", value: "250" }]), undefined, { ratingValues: true })).toEqual(["Excess: Royal excess"]);
   });
 
