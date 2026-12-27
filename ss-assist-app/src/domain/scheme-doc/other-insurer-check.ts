@@ -84,7 +84,8 @@ function insurerNames(name: string): { whole: string[]; shorter: string[]; words
 // The search
 
 // A word that the search does not look for alone. of says what it belongs to.
-export type NormalWord = Readonly<{ word: string; of: string }>;
+// isCode: the word is the code of an endorsement, and not a part of a name.
+export type NormalWord = Readonly<{ word: string; of: string; isCode?: true }>;
 // One text can give two parts: as it is, and with no HTML tags. from and to are places in text.
 // key is that of the needle.
 export type Hit = Readonly<{ key: string; name: string; from: number; to: number }>;
@@ -241,7 +242,7 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
     else if (key.length >= 4 && /\d/.test(key)) items.set(key, label);
     else {
       codes.set(cleanText(code).trim().toUpperCase(), label);
-      normal.push({ word: code, of: label });
+      normal.push({ word: code, of: label, isCode: true });
     }
   };
   for (const fact of all.facts) {
@@ -272,55 +273,128 @@ export function otherInsurerSearch(all: SchemeFacts, { insurer, left }: Pick<Ins
 // The places of the normal words
 
 // places has each place of the word in the document, with the words around it. of has all that the word belongs to.
-// isName: the word has a capital letter inside a sentence, and it is not in a title of a question or in an option. So it is more probably a name.
+// isName: the word can be a name in this place. The kind of its text decides (Field).
 // isWhole: the person must look at each place, and not only at the names.
 export type Place = Readonly<{ text: string; isName: boolean }>;
 export type WordPlaces = Readonly<{ word: string; of: readonly string[]; places: readonly Place[]; isWhole?: true }>;
 const NEAR = 40;
 
-// The texts of the questions, the columns, and the options. A capital letter in them says nothing.
-export const titlesOf = ({ facts: { facts } }: Pick<InsurerVersion, "facts">): string[] =>
-  [...new Set(facts.flatMap((fact) => (fact.kind === "question" ? [fact.data, ...(fact.data.columns ?? [])].flatMap(({ text, options }) => [text ?? "", ...(options ?? []).map((option) => (typeof option === "string" ? option : (option?.value ?? "")))]) : [])))].filter((text) => text !== "");
-// The start of a text up to an option that code wrote as an answer, such as "… the answer to “Trade” is Bakery, ".
-const IS_ANSWER = /”(?: \((?:question|column)[^)]*\))* (?:is|=)(?: [^.“”]*)?$/;
+// A text of the scheme with its kind. The kind says if a capital letter in it can be a name.
+// - name: the name of an item, such as an endorsement or a page. Each capital letter counts, also the first one.
+// - option: an option or the title of a column. The same applies, but not in a title that has a capital letter in most of its words.
+// - question: as an option, but the first word does not count, because each question starts with a capital letter.
+// - written: a reason, a note, a help text, or a sentence that a person changed. A colleague writes about another insurer here, so each capital
+//   letter counts.
+// - wording: a capital letter counts only inside a sentence, because a wording can have hundreds of sentences.
+// label stands before a name, an option, and a question on the page.
+export type Field = Readonly<{ kind: "name" | "option" | "question" | "written" | "wording"; label: string; text: string }>;
+export const writtenField = (text: string): Field => ({ kind: "written", label: "", text });
+
+export function fieldsOf({ facts: { facts } }: Pick<InsurerVersion, "facts">): Field[] {
+  const fields = facts.flatMap((fact): (readonly [Field["kind"], string, string | null | undefined])[] => {
+    switch (fact.kind) {
+      case "scheme":
+        return [["name", "Scheme", fact.data.name]];
+      case "page":
+        return [["name", "Page", fact.data.title]];
+      case "question": {
+        const { columns = [] } = fact.data;
+        return [
+          ["question", "Question", fact.data.text],
+          ...columns.map(({ text }) => ["option", "Column", text] as const),
+          ...[fact.data, ...columns].flatMap(({ options, help, info, linkText }) => [...(options ?? []).map((option) => ["option", "Option", typeof option === "string" ? option : option?.value] as const), ...[help, info, linkText].map((text) => ["written", "", text] as const)]),
+        ];
+      }
+      case "risk-group":
+        return [["name", "Risk group", fact.data.name], ["name", "Risk group", fact.data.reportName]];
+      case "charge":
+        return [["name", "Charge", fact.data.name]];
+      case "rule":
+        return fact.data.actions.flatMap(({ parameters = [] }) => parameters.flatMap(({ name, value }) => (name === "Reason" ? [["written", "", value] as const] : [])));
+      case "endorsement":
+        return [["name", "Endorsement", fact.data.title], ["name", "Endorsement", fact.data.code], ["wording", "", fact.data.body]];
+      case "document":
+        return [["name", "Document", fact.data.name]];
+      case "rating-values":
+        return fact.data.rows.flatMap(({ actions }) => actions.flatMap(({ name, parameter }) => (/excess/i.test(name) ? [["name", "Excess", parameter] as const] : [])));
+      case "note":
+        return [["written", "", fact.data.text]];
+      default:
+        return [];
+    }
+  });
+  return fields.flatMap(([kind, label, text]) => (text ? [{ kind, label, text }] : []));
+}
+
+const hasLetters = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
+// Sentence case: most of the words after the first one have no capital letter. The word itself does not count.
+function isSentenceCase(text: string, from: number, to: number): boolean {
+  const others = [...text.matchAll(/\p{L}[\p{L}\p{N}'’-]*/gu)].slice(1).filter(({ index, 0: word }) => index >= to || index + word.length <= from);
+  return others.filter(([word]) => /^\p{Lu}/u.test(word)).length * 2 <= others.length;
+}
+// The signs before a word that starts a sentence, or a text after a label.
+const STARTS = /[.!?:;|(“”"]$/;
+// A number that Assist gives to an item, such as "rule 101".
+const ITEM_NUMBER = /(?:question|page|rule|endorsement|rating|table|row)s? $/i;
 
 export const placesToSee = ({ places, isWhole }: WordPlaces): readonly Place[] => (isWhole ? places : places.filter(({ isName }) => isName));
 
-// texts has the texts of the document that Assist did not write itself. The name of this insurer does not count as a place.
-export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: InsurerName, texts: readonly string[], titles: readonly string[] = []): WordPlaces[] {
+// texts has the texts of the document that Assist did not write itself. fields has the texts of its facts. The name of this insurer does not
+// count as a place.
+export function placesOf({ words }: Pick<OtherInsurerSearch, "words">, insurer: InsurerName, texts: readonly string[], fields: readonly Field[] = []): WordPlaces[] {
   const needles = noNeedles();
-  const byKey = new Map<string, { word: string; of: Set<string>; places: Place[] }>();
-  for (const { word, of } of words) {
+  const byKey = new Map<string, { word: string; of: Set<string>; places: Place[]; isNumber: boolean }>();
+  for (const { word, of, isCode } of words) {
     const key = squeeze(word);
-    const known = byKey.get(key) ?? { word: word.trim(), of: new Set(), places: [] };
+    const known = byKey.get(key) ?? { word: word.trim(), of: new Set(), places: [], isNumber: false };
     byKey.set(key, known);
     known.of.add(of);
+    if (/^\d/.test(key) && !isCode) known.isNumber = true;
     needles.insurers.set(key, key);
     if (key.length >= MIN_LETTERS && !/^\d+$/.test(key)) needles.inside.set(key, key);
   }
   for (const name of insurerNames(insurer.name).whole) if (!byKey.has(name)) needles.insurers.set(name, undefined);
   const find = finder(needles);
-  // The titles with a word, by the word as it stands in a text.
-  const clean = titles.map(cleanText);
-  const withWord = new Map<string, string[]>();
-  const titlesWith = (word: string): string[] => {
-    const known = withWord.get(word) ?? clean.filter((title) => title.includes(word));
+  // The document can cut a long text at the end of a paragraph or a line. The longest text comes first.
+  const parts = fields.flatMap((field) => [...new Set([field.text, ...(field.kind === "written" || field.kind === "wording" ? [...field.text.split(/\n\s*\n/), ...field.text.split("\n")] : [])])].map((text) => ({ ...field, text: cleanText(text).trim() })));
+  const clean = [...new Map(parts.filter(({ text }) => hasLetters(text)).map((field) => [`${field.kind}\n${field.text}`, field])).values()].sort((a, b) => b.text.length - a.text.length);
+  const withWord = new Map<string, Field[]>();
+  const fieldsWith = (word: string): Field[] => {
+    const known = withWord.get(word) ?? clean.filter(({ text }) => text.includes(word));
     withWord.set(word, known);
     return known;
   };
-  const isInTitle = (read: string, from: number, to: number): boolean => {
-    const word = read.slice(from, to);
-    return titlesWith(word).some((title) => {
-      // An option of one word is also the name in a free text, such as "Ask Shop first".
-      if (title.trim() === word) return IS_ANSWER.test(read.slice(0, from));
-      for (let at = read.indexOf(title, Math.max(0, to - title.length)); at !== -1 && at <= from; at = read.indexOf(title, at + 1)) if (at + title.length >= to) return true;
-      return false;
-    });
+  // The longest texts of the facts around a word, with its place in them.
+  function around(read: string, from: number, to: number): { field: Field; at: number }[] {
+    const found: { field: Field; at: number }[] = [];
+    for (const field of fieldsWith(read.slice(from, to))) {
+      const { length } = field.text;
+      if (found.length > 0 && found[0]!.field.text.length > length) break;
+      const start = Math.max(0, to - length);
+      const index = read.slice(start, from + length).indexOf(field.text);
+      if (index !== -1) found.push({ field, at: from - start - index });
+    }
+    return found;
+  }
+  const isNameIn = ({ field: { kind, text }, at }: { field: Field; at: number }, length: number): boolean => {
+    if (kind === "name" || kind === "written") return true;
+    if (kind === "wording") return false;
+    return hasLetters(text.slice(0, at)) ? isSentenceCase(text, at, at + length) : kind === "option";
   };
   for (const text of texts) for (const { text: read, hits } of find(text)) for (const { key, from, to } of hits) {
-    const start = read.slice(0, from).trimEnd();
-    const isName = /^\p{Lu}/u.test(read.slice(from)) && start !== "" && !/[.!?:;|(“”"]$/.test(start) && !isInTitle(read, from, to);
-    byKey.get(key)!.places.push({ text: `${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`, isName });
+    const near = `${from > NEAR ? "…" : ""}${read.slice(Math.max(0, from - NEAR), to + NEAR)}${to + NEAR < read.length ? "…" : ""}`;
+    const { places, isNumber } = byKey.get(key)!;
+    if (!isNumber && !/^\p{Lu}/u.test(read.slice(from))) {
+      places.push({ text: near, isName: false });
+      continue;
+    }
+    const start = read.slice(0, from);
+    const own = around(read, from, to);
+    const name = own.find((one) => isNumber || isNameIn(one, to - from));
+    const isInside = isNumber ? !ITEM_NUMBER.test(start) : start.trim() !== "" && !STARTS.test(start.trimEnd());
+    const isName = name !== undefined || ((own.length === 0 || own.some(({ field }) => field.kind === "wording")) && isInside);
+    // Each place of the same title is the same line.
+    places.push({ text: name && name.field.label !== "" ? `${name.field.label}: ${name.field.text}` : near, isName });
   }
   return [...byKey.values()].map(({ word, of, places }) => ({ word, of: [...of], places }));
 }

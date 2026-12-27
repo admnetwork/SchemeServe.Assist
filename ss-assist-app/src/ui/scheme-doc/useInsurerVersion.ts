@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
 import { insurersOf, insurerVersion, ratingsWithout } from "../../domain/scheme-doc/insurer";
 import { fixedTexts, insurerSpecification } from "../../domain/scheme-doc/insurer-document";
-import { countedPlaces, amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, insurerWordPlaces, othersIn, othersInSummary, othersNow, otherInsurerSearch, placesOf, placesToSee, titlesOf, warningsIn, withoutSentences, type Decisions, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
+import { countedPlaces, amountsIn, amountsInSummary, asksIn, decisionOf, keptTexts, LEAVE, leavesOf, markdownTexts, insurerWordPlaces, othersIn, othersInSummary, othersNow, otherInsurerSearch, placesOf, fieldsOf, placesToSee, warningsIn, writtenField, withoutSentences, type Decisions, type Match, type WordPlaces } from "../../domain/scheme-doc/other-insurer-check";
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
 import { withSummary } from "../../domain/scheme-doc/summary-section";
 import type { SchemeFacts } from "../../domain/scheme-doc/types";
@@ -74,6 +74,7 @@ export function useInsurerVersion(document: Specification | undefined) {
     // The texts for the places of the normal words, with no text that Assist wrote.
     const own = new Set(fixed);
     const texts = markdownTexts(specificationMarkdown(document)).filter((text) => !own.has(text));
+    const fields = fieldsOf(version);
     const matches = [...asksIn(before, facts), ...othersNow(before, version, facts, search)];
     const amounts = hasValues ? [] : amountsIn(before, facts);
     // An item that had a match only after another decision, and that the person then left out. It stays in view, so the person can take it back.
@@ -81,7 +82,7 @@ export function useInsurerVersion(document: Specification | undefined) {
     const all = JSON.parse(leaves) as string[];
     const lost = new Set(all.filter((one) => !known.has(one)));
     if (lost.size > 0) matches.push(...othersIn(insurerVersion(facts, { insurerId: before.insurer.insurerId, notes, ratingValues: hasValues, leave: all.filter((one) => !lost.has(one)) }), facts, search).filter(({ removes }) => lost.has(removes!)));
-    return { version, search, document, titles: titlesOf(version), places: placesOf(search, version.insurer, texts, titlesOf(version)), matches, amounts, ratings: hasValues ? ratingsWithout(facts, version) : undefined };
+    return { version, search, document, fields, places: placesOf(search, version.insurer, texts, fields), matches, amounts, ratings: hasValues ? ratingsWithout(facts, version) : undefined };
   }, [before, facts, made, hasValues, notes, leaves]);
   const own = useMemo(() => {
     if (whole === undefined) return undefined;
@@ -120,7 +121,9 @@ export function useInsurerFile({ choices, own, open: openFacts }: InsurerState, 
   const words = useMemo(() => {
     if (own === undefined) return [];
     const sentences = given?.sentences.map(({ text }) => text) ?? [];
-    const more = placesOf(own.search, own.version.insurer, sentences, own.titles);
+    // A person can write about another insurer.
+    const edited = given?.sentences.flatMap(({ text, isEdited }) => (isEdited ? [writtenField(text)] : [])) ?? [];
+    const more = placesOf(own.search, own.version.insurer, sentences, [...own.fields, ...edited]);
     return [...own.places.map((one, index) => ({ ...one, places: [...one.places, ...more[index]!.places] })), ...insurerWordPlaces(own.version, sentences).filter(({ places }) => places.length > 0)];
   }, [own, given]);
   if (own === undefined || made === undefined) return undefined;
