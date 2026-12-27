@@ -721,7 +721,7 @@ The check before the download:
 - Code also looks for the codes and titles of the endorsements that stay out, and for the names of the documents that stay out. It looks for ids, system ids, and the names of the authors of notes.
 - A normal word, such as "Fire", would match in too many texts. The same applies to a name of one word and to a word with fewer than 3 letters. Code does not look for these words alone. It looks for a code of letters or a short number only as a code. The page lists each of these words with its places in the document. Equal places are one line with a count. The page shows 5 lines at first.
 - The kind of a text decides if a word with a capital letter can be a name. The places that can be a name come first, and only they need the tick. The other places are closed under "N places in normal use".
-  - The name of a page, a risk group, an endorsement, a document, a charge, or an excess: each capital letter counts, also the first one.
+  - The name of a page, a risk group, an endorsement, a document, a charge, or an excess. Each capital letter counts, also the first one.
   - A reason, a note, a help text, and a sentence that a person changed: the same rule applies. A colleague writes about another insurer there.
   - An option or a column: the same rule applies, but not when most other words of the title have a capital letter.
   - A question: as for an option, but the first word does not count.
