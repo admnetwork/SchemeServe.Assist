@@ -79,8 +79,19 @@ describe("a read of the notes that throws", () => {
   });
 
   // The specification signs the person out after "session-ended".
-  it("does not call another error the end of the session", async () => {
-    await expect(readNotesLookup(failing(new TypeError("Made-up fault.")), 410)).rejects.toThrow("Made-up fault.");
+  it("gives another error a kind of its own", async () => {
+    expect(await readNotesLookup(failing(new TypeError("Made-up fault.")), 410)).toEqual({ ok: false, kind: "unexpected", text: `${SAVE_NOTE_TEXT.readFailed} ${SAVE_NOTE_TEXT.unexpected}` });
+  });
+
+  it("keeps the file of all the notes when an unexpected error stops the read after the write", async () => {
+    const core = fakeLookups([lookupOf([old, ...others])]);
+    const { api } = page(core);
+    const get = ((...args: Parameters<typeof api.get>) => (writes(core).length > 0 ? Promise.reject(new TypeError("Made-up fault.")) : api.get(...args))) as typeof api.get;
+    const result = await saveNote({ api: { ...api, get }, items, opened: old, note: next });
+    expect(result).toMatchObject({ state: "unknown", message: expect.stringContaining(SAVE_NOTE_TEXT.readBackFailed) });
+    expect(result.state === "unknown" && textOf(result.file)).toContain("Another person wrote this.");
+    expect(result.state === "unknown" && result.sent).toHaveLength(3);
+    expect(writes(core)).toEqual(["PUT /datalookups/71"]);
   });
 });
 

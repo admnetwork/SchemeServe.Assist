@@ -97,6 +97,15 @@ describe("the gaps", () => {
     expect(wordsOf(wordFile(spec).document)).toContain(`${spec.title}\n${line} See “Gaps”.\nThe scheme`);
   });
 
+  it("say at the top that SchemeServe can hide other parts of a scheme of another account", () => {
+    const spec = specOf({ questionSet: ok({ ...(validSet() as object), riskGroups: [] }), rules: ok([]), endorsements: ok({ items: [], reported: 0 }) });
+    const line = "1 part was not read in full: Risk groups. SchemeServe can hide other parts, because the scheme can be of another account.";
+    expect(spec.gapLine).toBe(line);
+    expect(specificationMarkdown(spec).split("\n\n")[1]).toBe(`${line} See “Gaps”.`);
+    // With no question set, Assist does not know the account, and the line names the questions.
+    expect(specOf({ questionSet: http(500) }).gapLine).not.toContain("another account");
+  });
+
   it("give no line and the number 0 when Assist read each part", () => {
     const spec = specOf();
     expect(spec.gapLine).toBeUndefined();
@@ -287,6 +296,18 @@ describe("the facts", () => {
     expect(sections.find(({ id }) => id === "pages")).toMatchObject({ count: 5, unit: "question" });
   });
 
+  it.each([
+    ["did not read the list", http(500), "Insurers (not read in full)"],
+    ["got an empty list", ok([]), "Insurers (0)"],
+  ] as const)("do not say that an insurer is not on the scheme when Assist %s", (_label, insurers, title) => {
+    const spec = specOf({ insurers, rules: ok([refer(5001, 60)]), otherInsurers: new Map([[60, ok("Synthetic Marine")]]) });
+    const markdown = specificationMarkdown(spec);
+    expect(spec.sections.map(sectionTitle)).toContain(title);
+    expect(partOf(markdown, "Insurers")).toContain("| 60 | Synthetic Marine | Not known |");
+    expect(partOf(markdown, "Insurers")).toContain("The table has 1 insurer that an item names. Assist does not know if it is on the scheme.");
+    expect(markdown).not.toContain("not on the scheme");
+  });
+
   it("have the same number of insurers in the title and in the table of the numbers", () => {
     const spec = specOf({ rules: ok([refer(5001, 77)]), otherInsurers: new Map([[77, ok("Synthetic Other")]]) });
     const markdown = specificationMarkdown(spec);
@@ -429,6 +450,7 @@ const SHOWN_AS: Record<string, string> = {
 const SHOWN_WITHOUT: [Fact["kind"], object, string, string?][] = [
   ["scheme", { version: "published" }, "Published (question set", "Saved (question set"],
   ["insurer", { onScheme: false }, "No", "Yes"],
+  ["insurer", { onScheme: null }, "Not known", "Yes"],
   ["page", { isPostQuote: undefined, kind: undefined }, "Page: planted", "After the quote"],
   ["question", { required: false, readOnly: undefined, includeTime: undefined, columns: undefined }, "Required: No", "Read only"],
   ["risk-group", { isAddOn: false }, "Add-on: No", "Add-on: Yes"],
