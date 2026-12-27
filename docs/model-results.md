@@ -2117,7 +2117,7 @@ The layout test gives the specification of each made-up scheme to the reader of 
 | Hard texts | 16 of 19 | 1 | 2 | 1 hidden value, 1 with no text, 1 second place |
 | The normal scheme of the summary | 14 of 14 | 1 | 0 | None |
 | The large scheme of the summary | 1,500 of 1,500 | 0 | 0 | None |
-| The round trip | 40 of 40 | 2 | 9 | None |
+| The round trip | 42 of 42 | 2 | 9 | None |
 
 - The page names each question that is not in the file.
 - The reader found no table and no row that it could not read. No section with questions needs an extra call to list them.
@@ -2182,3 +2182,34 @@ This run used the same scheme and the file with the sentence "The table is optio
 - The table Losses is on a page of its own again, and the risk group Contents is not in the build.
 
 The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-2`.
+
+### The third round trip on the real model
+
+The scheme has two more questions in this run: a list with one option, and a question that starts with "If". The code is commit `5a8f91e5`. It is again one run of one made-up scheme.
+
+| Measure | Result |
+|---|---|
+| Questions found | 44 of 44, all by the system ID |
+| Questions that the build added | 0 |
+| Changed types and options | 0 |
+| Changed texts | 1: the table "Losses" became "Losses in the last five years" |
+| Changed required marks | 5: the 4 columns of Losses, and "Wages in the last financial year" |
+| Triggers | 10 of 13 built, with the right answers. The build lost 1, and the file does not have the other 2. |
+| Calls | 8, with no second try and no correction |
+| Time from the first call to the last reply | 195 s |
+| Tokens in | 45,993, of which 44,288 came from the cache |
+| Tokens out | 50,981 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.24 USD |
+
+- The two new questions are right in the build.
+- The build lost the trigger "Show Losses when HadLosses is Yes". So the table Losses shows in each case. The table is optional, so it does not stop the quote.
+- The cause: the plan call named no other section for the section of the table. In the first two runs, it named the section with the question HadLosses. In this run, the call of the table did not see that question, and the file did not give its system ID in the condition.
+- The build said so. Its words name the condition, and they ask for the form name of the question. The report of this run did not show these words.
+- No code found the loss. Slice 11 does not compare the condition of a table with the specification.
+- The 5 changed required marks have the same causes as in the first run.
+- The same three page titles changed as in the second run.
+- The table Losses is on a page of its own again, and the risk group Contents is not in the build.
+
+After this run, the file gives the system ID of each question of another section that a condition tests. The report now has the words of the build about the parts that it did not build. This run does not measure these two changes.
+
+The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-3`.

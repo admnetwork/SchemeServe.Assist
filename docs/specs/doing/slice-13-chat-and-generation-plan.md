@@ -1054,16 +1054,19 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Acceptance criteria:**
 - [x] The reader of slice 11 accepts the document of each fixture scheme.
-- [x] The record gives the questions found, and lists the triggers and the risk groups apart. The first run on the real model is in [Model Results](../../model-results.md#the-first-round-trip-on-the-real-model).
+- [x] The record gives the questions found, and lists the triggers and the risk groups apart. The runs on the real model are in [Model Results](../../model-results.md#the-first-round-trip-on-the-real-model).
 - [x] The record says that the file does not have the validators and the default values. The round trip shows the default values as differences, and it does not compare the validators.
 
 **Built (2026-12-27):** the reader "The build of a new scheme in Assist", its two files, and the runner `pnpm eval:round-trip`. The spec has the layout ([The version for the build](slice-13-chat-and-generation.md#the-version-for-the-build)).
 
 **Known limits:**
 - The plan call of slice 11 sees only the titles of the sections. A page with a title such as "Documents" can go to its unused sections.
-- A condition on a question in another section can get lost, because the call of a section does not see each other section.
+- The build can still lose a condition on a question in another section. The call of a section sees that question only when the plan names its section.
+  - The file gives the system ID of the question. With that ID, the call can give the condition, and code checks the ID against the finished set.
+  - Rules 18 and 19 of the prompt (`build-page.ts`) tell the model to leave out a condition on a question that it does not see. So the model can still refuse, and it then says so. No run has measured the system ID yet.
+  - Code of slice 11 finds a lost or wrong condition of a question, and starts a correction. It does not find one of a table. The report of the round trip shows the words of the build about it.
 - Code of slice 11 does not read each list of options, such as an option with a line break. The model still sees the words, and the page names each such question.
-- No code proves a condition on a tick box, a number, or two questions with "or", or a condition with a system ID. The model of the build reads them.
+- No code proves a condition on a tick box, a number, or two questions with "or". The same applies to a question in another section with a repeated text. The model of the build reads them.
 - For a scheme with 1,500 questions and 1,485 conditions, the page needs about 1 second to make this version.
 - Each table question comes after the other questions of its page.
 - The conversion of the DOCX by Cloudflare is not tested. The page recommends the Markdown file.
