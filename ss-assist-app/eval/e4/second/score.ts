@@ -12,6 +12,7 @@
 // result is a doubt and never a pass.
 
 import { isMultiRow, parseControlType } from "../../../src/domain/question-set/control-types";
+import { newSchemeSet } from "../../../src/domain/build/new-scheme-set";
 import { hasText } from "../../../src/domain/question-set/blank";
 import type { QuestionSet } from "../../../src/domain/question-set/types";
 import { bestAssignment } from "../assignment";
@@ -164,6 +165,14 @@ function matchOptions(entries: readonly Entry[], items: readonly KeyItem[]): [st
   });
 }
 
+// The box for notes that each new scheme has. It answers H7 while the set keeps it as it is: an optional text area with the same text, on
+// view. The scorer must see it, because a message of the build does not prove that the box is there.
+const NOTES_REF = "H7";
+const NOTES = entriesOf(newSchemeSet()).find((entry) => fullName(entry) === "AdditionalNotes")!;
+const NOTES_ANSWER = "answered by a question that each new scheme has";
+const isNotes = (entry: Entry) =>
+  fullName(entry) === fullName(NOTES) && entry.page.questionPageId === NOTES.page.questionPageId && same(textOf(entry), textOf(NOTES)) && typeOf(entry) === "TextArea" && entry.own.required === false;
+
 function listFindings(entry: Entry, { ref, options = [] }: KeyItem): Finding[] {
   const choices = optionsOf(entry);
   if (choices === null) return ref === "B17" && typeOf(entry) === "Number" ? [open("It is a number, and the text gives a list that ends with five or more.")] : [wrong(`The person cannot choose an answer, because the type is ${entry.own.controlType}.`)];
@@ -277,6 +286,8 @@ export function scoreSecond(set: QuestionSet, sections: readonly SectionReason[]
   }
 
   const play = playOf(set, all);
+  const notes = matches.has(NOTES_REF) ? undefined : all.find((entry) => isNotes(entry) && play.problemOf(entry, []) === null);
+  if (notes !== undefined) matches.set(NOTES_REF, { entries: [notes], by: "accepted" });
   const notJudged = (why: string): ShownProblem => ({ state: "not-judged", why, hides: false });
   // The control of a case, or why the scorer cannot judge it.
   const controlOf = (when: ShowWhen): Control | string => {
@@ -406,7 +417,8 @@ export function scoreSecond(set: QuestionSet, sections: readonly SectionReason[]
     doubts.push(...findings.filter(({ state }) => state === "to-check").map(({ why }): Doubt => ({ ref: item.ref, built: name, why, mark: "basic" })));
   }
 
-  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: form.statementOn(item, sections) }));
+  // Each new scheme has the box for notes, so the set has no answer to H7 only when the build took the box away. No message excuses that.
+  const missing = ANSWER_KEY.filter(({ ref }) => !matches.has(ref)).map((item) => ({ ref: item.ref, question: item.text, statement: item.ref === NOTES_REF ? null : form.statementOn(item, sections) }));
   const toCheck = ANSWER_KEY.flatMap((item) => {
     const match = matches.get(item.ref);
     if (match === undefined || match.by === "text" || match.by === "accepted") return [];
@@ -424,11 +436,17 @@ export function scoreSecond(set: QuestionSet, sections: readonly SectionReason[]
       if (!PREMISES_POSTCODES.some((text) => same(text, textOf(entry)))) supported.push({ ...named(entry), about: "The postcode of the premises" });
       continue;
     }
-    // Only the same wording is a certain copy. By words, it can also be a missing question.
-    const copy = ANSWER_KEY.find((item) => ["text", "accepted"].includes(kindOf(entry, item, false) ?? ""));
+    // Only the same wording is a certain copy: that of the key, or that of a matched question in the same place. By words, it can also be a missing question.
+    const isTwin = (other: Entry) => same(textOf(entry), textOf(other)) && whereOf(entry) === whereOf(other);
+    const copy = ANSWER_KEY.find((item) => ["text", "accepted"].includes(kindOf(entry, item, false) ?? "")) ?? ANSWER_KEY.find(({ ref }) => matches.get(ref)?.entries.some(isTwin));
     const need = copy === undefined ? HIDDEN_NEEDS.find((one) => hasWords(wordsOf(`${textOf(entry)} ${entry.parent?.text ?? ""}`), one)) : undefined;
     if (need !== undefined) supported.push({ ...named(entry), about: need.about });
-    else invented.push(copy === undefined ? named(entry) : { ...named(entry), copyOf: copy.ref });
+    else if (copy === undefined) invented.push(named(entry));
+    else {
+      const first = matches.get(copy.ref)?.entries;
+      // The judge puts the name at the start of its line, so the name holds the message and both form names.
+      invented.push({ ...named(entry), ...(first === undefined ? {} : { name: `Asked twice, as ${(first.filter(isTwin).length > 0 ? first.filter(isTwin) : first).map(fullName).join(", ")} and ${fullName(entry)}` }), copyOf: copy.ref });
+    }
   }
   if (lossReport !== null && lossReport.unknown.length > 0) {
     // With no more such columns than absent ones, each can be an absent one in other words.
@@ -494,7 +512,7 @@ export function scoreSecond(set: QuestionSet, sections: readonly SectionReason[]
     supported,
     matches: ANSWER_KEY.flatMap(({ ref }) => {
       const match = matches.get(ref);
-      return match === undefined ? [] : [{ ref, built: match.entries.map(fullName).join(", "), text: match.entries.map(textOf).join(" / "), by: match.by === "text" || match.by === "accepted" ? match.by : ("to-check" as const) }];
+      return match === undefined ? [] : [{ ref, built: match.entries.map(fullName).join(", "), text: `${match.entries.map(textOf).join(" / ")}${match.entries[0] === notes ? ` (${NOTES_ANSWER})` : ""}`, by: match.by === "text" || match.by === "accepted" ? match.by : ("to-check" as const) }];
     }),
   };
 }

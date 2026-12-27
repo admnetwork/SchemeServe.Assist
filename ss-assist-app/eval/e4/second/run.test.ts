@@ -99,7 +99,8 @@ describe("eval:e4 --spec motor-trade-pdf", () => {
     expect(new Set(hashes).size).toBe(4);
     const lines = files.get("/out/e4-motor-trade-pdf.jsonl")!;
     expect(new Set(readLines(lines).map(({ promptHash }) => promptHash))).toEqual(new Set([hashes[names.findIndex(isSecond)]]));
-    expect(JSON.parse(files.get("/out/e4-motor-trade-pdf-summary.json")!)).toMatchObject({ spec: SECOND_SPEC, complete: true, keyScore: { approved: null, built: { of: 66, passed: 1 } } });
+    // The build has one question of the key. The box for notes that each new scheme has answers another one.
+    expect(JSON.parse(files.get("/out/e4-motor-trade-pdf-summary.json")!)).toMatchObject({ spec: SECOND_SPEC, complete: true, keyScore: { approved: null, built: { of: 66, passed: 2 } } });
 
     const found = specFile((name) => files.has(`/out/${name}`));
     expect(found).toEqual({ spec: SECOND_SPEC, file: "e4-motor-trade-pdf.jsonl", suggestFile: "e4-motor-trade-pdf-suggest.jsonl" });
