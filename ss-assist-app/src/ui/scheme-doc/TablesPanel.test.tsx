@@ -296,7 +296,7 @@ describe("the read", () => {
 
   it("leaves the line on the three panels in view, and marks the file for all insurers beside the button", async () => {
     await open();
-    expect(screen.getByText(TABLES_TEXT.which)).toBeTruthy();
+    expect(screen.getByText(TABLES_TEXT.which).textContent).toContain("“Product specification” for a document to read or for the build of a new scheme");
     expect(button().closest(".spec__send")!.textContent).toContain(TABLES_TEXT.internal);
     choose(TABLES_TEXT.readers.insurer);
     fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(MUTUAL.insurerId) } });

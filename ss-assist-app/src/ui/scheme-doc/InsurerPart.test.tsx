@@ -190,6 +190,27 @@ describe("a change of the insurer", () => {
     expect((screen.getByRole("radio", { name: INSURER_TEXT.values.yes }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it.each([false, true])("is not the build version: the decisions come back after it, and only a summary asks (summary: %s)", async (hasSummary) => {
+    await openFor({ rules: withReason("Ask Quillon first") });
+    choose(INSURER_TEXT.values.no);
+    choose("Keep rule 5120");
+    tick();
+    if (hasSummary) await write();
+    choose(INSURER_TEXT.readers.build);
+    if (hasSummary) {
+      expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDone);
+      expect(screen.getByRole("alert").textContent).not.toContain(INSURER_TEXT.askDecisions);
+      press(INSURER_TEXT.askChange);
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.readers.build }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByLabelText(INSURER_TEXT.insurer)).toBeNull();
+    choose(INSURER_TEXT.readers.insurer);
+    expect(insurer()).toBe(String(MUTUAL.insurerId));
+    for (const name of [INSURER_TEXT.values.no, "Keep rule 5120"]) expect((screen.getByRole("radio", { name }) as HTMLInputElement).checked).toBe(true);
+    expect(isOff()).toBe(false);
+  });
+
   it("asks nothing when the person made no decision", async () => {
     await openFor();
     pick(FABRIKANT.insurerId);

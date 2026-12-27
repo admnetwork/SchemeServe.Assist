@@ -256,7 +256,8 @@ describe("the About sheet", () => {
   it("names what the tables do not have, such as a page with no question and the ratings", () => {
     const text = aboutText(internal());
     expect(text).toContain("page PageUnderwriting");
-    expect(text).toMatch(/no sheet for .*ratings/);
+    // The version for the build has the questions only (build-layout.ts).
+    expect(text).toMatch(/no sheet for .*ratings\. The product specification for the people of the account has them\./);
   });
 
   it("stops the file when a sheet does not have each item that Assist read", () => {
