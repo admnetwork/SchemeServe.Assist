@@ -73,11 +73,12 @@ describe("suggestionsText", () => {
 
 describe("the hashes", () => {
   it("changes the prompt hash of the build only on purpose, so the saved runs stay comparable", async () => {
+    // Changed on 2026-12-27 from 794588f4. The strict schema of the section call always has "needs", and its rule asks for an empty list.
     // Changed on 2026-12-26 from fef42876. The rule about conditions now says to give two conditions when an answer of either of two questions
     // shows a question. A run from before it stays comparable, apart from that rule.
-    expect(await e4PromptHash()).toBe("794588f453b0da9c33837a7815c2923d3d7813e84b60a057b9745e91561525dc");
-    // This hash includes the prompts. It was 6ae2c67c.
-    expect(await e4InputHash(loadE4())).toBe("38a471dbf105e921f03399ee954fe98e49c83e18b04f95bc62895b86e54a6211");
+    expect(await e4PromptHash()).toBe("c76d3645eb6ba0001e66c7d9cca246800ac1510e08957ea77981ea2179bce68a");
+    // This hash includes the prompts. It was 38a471db.
+    expect(await e4InputHash(loadE4())).toBe("e9fbfd91b5e5b512603579b1dfce7ed03a31b2791c5098c87c5505704cc8ff14");
     // Real calls measure this prompt.
     expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
