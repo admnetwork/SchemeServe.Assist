@@ -1,3 +1,5 @@
+import { PAGE_LINES } from "./spec-quote";
+
 // The words of a specification that ask a person for a fact (slice 11 Task 35).
 //
 // There are two checks. canAskIn is broad: it only decides if the text of a section gets a call, and a call too many costs only seconds.
@@ -44,11 +46,20 @@ function shownBy(words: string): string | null {
   return subject.split(/\s(?:of|for|to|in|on|by|with|from|at)\s/i, 1)[0]!.split(" ").at(-1)!;
 }
 
+// A second request after the words about the document: "The certificate shows the name, and the owner must state the age". "And must state" and "it
+// should also give" are about the document.
+const REQUEST = /(\S+)\s+(?:(?:must|should|needs? to|has to|have to)\s+)(?:also\s+)?(?:state|give|provide|tell|supply|enter|declare|confirm|say)\b/gi;
+const NEEDED = /\bplease\b|\b(?:is|are)\s+(?:also\s+)?(?:required|needed)\b/i;
+function asksAfter(words: string): boolean {
+  const rest = words.slice(SHOWS.exec(words)?.[0].length ?? 0);
+  return NEEDED.test(rest) || [...rest.matchAll(REQUEST)].some(([, noun]) => !/^(?:and|but|or|it|this|they|these|that|which)$/i.test(noun!) && !DOCUMENT.test(noun!));
+}
+
 // True for a sentence such as "The certificate should show the name". A pronoun is the subject of the sentence before it.
 function describesDocument(plain: string, { start, end }: Place): boolean {
   const own = oneLine(plain.slice(start, end));
   const noun = shownBy(own);
-  if (noun === null || isClear(own)) return false;
+  if (noun === null || isClear(own) || asksAfter(own)) return false;
   if (!PRONOUN.test(noun)) return DOCUMENT.test(noun);
   const before = plain.slice(0, start).trimEnd();
   const from = Math.max(0, ...[...before.matchAll(/[.!?]["'\u2019)]?\s+|\n[ \t]*\n\s*/g)].map((found) => found.index + found[0].length));
@@ -67,11 +78,16 @@ function quotedIn(text: string): Place[] {
 }
 const SAYS = /\b(?:says?|shows?|displays?|warns?|message|warning|reads?|prints?)\b[\s:,]*$/i;
 
+// Words in quotation marks that are answers: 'The floor list shows "Wood"' and '"Wood", "Stone", or "Grass"'.
+const ANSWERS = /\b(?:lists?|options?|answers?|choices?|drop-?\s?downs?|menus?)\b/i;
+const isListOfAnswers = (text: string, span: Place, all: readonly Place[]) =>
+  ANSWERS.test(text.slice(0, span.start).split(/[.!?]\s|\n[ \t]*\n/).at(-1)!) || all.some((one) => one.start >= span.end && /^[\s,]*(?:(?:and|or)\s+)?$/i.test(text.slice(span.end, one.start)));
+
 // True when the words of the question are the words of a message: 'say "Please confirm the fence."'. A question in the marks stays.
 function isMessage(text: string, quote: Place, sentences: readonly Place[]): boolean {
   const all = quotedIn(text);
   const span = all.find(({ start, end }) => quote.start < end && quote.end > start);
-  if (span === undefined || text.slice(span.start, span.end).includes("?") || !SAYS.test(text.slice(Math.max(0, span.start - 60), span.start))) return false;
+  if (span === undefined || text.slice(span.start, span.end).includes("?") || !SAYS.test(text.slice(Math.max(0, span.start - 60), span.start)) || isListOfAnswers(text, span, all)) return false;
   const isQuoted = (at: number) => all.some(({ start, end }) => at >= start && at < end);
   return !sentences.some(({ start, end }) => isClear(oneLine(text.slice(start, end).split("").map((letter, index) => (isQuoted(start + index) ? " " : letter)).join(""))));
 }
@@ -89,10 +105,12 @@ function leadOf(text: string, start: number): Place | null {
   return { start: from, end: before.length };
 }
 
-// The place with the parts of its sentence that a blank line or a page break cuts off after a comma.
+// The place with the parts of its sentence that a blank line or a page break cuts off after a comma. The next part must go on with a small letter, and
+// the part before it must be no line of a list.
 function wholeSentence(text: string, { start, end }: Place): Place {
   const before = text.slice(0, start).trimEnd();
-  if (!before.endsWith(",")) return { start, end };
+  const goesOn = /^\p{Ll}/u.test(text.slice(start, end).replace(PAGE_LINES, "").trimStart());
+  if (!before.endsWith(",") || !goesOn || LIST_LINE.test(before.slice(before.lastIndexOf("\n") + 1))) return { start, end };
   const from = Math.max(0, ...[...before.matchAll(/[.!?]["'\u2019)]?\s+|\n[ \t]*\n\s*/g)].map((found) => found.index + found[0].length));
   return wholeSentence(text, { start: from, end });
 }
