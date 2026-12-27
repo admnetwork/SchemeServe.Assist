@@ -706,6 +706,9 @@ What goes in:
 - The counts, gaps, cautions, and left-out lines come from the facts that stay. The document gives the number of the rules that it leaves out, and no reason. When Assist did not read an item that can belong to this insurer, the gaps name its part.
 - The document does not give the environment, and no type name of SchemeServe. The record types and the rating factors show in words.
 - No note goes in before the person picks it. A note about an internal item stays out. The document leaves out the name of the author, because it is personal data of a colleague.
+- In a rating, a plain value is an option. Only a name in square brackets, or in a place that SchemeServe reads as a question, shows as a question.
+- The document says that it holds rating values only when a rating has them. Without them, it always says that a rating can have a factor that the document does not show.
+- The summary speaks of the rules and endorsements "in this document", because others can stay out.
 - With "Include rating values", the document has the values of this insurer and the values for all insurers.
 - The summary comes from these facts and the picked notes only. It can start only after a decision on each match in the facts. A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out drops it. With edits, the panel asks the person first.
 
