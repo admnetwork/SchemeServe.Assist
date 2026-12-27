@@ -650,7 +650,7 @@ What the product covers and who it is for:
   4. It names an insurer that its items do not name.
   5. It has a number, an amount, a percentage, or a date that its items do not have. A number word that code cannot read must be in an item as the same word.
   6. It names a note and does not say that an author wrote it, or it says so and names no note.
-- The checks do not read the meaning. The mark on the page and in the files says so, and it asks the person to read the items before they send the text to a person.
+- The checks do not read the meaning. The mark on the page and in the files says so. It also asks the reader to check the items before they send the text to a person.
 - Each sentence shows with its items, and each item is a link to its place on the page. A rule also shows its words.
 
 The run and the edits:
