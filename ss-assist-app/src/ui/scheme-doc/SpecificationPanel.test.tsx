@@ -101,8 +101,8 @@ describe("the panel of the specification", () => {
     show(core());
     press(SPEC_TEXT.read);
     await ready();
-    press("Rules (2)");
-    const note = screen.getByRole("figure", { name: "Author's note by synthetic.author, 24 December 2026, 10:15 UTC" });
+    press("Rules (2), 1 note");
+    const note = screen.getByRole("figure", { name: "Author's note on rule 5001 by synthetic.author, 24 December 2026, 10:15 UTC" });
     expect(note.textContent).toContain("Made-up reason of the author.");
     const heads = screen.getAllByRole("heading", { level: 3 }).filter(({ textContent }) => textContent?.startsWith("Rule "));
     expect(heads.map(({ textContent }) => textContent)).toEqual(["Rule 5001", "Rule 5002"]);
@@ -115,8 +115,57 @@ describe("the panel of the specification", () => {
     press(SPEC_TEXT.read);
     await ready();
     const gaps = screen.getByRole("region", { name: "Gaps" }).textContent ?? "";
-    expect(gaps).toMatch(/Author's notes: Assist could not read the notes.*status 403.*The scheme can have notes/);
+    expect(gaps).toMatch(/Author's notes: Assist could not read the notes\. SchemeServe did not permit the read\. The scheme can have notes/);
+    expect(gaps).not.toMatch(/http|status/);
+    // The line stands above the download buttons, and its link goes to the gaps.
+    const line = screen.getByText("1 part was not read in full: Author's notes.");
+    expect(line.compareDocumentPosition(screen.getByRole("button", { name: SPEC_TEXT.markdown })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    press("Gaps (1 part)");
+    press(SPEC_TEXT.toGaps);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Gaps (1 part)", expanded: true }));
     expect(screen.getByRole("region", { name: "The scheme" }).textContent).toContain("Author's notesNot read in full.");
+  });
+
+  it("shows the form of SchemeServe apart from the words of a condition", async () => {
+    const { container } = show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    press("Rules (2), 1 note");
+    const raw = [...container.querySelectorAll("small")].map(({ textContent }) => textContent);
+    expect(raw).toHaveLength(4);
+    expect(raw[0]).toMatch(/^ \(type Get Answer; /);
+  });
+
+  it("goes from the list of the notes to a note that does not show yet", async () => {
+    const { rows } = notesLookup(noteFor("rule", String(5001 + ENTRIES_AT_ONCE + 3))).data.lookup;
+    const notes = fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }]);
+    show(core({ "/rules/": () => json(200, rules(3 * ENTRIES_AT_ONCE)) }, notes));
+    press(SPEC_TEXT.read);
+    await ready();
+    const list = screen.getByRole("region", { name: "Authors' notes" });
+    expect(list.textContent).toContain("Rule 5054, by synthetic.author, 24 December 2026, 10:15 UTC, in “Rules”");
+    expect(screen.queryByRole("figure")).toBeNull();
+    press("Rule 5054");
+    const note = screen.getByRole("figure", { name: /^Author's note on rule 5054 by / });
+    expect(document.activeElement).toBe(note);
+    // The rest of the section stays hidden.
+    expect(screen.getByRole("button", { name: SPEC_TEXT.more(ENTRIES_AT_ONCE, 3 * ENTRIES_AT_ONCE) })).toBeTruthy();
+    // The person closes the section, and the same line opens it again.
+    press(`Rules (${3 * ENTRIES_AT_ONCE}), 1 note`);
+    expect(screen.queryByRole("figure")).toBeNull();
+    press("Rule 5054");
+    expect(document.activeElement).toBe(screen.getByRole("figure"));
+  });
+
+  it("shows no old place after a new read", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    press("Rule 5001");
+    expect(screen.getByRole("figure")).toBeTruthy();
+    press(SPEC_TEXT.again);
+    await ready();
+    expect(screen.queryByRole("figure")).toBeNull();
   });
 
   it("shows a part of a long section at a time", async () => {
@@ -125,7 +174,7 @@ describe("the panel of the specification", () => {
     await ready();
     const shown = () => screen.queryAllByRole("heading", { level: 3 }).filter(({ textContent }) => textContent?.startsWith("Rule ")).length;
     expect(shown()).toBe(0);
-    press(`Rules (${ENTRIES_AT_ONCE + 7})`);
+    press(`Rules (${ENTRIES_AT_ONCE + 7}), 1 note`);
     expect(shown()).toBe(ENTRIES_AT_ONCE);
     press(SPEC_TEXT.more(7, ENTRIES_AT_ONCE + 7));
     expect(shown()).toBe(ENTRIES_AT_ONCE + 7);
@@ -239,7 +288,7 @@ describe("a read that does not end", () => {
     await ready();
     await end();
     await settle();
-    expect(screen.getByRole("button", { name: "Rules (3)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rules (3), 1 note" })).toBeTruthy();
   });
 
   it("does not land in the panel of another scheme", async () => {
@@ -278,7 +327,7 @@ describe("a read that does not end", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await end();
     await ready();
-    expect(screen.getByRole("button", { name: "Rules (9)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rules (9), 1 note" })).toBeTruthy();
     expect((screen.getByRole("button", { name: SPEC_TEXT.again }) as HTMLButtonElement).disabled).toBe(true);
   });
 

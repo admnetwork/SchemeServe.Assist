@@ -379,6 +379,11 @@ describe("ConfirmBox with Save and Publish", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("names each other step in the order of the run", () => {
+    render(<ConfirmBox count={4} unit="step" environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} save={SAVE} publish={publish({ n: 3, of: 4 })} others={[{ n: 2, name: "Change the rules" }, { n: 4, name: "Move the notes" }]} />);
+    expect(screen.getAllByText(/^Step \d of 4: /).map(({ textContent }) => textContent)).toEqual(["Step 1 of 4: save", "Step 2 of 4: change the rules", "Step 3 of 4: publish", "Step 4 of 4: move the notes"]);
+  });
+
   it("gives the include choice to onInclude", () => {
     const onInclude = vi.fn();
     render(<ConfirmBox count={2} unit="step" environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} save={SAVE} publish={publish({ onInclude })} />);

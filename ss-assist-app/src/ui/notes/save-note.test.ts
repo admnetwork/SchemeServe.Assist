@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { createApiClient } from "../../client/api";
+import { ReadStoppedError } from "../../client/retry";
 import { StaleSessionError, type SessionMode } from "../../client/session";
 import type { SchemeItems } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
@@ -64,6 +65,22 @@ describe("readNotesLookup", () => {
     expect(await readNotesLookup(page(fakeLookups(two)).api, 410)).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.twoLookups(NAME, 80, [90]) } });
     const none = await readNotesLookup(page(fakeLookups([lookupOf([])])).api, 410);
     expect(none).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.noRows(NAME, 71) } });
+  });
+});
+
+describe("a read of the notes that throws", () => {
+  const failing = (error: Error) => {
+    const { api } = page(fakeLookups([lookupOf([old])]));
+    return { ...api, get: () => Promise.reject(error) } as typeof api;
+  };
+
+  it.each([new StaleSessionError(), new ReadStoppedError()])("gives the end of the session for %s", async (error) => {
+    expect(await readNotesLookup(failing(error), 410)).toMatchObject({ ok: false, kind: "session-ended" });
+  });
+
+  // The specification signs the person out after "session-ended".
+  it("does not call another error the end of the session", async () => {
+    await expect(readNotesLookup(failing(new TypeError("Made-up fault.")), 410)).rejects.toThrow("Made-up fault.");
   });
 });
 

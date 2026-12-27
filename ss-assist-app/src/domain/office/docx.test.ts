@@ -60,6 +60,17 @@ describe("writeDocx: the parts", () => {
     expect(target?.getAttribute("Target")).toBe("header1.xml");
   });
 
+  it.each([["with a header", { header: "Synthetic" }], ["with no header", {}]] as const)("puts the number of the page at the end of each page, %s", (_label, over) => {
+    const parts = partsOf({ ...FULL, ...over, pageNumbers: true });
+    expect(textOf(parts["word/footer1.xml"].documentElement)).toMatch(/^Page \d+$/);
+    expect(all(parts["word/footer1.xml"], "fldSimple")[0].getAttributeNS(W, "instr")).toBe(" PAGE ");
+    const section = all(parts["word/document.xml"], "sectPr")[0];
+    expect([...section.children].map(({ localName }) => localName)).toEqual([...("header" in over ? ["headerReference"] : []), "footerReference", "pgSz", "pgMar"]);
+    const id = all(section, "footerReference")[0].getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+    const target = [...parts["word/_rels/document.xml.rels"].documentElement.children].find((one) => one.getAttribute("Id") === id);
+    expect(target?.getAttribute("Target")).toBe("footer1.xml");
+  });
+
   it("holds only the parts that the document needs", () => {
     expect(Object.keys(unzipSync(writeDocx(FULL))).sort()).toEqual([
       "[Content_Types].xml",
@@ -234,6 +245,25 @@ describe("writeDocx: the blocks", () => {
     const table = (count: number) => () => writeDocx({ title: "t", blocks: [{ kind: "table", head: Array.from({ length: count }, () => "x"), rows: [] }] });
     expect(table(20)).not.toThrow();
     expect(table(21)).toThrow("is too narrow for text.");
+  });
+
+  it("keeps a short row in one piece, and lets a row split that can be longer than a page", () => {
+    const rows = [["Short", "1"], ["word ".repeat(3_000), "2"], [Array.from({ length: 70 }, () => "line").join("\n"), "3"], ["Short", "word ".repeat(700)]];
+    const cantSplit = (keepRows: boolean) => all(bodyOf(partsOf({ title: "Synthetic shop", keepRows, blocks: [{ kind: "table", head: ["Name", "Number"], rows }] })), "tr").map((row) => all(row, "cantSplit").length);
+    expect(cantSplit(true)).toEqual([1, 1, 0, 0, 0]);
+    // The other documents keep their form.
+    expect(cantSplit(false)).toEqual([1, 0, 0, 0, 0]);
+  });
+
+  it("keeps the end of a block with the next block", () => {
+    const kept = (block: DocxBlock) => all(bodyOf(write(block, paragraph("Next"))), "p").map((one) => all(one, "keepNext").length);
+    expect(kept({ kind: "paragraph", text: "One", keepNext: true })).toEqual([1, 0]);
+    expect(kept({ kind: "list", ordered: false, items: ["One", "Two"], keepNext: true })).toEqual([0, 1, 0]);
+    // The head, a row, the last row, and the empty paragraph after the table.
+    expect(kept({ kind: "table", head: ["A"], rows: [["1"], ["2"]], keepNext: true })).toEqual([0, 0, 1, 1, 0]);
+    expect(kept({ kind: "list", ordered: false, items: ["One", "Two"] })).toEqual([0, 0, 0]);
+    const [last] = all(bodyOf(write({ kind: "list", ordered: false, items: ["One"], keepNext: true })), "pPr");
+    expect([...last.children].map(({ localName }) => localName)).toEqual(["pStyle", "keepNext", "numPr"]);
   });
 
   it("makes a page break", () => {

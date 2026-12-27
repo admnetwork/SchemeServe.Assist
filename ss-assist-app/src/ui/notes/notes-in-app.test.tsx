@@ -142,6 +142,13 @@ describe("the button of the product specification", () => {
     expect(screen.queryByText(SPEC_TEXT.off.note)).toBeNull();
   });
 
+  it("shows that nothing is a source of a proposal, and not that the document is there already", async () => {
+    await start([]);
+    openPanel();
+    expect(screen.getByText("Assist read nothing for a proposal. The product specification makes its own read of the scheme.")).toBeTruthy();
+    expect(screen.queryByText(/The document is in the panel only/)).toBeNull();
+  });
+
   it("is off while the export reads", async () => {
     let isHeld = false;
     await start([], { hold: () => (isHeld ? new Promise<void>(() => undefined) : undefined) });

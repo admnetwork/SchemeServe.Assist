@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { validSet } from "../../../test/chat-reads";
 import { endorsement, http, noteFor, notesLookup, ok, rawRating, readsWith, refer } from "../../../test/scheme-facts";
 import type { MarkdownBlock } from "../office/markdown";
-import { specification, specificationDocx, specificationFileName, specificationMarkdown, type SectionId } from "./document";
+import { sectionTitle, specification, specificationDocx, specificationFileName, specificationMarkdown, type SectionId } from "./document";
 import { schemeFacts } from "./facts";
 import type { Fact, FactKind, FactOf, FactReads, SchemeFacts } from "./types";
 
@@ -12,7 +12,8 @@ import type { Fact, FactKind, FactOf, FactReads, SchemeFacts } from "./types";
 const MADE = new Date("2026-12-27T08:05:30Z");
 const specOf = (over: Partial<FactReads> = {}) => specification(schemeFacts(readsWith(over), (html) => html.replace(/<[^>]*>/g, "")), MADE);
 const blocksOf = (spec: ReturnType<typeof specOf>, id?: SectionId): MarkdownBlock[] => spec.sections.filter((section) => id === undefined || section.id === id).flatMap(({ entries }) => entries.flatMap(({ blocks }) => blocks));
-const partOf = (markdown: string, title: string) => markdown.split(`\n## ${title}\n`)[1]?.split("\n## ")[0] ?? "";
+// The part of a section. The head of a section can have a number after its name.
+const partOf = (markdown: string, title: string) => markdown.split(new RegExp(`\n## ${title}(?=[ ,\n])[^\n]*\n`))[1]?.split("\n## ")[0] ?? "";
 const wordFile = (spec: ReturnType<typeof specOf>) => {
   const files = unzipSync(specificationDocx(spec));
   return { document: strFromU8(files["word/document.xml"]), core: strFromU8(files["docProps/core.xml"]) };
@@ -49,7 +50,7 @@ describe("the gaps", () => {
   ] satisfies [string, Partial<FactReads>, string][])("name a part that Assist did not read: %s", (title, over, part) => {
     const spec = specOf(over);
     const markdown = specificationMarkdown(spec);
-    expect(partOf(markdown, "Gaps")).toMatch(new RegExp(`- ${part}: .*status`));
+    expect(partOf(markdown, "Gaps")).toMatch(new RegExp(`- ${part}: Assist could not read .*SchemeServe (?:did not permit the read|gave the error 500)\\.`));
     expect(partOf(markdown, title)).toContain("Assist did not read this part in full.");
     expect(partOf(markdown, title)).not.toContain("SchemeServe gave no item.");
     expect(partOf(markdown, "The scheme")).toContain(`| ${part} | Not read in full.`);
@@ -58,7 +59,7 @@ describe("the gaps", () => {
 
   it("say that Assist did not read the notes, and not that no notes exist", () => {
     const markdown = specificationMarkdown(specOf({ notes: { ...http(403), text: "Made-up reason in full." } }));
-    expect(partOf(markdown, "Gaps")).toMatch(/- Author's notes: .*status 403.*The scheme can have notes\. Made-up reason in full\./);
+    expect(partOf(markdown, "Gaps")).toMatch(/- Author's notes: Assist could not read the notes\. SchemeServe did not permit the read\. The scheme can have notes\. Made-up reason in full\./);
     expect(partOf(markdown, "The scheme")).toContain("| Author's notes | Not read in full.");
   });
 
@@ -75,8 +76,93 @@ describe("the gaps", () => {
     expect(gaps).not.toContain("The product specification and the scheme tables do not have it");
   });
 
+  it("name a trigger and a risk group in words, and not by the internal id", () => {
+    const set = validSet() as { questionPages: { questionTriggers: { rules: { warningText?: string }[] }[] }[]; riskGroups: { name: string }[] };
+    const page = set.questionPages.find(({ questionTriggers }) => questionTriggers.length > 0)!;
+    page.questionTriggers[0].rules[0].warningText = "Made-up warning";
+    const gaps = partOf(specificationMarkdown(specOf({ questionSet: ok(set) })), "Gaps");
+    expect(gaps).toContain(`trigger 1 of the page ${(page as unknown as { questionPageId: string }).questionPageId}`);
+    expect(gaps).toContain(`risk group ${set.riskGroups[0].name}`);
+    expect(gaps).not.toMatch(/risk-group|trigger \S+\/\d/);
+  });
+
+  it.each([
+    ["one part", { rules: http(403) }, "1 part was not read in full: Rules.", "Gaps (1 part)"],
+    ["two parts", { rules: http(403), notes: http(403) }, "2 parts were not read in full: Rules, Author's notes.", "Gaps (2 parts)"],
+  ] satisfies [string, Partial<FactReads>, string, string][])("show directly below the title of each file: %s", (_label, over, line, title) => {
+    const spec = specOf(over);
+    expect(spec.gapLine).toBe(line);
+    expect(spec.sections.map(sectionTitle)).toContain(title);
+    expect(specificationMarkdown(spec).split("\n\n")[1]).toBe(`${line} See “Gaps”.`);
+    expect(wordsOf(wordFile(spec).document).split("\n")[1]).toBe(`${line} See “Gaps”.`);
+  });
+
+  it("give no line and the number 0 when Assist read each part", () => {
+    const spec = specOf();
+    expect(spec.gapLine).toBeUndefined();
+    expect(spec.sections.map(sectionTitle)).toContain("Gaps (0 parts)");
+    expect(specificationMarkdown(spec)).not.toContain("not read in full");
+  });
+
+  it("have a first column that holds the longest name of a part in the Word file", () => {
+    const table = blocksOf(specOf(), "gaps").find((block) => block.kind === "table");
+    expect(table?.kind === "table" && table.widths![0] / table.widths!.reduce((sum, width) => sum + width, 0)).toBeGreaterThan(0.2);
+  });
+
   it("say that a rule can show a condition that a person deleted", () => {
     expect(partOf(specificationMarkdown(specOf()), "Gaps")).toContain("- Rules: SchemeServe does not mark a deleted condition. So a rule here can show a condition that a person deleted.");
+  });
+});
+
+// The question set with the system ids ShopType and SHOPTYPE.
+function twoCases(): unknown {
+  const set = validSet() as { questionPages: { questions: { formName: string }[] }[] };
+  const [page] = set.questionPages;
+  page.questions.push({ ...page.questions.find(({ formName }) => formName === "ShopType")!, formName: "SHOPTYPE" });
+  return set;
+}
+
+describe("the list of the notes", () => {
+  const spec = () =>
+    specOf({
+      rules: ok([refer(5001), refer(5002)]),
+      notes: notesLookup(noteFor("rule", "5002"), noteFor("scheme", "40001"), noteFor("question", "ShopType"), noteFor("rule", "5099")),
+    });
+
+  it("stands near the top of each file, with the item, the author, the date, and the section of each note", () => {
+    const made = spec();
+    expect(made.sections.slice(0, 3).map(({ id }) => id)).toEqual(["scheme", "note-list", "gaps"]);
+    const part = partOf(specificationMarkdown(made), "Authors' notes");
+    expect(part.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| Item"))).toEqual([
+      "| The scheme: Synthetic shops | synthetic.author | 24 December 2026, 10:15 UTC | The scheme |",
+      expect.stringMatching(/^\| Question ShopType: .+ \| synthetic\.author \| 24 December 2026, 10:15 UTC \| Pages and questions \|$/),
+      "| Rule 5002 | synthetic.author | 24 December 2026, 10:15 UTC | Rules |",
+      "| Rule 5099 | synthetic.author | 24 December 2026, 10:15 UTC | Notes with no item in this document |",
+    ]);
+    expect(wordsOf(wordFile(made).document)).toContain("Rule 5002\nsynthetic.author\n24 December 2026, 10:15 UTC\nRules");
+  });
+
+  it("points to the entry that has the note", () => {
+    const { notes, sections } = spec();
+    expect(notes).toHaveLength(4);
+    for (const { section, entry, head } of notes) {
+      const { blocks } = sections.find(({ id }) => id === section)!.entries[entry];
+      expect(blocks.filter((block) => block.kind === "quote").map((block) => block.kind === "quote" && block.head)).toEqual([head]);
+    }
+  });
+
+  it("gives the number of notes in the title of each section", () => {
+    const titles = spec().sections.map(sectionTitle);
+    expect(titles).toEqual(expect.arrayContaining(["The scheme, 1 note", "Authors' notes (4)", "Pages and questions (5 questions), 1 note", "Rules (2), 1 note", "Notes with no item in this document (1)"]));
+    expect(titles).toContain("Endorsements (2)");
+    expect(specificationMarkdown(spec())).toContain("\n## Rules (2), 1 note\n");
+  });
+
+  it("says that SchemeServe gave no note, and that Assist did not read the notes", () => {
+    expect(partOf(specificationMarkdown(specOf()), "Authors' notes")).toContain("SchemeServe gave no note. See “Gaps”.");
+    const failed = specOf({ notes: http(403) });
+    expect(partOf(specificationMarkdown(failed), "Authors' notes")).toContain("Assist did not read this part in full. See “Gaps”.");
+    expect(failed.sections.map(sectionTitle)).toContain("Authors' notes (not read in full)");
   });
 });
 
@@ -94,7 +180,7 @@ describe("the notes", () => {
     const markdown = specificationMarkdown(spec);
     const item = markdown.slice(markdown.indexOf(start) + start.length);
     const own = item.slice(0, item.indexOf(end));
-    expect(own).toContain("> **Author's note by synthetic.author, 24 December 2026, 10:15 UTC**\n>\n> Made-up reason.");
+    expect(own).toContain(`> **Author's note on ${kind === "scheme" ? "the scheme" : `${kind} ${id}`} by synthetic.author, 24 December 2026, 10:15 UTC**\n>\n> Made-up reason.`);
     expect(spec.sections.map((section) => section.id)).not.toContain("notes");
   });
 
@@ -102,14 +188,14 @@ describe("the notes", () => {
     const { document } = wordFile(specOf({ ...RULES, notes: notesLookup(noteFor("rule", "5001", "Made-up reason.")) }));
     const frame = document.match(/<w:tbl>(?:(?!<w:tbl>).)*?<\/w:tbl>/gs)?.map(wordsOf).filter((text) => text.includes("Made-up reason.")) ?? [];
     expect(frame).toHaveLength(1);
-    expect(frame[0]).toContain("Author's note by synthetic.author, 24 December 2026, 10:15 UTC");
+    expect(frame[0]).toContain("Author's note on rule 5001 by synthetic.author, 24 December 2026, 10:15 UTC");
     expect(frame[0]).not.toContain("Rule 5001");
   });
 
   it("show when the item is gone, and when Assist could not check the item", () => {
     const gone = specOf({ ...RULES, notes: notesLookup(noteFor("rule", "5099", "Reason of a rule that is gone.")) });
     const part = partOf(specificationMarkdown(gone), "Notes with no item in this document");
-    expect(part).toContain("### rule 5099");
+    expect(part).toContain("### Rule 5099");
     expect(part).toContain("Item not found.");
     expect(part).toContain("> Reason of a rule that is gone.");
     const unknown = partOf(specificationMarkdown(specOf({ rules: http(500), notes: notesLookup(noteFor("rule", "5001", "Reason.")) })), "Notes with no item in this document");
@@ -121,6 +207,10 @@ describe("the notes", () => {
     ["a question that only the Saved version can have", { scheme: { schemeId: 40001, name: "Synthetic shops", version: "published" }, notes: notesLookup(noteFor("question", "OnlySaved")) }],
     ["a rule, with an empty list of rules", { rules: ok([]), notes: notesLookup(noteFor("rule", "5001")) }],
     ["an endorsement, with an empty list of endorsements", { endorsements: ok({ items: [], reported: 0 }), notes: notesLookup(noteFor("endorsement", "1")) }],
+    ["a rule of a scheme of another account", { questionSet: ok({ ...(validSet() as object), riskGroups: [] }), rules: ok([refer(5001)]), notes: notesLookup(noteFor("rule", "5099")) }],
+    ["a rule, when Assist did not read the question set", { questionSet: http(500), rules: ok([refer(5001)]), notes: notesLookup(noteFor("rule", "5099")) }],
+    ["an endorsement, when Assist did not read the question set", { questionSet: http(500), notes: notesLookup(noteFor("endorsement", "99")) }],
+    ["a question, with two system ids that differ only in case", { questionSet: ok(twoCases()), notes: notesLookup(noteFor("question", "shoptype")) }],
     ["an endorsement of a scheme of another account", { questionSet: ok({ ...(validSet() as object), riskGroups: [] }), notes: notesLookup(noteFor("endorsement", "99")) }],
   ] satisfies [string, Partial<FactReads>][])("do not say that the item is gone when Assist cannot know it: %s", (_label, over) => {
     const part = partOf(specificationMarkdown(specOf(over)), "Notes with no item in this document");
@@ -194,13 +284,52 @@ describe("the facts", () => {
     const counted = sections.filter(({ count }) => count !== undefined);
     expect(counted.map(({ id }) => id)).toContain("pages");
     expect(counted.map(({ id, count }) => [id, count])).toEqual(counted.map(({ id, entries }) => [id, entries.reduce((sum, { items }) => sum + items, 0)]));
-    expect(sections.find(({ id }) => id === "pages")).toMatchObject({ count: 5, unit: "questions" });
+    expect(sections.find(({ id }) => id === "pages")).toMatchObject({ count: 5, unit: "question" });
+  });
+
+  it("have the same number of insurers in the title and in the table of the numbers", () => {
+    const spec = specOf({ rules: ok([refer(5001, 77)]), otherInsurers: new Map([[77, ok("Synthetic Other")]]) });
+    const markdown = specificationMarkdown(spec);
+    expect(partOf(markdown, "The scheme")).toContain("| Insurers | 2 |");
+    expect(spec.sections.map(sectionTitle)).toContain("Insurers (2)");
+    expect(partOf(markdown, "Insurers")).toContain("| 77 | Synthetic Other | No |");
+    expect(partOf(markdown, "Insurers")).toContain("The table also has 1 insurer that an item names and that is not on the scheme.");
+  });
+
+  it("have a mark on the form of SchemeServe in each part of a rule, for the page", () => {
+    const list = blocksOf(specOf({ rules: ok([refer(5001)]) }), "rules").find((block) => block.kind === "list");
+    const raw = list?.kind === "list" ? list.items.flatMap((item) => (typeof item === "string" ? [] : item.filter((run) => typeof run !== "string" && run.isRaw))) : [];
+    expect(raw).toEqual([{ text: expect.stringMatching(/^ \(type Get Answer; .*\)$/), isRaw: true }, { text: expect.stringMatching(/^ \(type Refer; .*\)$/), isRaw: true }]);
   });
 
   it("have a mark on each section", () => {
     const spec = specOf({ notes: notesLookup(noteFor("rule", "5099")) });
     expect(Object.fromEntries(spec.sections.map(({ id, layer }) => [id, layer]))).toMatchObject({ gaps: "about", rules: "fact", notes: "note" });
     expect(partOf(specificationMarkdown(spec), "Rules")).toContain("Facts. Assist read these facts from SchemeServe.");
+  });
+});
+
+describe("the pages of the Word file", () => {
+  const RULES = { rules: ok([refer(5001), refer(5002)]), notes: notesLookup(noteFor("rule", "5001", "Made-up reason.")) };
+
+  it("have a number", () => {
+    const files = unzipSync(specificationDocx(specOf()));
+    expect(strFromU8(files["word/footer1.xml"])).toContain('w:instr=" PAGE "');
+  });
+
+  it("keep the last line of an item with its note, and no other line of the list", () => {
+    const { document } = wordFile(specOf(RULES));
+    const start = document.indexOf("Rule 5001</w:t>");
+    const own = document.slice(start, document.indexOf("Made-up reason.", start));
+    const lines = own.split("<w:p>").filter((line) => line.includes("<w:numPr>"));
+    expect(lines.length).toBeGreaterThan(3);
+    expect(lines.map((line) => line.includes("<w:keepNext/>"))).toEqual(lines.map((_, index) => index === lines.length - 1));
+  });
+
+  it("keep each short row of a table in one piece", () => {
+    const rows = wordFile(specOf()).document.split("<w:tr>").filter((row) => row.includes("Synthetic Mutual"));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((row) => !row.startsWith("<w:trPr><w:cantSplit/></w:trPr>"))).toEqual([]);
   });
 });
 
@@ -260,15 +389,21 @@ const FULL: { [Kind in FactKind]: Full<FactOf<Kind>["data"]> } = {
   note: { state: "gone", name: word(), text: word(), author: word(), savedAt: "2026-12-24T10:15Z" },
 };
 
-// The fields with no value of their own, and the text that shows each one.
+// The section that has each kind of fact in this test. A charge follows a risk group here.
+const SECTION_OF: Record<FactKind, SectionId> = {
+  ...{ scheme: "scheme", insurer: "insurers", page: "pages", question: "pages", trigger: "pages", "risk-group": "risk-groups", "default-insurer": "risk-groups", charge: "risk-groups" },
+  ...{ rule: "rules", endorsement: "endorsements", document: "documents", lookup: "lookups", rating: "ratings", "rating-values": "ratings", note: "notes" },
+};
+
+// The fields with no value of their own, and the text that shows each one in the section of its kind.
 const SHOWN_AS: Record<string, string> = {
   "scheme.version": "Saved (question set",
-  "insurer.onScheme": "On the scheme",
+  "insurer.onScheme": "Yes",
   "page.kind": "Kind: calculation",
   "page.isPostQuote": "After the quote: Yes",
-  "question.required": "Required: Yes",
-  "question.readOnly": "Read only: Yes",
-  "question.includeTime": "Includes the time: Yes",
+  "question.required": "Required: Yes\n",
+  "question.readOnly": "Read only: Yes\n",
+  "question.includeTime": "Includes the time: Yes\n",
   "question.columns.required": "Required: Yes;",
   "question.columns.readOnly": "Read only: Yes;",
   "question.columns.includeTime": "Includes the time: Yes;",
@@ -278,7 +413,7 @@ const SHOWN_AS: Record<string, string> = {
   "trigger.conditions.withheld": "Assist held back a part)",
   "risk-group.isAddOn": "Add-on: Yes",
   "rule.on": "State: On",
-  "rule.withheld": "Assist held back a part, because",
+  "rule.withheld": "In words: Assist held back a part, because",
   "rule.conditions.withheld": "Condition: Assist held back a part, because",
   "rule.conditions.noWords": "Condition: Assist has no words for this part.",
   "rule.actions.withheld": "Action: Assist held back a part, because",
@@ -290,6 +425,17 @@ const SHOWN_AS: Record<string, string> = {
   "note.state": "Item not found.",
   "note.savedAt": "24 December 2026, 10:15 UTC",
 };
+// The other value of each field with two values: the change of the fact, the text that shows it, and the text that must not show.
+const SHOWN_WITHOUT: [Fact["kind"], object, string, string?][] = [
+  ["scheme", { version: "published" }, "Published (question set", "Saved (question set"],
+  ["insurer", { onScheme: false }, "No", "Yes"],
+  ["page", { isPostQuote: undefined, kind: undefined }, "Page: planted", "After the quote"],
+  ["question", { required: false, readOnly: undefined, includeTime: undefined, columns: undefined }, "Required: No", "Read only"],
+  ["risk-group", { isAddOn: false }, "Add-on: No", "Add-on: Yes"],
+  ["rule", { on: false, withheld: undefined }, "State: Off", "State: On"],
+  ["rule", { position: null }, "The rule does not run"],
+  ["note", { state: "not-checked" }, "Assist does not know if the scheme has it.", "Item not found."],
+];
 // Left out on purpose: the place of the item in the document gives the same thing.
 const NOT_SHOWN = ["question.page", "rating-values.ratingId"];
 
@@ -305,12 +451,35 @@ describe("each field of each fact", () => {
   const facts = variants.flatMap((keys) => Object.entries(FULL).map(([kind, data]) => ({ kind, source: { kind: kind === "note" ? "rule" : kind, id: "7" }, mark: { insurer: "any" }, data: without(twoItems(kind, data), keys) }) as unknown as Fact));
   const base = schemeFacts(readsWith(), (html) => html);
   const spec = specification({ ...base, facts } satisfies SchemeFacts, MADE);
-  const texts = { Markdown: specificationMarkdown(spec).replace(/\\(.)/g, "$1"), DOCX: wordsOf(wordFile(spec).document) };
+  // The text of the section of a kind of fact, in one of the two files.
+  const textsOf = (made: typeof spec) => {
+    const files = { Markdown: specificationMarkdown(made).replace(/\\(.)/g, "$1").replace(/^#+ /gm, ""), DOCX: wordsOf(wordFile(made).document) };
+    return (format: "Markdown" | "DOCX", kind: FactKind): string => {
+      const at = made.sections.findIndex(({ id }) => id === SECTION_OF[kind]);
+      const [title, next] = [made.sections[at], made.sections[at + 1]].map((section) => section && `\n${sectionTitle(section)}\n`);
+      const text = files[format];
+      const start = text.indexOf(title);
+      return start < 0 ? "" : text.slice(start, next ? text.indexOf(next, start) : undefined);
+    };
+  };
+  const textOf = textsOf(spec);
   const fields = Object.entries(FULL).flatMap(([kind, data]) => leavesOf(data, kind));
 
   it.each(["Markdown", "DOCX"] as const)("is in the %s, or on the list of the fields that the document leaves out", (format) => {
-    const missing = fields.filter(([path, value]) => !texts[format].includes(SHOWN_AS[path] ?? value)).map(([path]) => path);
+    const missing = fields.filter(([path, value]) => !textOf(format, path.split(".")[0] as FactKind).includes(SHOWN_AS[path] ?? value)).map(([path]) => path);
     expect(missing).toEqual(NOT_SHOWN);
+  });
+
+  it.each(SHOWN_WITHOUT)("shows the other value: %s %j", (kind, change, shown, hidden) => {
+    const own = kind === "note" ? "rule" : kind;
+    const fact = { kind, source: { kind: own, id: "7" }, mark: { insurer: "any" }, data: { ...(without(FULL[kind], ["withheld", "noWords", "hidden"]) as object), ...change } } as unknown as Fact;
+    const made = textsOf(specification({ ...base, facts: [fact] }, MADE));
+    for (const format of ["Markdown", "DOCX"] as const) {
+      // The heads of a table and of a section are not a value.
+      const text = made(format, kind);
+      expect(text).toContain(shown);
+      if (hidden !== undefined) expect(text).not.toContain(hidden);
+    }
   });
 
   it("has no old line in the lists of this test", () => {
