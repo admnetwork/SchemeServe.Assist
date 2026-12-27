@@ -1,3 +1,4 @@
+import { asksAt, isOnlyRule } from "./spec-asks";
 import { object } from "./spec-build";
 import { answerType } from "./spec-answer-types";
 import { hasConditionWords, isRule, sectionLimit, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting, type TextRead as TextState } from "./spec-checklist";
@@ -301,6 +302,14 @@ function isNotAsked(finder: Finder, at: Place): boolean {
   return NOT_ASKED.test(finder.wordsAt({ start, end: at.end }).split(CLAUSE).at(-1) ?? "") && !LIMITED.test(sentenceOf(finder, at));
 }
 
+// True when the sentence of a question asks a person for nothing. asks is the answer of the call that found the parts of a specification with no
+// heading. When it says that a part asks nothing, the sentence must have words that ask. In each other part, only a sentence that is a rule and no
+// more is left out: "We decline a dog that bites" gives no question of its own, and the call for the suggestions can still give one.
+function asksNobody({ asks, text }: SpecSection, finder: Finder, at: Place): boolean {
+  const sentences = finder.sentencesAt(at);
+  return asks === undefined ? false : asks ? isOnlyRule(text, sentences) : !asksAt(text, sentences);
+}
+
 const typeOf = (type: string) => (type === NOT_SAID ? null : type);
 
 // Makes the items of one reply, with no condition. A question that a table has gives no item. One question two times at one place gives one item, and a line when its parts differ.
@@ -330,6 +339,7 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
     else if (back !== null && takesBack(back.text)) refused.push({ text: cut(text), why: "taken-back", sentence: back.text });
     else if (inChange !== undefined && earlier.some((item) => isTextOf(item, text))) refused.push({ text: cut(text), why: "changes-earlier", sentence: inChange.text });
     else if (at !== undefined && isNotAsked(finder, at)) refused.push({ text: cut(text), why: "not-asked", sentence: sentenceOf(finder, at) });
+    else if (at !== undefined && asksNobody(section, finder, at)) refused.push({ text: cut(text), why: "no-ask", sentence: sentenceOf(finder, at) });
     else if (at !== undefined) {
       const item: ChecklistItem = {
         id: `${read.sectionId}/item:${firstNumber + drafts.length}`,

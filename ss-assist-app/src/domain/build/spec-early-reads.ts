@@ -1,3 +1,4 @@
+import { canAskIn } from "./spec-asks";
 import type { Change } from "./spec-changes";
 import { asksNothing, type Checklist, type ChecklistItem, type ChecklistSection } from "./spec-checklist";
 import { hasChangedRow, needsRead, withTextReads, type TextReads } from "./spec-checklist-text";
@@ -11,18 +12,8 @@ import type { SpecSection } from "./spec-sections";
 
 const CONTROLS = /[\u0000-\u001f\u007f]/g;
 
-// Words that ask a person for a fact. One wrong "no" of the model must not lose a question, so the words are many, and a call too many costs only
-// seconds. A rule such as "refer it if the dog bites" has none of them. "We do not want" is about the cover and not about an answer.
-const ASKS = [
-  /\?/,
-  /\b(?:ask(?:s|ed|ing)?|whether|confirms?|questions?|yes or no|drop ?-?down|(?:tick|select|choose|enter)s?)\b/i,
-  /\b(?:we|you|i)(?: (?!do\b|don|not\b|never\b)\w+){0,2} (?:want|need|require|collect|capture|record)\b/i,
-  /\b(?:need(?:s|ed)?|like|wants?|have|has) to know\b/i,
-  /\b(?:tell|give|let|show|send) us\b/i,
-  /\b(?:must|should|(?:needs?|has|have) to|please)(?: also| then)? (?:state|say|give|tell|provide|declare|enter|answer|supply|disclose)\b/i,
-];
 // The model says that a section asks nothing only with asks: false. The words of its text show that it can be wrong.
-const canAsk = ({ asks, text }: SpecSection) => asks !== false || ASKS.some((words) => words.test(text));
+const canAsk = ({ asks, text }: SpecSection) => asks !== false || canAskIn(text);
 
 // The sections that get a call before the plan. A specification with headings has none, because nothing says there which section asks.
 export function earlySections(checklist: Checklist, sections: readonly SpecSection[], changes: readonly Change[] = []): string[] {
@@ -119,6 +110,16 @@ export function askedAgainst(checklist: Checklist, sections: readonly SpecSectio
   return sections.flatMap(({ id, asks }) => {
     const questions = asks === false ? (read.get(id)?.items ?? []).flatMap(({ from, text }) => (from === undefined ? [] : [text])) : [];
     return questions.length === 0 ? [] : [{ sectionId: id, questions }];
+  });
+}
+
+// The questions of the list calls that code did not take, because their sentence asks a person for nothing: it is about a document, a message, or a
+// rule. The person sees them in a closed list, with the sentence.
+export type NoAsk = { sectionId: string; questions: { text: string; sentence: string }[] };
+export function noAsks(checklist: Checklist, sections: readonly SpecSection[], reads: TextReads, changes?: readonly Change[]): NoAsk[] {
+  return [...readOf(checklist, sections, reads, changes).values()].flatMap(({ sectionId, model }) => {
+    const questions = model?.state === "read" ? model.refused.flatMap(({ text, why, sentence = "" }) => (why === "no-ask" ? [{ text, sentence }] : [])) : [];
+    return questions.length === 0 ? [] : [{ sectionId, questions }];
   });
 }
 

@@ -1113,6 +1113,15 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - When sections name each other, the last one of them in the plan keeps its first reply. The order of the replies has no effect.
 - The second call can name no section. A plan with no usable needs has no second calls.
 - The strict schema of the section call always has `needs`, because the prompt shows it. With no unseen section, the model gives an empty list, and code ignores each id.
+- After a second call that failed, the row of the section names its questions on the page and the list of the need. The questions can belong to each item of that list.
+- Code makes the columns of a MultiPage optional only when the specification clearly says that the list can have no item (`spec-empty-table.ts`).
+- "The dogs, if any" is clear.
+- "If any dog on the list bites" is about one item, and it says nothing about an empty list.
+- When the words can be about an empty list, code changes nothing. The person gets one line for the table, with the sentence.
+- For a part that the first reading marks as asking nothing, code keeps a question only when its own sentence asks (`spec-asks.ts`). Words in quotation marks do not count.
+- In each other part with no heading, a sentence that is only a rule gives no question. An example is "We decline a dog that bites".
+- The questions that code leaves out are in one closed list, with their sentences. They give no fault and no correction.
+- The scorer of E4 accepts two claims tables: one that names the property, and one for the proposer. The second one is no copy.
 - `calls()` in `spec-assemble.ts` works out the state of each call from the plan and the replies. It stores no state, so the page and the build agree after Stop, "Run again", and "Go on with the build".
 - After Stop, a section that still needs its second call says so. "Go on with the build" makes that call, also after the person gives options.
 - When the second call fails or cannot start, the row names the sections that the result did not see.

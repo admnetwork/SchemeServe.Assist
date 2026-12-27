@@ -78,11 +78,12 @@ export type ChecklistSection = { sectionId: string; title: string; items: Checkl
 // - refused: the questions of the model that code did not take. Their quote is not in the text, has other words, or is too long, or its
 //   sentence says that the fact is not needed. two-times: the model gave the question already, at the same place and with other parts.
 //   taken-back: a later sentence takes the question back. change-unclear: a later sentence changes it, and code cannot read how. changes-earlier: it
-//   only changes a question of an earlier section, which has the change.
+//   only changes a question of an earlier section, which has the change. no-ask: its sentence is about a document, a message, or a rule, and it asks
+//   a person for nothing (spec-asks.ts).
 // - dropped: the parts of a question that the words of the specification do not support. A general part is a sentence about all questions.
 //   setting is what the model read in the words for the required setting.
 export type TextRead =
-  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times" | "taken-back" | "change-unclear" | "changes-earlier"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string; setting?: RequiredSetting }[] }
+  | { state: "read"; refused: { text: string; why: "no-quote" | "other-words" | "long-quote" | "not-asked" | "two-times" | "taken-back" | "change-unclear" | "changes-earlier" | "no-ask"; sentence?: string }[]; dropped: { itemId: string; part: "options" | "required" | "general" | "condition" | "place"; text: string; setting?: RequiredSetting }[] }
   | { state: "failed"; why: string }
   | { state: "not-run" };
 // One entry for each section of the specification, in order.
@@ -90,7 +91,7 @@ export type TextRead =
 export type Checklist = { sections: ChecklistSection[]; needed?: { text: string; isCertain: boolean; sectionId?: string }[] };
 
 // The model says that such a question asks nothing, or that it is a part of another one.
-const ASKS_NOTHING: ReadonlySet<string> = new Set(["not-asked", "taken-back", "changes-earlier"]);
+const ASKS_NOTHING: ReadonlySet<string> = new Set(["not-asked", "taken-back", "changes-earlier", "no-ask"]);
 export const asksNothing = ({ why }: { why: string }): boolean => ASKS_NOTHING.has(why);
 
 // The headings that code knows, in lower case with no text in brackets and no punctuation. Of two headings with one role,

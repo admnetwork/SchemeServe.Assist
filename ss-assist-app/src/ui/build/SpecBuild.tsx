@@ -279,7 +279,7 @@ export function SpecBuild({ source, spec, reference, reading, name, suggested, o
           </div>
         </section>
       )}
-      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
+      {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
@@ -500,7 +500,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} placed={spec.placed} unclearItems={spec.unclearItems} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} closed />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );

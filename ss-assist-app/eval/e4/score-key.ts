@@ -177,6 +177,26 @@ function matchItems(all: readonly Entry[], placeOf: PlaceOf, form: KeyForm): Map
   return new Map(ANSWER_KEY.flatMap((item, row): [string, Match][] => (columns[row] === null ? [] : [[item.ref, { entry: entries[columns[row]!]!, by: kinds[row]![columns[row]!]! }]])));
 }
 
+// Two tables for two requirements, when the words gave the table that names the property to the other requirement (sharesTable). That other one then
+// takes a table of the policy that has its words and all its columns, and that has no requirement. Without this, a right second table is a copy.
+function separateTables(matches: Map<string, Match>, entries: readonly Entry[], placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[], form: KeyForm): void {
+  for (const item of ANSWER_KEY) {
+    const other = ANSWER_KEY.find(({ ref }) => ref === item.sharesTable);
+    const match = other === undefined || matches.has(item.ref) || item.places.includes("page") ? undefined : matches.get(other.ref);
+    if (other === undefined || match === undefined || placeOf(match.entry) !== "property-table") continue;
+    const by = textMatch(match.entry, item, form);
+    const used = new Set([...matches.values()].map(({ entry }) => entry));
+    const free = entries.filter((entry) => !used.has(entry) && placeOf(entry) === "page" && typeIs(entry, ["TableControl"]) && columnsOf(ownColumns(entry), other.columns ?? []).missing.length === 0);
+    const found = free.flatMap((entry) => {
+      const kind = textMatch(entry, other, form);
+      return kind === null ? [] : [{ entry, by: kind }];
+    })[0];
+    if (by === null || found === undefined) continue;
+    matches.set(item.ref, { entry: match.entry, by });
+    matches.set(other.ref, found);
+  }
+}
+
 // One table of the policy can be the match of two requirements (sharesTable). It must name the property, and it must have
 // each column of the two. ownColumns gives the columns of a table.
 function shareTables(matches: Map<string, Match>, placeOf: PlaceOf, ownColumns: (table: Entry) => Entry[], form: KeyForm): Set<string> {
@@ -310,6 +330,7 @@ export function scoreKey(set: QuestionSet, sections: readonly SectionReason[], f
   const placeOf = placesOf(entries, propertyTable);
   const matches = matchItems(entries, placeOf, form);
   const ownColumns = (table: Entry) => entries.filter(({ parent }) => parent === table.own);
+  separateTables(matches, entries, placeOf, ownColumns, form);
   const shared = shareTables(matches, placeOf, ownColumns, form);
   const play = playOf(set, all);
 

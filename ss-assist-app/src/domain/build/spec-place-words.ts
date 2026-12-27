@@ -38,7 +38,7 @@ const NOT_A_NAME = new Set(["cover", "covered", "coverage", "required", "require
 export const subjectOf = (text: string) => new Set([...contentWords(text)].filter((word) => !NOT_A_NAME.has(word)));
 
 // "Properties" gives "property".
-const stem = (word: string) => word.replace(/ies$/, "y").replace(/s$/, "");
+export const stem = (word: string) => word.replace(/ies$/, "y").replace(/s$/, "");
 // The words for one item of a table, from its text.
 const itemNouns = (tableText: string) => new Set([...plainWords(tableText).split(" ").filter((word) => word !== "").map(stem), "item"]);
 

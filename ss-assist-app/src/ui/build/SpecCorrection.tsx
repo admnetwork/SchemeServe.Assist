@@ -235,7 +235,8 @@ function notUsedText({ part, text, questions, sectionIds, built }: NotUsed, titl
 function refusedReads({ sections }: Checklist): { sectionId: string; questions: string[]; parts: number }[] {
   return sections.flatMap(({ sectionId, model }) => {
     if (model?.state !== "read") return [];
-    return [{ sectionId, questions: model.refused.map(({ text, why, sentence }) => `"${text}": ${REFUSED_WORDS[why]}${sentence === undefined ? "." : `: "${sentence}"`}`), parts: model.dropped.length }];
+    // The questions whose words ask for nothing are in a closed list of the plan view (NotUsed in SpecPlan.tsx).
+    return [{ sectionId, questions: model.refused.flatMap((one) => (one.why === "no-ask" ? [] : [{ ...one, why: one.why }])).map(({ text, why, sentence }) => `"${text}": ${REFUSED_WORDS[why]}${sentence === undefined ? "." : `: "${sentence}"`}`), parts: model.dropped.length }];
   });
 }
 
