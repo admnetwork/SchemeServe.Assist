@@ -79,6 +79,8 @@ describe("the calls that list questions before the plan", () => {
     expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team"]);
     expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [{ text: "What the team knows this year" }] });
     expect(screen.getByRole("list", { name: SPEC_PLAN_TEXT.placedTitle }).textContent).toContain("Team");
+    const against = within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(against).toEqual(['"Team": The first reading said that this part asks nothing, but Assist found these questions: "What the team knows this year".']);
   });
 
   it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {

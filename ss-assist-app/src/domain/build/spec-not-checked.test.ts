@@ -43,6 +43,16 @@ describe("partsNotChecked", () => {
       expect(faults(withVet(true, true))).toEqual([]);
     });
 
+    it.each(["If you know it", "If you have it", "If possible", "Where known", "If any", "If the owner can say it", "When available", "As far as the owner knows"])("gives a line and no fault when the words let the person give no answer: %s", (words) => {
+      const own = sectionsOf(rows(SIZE), `${words}, we need the vet of the kennel.\n`);
+      const maybe = listed("we need the vet of the kennel", "Vet of the kennel", { required: "required", requiredQuote: "we need the vet of the kennel", conditionQuote: words, conditionQuestion: "Kennel size", conditionAnswers: ["big"] });
+      const items = withTextReads(specChecklist(own), own, ["section-2"], { "section-2": { questions: [maybe] } });
+      expect(items.sections[1]!.items[0]).toMatchObject({ requiredWords: expect.any(String) });
+      const build = kennel({ operations: [size] }, { operations: [q("Vet", "Vet of the kennel", "Text", { required: false })], conditions: [when("Size", ["big"], "Vet")] });
+      expect(compareBuild(items, build).flatMap((one) => one.faults).filter(({ kind }) => kind === "required")).toEqual([]);
+      expect(partsNotChecked(items, build).decide.filter(({ name }) => name === "Vet").flatMap((row) => row.lines).join(" ")).toContain("The build has the question as optional.");
+    });
+
     it("gives a line when code does not know that it must be required", () => {
       expect(lines(withVet(false, false))).toContain("stays optional");
       expect(lines(withVet(false, true, "TableControl"))).toContain("stays optional");

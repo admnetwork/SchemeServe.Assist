@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { specChecklist } from "./spec-checklist";
 import type { ListedQuestion, TextReads } from "./spec-checklist-text";
-import { MAX_ASKED_CHARS, earlySections, leftOutAsks, placeAsked, planQuestions } from "./spec-early-reads";
+import { MAX_ASKED_CHARS, askedAgainst, earlySections, leftOutAsks, placeAsked, planQuestions } from "./spec-early-reads";
 import type { SpecPlan } from "./spec-plan";
 import { planNeeds } from "./spec-schedule";
 import { specSections, type SpecSection } from "./spec-sections";
@@ -59,6 +59,16 @@ describe("earlySections", () => {
 });
 
 const listed = (quote: string, text: string, more: Partial<ListedQuestion> = {}): ListedQuestion => ({ quote, text, type: "text", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...more });
+
+describe("askedAgainst", () => {
+  it("gives the questions of each section that asks nothing for the model", () => {
+    const text = "The certificate must state the name of the owner.\n";
+    const [one, two, three] = sectionsWith(false, true, false);
+    const sections = [{ ...one!, text }, two!, three!];
+    const reads = { "section-1": { questions: [listed("must state the name of the owner", "Name of the owner")] }, "section-2": { questions: [listed("Each dog needs a breed", "Breed")] }, "section-3": { questions: [] } };
+    expect(askedAgainst(specChecklist(sections), sections, reads)).toEqual([{ sectionId: "section-1", questions: ["Name of the owner"] }]);
+  });
+});
 
 describe("planQuestions", () => {
   const input = (sections: SpecSection[], reads: TextReads) => planQuestions(specChecklist(sections), sections, reads);

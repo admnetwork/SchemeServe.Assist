@@ -5,6 +5,7 @@ import { listInput, sectionsToRead, withTextReads, type ListedQuestion } from ".
 import { changesOf, isChangeOf, type Change } from "./spec-changes";
 import { compareBuild } from "./spec-compare";
 import { divideParts, parseSubjects } from "./spec-divide";
+import { faultWords } from "./spec-fault-words";
 import { partsNotChecked } from "./spec-not-checked";
 
 // A later sentence of a specification that changes an earlier statement (slice 11 Task 35). All texts are synthetic: a made-up cover for beekeepers.
@@ -202,6 +203,28 @@ describe("a changed question of a table", () => {
     const built = (...answers: string[]) => faultsOf(checklist, q("Ground", "Ground under the hive", "DropDown", list(...answers)), q("Inspector", "Bee inspector"));
     expect(built("Grass", "Gravel")).toEqual([expect.objectContaining({ kind: "options", missing: ["slate"] })]);
     expect(built("Grass", "Gravel", "Slate")).toEqual([]);
+  });
+
+  it("gives the correction a fault with the words, when a later sentence limits a required row and the build has it as optional", () => {
+    const sentence = "We need the bee inspector where many hives stand together.";
+    const checklist = known({ required: "required", requiredQuote: "We need the bee inspector", conditionQuote: "where many hives stand together" }, sentence, "Bee inspector");
+    const item = itemsOf(checklist)[1]!;
+    expect(item).toMatchObject({ required: null, requiredWords: sentence });
+    const build = kennel({ operations: [q("Ground", "Ground under the hive", "DropDown", list("Grass", "Gravel")), q("Inspector", "Bee inspector", "Text", { required: false })], conditions: [when("Ground", ["Grass"], "Inspector")] });
+    const [fault] = compareBuild(checklist, build).flatMap(({ faults }) => faults);
+    expect(fault).toMatchObject({ kind: "required", name: "Inspector", expected: true, by: "model" });
+    expect(faultWords(fault!, item, { text: "Bee inspector", type: "Text" })).toContain(sentence);
+  });
+
+  it("gives a line when a later sentence changes the setting in words that code cannot read", () => {
+    const sentence = "Add slate to the ground under the hive, and a blank there is fine by us.";
+    const fields = { type: "dropdown", options: ["Grass", "gravel", "slate"], optionsQuote: "Add slate", required: "optional", requiredQuote: "a blank there is fine by us" };
+    const checklist = known(fields, sentence);
+    expect(itemsOf(checklist)[0]).toMatchObject({ required: "required", options: ["Grass", "gravel", "slate"] });
+    const build = kennel({ operations: [q("Ground", "Ground under the hive", "DropDown", list("Grass", "Gravel", "Slate")), q("Inspector", "Bee inspector")] });
+    expect(partsNotChecked(checklist, build).notUsed).toEqual([{ part: "required", text: "a blank there is fine by us", questions: ["Ground under the hive"], sectionIds: ["section-1"], built: "required" }]);
+    // The model repeats the setting of the row.
+    expect(partsNotChecked(known({ ...fields, required: "required", requiredQuote: "Yes" }, sentence), build).notUsed).toEqual([]);
   });
 
   it("is gone when a later sentence takes it back", () => {

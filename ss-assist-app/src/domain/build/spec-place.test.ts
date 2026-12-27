@@ -570,6 +570,12 @@ describe("a cover that a model read in the text", () => {
       expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "used-elsewhere", stops: { questions: [FIVE] } });
     });
 
+    it.each(["Hull cover and trailer cover are optional. This is asked one time for the policy.", "We offer hull cover and trailer cover. It is asked once for the policy."])("stays with a doubt when the sentence before it names this cover and another question: %s", (words) => {
+      const { moves, doubts } = moved(`${EACH} ${ASKED} ${words}`, [HULL_ITEM, listed("trailer cover", "Trailer cover required?")]);
+      expect(moves.map(({ from }) => from)).not.toContain("HullYN");
+      expect(doubts.find(({ name }) => name === "HullYN")).toMatchObject({ why: "words-differ" });
+    });
+
     it.each([
       "The start date is asked once for the policy.",
       'Where there was no hull survey in the last 5 years, say "Please add one." For any claim, say "Please check that the claim is complete."',
