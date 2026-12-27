@@ -54,6 +54,7 @@ timestamp: 2026-12-25T00:00:00Z
 - [The chat after its corrections (slice 13): 2026-12-25](#the-chat-after-its-corrections-slice-13-2026-12-25)
 - [Assist explains itself, and counts from code (slice 13 Task 22): 2026-12-25](#assist-explains-itself-and-counts-from-code-slice-13-task-22-2026-12-25)
 - [E4, a specification in plain language at two efforts: 2026-12-26](#e4-a-specification-in-plain-language-at-two-efforts-2026-12-26)
+- [The summary of a scheme (slice 13 Task 33): 2026-12-27](#the-summary-of-a-scheme-slice-13-task-33-2026-12-27)
 
 ## How to read this page
 
@@ -2041,3 +2042,27 @@ Some calls of the E4 builds did not end. GLM 5.3 gave data every few seconds, bu
 **First proof on a real model:** the guard stopped one endless reply in `tablesH1` and one in `tablesH2`, on 2026-12-27. Both were the second build call of the section with the covers (`page-4~section-10~again`), at the effort `high`. The first tries ran for 33 s and 20 s. The second tries worked, in 15 s and 10 s, and both builds are complete.
 
 Assist makes a stopped call one more time. When the second try also repeats itself, only that section fails, and the person can go on from there. Assist does not use a part of such a reply, because its JSON is not complete.
+
+## The summary of a scheme (slice 13 Task 33): 2026-12-27
+
+`pnpm eval:summary`, on GLM 5.3 at the default effort. The two schemes are made up. The normal scheme is one unit and one call. It had 36 items with the first prompt. It had 37 with the second prompt, because it got an endorsement with an exclusion. The large scheme has 3,607 items in 12 units, and 4 calls run at the same time.
+
+| Measure | Normal, first prompt (c448fe7f), 2 runs | Normal, second prompt (cf9e021b), 2 runs | Large, second prompt (290d748c), 1 run |
+|---|---|---|---|
+| Time of a run | 173 s and 207 s | 103 s and 163 s | 348 s |
+| Cost of a run | 0.108 and 0.134 USD | 0.084 to 0.120 USD | 1.32 USD |
+| Sentences that show | 15 and 17 | 8 and 7 | 15 |
+| False sentences | 0 | 0 | Not counted |
+| Good sentences that code refused | 1 in each run | 2, both in run 2 | 0 |
+| False warnings | 1 in each run | 0 | 0 |
+
+- With the first prompt, almost each question had a sentence of its own. The second prompt joins the questions about one subject.
+- The first prompt lost the sentence from the note, because code did not read "one" as 1. The false warning came from two words that only look the same. Code now handles both.
+- The two refused sentences of the second prompt used "asks" with a question word, such as "asks how many". Code accepts this form now. No run measured that change.
+- The coordinator read the replies. No expert gave an answer key or pass marks.
+- In the large run, each of the 12 calls gave an answer at the first try, with 235,136 tokens out in all. Each of the 2,000 rules was in exactly one group, and 46 (2.3%) were in "Other rules". So the size of a unit stays.
+- Sentences of different units of the large scheme repeat a subject. The value of the stock came 3 times.
+
+One more run of the usual scheme used the final prompt. It gave 8 sentences, with none refused and no warning, in 120 s for 0.077 USD.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, `2026-12-27-summary-3-large`, and `2026-12-27-summary-4`.

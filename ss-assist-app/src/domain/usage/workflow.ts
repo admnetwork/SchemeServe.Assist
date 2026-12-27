@@ -23,6 +23,7 @@ const WORKFLOW_OF_TASK: Readonly<Record<ModelTask | "convert", Workflow>> = {
   "build-checklist": "build",
   "write-submission": "synthetic",
   "find-personal": "privacy",
+  "scheme-summary": "specification",
   echo: "echo",
   chat: "chat",
   transcribe: "voice",

@@ -971,12 +971,30 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the act task that writes the summary from the facts and the notes. Code checks the item that each sentence names.
 
 **Acceptance criteria:**
-- [ ] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
-- [ ] The person can edit the summary, and an edited sentence loses the mark of the model.
-- [ ] A large scheme goes in units, and each unit has a coverage check.
+- [x] A sentence that names no item, or an item that does not exist, does not show. The panel gives the count.
+- [x] The person can edit the summary, and an edited sentence loses the mark of the model.
+- [x] A large scheme goes in units, and each unit has a coverage check.
+
+**Built (2026-12-27):** the task `scheme-summary`, the summary in the panel and in the two files, and `pnpm eval:summary`. The rules are in the spec, "The summary". A review changed the first design. The model now must write no sentence about a referral or a decline, because a word check cannot prove the direction of a decision. Code writes these rules, and the model only picks a subject for each one. A second review added the warnings, the list of the exclusions, and the check of a sentence that rests on questions only. Known limits:
+- The first runs on the real model were on 2026-12-27, with two summaries of the made-up normal scheme. The text was a list of questions, so the prompt changed. Two runs of the new prompt gave 8 and 7 sentences, and none was false. The results are in `docs/model-results.md`.
+- The large made-up scheme gives 12 units, so 12 calls. One run took 348 s and cost 1.32 USD. The size of a unit stays.
+- Sentences of different parts of a large scheme can repeat a subject, because no call joins the parts. In the large run, the value of the stock came 3 times.
+- Code finds the usual forms of a second statement in a sentence from questions. It does not find "and takes jewellers", and such a sentence gets no warning. It also refuses a true sentence such as "The product asks who the building is for".
+- The checks do not read the meaning of a sentence. "Under" in place of "over" passes, and so does a wrong subject with the right figure.
+- The warning compares words. It does not find another word for the same thing, such as "goldsmith" for "Jeweller". It also does not find a rule on a number, or on Yes or No.
+- All the words of a value must be in the sentence. So "for plumbers" gives no warning for the value "Plumbing & heating engineer".
+- Code knows a short list of endings. It does not find "electrical" for "Electrician". It does not find "building" for "Builder", because "building" is too common. The same applies to "contract" for "Contractor".
+- The split of `Contained_In_List` at each sign and line is an assumption. No source gives the form of that list.
+- Code reads the number words from "one" to "ninety-nine". It does not read "one hundred" or "two million" in an item, so it refuses a true sentence with that number in digits.
+- Code refuses the usual words of a decision only. The list of the exclusions also comes from a word only.
+- Code refuses some true sentences. An example is "2 or more claims" for "over 1", because an answer can be 1.5. A sentence with the word "exclusion" also fails.
+- Code finds an insurer only by its full name, or by its name with no "Limited", "Ltd", "plc", or "LLP".
+- Nothing checks that the subject of a rule fits.
+- A name in the text of a note goes to the model. Only the name of its author stays out.
+- The list of the rules makes the files longer, with one line for each rule that refers or declines. For a large scheme, the list is at the end.
 
 **Verification:**
-- [ ] The prompt, parser, and coverage tests pass with the fake AI.
+- [x] The prompt, parser, and coverage tests pass with the fake AI.
 - [ ] Nic reads the summary of one scheme that he knows.
 - [ ] `pnpm test` and `pnpm build` pass.
 

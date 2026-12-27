@@ -4,13 +4,17 @@ import type { Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import type { DocxRun, DocxText } from "../../domain/office/docx";
 import { plainOf, type MarkdownBlock } from "../../domain/office/markdown";
-import { countText, INTERNAL_TEXT, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
+import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
+import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
+import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
 import "./specification.css";
+import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
 import { useSpecification, type SpecificationOff } from "./useSpecification";
+import { useSummary } from "./useSummary";
 
 // The product specification of the open scheme, for the internal reader (slice 13 Task 32). The person reads the scheme, reads the
 // document on the page, and downloads it. The panel only reads, so it shows on each environment.
@@ -37,6 +41,11 @@ export const SPEC_TEXT = {
   docx: "Download DOCX",
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
+  // Before a new read, when the summary has edits or runs.
+  ask: (count: number) => `A new read drops the summary and your ${plural(count, "edit", "edits")}. To keep them, download the document first.`,
+  askRun: "The summary runs now. A new read stops it and drops the answers that came.",
+  askRead: "Read again and drop the summary",
+  askKeep: "Keep the summary",
   noteLine: ({ author, date, sectionTitle: section }: NotePlace) => `, by ${author}, ${date}, in “${section}”`,
   // left is the number of the items of the section that do not show. The rows of the last item can also be left.
   more: (left: number, total: number, unit?: string) => (left === 0 ? "Show more rows" : `Show more: ${left} of ${countText(total, unit)} left`),
@@ -60,8 +69,8 @@ export function nextPart(entries: readonly SpecEntry[], from: number): number {
   return to;
 }
 
-// Where the person wants to go: a section, or the note in one entry of it. Each press makes a new one.
-type Goal = { section: SpecSection["id"]; entry?: number };
+// Where the person wants to go: a section, the note in one entry of it, or the head of the entry (isItem). Each press makes a new one.
+type Goal = { section: SpecSection["id"]; entry?: number; isItem?: boolean };
 
 export type SpecificationPanelProps = {
   session: Session;
@@ -78,13 +87,25 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const { state, file, read, cancel, save, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const heading = useRef<HTMLHeadingElement>(null);
   const [goal, setGoal] = useState<Goal>();
+  const summary = useSummary({ session, fetch, onSessionEnded, facts: state.status === "ready" ? state.document.facts.facts : undefined });
+  const edits = summary.summary?.sentences.filter(({ isEdited }) => isEdited).length ?? 0;
+  const isWriting = summary.run?.status === "working";
+  const losesWork = edits > 0 || isWriting;
+  const [asks, setAsks] = useState(false);
+  // The question goes away with its reason, and it comes back only after a press.
+  if (asks && !losesWork) setAsks(false);
+  const goTo = ({ kind, source }: SummaryItem) => {
+    const place = state.status === "ready" ? itemPlace(state.document, source) : undefined;
+    if (place) setGoal({ ...place, isItem: kind !== "note" });
+  };
   const readScheme = () => {
+    setAsks(false);
     // The next document does not have the places of this one.
     setGoal(undefined);
     void read();
   };
   const isReading = state.status === "reading";
-  useUnsent(isUnsent, onUnsent);
+  useUnsent(isUnsent(summary.summary) || isWriting, onUnsent);
   useEffect(() => heading.current?.focus(), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
@@ -107,7 +128,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         Version: {VERSION_TEXT[scheme.version]}. Reader: {INTERNAL_TEXT}
       </p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={readScheme}>
+        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (losesWork ? setAsks(true) : readScheme())}>
           {state.status === "ready" ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -116,6 +137,19 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           </button>
         )}
       </div>
+      {asks && losesWork && !isReading && (
+        <div role="alert" className="spec__ask">
+          <p>{[isWriting && SPEC_TEXT.askRun, edits > 0 && SPEC_TEXT.ask(edits)].filter(Boolean).join(" ")}</p>
+          <div className="export-row">
+            <button type="button" className="small-button" disabled={readOff} onClick={readScheme}>
+              {SPEC_TEXT.askRead}
+            </button>
+            <button type="button" className="small-button" onClick={() => setAsks(false)}>
+              {SPEC_TEXT.askKeep}
+            </button>
+          </div>
+        </div>
+      )}
       {off && <p className="compare__note">{SPEC_TEXT.off[off]}</p>}
       {isReading && <WorkingLine text={state.progress ? `${SPEC_TEXT.reading} ${state.progress.done} of ${state.progress.total} reads are done.` : SPEC_TEXT.reading} startedAt={state.startedAt} />}
       {isReading && state.wait !== undefined && <p className="compare__note">{state.wait}</p>}
@@ -141,11 +175,16 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           )}
           <div className="export-row">
             {(["md", "docx"] as const).map((extension) => (
-              <button key={extension} type="button" className="small-button" disabled={file.kind === "making"} onClick={() => void save(extension)}>
+              <button key={extension} type="button" className="small-button" disabled={file.kind === "making" || isWriting} aria-describedby={isWriting ? "spec-no-file" : undefined} onClick={() => void save(extension, summary.summary)}>
                 {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
               </button>
             ))}
           </div>
+          {isWriting && (
+            <p id="spec-no-file" className="compare__note">
+              {SUMMARY_TEXT.noFile}
+            </p>
+          )}
           {file.kind === "failed" ? (
             <p role="alert" className="compare__status compare__status--failed">
               {file.text}
@@ -157,6 +196,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
           )}
           <p className="compare__note">{SPEC_TEXT.againNote}</p>
           <p className="compare__note">{SPEC_TEXT.print}</p>
+          <SummaryPart state={summary} hasGaps={state.document.gapLine !== undefined} allRules={state.document.facts.counts.rules !== null} onGo={goTo} />
           <Document document={state.document} goal={goal} onGo={setGoal} />
         </>
       )}
@@ -211,7 +251,8 @@ function Section({ section, goal, children }: { section: SpecSection; goal?: Goa
   }
   useEffect(() => {
     if (goal === undefined) return;
-    const place = box.current?.querySelector<HTMLElement>(goal.entry === undefined ? ".spec__toggle" : `[data-entry="${goal.entry}"]`);
+    const toggle = box.current?.querySelector<HTMLElement>(".spec__toggle");
+    const place = goal.entry === undefined ? toggle : (box.current?.querySelector<HTMLElement>(`[${goal.isItem ? "data-item" : "data-entry"}="${goal.entry}"]`) ?? toggle);
     // jsdom has no scrollIntoView.
     place?.scrollIntoView?.({ block: goal.entry === undefined ? "start" : "center" });
     place?.focus({ preventScroll: true });
@@ -261,11 +302,19 @@ function Run({ run }: { run: DocxRun }) {
 
 const Runs = ({ text }: { text: DocxText }) => <>{typeof text === "string" ? text : text.map((run, index) => <Run key={index} run={run} />)}</>;
 
-// entry is the place of the block in its section, so that the list of the notes finds the frame.
+// entry is the place of the block in its section, so that a link finds the frame of a note or the head of an item.
 function Block({ block, entry }: { block: MarkdownBlock; entry: number }) {
   switch (block.kind) {
     case "heading":
-      return block.level < 4 ? <h3>{plainOf(block.text)}</h3> : <h4>{plainOf(block.text)}</h4>;
+      return block.level < 4 ? (
+        <h3 data-item={entry} tabIndex={-1}>
+          {plainOf(block.text)}
+        </h3>
+      ) : (
+        <h4 data-item={entry} tabIndex={-1}>
+          {plainOf(block.text)}
+        </h4>
+      );
     case "paragraph":
       return (
         <p>
