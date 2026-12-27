@@ -29,6 +29,13 @@ describe("tellsOnly", () => {
     "We need one certificate for each dog.",
     "The certificate must state the name, and we need the age of each dog.",
     "For each certificate the owner must state the number of runs.",
+    "The certificate shows the kennel name, and the owner must state the number of runs.",
+    "The certificate shows the kennel name, and the vet should also provide the age of each dog.",
+    "The certificate shows the kennel name, and please give the age of each dog.",
+    "The certificate shows the kennel name, and the age of each dog is needed.",
+    'The floor list shows "Wood" and "Stone".',
+    'The answers of the drop-down read "Wood".',
+    'For the floor we show "Wood", "Stone", or "Grass".',
     "The policy holder must state the number of runs.",
     "The rate is 2% for a big dog.",
     "Refer it when the owner selects a wooden floor.",
@@ -43,6 +50,8 @@ describe("tellsOnly", () => {
     "The certificate must state the name of the owner.",
     "The Letter of Welcome should take the reader through the owner, the dogs, and the date.",
     "The certificate shows whether the dog barks.",
+    "The certificate shows the name, and must state the age of each dog.",
+    "The certificate shows the name, and it should also give the age of each dog.",
     "We refer a kennel over 20 dogs.",
   ])("is true for a document that is described, or a rule: %s", (text) => {
     expect(tells(text)).toBe(true);
@@ -72,6 +81,15 @@ describe("tellsOnly", () => {
     // A new part after a full stop is no part of the sentence.
     const other = "The certificate shows the name.\n\nPage 6\nAlso the age.";
     expect(tells(other, "the age", "Page 6\nAlso the age.")).toBe(false);
+  });
+
+  it("does not join a new sentence, or the text after a list", () => {
+    const list = "The certificate shows:\n- the name,\n- the breed,\n\nThe owner must state the number of runs.";
+    expect(tells(list, "the number of runs", "The owner must state the number of runs.")).toBe(false);
+    const small = "The certificate shows:\n- the name,\n- the breed,\n\nthe number of runs of the kennel";
+    expect(tells(small, "the number of runs", "the number of runs of the kennel")).toBe(false);
+    const capital = "The certificate shows the name, the breed,\n\nPage 6\nNumber of runs in the kennel";
+    expect(tells(capital, "Number of runs", "Page 6\nNumber of runs in the kennel")).toBe(false);
   });
 
   it("reads the line that introduces a list", () => {
