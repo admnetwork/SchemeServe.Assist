@@ -1054,7 +1054,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Acceptance criteria:**
 - [x] The reader of slice 11 accepts the document of each fixture scheme.
-- [ ] The record gives the questions found, and lists the triggers and the risk groups apart. The runner does this with a fake model. The run on the real model is open.
+- [x] The record gives the questions found, and lists the triggers and the risk groups apart. The first run on the real model is in [Model Results](../../model-results.md#the-first-round-trip-on-the-real-model).
 - [x] The record says that the facts leave out the validators and the default values, so the round trip shows them as differences.
 
 **Built (2026-12-27):** the reader "The build of a new scheme in Assist", its two files, and the runner `pnpm eval:round-trip`. The spec has the layout ([The version for the build](slice-13-chat-and-generation.md#the-version-for-the-build)).
@@ -1071,7 +1071,7 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Verification:**
 - [x] The layout test passes (`build-layout.test.ts`).
-- [ ] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
+- [x] The agent runs one round trip of a synthetic scheme and records it in `docs/model-results.md`.
 - [ ] `pnpm test` and `pnpm build` pass.
 
 **Dependencies:** Task 32

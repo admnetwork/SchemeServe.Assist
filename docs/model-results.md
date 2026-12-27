@@ -2121,8 +2121,40 @@ The layout test gives the specification of each made-up scheme to the reader of 
 
 - The page names each question that is not in the file.
 - The reader found no table and no row that it could not read. No section with questions needs an extra call to list them.
-- The round trip with the real model has no result yet. Its command is `pnpm eval:round-trip`.
+- The command of the round trip is `pnpm eval:round-trip`.
 - The facts do not have the validators and the default values. So the round trip will show them as differences, and they are not a fault of the document.
 - The layout test compares the required marks, the options, and the conditions with the facts of the scheme.
 - In the round trip scheme, 2 of the 13 triggers are not in the file: one hides a question, and one tests two questions. So "Percentage of work on the slipway" and "Wages in the last financial year" show in more cases. The file makes the second one optional, and the report will show that change.
 - The report of the round trip lists the risk groups apart. It divides the missing triggers into those that the build lost and those that are not in the file.
+
+### The first round trip on the real model
+
+GLM 5.3 built the made-up scheme of `eval/round-trip/scheme.ts` from its specification. This is one run of one made-up scheme of 42 questions, columns, and tables. It does not prove a real scheme or a large scheme. The code is commit `1127d2dc`.
+
+| Measure | Result |
+|---|---|
+| Questions found | 42 of 42, all by the system ID |
+| Questions that the build added | 0 |
+| Changed types and changed options | 0 |
+| Triggers | 11 of 13 built, with the right answers. The file does not have the other 2. |
+| Calls | 8, with no second try and no correction |
+| Time from the first call to the last reply | 172 s |
+| Tokens in | 45,958, of which 41,472 came from the cache |
+| Tokens out | 43,830 |
+| Cost, at the prices in `src/domain/usage/rates.ts` | 0.21 USD |
+
+These parts of the build are different from the scheme:
+
+| Part | Change | Cause |
+|---|---|---|
+| The tables Boats and Losses | Optional became required | The file said nothing about an optional table. After the run, the file got a sentence for it. No run measured that sentence yet. |
+| 4 columns of Losses | Required became optional | A known limit. SchemeServe refuses a quote when a TableControl has a required column and no row. |
+| Wages in the last financial year | Required became optional | On purpose. The file does not have its trigger with two conditions. |
+| The text of the table Losses | "Losses" became "Losses in the last five years" | The model |
+| Two page titles | "The client" became "Client Details", and "The yard" became "General Questions" | The model |
+| The table Losses | It is on a page of its own, and not on "Covers and history" | The model |
+| The risk group Contents | It is not in the build | A known limit. The build makes no risk group. |
+
+The other fields also have differences. "Reset if hidden" is different for 10 questions. One default value and one help text are not in the build, because the file does not have them.
+
+The folder in `inputs/eval-runs/` is `2026-12-27-round-trip-1`.
