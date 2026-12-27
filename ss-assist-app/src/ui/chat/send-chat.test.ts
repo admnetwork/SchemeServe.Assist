@@ -93,6 +93,31 @@ describe("sendChat with real data", () => {
   });
 });
 
+describe("a reply that ended early", () => {
+  const body = (content: string): ChatRequestBody => ({ ...BODY, messages: [{ role: "user", content: "Go" }, { role: "assistant", content, endedEarly: true }, { role: "user", content: "Next" }] });
+  const sentText = async (content: string, privacy: ChatPrivacy) => {
+    const { calls } = await send([done()], privacy, body(content));
+    const { messages } = JSON.parse(String(calls[0]?.init.body)) as ChatRequestBody;
+    expect(Object.keys(messages[1])).toEqual(["role", "content"]);
+    return messages[1].content;
+  };
+
+  it("goes out with its repetition one time, with labels and with real data, and the mark never goes out", async () => {
+    const text = `The roof is flat.\n${"Priya Exampleton asks. ".repeat(150)}`;
+    expect(await sentText(text, hiding())).toBe("The roof is flat.\n[Client name 1] asks.");
+    expect(await sentText(text, { data: "real" })).toBe("The roof is flat.\nPriya Exampleton asks.");
+    expect(await sentText("A part", hiding())).toBe("A part");
+  });
+
+  it("keeps the label of a note author whole, with each data choice", async () => {
+    const privacy = hiding();
+    privacy.labels?.know([{ kind: "Note author", text: "Mark", rule: "name" }, { kind: "Note author", text: "Rose", rule: "name" }]);
+    privacy.labels?.hideData('{"author":"Mark"}\n{"author":"Rose"}');
+    const text = `[Note author 2] asks. ${"[Note author 1] asks. ".repeat(150)}`;
+    for (const choice of [privacy, { data: "real" } as const]) expect(await sentText(text, choice)).toBe("[Note author 2] asks. [Note author 1]");
+  });
+});
+
 describe("the path to the chat route", () => {
   const sources = import.meta.glob<string>(["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}", "!../../worker/**"], { query: "?raw", import: "default", eager: true });
   const code = (text: string) => text.replace(/^\s*\/\/.*$/gm, "");

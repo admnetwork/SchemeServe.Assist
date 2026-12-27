@@ -34,6 +34,12 @@ describe("a model call that repeats itself", () => {
     expect(seen).toEqual([...Array.from({ length: 3 }, () => ({ kind: "thinking", text: "bee " })), { kind: "writing", text: VALUE }]);
   });
 
+  it("reads the arguments of a tool call too", async () => {
+    const { stream } = fakeStream([sse(firstPart()), sse(callPart([{ index: 0, id: "call-a", name: "answer", arguments: '{"text":"' }])), ...Array.from({ length: 400 }, () => sse(callPart([{ index: 0, arguments: " I must check the roof again." }])))], "wait");
+    const model = workersAiModel({ AI: new FakeAi([{ reply: stream }]), AI_MODEL: "synth" });
+    await expect(model.run({ ...request, output: { method: "tools", name: "answer", schema: {} } }, AbortSignal.timeout(2000))).rejects.toMatchObject({ kind: "repeated" });
+  });
+
   it("makes a new watch for each call, and stops no normal call", async () => {
     expect((await run().reply).value).toEqual({ items: [] });
   });

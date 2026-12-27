@@ -154,6 +154,24 @@ describe("a conversation with Hide personal data", () => {
     ]);
   });
 
+  // The repetition goes back one time only. The place of the cut must not take a part of a value or of a label.
+  it.each([
+    ["a postcode", "The code YY1 4QT is wrong. ", "The code ZZ9 4QT is wrong. ", "The code [Postcode 1] is wrong. The code [Postcode 2]", /ZZ9|4QT/],
+    ["a phone number", "The phone is 01632 960999, and I check it. Phone 960123, and I check it. ", "The phone is 01632 960123, and I check it. ", "The phone is [Phone 1], and I check it. Phone 960123, and I check it. The phone is [Phone 2]", /01632/],
+    ["a text in the form of a label", "[Note author 2] asks. ", "[Note author 1] asks. ", "[Quoted text 1] asks. [Quoted text 2]", /Note author/],
+  ])("sends no part of %s of a reply that repeated itself", async (_, before, block, expected, never) => {
+    const api = server([[say(before), say(block.repeat(150)), { type: "error", error: "repeated", message: "Synthetic." }]]);
+    await start(api);
+    send("Go");
+    await log().findByText(/^The model repeated itself/);
+    await idle();
+    send("Next");
+    await log().findByText("Made-up reply 2.");
+    expect(texts(api)[1]).not.toMatch(never);
+    expect(talk(api, 1)).toEqual([{ role: "user", content: "Go" }, { role: "assistant", content: expected }, { role: "user", content: "Next" }]);
+    expect(readChatRequest(JSON.parse(texts(api)[1]))).toMatchObject({ ok: true });
+  });
+
   // Slice 13 Task 23.
   it("drops a draft of a report about a case when another case opens", async () => {
     const draft = { wanted: "Read the case.", happened: "The chat did not find [Client name 1].", expected: "The client." };

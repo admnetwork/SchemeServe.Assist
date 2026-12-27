@@ -634,6 +634,18 @@ describe("a pause", () => {
     expectGoodRequests(api);
   });
 
+  it("keeps the whole text of a complete reply with more than 200 calls", async () => {
+    const text = "I read the rules again. ".repeat(120);
+    const api = server([[say(text), ...many(201)]]);
+    await start(api);
+    send(REQUEST);
+    await log().findByText(/^The model asked for more than 200 reads at once/);
+    await idle();
+    send("Read less");
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])[1]).toEqual({ role: "assistant", content: text });
+  });
+
   it("comes after 12 model calls", async () => {
     const api = server(Array.from({ length: 12 }, (_, n) => [done(callOf(`c${n}`, "find_scheme", { text: `Synthetic ${n}` }))]));
     await start(api);

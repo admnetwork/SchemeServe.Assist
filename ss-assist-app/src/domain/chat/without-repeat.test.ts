@@ -20,6 +20,14 @@ describe("withoutRepeat", () => {
     expect(withoutRepeat(`${START}${"\n ".repeat(6000)}`)).toBe(START.trim());
   });
 
+  // The same exception as in repeat-watch.ts.
+  it.each([["the empty rows of a table", "| | |\n"], ["a line of one sign", "-"]])("keeps %s, and cuts a much longer run", (_, block) => {
+    const text = (size: number) => `${START}\n${block.repeat(size / block.length)}`.trimEnd();
+    expect(withoutRepeat(text(3000))).toBe(text(3000));
+    // The watch stops at 10,000 characters, and the page does not get the last piece.
+    expect(withoutRepeat(text(9960)).length).toBeLessThan(START.length + 10);
+  });
+
   it("changes no text that has no repetition at its end", () => {
     for (const text of ["", "Short", LONG.trim(), `${"I check the roof again. ".repeat(200)}Then ${LONG.trim()}`, `${START}${"Yes. ".repeat(20)}`.trim()]) expect(withoutRepeat(text)).toBe(text);
   });
