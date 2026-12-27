@@ -949,7 +949,10 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 
 **Built (2026-12-27):** the panel, the two files, and the tool `open_specification`. The rules are in the spec, "The product specification". Known limits:
 - The document says that all the conditions of a rule must be true. The source is a decompiled copy of the rule engine ([rule engine](../../rule-engine.md)). No test on dev shows it yet.
-- The DOCX did not open in Word yet. Only code reads it in the tests.
+- The DOCX did not open in Word yet. The tests read it with code, and LibreOffice shows it.
+- The wait after a 429 has two holes. A 429 that comes after a cancel does not make the next read wait. A panel that closes and opens again starts with a new pace. The export has its own queue, so it does not know the wait of this panel.
+- A very long system id can still break in a narrow column of the Word file.
+- A line of "Authors' notes" shows all the entries of the section before the note. For a note near the end of 2,000 rules, the page shows almost all of them.
 
 **Verification:**
 - [x] The panel tests and the text tests pass.

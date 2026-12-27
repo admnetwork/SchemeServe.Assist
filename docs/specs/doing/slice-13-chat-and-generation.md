@@ -533,6 +533,7 @@ A note says why the scheme is as it is. The scheme facts say what it does.
 - The proposal shows each note that moves. The same `Confirm` saves the question set first, and then the notes. On a hidden scheme, Publish comes after the notes.
 - Assist reads the notes again before the save of the question set. If the moves changed since the proposal, it saves nothing.
 - If a note cannot move, or if Assist cannot read the notes, `Confirm` waits for the person. The person can leave these notes as they are, or ask for another system id.
+- The box shows one point for each conflict. It has the text, the author, and the date of each note, and says where each note stays. A line near the top of the proposal leads to the box.
 - If Assist cannot read the notes, the page names the risk. A note can stay on the old system id, or show on another question.
 - If the notes step stops, the person can continue the write, or leave the notes as they are. Publish on a hidden scheme can then run. The result says that the notes did not move. Assist never makes this choice, and it does not offer it while the outcome is unknown.
 - While the notes step is not done, the note editor cannot save a note of this scheme.
@@ -600,8 +601,11 @@ The panel of the internal reader (Task 32):
 
 - "Product specification" is at the top with a scheme open. The person presses "Read the scheme". The panel sends GET only, so it works on each environment.
 - A cancel shows at once. A late answer of a cancelled read shows nothing.
-- Each section has the mark of its layer. A note stands directly after its item, in a frame with the author and the date.
-- A note with no item in the document is in a section of its own at the end. The document says that the item is gone only when Assist can know it. An empty list, a Published version, or a scheme of another account does not prove it.
+- Each section has the mark of its layer. A note stands directly after its item, in a frame with the item, the author, and the date.
+- "Authors' notes" is near the top. It has one line for each note, with its item, author, date, and section. On the page, a line opens the section and goes to the note. The title of each section gives the number of its notes.
+- When Assist did not read a part in full, a line at the top names the part. On the page it stands above the download buttons, with a link to "Gaps". In the files it stands below the title. The title of "Gaps" gives the number of these parts.
+- The Word file has page numbers and no contents table. The list of the notes and the headings do that work. A short row of a table stays on one page, and the last line of an item stays with its note.
+- A note with no item in the document is in a section of its own at the end. The document says that the item is gone only when Assist can know it. An empty list, a Published version, or a scheme of another account does not prove it. The same applies when Assist did not read the question set, or when two ids differ only in case.
 - A question can be on two pages. The note is then at the first place, and the second place points to it.
 - "Gaps" lists the ids of the items that lost a part, such as a page with validators.
 - A write or an open on the page stops the read. The save of a note and a read of the export turn the button off, and a read that runs goes on.
