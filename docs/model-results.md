@@ -1984,20 +1984,22 @@ The folders in `inputs/eval-runs/` are `2026-12-25-e7-t22`, `2026-12-25-e7-t22-c
 
 ## The summary of a scheme (slice 13 Task 33): 2026-12-27
 
-`pnpm eval:summary --only normal`, on GLM 5.3 at the default effort. The scheme is made up, and it is one unit and one call. The first prompt had 36 items. The second prompt had 37, because the scheme got an endorsement with an exclusion.
+`pnpm eval:summary`, on GLM 5.3 at the default effort. The two schemes are made up. The normal scheme is one unit and one call. It had 36 items with the first prompt. It had 37 with the second prompt, because it got an endorsement with an exclusion. The large scheme has 3,607 items in 12 units, and 4 calls run at the same time.
 
-| Measure | First prompt (c448fe7f), 2 runs | Second prompt (cf9e021b), 2 runs |
-|---|---|---|
-| Time of a run | 173 s and 207 s | 103 s and 163 s |
-| Cost of a run | 0.108 and 0.134 USD | 0.084 to 0.120 USD |
-| Sentences that show | 15 and 17 | 8 and 7 |
-| False sentences | 0 | 0 |
-| Good sentences that code refused | 1 in each run | 2, both in run 2 |
-| False warnings | 1 in each run | 0 |
+| Measure | Normal, first prompt (c448fe7f), 2 runs | Normal, second prompt (cf9e021b), 2 runs | Large, second prompt (290d748c), 1 run |
+|---|---|---|---|
+| Time of a run | 173 s and 207 s | 103 s and 163 s | 348 s |
+| Cost of a run | 0.108 and 0.134 USD | 0.084 to 0.120 USD | 1.32 USD |
+| Sentences that show | 15 and 17 | 8 and 7 | 15 |
+| False sentences | 0 | 0 | Not counted |
+| Good sentences that code refused | 1 in each run | 2, both in run 2 | 0 |
+| False warnings | 1 in each run | 0 | 0 |
 
 - With the first prompt, almost each question had a sentence of its own. The second prompt joins the questions about one subject.
 - The first prompt lost the sentence from the note, because code did not read "one" as 1. The false warning came from two words that only look the same. Code now handles both.
 - The two refused sentences of the second prompt used "asks" with a question word, such as "asks how many". Code accepts this form now. No run measured that change.
-- The coordinator read the replies. No expert gave an answer key or pass marks. These runs do not cover the large scheme.
+- The coordinator read the replies. No expert gave an answer key or pass marks.
+- In the large run, each of the 12 calls gave an answer at the first try, with 235,136 tokens out in all. Each of the 2,000 rules was in exactly one group, and 46 (2.3%) were in "Other rules". So the size of a unit stays.
+- Sentences of different units of the large scheme repeat a subject. The value of the stock came 3 times.
 
-The folders in `inputs/eval-runs/` are `2026-12-27-summary-1` and `2026-12-27-summary-2`.
+The folders in `inputs/eval-runs/` are `2026-12-27-summary-1`, `2026-12-27-summary-2`, and `2026-12-27-summary-3-large`.
