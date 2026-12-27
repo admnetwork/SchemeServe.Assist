@@ -239,6 +239,19 @@ it("names the questions that stay behind in one line", () => {
   expect(items(CORRECTION_TEXT.notMoved)).toEqual(['Assist moved other questions of the same section to each item of "Boats". These questions stay, and Assist asks each one time for the policy: "Hull survey", "Crew". Check if each item needs its own answer.']);
 });
 
+it("names the covers without an amount in one closed line, and never in the open list", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const state = startCorrections(kennel({ operations: [q("KennelName", "Kennel name")] }), checklistOf(body));
+  const cover = (text: string) => ({ sectionId: "section-1", name: text, text, tableText: "Boats", isPolicyCover: true as const });
+  showState({ ...state, stayed: [cover("Legal cover"), cover("Crew cover")] }, body);
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  expect(screen.getByText(CORRECTION_TEXT.notChecked(0, 1))).toBeTruthy();
+  const line = 'Assist keeps a cover without an amount with the policy: "Legal cover", "Crew cover".';
+  expect(screen.queryByText(line)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText(line)).toBeTruthy();
+});
+
 it("gives one closed line with the count of the questions that the specification does not say to require", () => {
   const body = "| Question | Notes |\n| --- | --- |\n| Kennel name | |\n| Vet name | |\n";
   show(body, q("KennelName", "Kennel name"), q("Vet", "Vet name"));
@@ -327,7 +340,9 @@ it("names a cover that only a general sentence gives to each item, with the ques
   expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Hull sum insured" is now asked for each item of "Boats", because it depends on "Hull cover required?", which moved there.');
   cleanup();
   show("Limit of indemnity");
-  expect(items(CORRECTION_TEXT.notMoved).join("\n")).toContain('"Hull cover required?" is asked one time for the policy, with "Limit of indemnity". But the specification says in general that cover is for each item of "Boats". Assist did not move them, because no sum insured or value shows that this cover is for each item.');
+  expect(screen.queryByText(CORRECTION_TEXT.notMoved)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(CORRECTION_TEXT.compareLabel(1)) }));
+  expect(screen.getByText('Assist keeps a cover without an amount with the policy: "Hull cover required?" (with "Limit of indemnity").')).toBeTruthy();
 });
 
 it("gives the person a question that shows an amount for each item, and does not call it a cover", () => {

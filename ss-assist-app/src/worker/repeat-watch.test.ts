@@ -27,6 +27,28 @@ describe("repeatWatch", () => {
     expect(stopsAt(`${long},`.repeat(30), 50)).not.toBeNull();
   });
 
+  // The form of a recorded call of 2026-12-26: a correct start of the reply, and then one short word without end in its last text.
+  it.each([" Level.", "a", " so then", "Level. ", "x9,", "abcdefghijk", "\\n"])("stops soon when a correct reply ends in the block %j without end", (block) => {
+    const start = `{"operations":[${Array.from({ length: 12 }, (_, n) => entry(n)).join(",")}],"conditions":[],"notBuilt":"No question builds the limit of each hive.`;
+    const whole = start + block.repeat(Math.ceil(20_000 / block.length));
+    let seed = 11;
+    const watch = repeatWatch();
+    let at = 0;
+    for (let isStopped = false; !isStopped && at < whole.length; ) {
+      seed = (seed * 48271) % 2147483647;
+      const size = 1 + (seed % 40);
+      isStopped = watch({ kind: "writing", text: whole.slice(at, at + size) });
+      at += size;
+    }
+    expect(at).toBeGreaterThan(start.length + 3900);
+    expect(at).toBeLessThan(start.length + 4600);
+  });
+
+  it("stops for a sign that is no word only after a much longer run", () => {
+    expect(stopsAt("-".repeat(9000))).toBeNull();
+    expect(stopsAt("-".repeat(12_000))).not.toBeNull();
+  });
+
   it("stops for a very long run of blank characters, and not for a normal one", () => {
     expect(stopsAt(`{"items":[${"\n  \t".repeat(5000)}`)).not.toBeNull();
     expect(stopsAt(`${`{"a":${" ".repeat(3000)}1}`.repeat(3)}`)).toBeNull();
