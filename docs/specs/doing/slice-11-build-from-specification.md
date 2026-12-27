@@ -8,7 +8,7 @@ timestamp: 2026-12-03T00:00:00Z
 
 # Spec: Slice 11, build from specification
 
-Status: draft for Nic's review, 2026-12-03.
+Status: built. All five phases are on `main` since 2026-12-27. Nic's look at a build from a specification in plain language is open. The plan has the status of each task.
 Source: the slice 11 row in [Rewrite Brief](../../rewrite-brief.md#slice-order), Nic's answers of 2026-12-03 in session, and the session with the underwriters of 2026-11-23. Another source is James's review session of 2026-12-03 ([James's feedback](../idea/james-feedback-2026-12-03.md)).
 A version for James, the underwriter who will use it, is in [Slice 11 for James](slice-11-build-from-specification-james.md).
 Depends on: [Slice 1](../done/slice-1-domain-library.md) for the question-set parser and checks. [Slice 2](../done/slice-2-scheme-edit.md) for the operations and apply. [Slice 5](slice-5-ingestion-and-quotes.md) for the DOCX and PDF readers. [Slice 7](slice-7-scheme-export-import.md) for the bundle format, the import, and the export read.
@@ -125,12 +125,12 @@ Nic approved these on 2026-12-03. [The slice order](../../rewrite-brief.md#slice
 
 1. The output of a build is a slice 7 bundle with format version 1. The manifest gets an `origin` that says "built from" a file, in place of a source environment. The import reads it as it reads an export.
 2. A built bundle holds the question set only. The workbook has no rules, endorsements, lookups, templates, or ratings. A Power List held as a lookup is the one exception (open question 3). Endorsements come from phase 1, not from the built bundle.
-3. The built set starts from the blank set of `src/domain/question-set/blank.ts`, with its reserved pages and names.
+3. An Acturis build starts from the reference bundle. Its question set gives the fixed pages, and its scheme record gives the category, the fields, and the settings. A specification build starts from the question set that Core gives a new scheme (`src/domain/build/new-scheme-set.ts`), or from a reference bundle that the person loads.
 4. The Acturis conventions come from James and from a finished Acturis-fed scheme. The experiment's "Property Owners Spec - Acturis framework" is a list of candidates, not a source. Each convention that the build uses names its source, as a warn check does.
 5. The workbook is scheme configuration. It holds no case or client data. The browser reads it. The Worker never receives it in phases 1 to 4.
 6. Phase 5 sends one section of the specification to the Worker for each call. The Worker stores nothing.
-7. Phase 5 uses GLM 5.3 with `response_format` and `strict: true`, the method of slices 2 to 5. E4 measures it first. The effort is the model's default, with no cap. Every call streams, so a long call does not stop at 235 seconds.
-8. The build writes on dev, labs, and beta only, through the slice 7 import. Live stays read-only.
+7. Phase 5 uses GLM 5.3 with `response_format` and `strict: true`, the method of slices 2 to 5. E4 measures it first. Nic chose the effort `high` for the three calls that read the specification (2026-12-26). Each other call uses the model's default. Output has no cap, and every call streams.
+8. The build writes through the slice 7 import. The deployment to an environment is the gate (Nic, 2026-12-23). Only local dev blocks writes to live.
 9. The endorsement load writes to one scheme on dev, labs, or beta, new or existing. `createEndorsement` needs only a scheme id and an insurer id (`src/client/library.ts:237`), so the slice 7 import is not needed.
 10. The endorsement file and the slice 7 bundle hold the same fields: `identifier`, `title`, `type` (`Conditions` or `Memorandum`), `body`, and the insurer (`src/domain/bundle/library.ts:17`, `src/client/library.ts:224-231`). The file converts to a bundle and back with no loss.
 11. The "new mapping to do" that James named is the Acturis integration mapping between Acturis questions and SchemeServe answers. It is not in this slice (open question 6).
@@ -204,10 +204,12 @@ These are the measures of E4, so the UI and the evaluation use one compare.
 
 Phase 5 carries over the slicing that worked in the experiment, not its code.
 
-1. **Read.** The browser turns the specification into text. A DOCX goes to the slice 5 convert route. A PDF goes to the slice 5 pdf.js reader. Code splits the text into sections by heading.
+1. **Read.** The browser turns the specification into text. A DOCX goes to the slice 5 convert route. A PDF goes to the slice 5 pdf.js reader. Code splits the text into sections by heading. For a text with no headings, the model finds the places where a section starts, and code checks them. A PDF can have scanned pages: Assist names them, and reads their pictures only after the person presses Read.
 2. **Plan call.** The model sees the section titles and the blank set's page titles only. It does not see the titles of Core's own pages, `PageCalculation` and `PageUnderwriting`, because no built question can go on them. It returns pages, with the sections that each page reads. Code checks that every section has a page or a reason. The person accepts the plan with `Confirm`.
 3. **Page call.** One call for each section of a page, in plan order. The model sees the name index of the set so far, the page in the plan, and that section. It returns operations of slice 2, and two operations for tables. Code applies them, runs the checks, and records the coverage.
 4. **Retry.** A section that fails, times out, or gives an operation that does not apply shows as failed. The person runs it again. The other sections keep their result.
+5. **Compare, and change the faults.** Code lists each question that the specification asks for, and compares the list with the build. The model gets only the faults, and gives new versions of those questions. The person decides on each part that code cannot check, and can open its words in the specification.
+6. **Suggest.** The model suggests questions that the specification does not ask for. Nothing goes in the build before the person accepts it.
 
 The operations needed include `add-page`, `add-question`, and `add-option` from slice 2. A build also needs a trigger and a MultiPage column. Add an operation only when E4 or a fixture needs it.
 
@@ -343,10 +345,10 @@ Follow [Testing Patterns](../../testing-patterns.md). Tests run offline, with th
   - A new dependency, such as an XML or spreadsheet library.
   - A convention with no source from James, Nic, Ben, or a reference scheme.
   - A change to the bundle format beyond the `origin` field.
-  - An effort or model other than GLM 5.3 at its default for phase 5.
+  - A change of the model or of an effort in phase 5.
 - Never:
   - Call SchemeServe from the Worker, or from an agent session.
-  - Write to live.
+  - Write to live from local dev.
   - Drop a unit, a row, or a section without a state.
   - Commit a broker presentation, or any file from `inputs/`. The two Acturis workbooks are the approved exception.
   - Use a model in phases 1 to 4.

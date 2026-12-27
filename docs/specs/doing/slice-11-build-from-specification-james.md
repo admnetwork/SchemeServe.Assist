@@ -37,7 +37,7 @@ It works from three kinds of source:
 
 1. **An endorsement file.** A plain file with one section for each endorsement: its code, title, type, insurer, and wording. Assist loads all of them into a scheme in one go. No AI is used.
 2. **An Acturis workbook.** Assist reads the "Product risk data capture specification" and builds the set by fixed rules. No AI is used. The same workbook always gives the same set.
-3. **A written specification.** Assist uses AI to plan the pages, then builds one page at a time. You check each page.
+3. **A written specification.** Assist uses AI to plan the pages, then builds them. It can be a document with tables, a note in plain English, or a PDF. Assist then compares the result with your document and lists what it is not sure about. You check that list.
 
 ## How you will use it
 
@@ -141,7 +141,7 @@ You used Assist on dev on 3 December and found gaps. These fixes come first:
 - Nic imports a Property Owners build on dev, then compares it with a finished scheme.
 - You build one scheme with Assist and tell us whether it saves time against the admin screens.
 
-The AI build from a written specification must also beat the old experiment. The best result of the experiment kept 42 of 76 questions.
+The AI build from a written specification must also pass marks that Nic set. No basic question can be missing, and nothing can be invented. A build must take at most 15 minutes.
 
 ## The order of the work
 
