@@ -312,6 +312,25 @@ describe("the required setting", () => {
     expect(drivers(intro, title)).toMatchObject({ changes: [], kept: [{ name: "Helpers_Name", reason: "table-can-be-empty" }], flags: { Helpers_Name: false } });
   });
 
+  it.each(["If any helper on the list has a conviction, we also need the date of it.", "If any helper is under 18, refer the case."])("says nothing about an empty list with words about one item: %s", (words) => {
+    const helpers = rowsOf("Helpers", "MultiPage", "Extra helpers", col("Name", "Helper name", "Text", { required: true }));
+    const body = `Repeat these questions for each helper. ${words}\n\n${list("H1 | Helper name | Text | Yes | ")}`;
+    expect(after(body, { operations: [helpers] })).toMatchObject({ changes: [], kept: [], flags: { Helpers_Name: true } });
+    expect(one(body, { operations: [helpers] })).toMatchObject({ faults: [], notChecked: [] });
+  });
+
+  it("changes nothing when it is not certain that the list can be empty, and gives one line for the table", () => {
+    const words = "If the owner has helpers, we need these facts of each one.";
+    const body = `${words}\n\n${list("H1 | Helper name | Text | Yes | ", "H2 | Helper age | Number | Yes | ")}`;
+    const helpers = (required: boolean) => rowsOf("Helpers", "MultiPage", "Extra helpers", col("Name", "Helper name", "Text", { required }), col("Age", "Helper age", "Number", { required }));
+    for (const required of [true, false]) expect(after(body, { operations: [helpers(required)] })).toMatchObject({ changes: [], kept: [], flags: { Helpers_Name: required, Helpers_Age: required } });
+    const { faults, notChecked } = one(body, { operations: [helpers(true)] });
+    expect(faults).toEqual([]);
+    expect(notChecked).toEqual([{ itemId: "Helpers", name: "Helpers", what: "required", text: expect.stringContaining(`"${words}"`) }]);
+    expect(notChecked[0]!.text).toContain("always checks its first row");
+    expect(one(body, { operations: [helpers(false)] }).notChecked).toEqual([]);
+  });
+
   it("follows the specification when the table always has an item", () => {
     expect(drivers("Repeat these questions for each helper.")).toMatchObject({ changes: [{ name: "Helpers_Name", required: true }], kept: [] });
   });

@@ -484,6 +484,20 @@ describe("the claims of a property", () => {
     expect(matches.filter(({ ref }) => ref === "P1").map(({ built }) => built)).toEqual(["Prop_FP1"]);
   });
 
+  // "Claims" is an accepted wording of CL2, and here it is the table of the claims at each property.
+  it("takes two tables as the two requirements, when the one that names the property has the words of the other one", () => {
+    const set = perfectBuild();
+    const where = (find(set, "P30") as Question).columns.find(({ formName }) => formName === "Where")!;
+    (find(set, "P30") as Question).columns = [where, ...structuredClone((find(set, "CL2") as Question).columns)];
+    reword({ P30: "Claims", CL2: "Proposer's claims" })(set);
+    const score = scoreKey(set, PERFECT_REASONS);
+    expect(score.matches.filter(({ ref }) => ref === "P30" || ref === "CL2").map(({ ref, built }) => [ref, built])).toEqual([["P30", "FP30"], ["CL2", "FCL2"]]);
+    expect(faultsOf(score)).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });
+    // A second table with not all of the columns is not the table of the proposer.
+    (find(set, "CL2") as Question).columns.splice(1, 3);
+    expect(faultsAfter((other) => void (other.questionPages = set.questionPages))).toMatchObject({ invented: expect.arrayContaining(["Proposer's claims"]) });
+  });
+
   it("matches the shared table by the words of either requirement", () => {
     expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims details" })(set)))).toEqual(NO_FAULTS);
     expect(faultsAfter((set) => (shared(set, byCL1, byP29), reword({ CL2: "Claims so far" })(set)))).toEqual({ ...NO_FAULTS, toCheck: ["P30", "CL2"] });

@@ -73,14 +73,32 @@ describe("the calls that list questions before the plan", () => {
   });
 
   it("run for a section that asks nothing for the model, when its words ask", async () => {
-    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("The team knows this", "What the team knows this year")] : []) });
-    await make(api);
+    const text = TEXT.replace(RULE, "Ask what the team knows this year.");
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("Ask what the team knows this year", "What the team knows this year")] : []) });
+    await make(api, text);
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
     expect(titlesOf(api, "build-checklist")).toEqual(["Owner", "Dogs", "Team"]);
     expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [{ text: "What the team knows this year" }] });
     expect(screen.getByRole("list", { name: SPEC_PLAN_TEXT.placedTitle }).textContent).toContain("Team");
     const against = within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).getAllByRole("listitem").map((item) => item.textContent);
     expect(against).toEqual(['"Team": The first reading said that this part asks nothing, but Assist found these questions: "What the team knows this year".']);
+    expect(screen.queryByRole("button", { name: /words ask for nothing/ })).toBeNull();
+  });
+
+  it("leave out a question whose own sentence asks for nothing, and show it in a closed list", async () => {
+    const api = specAct({ divide: () => divided(), plan: planOf(["section-1", "section-2"], ["section-3"]), section, list: (body) => questionsReply(body.section.title === "Team" ? [listed("The team knows this", "What the team knows this year")] : []) });
+    await make(api);
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    expect(api.bodies("build-plan")[0]!.sections[2]).toEqual({ id: "section-3", title: "Team", questions: [] });
+    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.againstTitle })).toBeNull();
+    expect(screen.queryByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` }));
+    const items = () => within(screen.getByRole("list", { name: SPEC_PLAN_TEXT.noAskTitle })).getAllByRole("listitem").map((item) => item.textContent);
+    expect(items()).toEqual(['"Team": "What the team knows this year", from "The team knows this."']);
+    await confirm();
+    await finished();
+    fireEvent.click(screen.getByRole("button", { name: `Open ${SPEC_PLAN_TEXT.noAskLabel(1)}` }));
+    expect(items()).toHaveLength(1);
   });
 
   it("put a section with questions on a page when the plan leaves it out, and the person sees it", async () => {

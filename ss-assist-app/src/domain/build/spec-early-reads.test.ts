@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { specChecklist } from "./spec-checklist";
 import type { ListedQuestion, TextReads } from "./spec-checklist-text";
-import { MAX_ASKED_CHARS, askedAgainst, earlySections, leftOutAsks, placeAsked, planQuestions } from "./spec-early-reads";
+import { MAX_ASKED_CHARS, askedAgainst, earlySections, leftOutAsks, noAsks, placeAsked, planQuestions } from "./spec-early-reads";
 import type { SpecPlan } from "./spec-plan";
 import { planNeeds } from "./spec-schedule";
 import { specSections, type SpecSection } from "./spec-sections";
@@ -66,7 +66,22 @@ describe("askedAgainst", () => {
     const [one, two, three] = sectionsWith(false, true, false);
     const sections = [{ ...one!, text }, two!, three!];
     const reads = { "section-1": { questions: [listed("must state the name of the owner", "Name of the owner")] }, "section-2": { questions: [listed("Each dog needs a breed", "Breed")] }, "section-3": { questions: [] } };
-    expect(askedAgainst(specChecklist(sections), sections, reads)).toEqual([{ sectionId: "section-1", questions: ["Name of the owner"] }]);
+    // The sentence is about a document, so the person sees the question in the closed list only.
+    expect(askedAgainst(specChecklist(sections), sections, reads)).toEqual([]);
+    expect(noAsks(specChecklist(sections), sections, reads)).toEqual([{ sectionId: "section-1", questions: [{ text: "Name of the owner", sentence: "The certificate must state the name of the owner." }] }]);
+    expect(planQuestions(specChecklist(sections), sections, reads)[0]).toEqual({ id: "section-1", title: "Title 1", questions: [] });
+  });
+
+  it("keeps a question whose own sentence asks, and leaves out the one of a message or a rule", () => {
+    const text = 'The rate is low. Ask whether the gate is in good order, and refer it when it is not. For an old kennel, say "Please confirm that the fence is safe." We also decline a dog that bites.\n';
+    const reads = { "section-1": { questions: [listed("whether the gate is in good order", "Is the gate in good order?"), listed("Please confirm that the fence is safe", "Is the fence safe?"), listed("decline a dog that bites", "Is there a dog that bites?")] } };
+    const read = (asks: boolean) => {
+      const sections = [{ ...sectionsWith(asks)[0]!, text, end: text.length }];
+      return { items: askedAgainst(specChecklist(sections), sections, reads), left: noAsks(specChecklist(sections), sections, reads)[0]!.questions.map((one) => one.text) };
+    };
+    expect(read(false)).toEqual({ items: [{ sectionId: "section-1", questions: ["Is the gate in good order?"] }], left: ["Is the fence safe?", "Is there a dog that bites?"] });
+    // For a part that asks, only a sentence that is a rule and no more gives no question.
+    expect(read(true)).toEqual({ items: [], left: ["Is there a dog that bites?"] });
   });
 });
 

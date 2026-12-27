@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addColumns, addQuestion, addTable } from "../../../test/spec-build";
 import { newSchemeSet } from "./new-scheme-set";
 import { findSection, isEmptyReply, parseSectionReply, sectionReplySchema, startBuild, type SectionOutcome, type SpecBuild } from "./spec-build";
-import { canCall, draftBuild, pendingAgain, placeOf, startDraft, startRun, withOutcome, type SpecDraft } from "./spec-assemble";
+import { canCall, draftBuild, pendingAgain, placeOf, questionsBesideList, startDraft, startRun, withOutcome, type SpecDraft } from "./spec-assemble";
 import { planNeeds } from "./spec-schedule";
 import type { SpecPlan } from "./spec-plan";
 
@@ -233,6 +233,15 @@ describe("a new run of the sections", () => {
     const { build } = same(plan, { 1: { first: reply([3], q(1, "A")), again: lost }, 2: { first: reply([], q(2, "B")) }, 3: { first: reply([], q(3, "C")) } });
     expect(findSection(build, id(1)).state).toMatchObject({ state: "built", joined: [{ kind: "need-not-seen", sectionIds: [id(3)] }] });
   });
+});
+
+it("gives the questions that stay on the page after a second call that failed, and the list of the need", () => {
+  const { build } = same(planOf({ 1: [], 2: [], 3: [] }), { 1: { first: reply([2], q(1, "Repair")), again: lost }, 2: { first: pens }, 3: { first: reply([], q(3, "A")) } });
+  const textOf = (name: string) => build.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === name)!.text;
+  expect(questionsBesideList(build, id(1), [id(2)])).toEqual({ questions: [textOf("Repair")], tables: [textOf("Pens")] });
+  // The need has no list.
+  expect(questionsBesideList(build, id(1), [id(3)]).tables).toEqual([]);
+  expect(questionsBesideList(build, id(2), [id(2)]).questions).toEqual([]);
 });
 
 describe("the schema and the reader of the needs", () => {

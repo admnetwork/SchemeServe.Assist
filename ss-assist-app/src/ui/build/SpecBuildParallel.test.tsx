@@ -242,6 +242,8 @@ it("makes a second call again after a 401, and says when it failed for another r
   expect(calls).toBe(2);
   expect(pill(OWNER, "built")).toBeTruthy();
   expect(section(OWNER).getByText(text)).toBeTruthy();
+  // The section needs the list of the pens, and its question is on the page.
+  expect(section(OWNER).getByText(/^A case asks this question of this section one time, on the page: "[^"]+"\. .*can belong to each item of it\./)).toBeTruthy();
 });
 
 it("does not say that a needed section failed while it runs again", async () => {
