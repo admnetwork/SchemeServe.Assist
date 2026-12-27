@@ -2117,10 +2117,12 @@ The layout test gives the specification of each made-up scheme to the reader of 
 | Hard texts | 16 of 19 | 1 | 2 | 1 hidden value, 1 with no text, 1 second place |
 | The normal scheme of the summary | 14 of 14 | 1 | 0 | None |
 | The large scheme of the summary | 1,500 of 1,500 | 0 | 0 | None |
-| The round trip | 40 of 40 | 2 | 8 | None |
+| The round trip | 40 of 40 | 2 | 9 | None |
 
 - The page names each question that is not in the file.
 - The reader found no table and no row that it could not read. No section with questions needs an extra call to list them.
 - The round trip with the real model has no result yet. Its command is `pnpm eval:round-trip`.
 - The facts do not have the validators and the default values. So the round trip will show them as differences, and they are not a fault of the document.
-- The report of the round trip lists the triggers and the risk groups apart.
+- The layout test compares the required marks, the options, and the conditions with the facts of the scheme.
+- In the round trip scheme, 2 of the 13 triggers are not in the file: one hides a question, and one tests two questions. So "Percentage of work on the slipway" and "Wages in the last financial year" show in more cases. The file makes the second one optional, and the report will show that change.
+- The report of the round trip lists the risk groups apart. It divides the missing triggers into those that the build lost and those that are not in the file.

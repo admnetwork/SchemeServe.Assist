@@ -750,6 +750,12 @@ The person makes this document to build a new scheme with the same questions (Ta
 - The table has the headings Ref, Question, Answer type, Required, Condition, System ID, and SchemeServe type. The options stand in the cell of the answer type. The heading "Quote types" is there only when a question of the section has a limit.
 - The question text stays word for word. The title of a page changes when slice 11 cannot read it as a heading. A sentence then gives the real title.
 - The file has a condition when each Show trigger of the question tests one answer of one other question. The other triggers are in the list of the page.
+- Code reads each condition back with the reader of slice 11. When the question or the answers are different, the file does not have the condition, and the page lists the trigger.
+- The reader gives no result for three forms: a tick box, a number, and two questions with "or". The same applies to a question in another section that has the text of a third question. The condition then gives the system ID. The model of the build reads these conditions, so code cannot prove them.
+- SchemeServe gives a question only the triggers of its own page (`TemplateParser.cs:114`, `:485-509`, and `:559-583` of QuestionSetsApi at `8274e3ec7`). So a trigger with a target on another page gives no condition, and the page lists it.
+- A question that loses a trigger is optional in the file, and the page lists it. A required question would stop the quote in the cases where the scheme hides it.
+- A question that is hidden at all times is not in the file, and the page lists it.
+- The page lists each question whose options the reader does not give back as they are.
 - The page says what the version is for, and what the build cannot take. It lists the triggers, the risk groups, the charges, the types with no words in slice 11, and the questions with no text. It also lists the pages of SchemeServe and the settings, such as help texts and date limits.
 - The facts do not have the validators, the default values, and the settings of the layout. The page says so.
 - This version has no summary and no authors' notes. A change to this reader drops a summary, and the panel asks the person first.
@@ -757,6 +763,7 @@ The person makes this document to build a new scheme with the same questions (Ta
 
 The round trip measures the build version: scheme, then specification, then slice 11 build, then the bundle compare.
 Slice 11 builds simple Show triggers only, and no risk groups. So the measure reports the triggers and the risk groups separately, and does not count them as a fault of the document.
+The report compares the answers of each trigger, and it counts repeated triggers. It divides the missing triggers into two lists. The build lost the triggers of the first list. The file does not have the triggers of the second list. It also gives the changed page titles, the questions on another page, and the changes of the order.
 
 ## Synthetic submissions
 
