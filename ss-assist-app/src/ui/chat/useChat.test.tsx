@@ -678,6 +678,64 @@ describe("a reply that fails", () => {
   });
 });
 
+describe("a reply that repeats itself", () => {
+  const LOOP = "I check the roof again. ";
+  const REPEATED: ChatEvent = { type: "error", error: "repeated", message: "Synthetic." };
+  const NOTE = "The model repeated itself, so Assist stopped the reply. Send the message again.";
+
+  it("stays on the page with the reason, and makes no call by itself", async () => {
+    const api = server([[say("The roof is flat. "), say(LOOP.repeat(180)), REPEATED]]);
+    await start(api);
+    send("Go");
+    expect(await log().findByText(NOTE)).toBeTruthy();
+    await idle();
+    expect(log().getByText(/^The roof is flat\. I check the roof again\. I check/)).toBeTruthy();
+    expect(button("Send again")).toBeTruthy();
+    expect(chatCalls(api)).toHaveLength(1);
+  });
+
+  it("goes back to the model with the repeated words one time", async () => {
+    const api = server([[say("The roof is flat. "), say(LOOP.repeat(180)), REPEATED]]);
+    await start(api);
+    send("Go");
+    await log().findByText(NOTE);
+    await idle();
+    send("And the walls?");
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])).toEqual([
+      { role: "user", content: "Go" },
+      { role: "assistant", content: `The roof is flat. ${LOOP.trim()}` },
+      { role: "user", content: "And the walls?" },
+    ]);
+    expectGoodRequests(api);
+  });
+
+  it("goes back in the same way when the person presses Stop first", async () => {
+    const { replies, handler } = held();
+    const api = server([handler]);
+    await start(api);
+    send("Go");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    replies[0].send(say(LOOP.repeat(120)));
+    await log().findByText(/^I check the roof again\./);
+    fireEvent.click(button("Stop") as HTMLButtonElement);
+    send("And the walls?");
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])[1]).toEqual({ role: "assistant", content: LOOP.trim() });
+  });
+
+  it("changes nothing in the history of a reply that is complete", async () => {
+    const api = server([[say(LOOP.repeat(120)), done()]]);
+    await start(api);
+    send("Go");
+    await log().findByText(/^I check the roof again\./);
+    await idle();
+    send("Thanks");
+    await log().findByText("Made-up last reply.");
+    expect(messagesOf(chatCalls(api)[1])[1]).toEqual({ role: "assistant", content: LOOP.repeat(120) });
+  });
+});
+
 // Slice 13 Task 16. The words of the person must not be lost.
 describe("the words of a message that got no reply", () => {
   it("go again with one button, one time in the history, and without the cut text", async () => {
