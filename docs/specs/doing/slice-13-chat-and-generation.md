@@ -887,6 +887,17 @@ The mapping of a clean copy (Task 44):
 - A read that fails stops the file, or the About sheet lists the gap. A partial file never looks complete.
 - Each cell is typed text or a number, never a formula. So a value that starts with `=` stays text.
 - A value over Excel's limit for a cell continues in the next row, with a mark.
+- An id, a code, and a value of the source are text. Only a count, a priority, and a place in an order are numbers.
+- The counts come from the items. For each sheet, About gives the rows before and after the cut of a long text. It says so when a text continues.
+- When the facts do not have each item that Assist counted, there is no file.
+
+The file for one insurer:
+
+- It uses the filter, the decisions, the words list, and the last look of [the version for one insurer](#the-version-for-one-insurer). The check reads each sheet, also a sheet that the person did not pick.
+- It has new numbers in place of the ids of SchemeServe. The numbers join the sheets and have no hole. An id of SchemeServe has holes, and a hole shows that an item stays out.
+- It has no priority, no insurer column, no on or off flag, no raw values, no authority level, no author, and no environment. A priority has holes too.
+- The Notes sheet is there only when the person picked a note.
+- "Complete" on the About sheet is always "No". The sheet names the part of a gap, and not the reason.
 - The JSON of the same data is the slice 7 bundle.
 
 

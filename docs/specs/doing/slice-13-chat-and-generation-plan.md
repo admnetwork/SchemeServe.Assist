@@ -1372,14 +1372,23 @@ A recording now goes out in parts of 28 seconds. Each part is one window of the 
 **Description:** Add the panel and the chat tool. The person picks the sheets and one insurer. The rows come from the scheme facts of Task 30.
 
 **Acceptance criteria:**
-- [ ] Each sheet of the spec exists, and the ids join the sheets.
-- [ ] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
-- [ ] With one insurer picked, the check of Task 34 runs before the download.
-- [ ] The counts on the About sheet come from the items, and not from the rows. When a long text continues in a second row, the About sheet says so and gives both counts.
-- [ ] A parameter, a sum insured, and a code go to the sheet as text, the same as in the source.
+- [x] Each sheet of the spec exists, and the ids join the sheets.
+- [x] A scheme with more than 100 rules gives every rule. The About sheet has the counts and the gaps.
+- [x] With one insurer picked, the check of Task 34 runs before the download.
+- [x] The counts on the About sheet come from the items, and not from the rows. When a long text continues in a second row, the About sheet says so and gives both counts.
+- [x] A parameter, a sum insured, and a code go to the sheet as text, the same as in the source.
+
+**Built (2026-12-27):** the panel "Export tables", the file for all insurers, the file for one insurer, and the tool `open_export_tables`. The rules are in the spec, "Scheme tables". The choices, the decisions, and the search are the code of Task 34. In a test with 2,000 rules and 1,500 questions, each file took less than 1 second. Known limits:
+- The limits of the check in Task 34 apply to the tables too.
+- The file for one insurer gives the count of the rules that it leaves out, the same as the document. So the insurer knows that the scheme has more rules.
+- A page with no question has no row in "Questions". The About sheet names each one.
+- The writer marks each text cell, so Excel does not run it as a formula. A person who saves a sheet as CSV loses this protection.
+- The raw values of a rule part are in one cell, with one line for each parameter. A filter on one parameter needs "contains".
+- The file did not open in Excel yet. The tests read it with code, and LibreOffice opens it.
+- E7 has a case for the tool. The eval did not run with it yet.
 
 **Verification:**
-- [ ] The row tests and the panel tests pass.
+- [x] The row tests and the panel tests pass.
 - [ ] Steve filters the file of one scheme.
 - [ ] `pnpm test` and `pnpm build` pass.
 
