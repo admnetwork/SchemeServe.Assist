@@ -20,8 +20,17 @@ export function findItem(name: string, items: readonly ChecklistItem[], sectionI
   const byRef = items.filter(({ ref }) => ref !== null && isNamed(plainWords(ref)));
   if (byRef.length > 0) return onlyOne(byRef);
   const byText = items.filter(({ text }) => isNamed(plainWords(text)) || isNamed(plainWords(withoutNote(text))));
+  if (byText.length === 0) return byIdInNote(name, items);
   const own = byText.filter((item) => item.sectionId === sectionId);
   return onlyOne(own.length > 0 ? own : byText);
+}
+
+// "Type of kennel (system ID KennelType)": the note names a cell of the row, such as its system ID, so the text and the note agree.
+function byIdInNote(name: string, items: readonly ChecklistItem[]): ChecklistItem | null {
+  const note = /\(([^()]*)\)\s*$/.exec(name)?.[1];
+  if (note === undefined) return null;
+  const text = plainWords(withoutNote(name));
+  return onlyOne(items.filter((item) => text !== "" && plainWords(item.text) === text && item.other.some((cell) => /[\p{L}\p{N}]/u.test(cell.text) && ` ${plainWords(note)}`.endsWith(` ${plainWords(cell.text)}`))));
 }
 
 // The answers with the words of the question, or null when one of them is not an answer of the question.
@@ -34,7 +43,7 @@ export function findAnswers(text: string, { type, options }: ChecklistItem): str
   return parts.some((part) => part === undefined) ? null : parts.flatMap((part) => part ?? []);
 }
 
-export function resolveCondition(condition: string, item: ChecklistItem, items: readonly ChecklistItem[]): ResolvedCondition | null {
+export function resolveCondition(condition: string, item: Pick<ChecklistItem, "id" | "sectionId" | "condition" | "shownBy">, items: readonly ChecklistItem[]): ResolvedCondition | null {
   if (item.shownBy !== undefined && condition === item.condition) return item.shownBy;
   const text = condition.trim().replace(LEAD, "").replace(/[.;,]$/, "");
   const yesTo = YES_TO.exec(text);
