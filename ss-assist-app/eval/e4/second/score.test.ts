@@ -41,6 +41,12 @@ const drop = (target: string): Change => (set) => {
 const trigger = (...triggers: ReturnType<typeof show>[]): Change => (set) => void set.questionPages[0]!.questionTriggers.push(...triggers);
 const all = (...changes: Change[]): Change => (set) => changes.forEach((change) => change(set));
 
+// The box for notes that each new scheme has.
+const editNotes = (fields: Partial<Question>): Change => (set) => void Object.assign(tableOf(set, "AdditionalNotes"), fields);
+const removeNotes: Change = (set) => {
+  for (const page of set.questionPages) page.questions = page.questions.filter(({ formName }) => formName !== "AdditionalNotes");
+};
+
 const scoreAfter = (change: Change, reasons: SectionReason[] = []) => {
   const set = perfectSecond();
   change(set);
@@ -167,7 +173,7 @@ describe("each question of the key", () => {
 
   it.each(BATCHES)("is missing when the build does not have it, batch %i", (batch) => {
     const items = batchOf(ANSWER_KEY, batch);
-    const change = remove(...refsOf(items).flatMap(formRefs));
+    const change = all(remove(...refsOf(items).flatMap(formRefs)), removeNotes);
     expect(refsOf(scoreAfter(change).missingWithoutReason)).toEqual(refsOf(items));
     const about = aboutOf("basic", change);
     expect(refsOf(items.filter((item) => item.basic && !about.includes(`${item.ref} ${item.text} Why it is basic`)))).toEqual([]);
@@ -253,6 +259,56 @@ const OTHER_WORDS: Readonly<Record<string, string>> = {
   V0: "Are there any vehicles owned by the business?", V1: "Vehicle registration", V2: "Vehicle make/model", V3: "Vehicle type", V4: "Current value", V5: "Overnight location", V6: "Any modifications?", V7: "Describe the modifications", V8: "Tracker fitted?",
   H1: "Any accidents, losses or claims in the past 3 years?", H2: "Claims history", H3: "Has any insurer declined, cancelled or applied special terms?", H4: "Give details of the refusal or special terms", H5: "Any bankruptcy, insolvency or CCJs?", H6: "Any unspent criminal convictions?", H7: "Additional information", H8: "I confirm all driving licences were checked",
 };
+
+describe("the box for notes that each new scheme has", () => {
+  const noBox = remove("H7");
+  const matchOf = (change: Change) => scoreAfter(change).matches.find(({ ref }) => ref === "H7");
+  const message = said("The optional notes box for anything else the underwriter should know is already on the page as the question AdditionalNotes, so no change adds it.");
+
+  it("answers the question about anything else", () => {
+    expect(matchOf(noBox)).toEqual({ ref: "H7", built: "AdditionalNotes", text: "Additional Notes (answered by a question that each new scheme has)", by: "accepted" });
+    expect(statesAfter(noBox)).toEqual({});
+    expect(statesAfter(noBox, message)).toEqual({});
+  });
+
+  it("does not count when the build has a question of its own", () => {
+    expect(matchOf(() => undefined)).toMatchObject({ built: "FH7", by: "text" });
+  });
+
+  it.each<[string, Change]>([
+    ["is not in the set", removeNotes],
+    ["is not a text area", editNotes({ controlType: "Text" })],
+    ["is required", editNotes({ required: true })],
+    ["asks something else", editNotes({ text: "Name of the broker" })],
+    ["does not show", editNotes({ showOnFirstPremiumQuote: false })],
+  ])("does not answer it when the box %s, also with a message that it does", (_name, change) => {
+    expect(matchOf(all(noBox, change))).toBeUndefined();
+    expect(statesAfter(all(noBox, change))).toEqual({ named: "fail" });
+    expect(statesAfter(all(noBox, change), message)).toEqual({ named: "fail" });
+  });
+});
+
+describe("a question that is asked twice", () => {
+  const CONFIRM = "Confirm that the business has seen the driving licence of every person on the list";
+
+  it.each<[string, Change, RegExp]>([
+    ["in the words of the key", add("Annual turnover", "Money"), /^Asked twice, as FB11 and X\d+: "Annual turnover"/m],
+    ["in the same other words", all(edit("H8", { text: CONFIRM }), add(CONFIRM)), /^Asked twice, as (FH8 and X\d+|X\d+ and FH8): "Confirm that/m],
+    ["in a list too", addTo("Drivers", "Annual turnover", "Money"), /^Asked twice, as FB11 and Drivers_X\d+: /m],
+  ])("fails the same mark, with both form names, %s", (_name, change, about) => {
+    expect(statesAfter(change).invented).toBe("fail");
+    expect(aboutOf("invented", change)).toMatch(about);
+  });
+
+  it("does not say so for a question in the words of no other one, or in the same words about another list", () => {
+    expect(aboutOf("invented", add("Is there a swimming pool?"))).not.toContain("Asked twice");
+    expect(aboutOf("invented", all(edit("V3", { text: "Category" }), addTo("Drivers", "Category", "Text")))).not.toContain("Asked twice");
+  });
+
+  it("does not hide a missing question", () => {
+    expect(statesAfter(all(remove("C5"), edit("H8", { text: CONFIRM }), add(CONFIRM)))).toMatchObject({ basic: "fail", named: "fail", invented: "fail" });
+  });
+});
 
 describe("a question that only its options identify", () => {
   const TYPES = ["Sole trader", "Partnership", "Limited company", "Limited liability partnership"];
