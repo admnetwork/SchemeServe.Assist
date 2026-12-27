@@ -33,11 +33,13 @@ export const squeeze = (text: string): string => wordsIn(cleanText(text)).map((w
 // The names of an insurer: in full, with no legal form, and the words that are its own, such as "Quillon" of "Quillon Assurance Ltd".
 const LEGAL_FORM = /[\s,]+(?:limited|ltd|plc|llp|inc|sa|se|ag|nv)\.?$/i;
 const COMMON_WORDS: ReadonlySet<string> = new Set("the of insurance insurances insurer insurers assurance company co corporation group holdings underwriting underwriter underwriters mutual general service services international europe european uk limited ltd plc llp inc sa se ag nv".split(" "));
-function insurerNames(name: string): { whole: string[]; own: string } {
+// The first own word is also a name, such as "Fabrikant" of "Fabrikant Fire & Marine". These first words are normal words of a scheme.
+const USUAL_FIRST_WORDS: ReadonlySet<string> = new Set("accident british casualty commercial fire first home liability life london marine motor national new property royal united".split(" "));
+function insurerNames(name: string): { whole: string[]; own: string; first: string } {
   const words = cleanText(name).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
   while (words.length > 0 && COMMON_WORDS.has(words.at(-1)!.toLowerCase())) words.pop();
   while (words.length > 0 && COMMON_WORDS.has(words[0]!.toLowerCase())) words.shift();
-  return { whole: [squeeze(name), squeeze(name.trim().replace(LEGAL_FORM, ""))].filter(Boolean), own: squeeze(words.join(" ")) };
+  return { whole: [squeeze(name), squeeze(name.trim().replace(LEGAL_FORM, ""))].filter(Boolean), own: squeeze(words.join(" ")), first: USUAL_FIRST_WORDS.has(words[0]?.toLowerCase() ?? "") ? "" : squeeze(words[0] ?? "") };
 }
 
 export type Hit = Readonly<{ name: string; from: number; to: number }>;
@@ -94,7 +96,7 @@ export function otherInsurerSearch({ facts: all, counts, gaps }: SchemeFacts, { 
       if (other.whole.length === 0 || other.whole.some((one) => own.whole.includes(one))) blind.push(`The name of insurer ${insurerId}, ${quoted(name)}, is the same as the name of this insurer, or Assist cannot read it.`);
       for (const one of other.whole) add(insurerWords, one, label);
       // "Synthetic" says nothing when this insurer is "Synthetic Mutual" and the other one is "Synthetic General".
-      if (other.own.length > 2 && !own.own.startsWith(other.own)) add(insurerWords, other.own, label);
+      for (const one of [other.own, other.first]) if (one.length > 2 && !own.own.startsWith(one)) add(insurerWords, one, label);
     }
     if (fact.kind === "endorsement" && isOut(fact)) {
       const { code, title } = fact.data;
@@ -113,7 +115,7 @@ export function otherInsurerSearch({ facts: all, counts, gaps }: SchemeFacts, { 
       for (const name of [fact.data.name, ...(fact.data.columns ?? []).map((column) => column.name)]) if (name && isSystemForm(name)) systemIds.set(name, `system id ${name}`);
     }
     // An id with fewer digits is like each other number of the document.
-    if (/^\d{4,}$/.test(fact.source.id)) numbers.set(fact.source.id, `id ${fact.source.id} of SchemeServe`);
+    if (/^\d{4,}$/.test(fact.source.id)) numbers.set(fact.source.id, `id ${fact.source.id} of ${fact.kind === "insurer" ? "an insurer" : "SchemeServe"}`);
   }
   if (short.length > 0) blind.push(`These endorsement codes are too short for a search: ${[...new Set(short)].join(", ")}.`);
   const partly = (["endorsements", "documents"] as const).filter((part) => counts[part] === null);
@@ -293,12 +295,18 @@ export const markdownTexts = (markdown: string): string[] =>
     .filter((text) => text !== "" && text !== ">");
 
 const XML_SIGNS: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+// A sign by its number, such as "&#10;" for the end of a line.
+function signOf(name: string): string | undefined {
+  const [, hex, decimal] = /^#(?:x([0-9a-f]{1,6})|(\d{1,7}))$/i.exec(name) ?? [];
+  const code = hex === undefined ? Number(decimal) : parseInt(hex, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : undefined;
+}
 // The texts of each part of a Word file: one for each paragraph, and the title.
 export function docxTexts(bytes: Uint8Array): string[] {
   return Object.values(unzipSync(bytes)).flatMap((part) =>
     strFromU8(part)
       .split(/<\/w:p>|<\/dc:[a-z]+>/)
-      .map((xml) => xml.replace(/<w:br\/>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<[^>]*>/g, "").replace(/&(\w+);/g, (all, name: string) => XML_SIGNS[name] ?? all).trim())
+      .map((xml) => xml.replace(/<w:br\/>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<[^>]*>/g, "").replace(/&(#?\w+);/g, (all, name: string) => XML_SIGNS[name] ?? signOf(name) ?? all).trim())
       .filter((text) => text !== ""),
   );
 }
