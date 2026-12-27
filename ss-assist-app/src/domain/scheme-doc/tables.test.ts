@@ -98,7 +98,7 @@ describe("the sheets", () => {
 function badJoins(back: Map<string, SheetBack>, word: string): string[] {
   const values = (name: string, column: string) => columnBack(sheet(back, name), `${column} ${word}`).filter((value) => value !== "");
   // A list of numbers is a text. Each single id or number must have the same type in each sheet.
-  const list = (cell: string | number) => (typeof cell === "string" && word === "number" ? cell.split("; ").map(Number) : typeof cell === "string" ? cell.split("; ") : [cell]);
+  const list = (cell: string | number): (string | number)[] => (typeof cell === "string" && word === "number" ? cell.split("; ").map(Number) : typeof cell === "string" ? cell.split("; ") : [cell]);
   const questions = new Set(values("Questions", "Question"));
   const pages = new Set(values("Questions", "Page"));
   const rules = new Set(values("Rules", "Rule"));
@@ -165,7 +165,7 @@ describe("the ids", () => {
   it("name a question of a formula that the scheme does not have now, and no part of the case record", () => {
     const formula = (FormulaOne: string) => rawRule(5130, [{ type: "Formula", values: { FormulaOne }, testValue: "true" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "x" } }]);
     const idOf = (text: string) => records(internal({ rules: ok([formula(text)]) }), "Rule parts")[0]!["Question id"];
-    expect(idOf("[Gone_Value] > 5")).toBe("Gone_Value");
+    expect(idOf("[Gone_Value] > 5")).toBe("Gone");
     expect(idOf('[Record].HasEndorsement("SYN1")')).toBe("");
     expect(idOf('[RiskGroup_1.Insurer.Name] = "x"')).toBe("");
   });

@@ -12,8 +12,8 @@ import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
-import type { Guard } from "./ask-first";
-import { goToOpen, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
+import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
+import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
 import "./specification.css";
 import { SPEC_TEXT } from "./SpecificationPanel";
 import { SPEC_ERROR, useSpecification, type FileState, type SpecificationOff } from "./useSpecification";
@@ -27,12 +27,15 @@ const CHOICES: ChoiceTexts = {
   readers: { internal: "All insurers", insurer: "One insurer" },
   before: "Pick the insurer. Then you can check the file and download it.",
   lead: "The file has the items of this insurer and the items for each insurer. All other items stay out. The file has new numbers in place of the ids of SchemeServe. Read the whole file before you send it.",
-  drops: "Below, “the document” means the Excel file. The check reads each sheet, also a sheet that you do not pick.",
+  drops: "Below, “the document” means the Excel file. The check reads each sheet, also a sheet that you do not pick. The choices and the decisions here are apart from those of “Product specification”.",
   valuesNote: "The file has no sheet of the ratings or the charges. The answer Yes adds the rules that have a figure of the price, such as a fee or a commission.",
 };
 
 export const TABLES_TEXT = {
   title: "Export tables",
+  which: "Use this panel to filter the scheme in Excel, “Product specification” for one document to read, and “Export” for the files that copy the scheme to another environment.",
+  internal: "This file is internal. Do not send it to an insurer.",
+  eachSheet: "The check reads each sheet, also a sheet that you did not pick.",
   lead: "Assist reads the scheme and makes one Excel file, with a filter on each sheet. You can find an item of one sheet in another sheet by its id.",
   readOnly: "This panel only reads. It writes nothing to SchemeServe, and Assist keeps no copy of the file.",
   cancelled: "You cancelled the read. Assist made no file.",
@@ -43,7 +46,7 @@ export const TABLES_TEXT = {
   download: "Download Excel file",
   about: "About this file",
   aboutNote: "This is the sheet About of the file.",
-  againNote: "The file has the scheme at the time of the read. After a change or a new note, read the scheme again.",
+  againNote: "The file has the scheme at the time of the read. After a change or a new note, read the scheme again. A new read starts with “All insurers” and drops your decisions.",
   readers: CHOICES.readers,
   values: CHOICES.valuesNote,
   failed: (reason: string) => `Assist could not make the Excel file. ${reason}`,
@@ -69,6 +72,8 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   const { state, read, cancel } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const id = useId();
   const root = useRef<HTMLElement>(null);
+  const focusBack = useFocusBack(root);
+  const [pending, setPending] = useState<{ make: () => void; asker: Asker }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const [picked, setPicked] = useState<readonly TableSheet[]>(TABLE_SHEETS);
   const document = state.status === "ready" ? state.document : undefined;
@@ -82,7 +87,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
     if (!version.isInsurer) return internalTables(document.facts, document.made, picked);
     return own && insurerTables(own, document.made, hasValues, document.facts, picked);
   }, [document, version.isInsurer, own, hasValues, picked]);
-  const { file, save, clearFile, isDownloaded } = useTablesFile(document, tables);
+  const { file, save, clearFile, isDownloaded } = useTablesFile(document, tables, insurerFile);
   const isReading = state.status === "reading";
   useUnsent(isReading || (document !== undefined && !isDownloaded), onUnsent);
 
@@ -94,10 +99,20 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
     wasReading.current = isReading;
   }, [isReading]);
 
-  // The tables have no summary, so no change drops the work of the person.
-  const guard: Guard = (_alters, change) => {
-    clearFile();
-    change();
+  // The tables have no summary. So only another insurer drops the work of the person.
+  const guard: Guard = (_alters, change, asker, losesDecisions) => {
+    const make = () => {
+      setPending(undefined);
+      clearFile();
+      change();
+    };
+    if (losesDecisions) setPending({ make, asker });
+    else make();
+  };
+  const answer = (change?: () => void) => {
+    if (pending) focusBack(pending.asker.control);
+    setPending(undefined);
+    change?.();
   };
   const toggle = (sheet: TableSheet) => {
     clearFile();
@@ -114,11 +129,12 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
         </h1>
         <EnvTag environment={session.identity.environment} />
       </header>
-      {document === undefined && <p className="compare__lead">{TABLES_TEXT.lead}</p>}
+      <p className="compare__lead">{TABLES_TEXT.which}</p>
+      {document === undefined && <p>{TABLES_TEXT.lead}</p>}
       <p className="export-panel__flag">{TABLES_TEXT.readOnly}</p>
       <p className="compare__note">Version: {VERSION_TEXT[scheme.version]}.</p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => void read()}>
+        <button type="button" className="small-button" disabled={readOff} aria-disabled={readOff} onClick={() => (setPending(undefined), void read())}>
           {document !== undefined ? SPEC_TEXT.again : SPEC_TEXT.read}
         </button>
         {isReading && (
@@ -141,7 +157,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
         </p>
       )}
       {document !== undefined && (
-        <>
+        <AskContext.Provider value={pending && { ...pending.asker, text: INSURER_TEXT.askDecisions, yes: INSURER_TEXT.askInsurer, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
           <section className="export-card" aria-label={TABLES_TEXT.sheets}>
             <fieldset className="spec__choices">
               <legend>{TABLES_TEXT.sheets}</legend>
@@ -161,7 +177,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
               <InsurerWords state={version} file={insurerFile} />
             </>
           )}
-        </>
+        </AskContext.Provider>
       )}
       {tables !== undefined && (
         <>
@@ -179,17 +195,18 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
                 // A button that is off loses the focus. So it stays on while Assist makes the file, and a press then does nothing.
                 aria-disabled={file.kind === "making" || undefined}
                 aria-describedby={isEmpty ? `${id}-pick` : waits ? `${id}-waits` : undefined}
-                onClick={() => void save(insurerFile)}
+                onClick={() => void save()}
               >
                 {TABLES_TEXT.download}
               </button>
             </div>
+            {!version.isInsurer && <p className="spec__warning">{TABLES_TEXT.internal}</p>}
             {isEmpty && (
               <p id={`${id}-pick`} className="spec__warning">
                 {TABLES_TEXT.pickOne}
               </p>
             )}
-            {insurerFile !== undefined && waits && <InsurerWaits id={`${id}-waits`} file={insurerFile} onGo={(wait) => goToOpen(root, wait)} />}
+            {insurerFile !== undefined && waits && <InsurerWaits id={`${id}-waits`} file={insurerFile} onGo={(wait) => goToOpen(root, wait)} more={picked.length < TABLE_SHEETS.length ? TABLES_TEXT.eachSheet : undefined} />}
             {file.kind === "failed" ? (
               <p role="alert" className="compare__status compare__status--failed">
                 {file.text}
@@ -215,7 +232,7 @@ function About({ tables: { sheets } }: { tables: SchemeTables }) {
     <section className="export-card" aria-label={TABLES_TEXT.about}>
       <h2 className="export-card__title">{TABLES_TEXT.about}</h2>
       <p className="compare__note">{TABLES_TEXT.aboutNote}</p>
-      <div className="export-table">
+      <div className="export-table spec__about">
         <table>
           <thead>
             <tr>
@@ -243,28 +260,37 @@ function About({ tables: { sheets } }: { tables: SchemeTables }) {
 
 type InsurerCheck = Pick<NonNullable<ReturnType<typeof useOutputFile<SchemeTables>>>, "search" | "kept" | "waits">;
 
-// The file that the person downloads. document is that of the last read, and tables has what shows now.
-function useTablesFile(document: Specification | undefined, tables: SchemeTables | undefined) {
+// The file that the person downloads. document is that of the last read. tables and insurer have what shows now.
+function useTablesFile(document: Specification | undefined, tables: SchemeTables | undefined, insurer: InsurerCheck | undefined) {
   const [state, setState] = useState<{ document?: Specification; file: FileState }>({ file: NO_FILE });
   // The line about the last file is not about the tables of a new read.
   const file = state.document === document ? state.file : NO_FILE;
   const [downloaded, setDownloaded] = useState<Specification>();
   const making = useRef(false);
-  const now = useRef(tables);
-  now.current = tables;
+  const now = useRef({ tables, insurer });
+  now.current = { tables, insurer };
+  const isClosed = useRef(false);
+  useEffect(() => {
+    isClosed.current = false;
+    return () => {
+      isClosed.current = true;
+    };
+  }, []);
   const show = (next: FileState) => setState({ document, file: next });
-  const save = async (insurer: InsurerCheck | undefined) => {
+  const save = async () => {
     if (tables === undefined || making.current || (insurer !== undefined && insurer.waits.length > 0)) return;
     making.current = true;
     show({ kind: "making" });
     try {
       // The page can paint before the writer takes the time.
       await pageWork.pause();
+      if (isClosed.current) return;
       // The person made another choice, or a new read started. A file of the old choice must not go out.
-      if (now.current !== tables) return show(NO_FILE);
+      const check = now.current.insurer;
+      if (now.current.tables !== tables || (check !== undefined && check.waits.length > 0)) return show(NO_FILE);
       const bytes = tablesXlsx(tables);
       // The last look at the text of the finished file, before it leaves the page.
-      const names = insurer === undefined ? [] : notShown(insurer.search, insurer.kept, [tables.fileName, ...xlsxTexts(bytes)]);
+      const names = check === undefined ? [] : notShown(check.search, check.kept, [tables.fileName, ...xlsxTexts(bytes)]);
       if (names.length > 0) return show({ kind: "failed", text: SPEC_ERROR.notShown(names.join(", ")) });
       downloadFile(tables.fileName, bytes, XLSX_MIME);
       show({ kind: "done", name: tables.fileName });

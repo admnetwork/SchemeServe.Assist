@@ -80,6 +80,8 @@ export const INSURER_TEXT = {
   leftSentence: SUMMARY_TEXT.left,
   askRun: "The summary runs now. This change stops it and drops the answers that came.",
   askChange: "Make the change and drop the summary",
+  askDecisions: "Another insurer drops your answers and decisions for this insurer, and the notes that you picked.",
+  askInsurer: "Change the insurer and drop the decisions",
 } as const;
 
 const REASON_TEXT: Readonly<Record<Exclude<LeftReason, "other">, string>> = {
@@ -156,7 +158,8 @@ export type ChoiceTexts = Readonly<{ who: string; readers: Record<Reader, string
 // guard asks the person first when the change drops a summary with edits. alters is false for a change that keeps the facts.
 export function InsurerChoices({ state: { choices, change, insurers, isInsurer, own }, guard, texts = INSURER_TEXT }: { state: InsurerState; guard: Guard; texts?: ChoiceTexts }) {
   const id = useId();
-  const { reader, insurerId, ratingValues, notes } = choices;
+  const { reader, insurerId, ratingValues, notes, decisions, looked } = choices;
+  const hasDecisions = ratingValues !== undefined || notes.size > 0 || decisions.size > 0 || looked !== undefined;
   const list = own?.version.notes ?? [];
   return (
     <section className="export-card" aria-label={texts.who}>
@@ -178,7 +181,7 @@ export function InsurerChoices({ state: { choices, change, insurers, isInsurer, 
             onChange={({ target }) => {
               const next = Number(target.value);
               // Each note, each answer, and each decision is for one insurer.
-              if (next > 0) guard(true, () => change({ insurerId: next, ratingValues: undefined, notes: new Set(), decisions: new Map(), looked: undefined }), { slot: "insurer", control: "insurer" });
+              if (next > 0) guard(true, () => change({ insurerId: next, ratingValues: undefined, notes: new Set(), decisions: new Map(), looked: undefined }), { slot: "insurer", control: "insurer" }, hasDecisions);
             }}
           >
             <option value="" disabled>
@@ -498,7 +501,8 @@ export function WarningChoice({ match, out, state: { choices: { decisions }, cha
 }
 
 // Why the two download buttons are off. Each reason goes to its first open item.
-export const InsurerWaits = ({ id, file, onGo }: { id: string; file: InsurerFile; onGo: (wait: Wait) => void }) => (
+// more is a line below the reasons.
+export const InsurerWaits = ({ id, file, onGo, more }: { id: string; file: InsurerFile; onGo: (wait: Wait) => void; more?: string }) => (
   <div id={id} className="spec__waits">
     <strong>{INSURER_TEXT.why}</strong>
     <ul>
@@ -510,5 +514,6 @@ export const InsurerWaits = ({ id, file, onGo }: { id: string; file: InsurerFile
         </li>
       ))}
     </ul>
+    {more !== undefined && <p>{more}</p>}
   </div>
 );

@@ -117,7 +117,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   // The question goes away with its reason, and it comes back only after a press.
   if (asks && !losesWork) setAsks(false);
   // A change of the reader, the insurer, a note, the rating values, or an item that the person leaves out gives other facts, so it drops the summary.
-  const [pending, setPending] = useState<{ make: () => void; asker: Asker }>();
+  const [pending, setPending] = useState<{ make: () => void; asker: Asker; losesDecisions: boolean; losesSummary: boolean }>();
   const answer = (change?: () => void) => {
     if (pending) focusBack(pending.asker.control);
     setPending(undefined);
@@ -132,7 +132,8 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const [dropped, setDropped] = useState(false);
   if (dropped && (hasSummary || file.kind === "done")) setDropped(false);
   const askText = isWriting || edits > 0 ? [isWriting && INSURER_TEXT.askRun, edits > 0 && INSURER_TEXT.ask(edits)].filter(Boolean).join(" ") : hasSummary ? INSURER_TEXT.askDone : INSURER_TEXT.askNone;
-  const guard: Guard = (alters, change, asker) => {
+  const pendingText = pending && [pending.losesDecisions && INSURER_TEXT.askDecisions, pending.losesSummary && askText].filter(Boolean).join(" ");
+  const guard: Guard = (alters, change, asker, losesDecisions = false) => {
     const make = () => {
       setPending(undefined);
       if (alters) {
@@ -146,7 +147,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
       // The run can end with no answer while the question is open.
       setDropped(hasNow.current);
     };
-    if (alters && hasSummary) setPending({ make: drop, asker });
+    if (losesDecisions || (alters && hasSummary)) setPending({ make: drop, asker, losesDecisions, losesSummary: alters && hasSummary });
     else make();
   };
   const goTo = ({ kind, source }: SummaryItem) => {
@@ -255,7 +256,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
         </p>
       )}
       {internal !== undefined && (
-        <AskContext.Provider value={pending && { ...pending.asker, text: askText, yes: INSURER_TEXT.askChange, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
+        <AskContext.Provider value={pending && { ...pending.asker, text: pendingText!, yes: pending.losesSummary ? INSURER_TEXT.askChange : INSURER_TEXT.askInsurer, no: SPEC_TEXT.askKeep, onYes: () => answer(pending.make), onNo: () => answer() }}>
           <InsurerChoices state={version} guard={guard} />
           {insurerFile !== undefined && <InsurerReview key={version.choices.insurerId} state={version} file={insurerFile} guard={guard} />}
         </AskContext.Provider>

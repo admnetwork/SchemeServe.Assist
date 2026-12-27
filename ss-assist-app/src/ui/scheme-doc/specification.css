@@ -222,3 +222,8 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The sheet About of the export tables: whole sentences stand in the column Value. */
+.spec__about td:nth-child(3) {
+  min-width: 220px;
+}

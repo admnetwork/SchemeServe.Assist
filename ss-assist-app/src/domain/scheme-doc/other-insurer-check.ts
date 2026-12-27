@@ -464,6 +464,8 @@ function matchesIn({ facts: { facts }, origins }: Version, all: SchemeFacts, pre
     const origin = origins[index]!;
     const groups = new Map<string | undefined, { names: Set<string>; texts: string[] }>();
     for (const text of textsOf(fact.data)) {
+      // A question has the name of its risk group only when the group goes in. The person then decides one time, on the group.
+      if (fact.kind === "question" && text.field === "riskGroup") continue;
       const found = isWanted(fact, text) ? read(text.text) : [];
       if (found.length === 0) continue;
       const field = ownField(fact.kind, text.field);
@@ -588,13 +590,12 @@ export function xlsxTexts(bytes: Uint8Array): string[] {
     for (const [, column, inside] of xml.matchAll(/<c r="([A-Z]+)\d+"[^>]*>(.*?)<\/c>/gs)) {
       const { text, isNext, goesOn } = withoutMarks(plain(inside!.replace(/<[^>]*>/g, "")));
       const whole = `${isNext ? (started.get(column!) ?? "") : ""}${text}`;
+      // A text of the source can end with the mark, and then no next part comes.
+      if (!isNext && started.has(column!)) texts.push(started.get(column!)!);
+      started.delete(column!);
       if (goesOn) started.set(column!, whole);
-      else {
-        started.delete(column!);
-        texts.push(whole);
-      }
+      else texts.push(whole);
     }
-    // A mark in a text of the source can start a text that never ends.
     return [...texts, ...started.values()].map((text) => text.trim()).filter((text) => text !== "");
   });
 }

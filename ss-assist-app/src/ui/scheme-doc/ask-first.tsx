@@ -5,7 +5,8 @@ import { createContext, useContext, useEffect, useRef, useState, type RefObject 
 
 // control has the data-control of the input. slot names the place of the question, and the controls of one item share it.
 export type Asker = Readonly<{ slot: string; control: string }>;
-export type Guard = (alters: boolean, change: () => void, asker: Asker) => void;
+// losesDecisions says that the change also drops the answers and the decisions for one insurer.
+export type Guard = (alters: boolean, change: () => void, asker: Asker, losesDecisions?: boolean) => void;
 type Ask = Asker & Readonly<{ text: string; yes: string; no: string; onYes: () => void; onNo: () => void }>;
 
 export const AskContext = createContext<Ask | undefined>(undefined);
