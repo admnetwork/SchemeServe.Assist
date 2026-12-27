@@ -10,6 +10,8 @@ import { endorsement, noteFor, notesLookup, ok, ratingEntry, rawRating, readsWit
 export const MUTUAL = { insurerId: 7041, name: "Synthetic Mutual Limited" };
 export const FABRIKANT = { insurerId: 7005, name: "Fabrikant Fire & Marine plc" };
 export const QUILLON = { insurerId: 7063, name: "Quillon Assurance Ltd" };
+// The same two ids with names of normal words, and one more insurer (review of Task 34). The names of normal words are the hard ones.
+export const HARD_INSURERS = [{ insurerId: 7005, name: "Royal Moon Alliance Insurance plc" }, MUTUAL, { insurerId: 7063, name: "Synthetic General Insurance Ltd" }, { insurerId: 7071, name: "AQ UK Ltd" }];
 export const AUTHOR = "colleague.name";
 
 // What only another insurer has, or what no code can place.

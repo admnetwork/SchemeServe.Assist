@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { endorsement, http, ofKind, ok, readsWith, refer } from "../../../test/scheme-facts";
-import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, stripTags, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
+import { rawRule } from "../../../test/chat-reads";
+import { endorsement, http, ofKind, ok, rawRating, readsWith, refer } from "../../../test/scheme-facts";
+import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, stripTags, threeEndorsements, threeFacts, threeReads, threeRules, threeSet } from "../../../test/three-insurers";
 import { HIDDEN_TRIGGER_VALUE } from "../question-set/row-facts";
 import { schemeFacts } from "./facts";
 import { insurerVersion, insurersOf, type InsurerChoice, type InsurerVersion } from "./insurer";
@@ -55,7 +56,7 @@ describe("the facts for one insurer", () => {
     expect([...ofKind(without.facts, "charge"), ...ofKind(without.facts, "rating-values")]).toEqual([]);
     expect(whyOf(without, "rule", "5108")).toBe("price");
     // The factors have names and no figure.
-    expect(ofKind(without.facts, "rating")[0]!.data.factors).toEqual([{ kind: "condition", name: "Answer", questions: ["“Shop type” (question 2)"] }, { kind: "action", name: "SetRate", questions: ["“Basic Premium Total” (question 6)"] }]);
+    expect(ofKind(without.facts, "rating")[0]!.data.factors).toEqual([{ kind: "condition", name: "Answer", questions: ["“Shop type” (question 2)"] }, { kind: "action", name: "Set rate", questions: ["“Basic Premium Total” (question 6)"] }]);
   });
 
   it("have the figures of this insurer and of the whole scheme when the person asks", () => {
@@ -77,12 +78,56 @@ describe("what stays out", () => {
     expect(leftIds(version, "rule").sort()).toEqual(["5103", "5104", "5105", "5106", "5108", "5109", "5110", "5111", "5112", "5114", "5115"]);
     expect(version.rulesLeft).toBe(11);
     expect(Object.fromEntries(["5103", "5105", "5106", "5110", "5111", "5112", "5114", "5115"].map((id) => [id, whyOf(version, "rule", id)]))).toEqual({
-      5103: "other", 5105: "names", 5106: "names", 5110: "names", 5111: "names", 5112: "no-text", 5114: "names-unknown", 5115: "names-insurer",
+      5103: "other", 5105: "names", 5106: "names", 5110: "names-insurer", 5111: "names", 5112: "no-text", 5114: "names-unknown", 5115: "names-insurer",
     });
     expect(leftIds(version, "endorsement")).toEqual(["8103", "8104", "8105"]);
     expect(whyOf(version, "endorsement", "8105")).toBe("unknown");
     expect(leftIds(version, "document")).toEqual(["8203", "8204"]);
     expect(leftIds(version, "rating").sort()).toEqual(["9001", "9002", "9002", "9003", "9003"]);
+  });
+
+  it("has a rule for each insurer that tests a question about an insurer, or the name of another insurer", () => {
+    const set = threeSet(({ questionPages: [page] }) => {
+      const like = page!.questions.find(({ formName }) => formName === "ShopName")!;
+      page!.questions.push({ ...like, formName: "PreferredInsurer", text: "Preferred choice" }, { ...like, formName: "Choice", text: "Which panel do you want?" });
+      const [trigger] = page!.questionTriggers;
+      page!.questionTriggers = [trigger!, { ...trigger!, rules: [{ ...trigger!.rules[0]!, testQuestionName: "Choice" }] }, { ...trigger!, rules: [{ ...trigger!.rules[0]!, testValue: "Quillon" }] }];
+    });
+    const test = (question: string, testValue: string) => [{ type: "Get Answer", values: { QuestionName: question }, testValue }];
+    const rules = [[5201, "PreferredInsurer", "Panel B", 0], [5202, "Choice", "B", 0], [5203, "ShopType", "Quillon", 0], [5204, "PreferredInsurer", "Panel A", 7041], [5205, "ShopType", "Retail", 0]] as const;
+    const version = versionOf({}, { questionSet: ok(set), publishedSet: ok(set), rules: ok(rules.map(([id, question, value, insurerId]) => rawRule(id, test(question, value), [{ type: "Refer", values: { Reason: "Capacity ends" } }], { insurerId }))) });
+    expect(version.left.filter(({ kind }) => kind === "rule").map(({ source, why }) => [source.id, why])).toEqual([["5201", "names-insurer"], ["5202", "names-insurer"], ["5203", "names-insurer"]]);
+    expect(version.left.filter(({ kind }) => kind === "trigger").map(({ source, why }) => [source.id, why])).toEqual([["Page1/2", "names-insurer"], ["Page1/3", "names-insurer"]]);
+  });
+
+  it("has a rule that is off, and a part of a rating that names an endorsement outside the document", () => {
+    const rating = rawRating(9001, [{ name: "Answer", parameter: "ShopType", value: "Retail" }], [{ name: "IncludeEndorsement", parameter: "FAB9", value: "" }, { name: "SetRate", parameter: "BasicPremiumTotal", value: "0.0375" }], { insurerId: 7041 });
+    const reads = { rules: ok([refer(5101), refer(5102, 0, { enabled: false })]), ratingRecords: new Map([[9001, ok(rating)]]) };
+    const version = versionOf({ ratingValues: true }, reads);
+    expect(whyOf(version, "rule", "5102")).toBe("off");
+    const [values] = ofKind(version.facts, "rating-values");
+    expect(values!.data.rows[0]!.actions.map(({ name }) => name)).toEqual(["Set rate"]);
+    expect(version.parts.map(({ source, text }) => [source.id, text])).toEqual([["9001", "IncludeEndorsement FAB9"]]);
+  });
+
+  it("has what the person left out: an item with all that needs it, or one text of a question", () => {
+    const all = threeFacts();
+    const at = (kind: string, id: string) => String(all.facts.findIndex((fact) => fact.kind === kind && fact.source.id === id));
+    const without = versionOf({ leave: [at("endorsement", "8102")] }, {}, all);
+    expect(whyOf(without, "endorsement", "8102")).toBe("person");
+    expect(whyOf(without, "rule", "5107")).toBe("names");
+    expect(ofKind(without.facts, "rule").map(({ data }) => data.ruleId)).toEqual([1, 2, 3]);
+    const question = versionOf({ ratingValues: true, leave: [`${at("question", "AdminFee")}:help`, `${at("page", "Page1")}:title`, "0:name"] }, {}, all);
+    expect(ofKind(question.facts, "question")).toHaveLength(7);
+    expect(textOf(question)).not.toMatch(/The fee is|Your shop|Synthetic shops/);
+    expect(question.parts.map(({ why }) => why)).toEqual(["person", "person", "person"]);
+  });
+
+  it("says that a rating of this insurer was not read, and not that one of another insurer was not", () => {
+    const { ratingRecords } = threeReads();
+    const unread = (id: number) => versionOf({}, { ratingRecords: new Map([...ratingRecords].filter(([one]) => one !== id)) });
+    expect(unread(9001).gapParts).toEqual(["ratings"]);
+    expect(unread(9002).gapParts).toEqual([]);
   });
 
   it("counts each fact one time: it is in the document, or in the list, or a note", () => {

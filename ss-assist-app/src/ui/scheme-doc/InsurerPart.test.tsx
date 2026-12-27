@@ -128,7 +128,7 @@ describe("the choices", () => {
     const answers = [INSURER_TEXT.values.yes, INSURER_TEXT.values.no].map((name) => screen.getByRole("radio", { name }) as HTMLInputElement);
     expect(answers.map(({ checked }) => checked)).toEqual([false, false]);
     expect(isOff()).toBe(true);
-    expect(screen.getByText(INSURER_TEXT.waitsValues)).toBeTruthy();
+    expect(screen.getByText(INSURER_TEXT.waitsValues, { exact: false })).toBeTruthy();
     choose(INSURER_TEXT.values.yes);
     tick();
     expect(isOff()).toBe(false);
@@ -204,9 +204,10 @@ describe("a match with another insurer", () => {
     choose(INSURER_TEXT.values.no);
     tick();
     const list = screen.getByRole("region", { name: INSURER_TEXT.matches });
-    expect(list.textContent).toContain("Reason: Ask Quillon first");
-    expect(list.textContent).toContain("Rules, Rule 2");
-    expect(list.textContent).toContain(`insurer “${QUILLON.name}”`);
+    expect(list.textContent).toContain("Ask Quillon first");
+    // The place has the id that the person knows from SchemeServe.
+    expect(list.textContent).toContain("Rule 5120");
+    expect(list.textContent).toContain(QUILLON.name);
     expect([LEAVE, KEEP].map((name) => (screen.getByRole("radio", { name }) as HTMLInputElement).checked)).toEqual([false, false]);
     expect(isOff()).toBe(true);
     choose(LEAVE);
@@ -214,7 +215,7 @@ describe("a match with another insurer", () => {
     for (const button of [SPEC_TEXT.markdown, SPEC_TEXT.docx]) {
       const { text } = await download(button);
       expect(text).not.toContain("Quillon");
-      expect(text).toContain(check.LEFT_OUT_TEXT);
+      expect(text).toContain("Rules (4)");
     }
     choose(KEEP);
     expect((await download(SPEC_TEXT.docx)).text).toContain("Ask Quillon first");
@@ -306,7 +307,7 @@ describe("the cases of the review", () => {
   const LEAVE = /^Leave/;
   const KEEP = /^Keep/;
   const region = (name: string) => screen.getByRole("region", { name });
-  const by = (id: number, Reason: string, conditions: unknown[] = [{ type: "Always Run" }]) => rawRule(id, conditions, [{ type: "Refer", values: { Reason } }]);
+  const by = (id: number, Reason: string, conditions: Parameters<typeof rawRule>[1] = [{ type: "Always Run" }]) => rawRule(id, conditions, [{ type: "Refer", values: { Reason } }]);
   const tests = (question: string, testValue: string) => [{ type: "Get Answer", values: { QuestionName: question }, testValue }];
   const keepAll = () => screen.queryAllByRole("radio", { name: KEEP }).forEach((one) => fireEvent.click(one));
   const ready = () => (choose(INSURER_TEXT.values.no), keepAll(), tick());
@@ -398,7 +399,7 @@ describe("the cases of the review", () => {
   });
 
   const manyRules = (count: number) => Array.from({ length: count }, (_, index) => by(50000 + index, `Made-up reason ${index}`));
-  const code = (identifier: string) => [...threeEndorsements(), endorsement(8300, 7005, { identifier, title: "Made-up" })];
+  const code = (identifier: string) => [...threeEndorsements(), endorsement(8300, 7005, { identifier, title: "Obsidian terms" })];
   it.each<[string, Over]>([
     ["the code 101 and 101 rules", { rules: manyRules(101), endorsements: code("101") }],
     ["a document with the name Facts", { documents: [...threeDocuments(), { ...template(8400), name: "Facts", insurerId: 7005 }] }],
@@ -415,7 +416,7 @@ describe("the cases of the review", () => {
     ["Shop Insurance", { insurers: [MUTUAL, { ...FABRIKANT, name: "Shop Insurance" }] }, 0],
     ["Fire Insurance Ltd", { insurers: [MUTUAL, { ...FABRIKANT, name: "Fire Insurance Ltd" }] }, 0],
     ["the code SHOP", { endorsements: code("SHOP") }, 0],
-    ["the codes 101 to 120", { rules: manyRules(120), endorsements: Array.from({ length: 20 }, (_, index) => endorsement(8200 + index, 7005, { identifier: String(101 + index), title: `Made-up ${index}` })) }, 0],
+    ["the codes 101 to 120", { rules: manyRules(120), endorsements: Array.from({ length: 20 }, (_, index) => endorsement(8200 + index, 7005, { identifier: String(101 + index), title: `Obsidian terms ${index}` })) }, 0],
   ])("a normal word or a short number gives few false matches: %s", async (_name, over, count) => {
     await openFor(over);
     expect(within(region(INSURER_TEXT.matches)).queryAllByRole("radio", { name: KEEP })).toHaveLength(count);
@@ -453,7 +454,7 @@ describe("the cases of the review", () => {
     keepAll();
     tick();
     const { text } = await download(SPEC_TEXT.markdown);
-    expect(text).not.toMatch(/sender can tell|this document does not show|Environment|Type in SchemeServe|SetRate|FirstPremium/);
+    expect(text).not.toMatch(/sender can tell|an item that this document|Environment|Type in SchemeServe|SetRate|FirstPremium/);
     expect(text.match(/Claims free discount/g)).toHaveLength(1);
   });
 

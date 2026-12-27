@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { endorsement, http, ofKind, ok, template } from "../../../test/scheme-facts";
-import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
+import { AUTHOR, FABRIKANT, HARD_INSURERS, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
 import { rawRule } from "../../../test/chat-reads";
 import { LAYER_TEXT, sectionTitle, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "./document";
 import { insurerVersion, type InsurerChoice } from "./insurer";
-import { insurerSpecification } from "./insurer-document";
-import { amountsIn, docxTexts, LEFT_OUT_TEXT, markdownTexts, notShown, otherInsurerSearch, othersIn, withDecisions, type Decision } from "./other-insurer-check";
+import { fixedTexts, insurerSpecification } from "./insurer-document";
+import { amountsIn, amountsInSummary, docxTexts, keptTexts, LEAVE, leavesOf, markdownTexts, notShown, otherInsurerSearch, othersIn, othersInSummary, withoutSentences, type Match } from "./other-insurer-check";
 import { buildSummary, summaryInput, summaryUnits, type ModelSentence } from "./summary";
 import { withSummary } from "./summary-section";
 import type { FactReads, SchemeFacts } from "./types";
@@ -15,34 +15,43 @@ import type { FactReads, SchemeFacts } from "./types";
 const MADE = new Date("2026-12-27T08:05:30Z");
 const ALL_NOTES = new Set(["scheme:40001", "page:Page1", "question:ShopType", "rule:5101", "rule:5103", "endorsement:8103", "rule:5999"]);
 
-function make(choice: Partial<InsurerChoice> = {}, over: Partial<FactReads> = {}, sentence?: Omit<ModelSentence, "ids" | "part">, edit?: string) {
-  const all: SchemeFacts = threeFacts(over);
-  const version = insurerVersion(all, { insurerId: MUTUAL.insurerId, notes: new Set(), ratingValues: false, ...choice });
-  const plain = insurerSpecification(version, MADE, choice.ratingValues ?? false);
+function make(choice: Partial<InsurerChoice> = {}, over: Partial<FactReads> = {}, sentence?: Omit<ModelSentence, "ids" | "part">, edit?: string, all: SchemeFacts = threeFacts(over)) {
+  const hasValues = choice.ratingValues ?? false;
+  const given = { insurerId: MUTUAL.insurerId, notes: new Set<string>(), ratingValues: false, ...choice };
+  const version = insurerVersion(all, given);
+  const plain = insurerSpecification(version, MADE, hasValues);
   const input = summaryInput(version.facts.facts);
   const units = summaryUnits(input.items);
   const own = units[0]!.items.find(({ kind }) => kind === "scheme")!.id;
   const text = sentence?.text ?? "";
   const answers = units.map((unit) => ({ unit, answer: { sentences: [{ part: "covers" as const, text, ids: [own] }, { part: "covers" as const, text: "Synthetic Mutual has it.", ids: [own] }], groups: [] } }));
-  const document = sentence === undefined ? plain : withSummary(plain, buildSummary(input, answers, edit === undefined ? undefined : new Map([[`covers\n${text}`, edit]])));
-  return { all, version, document, search: otherInsurerSearch(all, version) };
+  const summary = sentence === undefined ? undefined : buildSummary(input, answers, edit === undefined ? undefined : new Map([[`covers\n${text}`, edit]]));
+  const document = summary === undefined ? plain : withSummary(plain, summary);
+  const search = otherInsurerSearch(all, version, fixedTexts(version, MADE, hasValues));
+  const matches = [...othersIn(version, all, search), ...(summary ? othersInSummary(summary, search) : [])];
+  // What the person does on the page: one decision for each match.
+  const leaveOut = (some: readonly Match[] = matches): Specification => {
+    const decisions = new Map(some.map(({ key }) => [key, LEAVE]));
+    const next = insurerSpecification(insurerVersion(all, { ...given, leave: leavesOf(decisions, hasValues) }), MADE, hasValues);
+    return summary === undefined ? next : withSummary(next, withoutSentences(summary, some, decisions));
+  };
+  const kept = keptTexts(version, summary, search, matches, new Map(matches.map(({ key, approval }) => [key, approval])));
+  return { all, version, document, search, matches, amounts: [...amountsIn(version, all), ...(summary ? amountsInSummary(summary) : [])], leaveOut, kept };
 }
 const bothFiles = (document: Specification) => [...markdownTexts(specificationMarkdown(document)), ...docxTexts(specificationDocx(document)), specificationFileName(document, "docx")].join("\n");
-const found = (over: Partial<FactReads>) => {
-  const { document, search } = make({}, over);
-  return othersIn(document, search);
-};
+const found = (over: Partial<FactReads>) => make({}, over).matches;
+const nameOf = ({ source, field, place }: Match) => [source ? `${source.kind} ${source.id}` : place, field].filter(Boolean).join(" ");
 const withReason = (Reason: string): Partial<FactReads> => ({ rules: ok([...threeRules(), rawRule(5120, [{ type: "Always Run" }], [{ type: "Refer", values: { Reason } }])]) });
 
 describe("the files for one insurer", () => {
   it.each([["no rating values", false], ["rating values", true]])("have no data of another insurer and no internal id, with %s, each note, and a summary", (_name, ratingValues) => {
-    const { document, search } = make({ ratingValues, notes: ALL_NOTES }, {}, { text: "The product is for Wholesale shops." });
+    const { document, matches } = make({ ratingValues, notes: ALL_NOTES }, {}, { text: "The product is for Wholesale shops." });
     const text = bothFiles(document);
     expect(OTHERS.filter((other) => text.includes(other))).toEqual([]);
     expect([...INTERNAL_IDS, AUTHOR].filter((id) => new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`).test(text))).toEqual([]);
     // No word says that the scheme can have more than one insurer, or that the document is an internal one.
     expect(text).not.toMatch(/any insurer|default insurer|other insurer|another insurer|insurers|not on the scheme|internal/i);
-    expect(othersIn(document, search)).toEqual([]);
+    expect(matches).toEqual([]);
     expect(text).toContain("Warning on the sentence above: Rule 3 declines on Wholesale. Check this sentence.");
     expect(text).toContain("Refers: Other rules (1 rule)");
     expect(text).toContain("Rule 1: Refers when the answer to “Shop type” is Retail.");
@@ -52,7 +61,7 @@ describe("the files for one insurer", () => {
 
   it("give the count of the rules that are out, with no reason that names another insurer", () => {
     const text = bothFiles(make().document);
-    expect(text).toContain("This document leaves out 11 rules of the scheme. The sender can tell you more.");
+    expect(text).toContain("This document leaves out 11 rules of the scheme.");
     expect(bothFiles(make({}, { rules: ok(threeRules().slice(0, 2)) }).document)).toContain("This document leaves out no rule of the scheme that Assist read.");
     expect(bothFiles(make({}, { rules: http(403) }).document)).toContain("Assist did not read all the rules");
   });
@@ -96,6 +105,13 @@ describe("the search for the other insurers", () => {
     ["the first words only", "Ask Quillon first"],
     ["the first word of a name with more own words", "Ask Fabrikant first"],
     ["a name with no space", "Ask QuillonAssurance first"],
+    ["a longer word", "Fabrikants terms apply"],
+    ["an address of an email", "Email claims@fabrikantcommercial.example"],
+    ["HTML signs", "Ask Fabrikant Fire &amp; Marine first"],
+    ["an HTML sign in a word", "Ask &#81;uillon first"],
+    ["an HTML tag in a word", "Ask Qu<b>ill</b>on first"],
+    ["an address in an HTML tag", '<a href="https://quillon.example">Terms</a>'],
+    ["letters with a space", "Ask Q u i l l o n first"],
     ["the id of an insurer", "Ask insurer 7005 first"],
     ["the code of an endorsement", "Add FAB9 first"],
     ["a code that Assist cannot place", "Add UNK-3 first"],
@@ -107,12 +123,11 @@ describe("the search for the other insurers", () => {
   ])("finds %s", (_name, text) => {
     const [one, ...more] = found(withReason(text));
     expect(more).toEqual([]);
-    expect(one!.places).toEqual(["Rules, Rule 2"]);
-    expect(one!.text).toContain("Reason");
+    expect(nameOf(one!)).toBe("rule 5120");
     expect(one!.names.length).toBeGreaterThan(0);
   });
 
-  it.each([["a part of a word", "The fabrikants of FAB99 and MUT1"], ["the name of this insurer", "Ask Synthetic Mutual Ltd"], ["an amount", "Over £5,103 or 5103.5"], ["a document of this insurer", "Send the General schedule"]])("does not find %s", (_name, text) => {
+  it.each([["another code", "The wording of FAB99 and MUT1"], ["the name of this insurer", "Ask Synthetic Mutual Ltd"], ["an amount", "Over £5,103 or 5103.5"], ["a document of this insurer", "Send the General schedule"]])("does not find %s", (_name, text) => {
     expect(found(withReason(text))).toEqual([]);
   });
 
@@ -122,6 +137,28 @@ describe("the search for the other insurers", () => {
     expect(names("Ask Synthetic Mutual Fire")).toEqual([]);
     expect(names("Ask Synthetic Mutual")).toEqual(["insurer “Synthetic Mutual”"]);
     expect(names("Ask Synthetic Mutual Fire & Marine")).toEqual(["insurer “Synthetic Mutual Fire & Marine”"]);
+  });
+
+  // The names of normal words. sign is a name of a match, or a word that the person must look for.
+  it.each([
+    ["Ask Synthetic General first", "insurer “Synthetic General Insurance Ltd”"],
+    ["Ask Royal Moon first", "insurer “Royal Moon Alliance Insurance plc”"],
+    ["Ask Royal &amp; Moon Alliance first", "insurer “Royal Moon Alliance Insurance plc”"],
+    ["Ask Moon first", "insurer “Royal Moon Alliance Insurance plc”"],
+    ["Ask AQ UK first", "insurer “AQ UK Ltd”"],
+  ])("finds a name of normal words: %s", (text, name) => {
+    expect(found({ ...withReason(text), insurers: ok(HARD_INSURERS) }).flatMap(({ names }) => names)).toEqual([name]);
+  });
+
+  it("asks the person to look for each word that it does not look for", () => {
+    const { blind } = make({}, { insurers: ok(HARD_INSURERS) }).search;
+    for (const words of ["“Royal”, “Alliance”", "“Synthetic”, “General”", "“AQ”"]) expect(blind.join("\n")).toContain(words);
+  });
+
+  it("has no data of the insurers with names of normal words in the files", () => {
+    const { document, matches } = make({ ratingValues: true, notes: ALL_NOTES }, { insurers: ok(HARD_INSURERS) });
+    expect(matches).toEqual([]);
+    expect(bothFiles(document)).not.toMatch(/Royal|Moon|Alliance|Synthetic General|AQ/);
   });
 
   // Each kind of item and each place of free text, one at a time.
@@ -135,45 +172,58 @@ describe("the search for the other insurers", () => {
     ["a help text", set((made) => void (made.questionPages[0]!.questions[0]!.helpText = NAME)), {}],
     ["an information text", set((made) => void (made.questionPages[0]!.questions[0]!.infoText = NAME)), {}],
     ["the help of a column", set((made) => void (made.questionPages[0]!.questions[2]!.columns[0]!.helpText = NAME)), {}],
-    ["the value of a trigger", set((made) => void (made.questionPages[0]!.questionTriggers[0]!.rules[0]!.testValue = NAME)), {}],
     ["the name of a risk group", set((made) => void (made.riskGroups[1]!.name = NAME)), {}],
     ["the name of a charge", set((made) => void (made.riskGroups[0]!.modifiers[0]!.text = NAME)), { ratingValues: true }],
-    ["the value of a rule", { rules: ok([rawRule(5101, [{ type: "Get Answer", values: { QuestionName: "ShopType" }, testValue: NAME }], [{ type: "Refer", values: {} }])]) }, {}],
     ["the title of an endorsement", { endorsements: ok({ items: [endorsement(8101, 0, { title: NAME, body: "Made-up" })], reported: 1 }) }, {}],
     ["the wording of an endorsement", { endorsements: ok({ items: [endorsement(8101, 0, { title: "Made-up", body: `<p>Send it to ${NAME}</p>` })], reported: 1 }) }, {}],
     ["the name of a document for each insurer", { documents: ok({ items: [...threeDocuments(), { ...template(8205), name: `Schedule of ${NAME}` }], reported: 5 }) }, {}],
   ])("looks in %s, in the document and in the two files", (_name, over, choice) => {
-    const { document, search } = make(choice, over);
-    const list = othersIn(document, search);
-    expect(list.length).toBeGreaterThan(0);
-    expect(new Set(list.flatMap(({ names }) => names))).toEqual(new Set([`insurer “${QUILLON.name}”`]));
-    // The person leaves each text out. Then no file has the name.
-    const clean = withDecisions(document, search, new Map(list.map(({ key }): [string, Decision] => [key, "leave"])));
-    expect(othersIn(clean, search)).toEqual([]);
-    expect(bothFiles(clean)).not.toMatch(/quillon/i);
-    expect(bothFiles(clean)).toContain(list.every(({ places }) => places.includes("Title")) ? "Product specification for" : LEFT_OUT_TEXT);
+    const { matches, document, leaveOut } = make(choice, over);
+    expect(matches.length).toBeGreaterThan(0);
+    expect(new Set(matches.flatMap(({ names }) => names))).toEqual(new Set([`insurer “${QUILLON.name}”`]));
+    expect(bothFiles(document)).toMatch(/quillon/i);
+    // The person leaves each one out. Then no file has the name, and no file says that something is not there.
+    expect(bothFiles(leaveOut())).not.toMatch(/quillon|left out by/i);
   });
 
   it("looks in a note that the person picked", () => {
     const base = threeFacts();
     const facts = { ...base, facts: base.facts.map((fact) => (fact.kind === "note" && fact.source.id === "5101" ? { ...fact, data: { ...fact.data, text: `First line\n\nAgreed with ${NAME}` } } : fact)) };
-    const version = insurerVersion(facts, { insurerId: 7041, notes: new Set(["rule:5101"]) });
-    const document = insurerSpecification(version, MADE, false);
-    expect(othersIn(document, otherInsurerSearch(facts, version)).map(({ places }) => places)).toEqual([["Rules, Rule 1"]]);
+    const { matches, leaveOut } = make({ notes: new Set(["rule:5101"]) }, {}, undefined, undefined, facts);
+    expect(matches.map(({ place, source }) => [place, source!.id])).toEqual([["note", "5101"]]);
+    expect(bothFiles(leaveOut())).toContain("Made-up trade reason");
+    expect(bothFiles(leaveOut())).not.toContain("First line");
   });
 
   it("looks in a sentence of the model and in the text of a person", () => {
-    const { document, search } = make({}, {}, { text: "It covers shops." }, `It covers shops of ${FABRIKANT.name}.`);
-    const list = othersIn(document, search);
-    expect(list.map(({ places }) => places)).toEqual([["Summary, What the product covers"]]);
-    const again = make({}, {}, { text: "It covers shops." }, `It covers old shops of ${FABRIKANT.name}.`);
+    const { matches, leaveOut } = make({}, {}, { text: "It covers shops." }, `It covers shops of ${FABRIKANT.name}.`);
+    expect(matches.map(({ place }) => place)).toEqual(["Summary, What the product covers"]);
+    expect(bothFiles(leaveOut())).not.toMatch(/It covers|Fabrikant/);
     // A changed text has another key, so a decision on the old text does not count.
-    expect(othersIn(again.document, again.search)[0]!.key).not.toBe(list[0]!.key);
+    expect(make({}, {}, { text: "It covers shops." }, `It covers old shops of ${FABRIKANT.name}.`).matches[0]!.key).not.toBe(matches[0]!.key);
+  });
+
+  it("shows each place in one long text", () => {
+    const body = `<p>Ask Quillon for a form. ${"Made-up filler text. ".repeat(30)}The Quillon rate is 12% or £5. ${"More filler text. ".repeat(30)}It is 13%.</p>`;
+    const { matches, amounts } = make({}, { endorsements: ok({ items: [endorsement(8101, 0, { identifier: "GEN1", title: "General", body })], reported: 1 }) });
+    expect(matches).toHaveLength(1);
+    expect(matches[0]!.texts).toHaveLength(2);
+    expect(amounts[0]!.texts).toHaveLength(2);
+  });
+
+  // The cases of the review with normal words and short numbers. The person must look for each one.
+  it.each([["SHOP", 0], ["FIRE", 0], ["EL", 0], ["CODE", 0], ["101", 0]])("looks for the code %s only as a code", (identifier, count) => {
+    const over = (Reason: string) => ({ ...withReason(Reason), endorsements: ok({ items: [...threeEndorsements(), endorsement(8300, 7005, { identifier, title: "Obsidian terms" })], reported: 6 }) });
+    const { matches, search } = make({}, over("The shop had a fire, and an el or a code is there for 101 days"));
+    expect(matches).toHaveLength(count);
+    expect(search.blind.join("\n")).toContain(`“${identifier}”`);
+    expect(found(over(`Add endorsement ${identifier.toLowerCase()} first`))).toHaveLength(1);
+    if (!/^\d/.test(identifier)) expect(found(over(`Add ${identifier} first`))).toHaveLength(1);
   });
 
   it("says which names it cannot look for", () => {
     const blind = (over: Partial<FactReads>) => make({}, over).search.blind.join(" ");
-    expect(blind({})).toBe("");
+    expect(blind({ insurers: ok([{ ...FABRIKANT, name: "Fabrikant Insurance" }, MUTUAL]) })).toBe("");
     expect(blind({ insurers: ok([{ ...FABRIKANT, name: "" }, MUTUAL]) })).toContain("insurer 7005");
     expect(blind({ insurers: ok([{ ...FABRIKANT, name: "Synthetic Mutual Ltd" }, MUTUAL]) })).toContain("insurer 7005");
     expect(blind({ endorsements: http(500) })).toContain("endorsements");
@@ -182,18 +232,23 @@ describe("the search for the other insurers", () => {
 });
 
 describe("the last look at the file", () => {
-  it("finds a text of another insurer that no list showed, and accepts a text that the person kept", () => {
-    const { document, search } = make({}, withReason(`Ask ${QUILLON.name} first\n\nand then wait | or not`));
-    expect(othersIn(document, search)).toHaveLength(1);
+  it("finds a text of another insurer that the person did not keep, and accepts a text that the person kept", () => {
+    const { document, matches, search, kept } = make({}, withReason(`Ask ${QUILLON.name} first\n\nand then wait | or not`));
+    expect(matches).toHaveLength(1);
     const files = [markdownTexts(specificationMarkdown(document)), docxTexts(specificationDocx(document))];
     for (const texts of files) {
       expect(texts.some((text) => text.includes("Quillon"))).toBe(true);
-      expect(notShown(document, search, texts)).toEqual([]);
-      expect(notShown(document, search, [...texts, `Footer of ${QUILLON.name}`])).toEqual([`insurer “${QUILLON.name}”`]);
+      expect(notShown(search, kept, texts)).toEqual([]);
+      expect(notShown(search, [], texts)).toEqual([`insurer “${QUILLON.name}”`]);
+      expect(notShown(search, kept, [...texts, `Footer of ${QUILLON.name}`])).toEqual([`insurer “${QUILLON.name}”`]);
     }
-    // Another path puts the name in the file only.
-    const other = make().document;
-    expect(notShown(other, search, files[1]!)).toEqual([`insurer “${QUILLON.name}”`]);
+  });
+
+  // The words of Assist cannot stop the file, because the search does not look for a name that they have.
+  it.each([["a document Document templates", { documents: ok({ items: [...threeDocuments(), { ...template(8400), name: "Document templates", insurerId: 7005 }], reported: 5 }) }], ["an insurer Model Summary", { insurers: ok([MUTUAL, { insurerId: 7005, name: "What The Product Covers" }]) }]])("does not stop at the words of Assist: %s", (_name, over) => {
+    const { document, search, kept } = make({}, over, { text: "It covers shops." });
+    expect(notShown(search, kept, [...markdownTexts(specificationMarkdown(document)), ...docxTexts(specificationDocx(document))])).toEqual([]);
+    expect(search.blind.join("\n")).toContain("Assist itself writes these words");
   });
 });
 
@@ -209,21 +264,18 @@ describe("a text that the person kept", () => {
     };
     const base = threeFacts({ ...withReason(NAME), scheme: { schemeId: 40001, name: NAME, version: "saved" }, questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)), documents: ok({ items: [...threeDocuments(), { ...template(8205), name: NAME }], reported: 5 }) });
     const all = { ...base, facts: base.facts.map((fact) => (fact.kind === "note" ? { ...fact, data: { ...fact.data, text: NAME } } : fact)) };
-    const version = insurerVersion(all, { insurerId: MUTUAL.insurerId, notes: ALL_NOTES, ratingValues: true });
-    const document = insurerSpecification(version, MADE, true);
-    const search = otherInsurerSearch(all, version);
-    expect(othersIn(document, search).length).toBeGreaterThan(5);
-    expect(notShown(document, search, markdownTexts(specificationMarkdown(document)))).toEqual([]);
-    expect(notShown(document, search, docxTexts(specificationDocx(document)))).toEqual([]);
-    const clean = withDecisions(document, search, new Map(othersIn(document, search).map(({ key }): [string, Decision] => [key, "leave"])));
-    expect(bothFiles(clean)).not.toMatch(/quillon/i);
+    const { document, search, matches, kept, leaveOut } = make({ notes: ALL_NOTES, ratingValues: true }, {}, undefined, undefined, all);
+    expect(matches.length).toBeGreaterThan(5);
+    expect(notShown(search, kept, markdownTexts(specificationMarkdown(document)))).toEqual([]);
+    expect(notShown(search, kept, docxTexts(specificationDocx(document)))).toEqual([]);
+    expect(bothFiles(leaveOut())).not.toMatch(/quillon/i);
   });
 });
 
 describe("the amounts", () => {
   it.each([["£250", true], ["250 GBP", true], ["€ 40", true], ["7.5%", true], ["5 per cent", true], ["250 days", false], ["Rule 5", false]])("finds %s: %s", (amount, isFound) => {
-    const { document } = make({}, withReason(`Made-up ${amount} here`));
-    expect(amountsIn(document).filter(({ text }) => text.includes("Made-up")).length > 0).toBe(isFound);
+    const { amounts } = make({}, withReason(`Made-up ${amount} here`));
+    expect(amounts.some(({ texts }) => texts.some((text) => text.includes("Made-up")))).toBe(isFound);
   });
 
   it("are looked for in the reasons, the wordings, and the help texts", () => {
@@ -231,12 +283,9 @@ describe("the amounts", () => {
       made.questionPages[0]!.questions[0]!.helpText = "Up to £10";
       made.questionPages[0]!.questions[2]!.columns[0]!.helpText = "Up to £20";
     };
-    const { document } = make({}, { ...withReason("Over £30"), questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)) });
-    const list = amountsIn(document);
-    expect(list.map(({ places }) => places[0])).toEqual(["Pages and questions, Question 1: Shop name", "Pages and questions, Question 3: Stock items", "Rules, Rule 2", "Endorsements, Endorsement 2: MUT1: Excess wording"]);
-    const { search } = make();
-    const clean = withDecisions(document, search, new Map(list.map(({ key }): [string, Decision] => [key, "leave"])));
-    expect(amountsIn(clean)).toEqual([]);
+    const { amounts, leaveOut } = make({}, { ...withReason("Over £30"), questionSet: ok(threeSet(change)), publishedSet: ok(threeSet(change)) });
+    expect(amounts.map(nameOf)).toEqual(["question ShopName help", "question StockItems columns.0.help", "rule 5120", "endorsement 8102"]);
+    expect(bothFiles(leaveOut(amounts))).not.toMatch(/£|%/);
   });
 });
 
