@@ -127,7 +127,7 @@ export function listInNote(note: string): string[] | null {
 
 // The answers of a cell.
 // - isOpen: the list ends with "etc.", so a build can have more answers.
-// - isFromNote: the notes have the list with no label, so it can also be an explanation.
+// - isFromNote: the notes have the list with no label, or the cell of the type has only one option, so it can also be an explanation.
 export type AnswerList = { answers: string[]; isOpen?: true; isFromNote?: true };
 
 // A cell that says where the answers are, or that gives examples.
@@ -143,6 +143,18 @@ export function readAnswers(cell: string): AnswerList | null {
   const yesNo = /^(yes)\s*\/\s*(no)$/i.exec(text);
   const answers = yesNo !== null ? [yesNo[1]!, yesNo[2]!] : bySlash.length > 1 ? bySlash.map((part) => part.trim()) : readList(text);
   return answers === null ? null : { answers, ...(text === cell.trim() ? {} : { isOpen: true as const }) };
+}
+
+// Words that say something about the list and are no option of it, such as "one answer only", "searchable", and "to be confirmed".
+const ABOUT_LIST = /\b(?:lists?|options?|answers?|choices?|values?|select\w*|single|multiple|pick|choose|only|above|below|following|follows?|attached|separate(?:ly)?|suppl(?:y|ied)|provided?|confirm(?:ed)?|tb[acd]|later|agreed?|same as|default|search\w*|optional|mandatory|max(?:imum)?|up to|sorted|alphabetical|depend\w*|n\/a)\b/i;
+const MAX_ONE_WORDS = 8;
+
+// The one option of a cell that has the type and then an option, such as "Dropdown: Standard". The words can still be the name of a list, so
+// isFromNote makes a difference from the build a doubt and not a fault. The result is null for words that can be a note or two options.
+export function oneAnswer(cell: string): AnswerList | null {
+  const text = cell.trim();
+  const isUnclear = text === "" || POINTER.test(text) || PROSE.test(text) || ABOUT_LIST.test(text) || OPEN_END.test(text) || /[;\n:?!]|\p{L}\/\p{L}|\s\/\s|\bor\b|[.]\s|,(?!\d{3})/iu.test(text);
+  return isUnclear || text.split(/\s+/).length > MAX_ONE_WORDS ? null : { answers: [text], isFromNote: true };
 }
 
 export function answersInNote(note: string): AnswerList | null {

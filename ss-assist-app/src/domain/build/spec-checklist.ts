@@ -2,7 +2,7 @@ import { convertMarks } from "../ingest/convert-marks";
 import { answerType } from "./spec-answer-types";
 import { headingText, isContent, ownTitle, type SpecSection } from "./spec-sections";
 import { resolveCondition } from "./spec-condition-text";
-import { answersInNote, plainWords, readAnswers, type AnswerList } from "./spec-texts";
+import { answersInNote, oneAnswer, plainWords, readAnswers, type AnswerList } from "./spec-texts";
 
 // The checklist of a specification (slice 11 Task 33): each question that a clear table asks for. The compare of a build
 // (spec-compare.ts) and the changes of code (spec-required.ts) use it. No model gives a value of it here. For a text with no table, a model
@@ -264,7 +264,7 @@ function itemOf(headings: readonly string[], cells: readonly string[], columns: 
   const given = readConditionCell(cell("condition"), headings[columns.condition ?? -1] ?? "");
   const inColumn = readAnswers(cell("options"));
   const isChoice = read?.kind === "choice" || read?.kind === "several";
-  const list = inColumn ?? (isChoice ? ((read.detail === null ? null : readAnswers(read.detail)) ?? answersInNote(notes)) : null);
+  const list = inColumn ?? (isChoice ? ((read.detail === null ? null : readAnswers(read.detail)) ?? answersInNote(notes) ?? (read.kind === "choice" && read.detail !== null && type!.includes(":") ? oneAnswer(read.detail) : null)) : null);
   const { answers = null, ...optionsAre } = list ?? {};
   const used: Role[] = ["question", "ref", "type", "notes", "condition"];
   if (columns.question === undefined) used.push("field");
