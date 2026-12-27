@@ -162,10 +162,19 @@ describe("the ids", () => {
     expect(rows.map((row) => [row["Question number"], row["Column number"], row["Target column number"]])).toEqual([[3, 1, 1], [3, 2, 2]]);
   });
 
+  it("find the question of a reference with each suffix, so that a filter on the question finds the rule", () => {
+    const formulas = ["[StockItems_RowCount] > 5", "[StockItems_DeletedRowCount] > 5", "[ShopType_Fee] > 5", "[ShopType_CoverBefore] > 5", "[ShopType_value] > 5"];
+    const rules = formulas.map((FormulaOne, index) => rawRule(5130 + index, [{ type: "Formula", values: { FormulaOne }, testValue: "true" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "x" } }]));
+    // The parameter of a rule has a whole name, so it has no suffix to remove.
+    rules.push(rawRule(5140, [{ type: "Get Answer", values: { QuestionName: "Entry_Fee" }, testValue: "1" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "x" } }]));
+    const ids = records(internal({ rules: ok(rules) }), "Rule parts").filter((row) => row.Part === "Condition").map((row) => row["Question id"]);
+    expect(ids).toEqual(["StockItems", "StockItems", "ShopType", "ShopType", "ShopType", "Entry_Fee"]);
+  });
+
   it("name a question of a formula that the scheme does not have now, and no part of the case record", () => {
     const formula = (FormulaOne: string) => rawRule(5130, [{ type: "Formula", values: { FormulaOne }, testValue: "true" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "x" } }]);
     const idOf = (text: string) => records(internal({ rules: ok([formula(text)]) }), "Rule parts")[0]!["Question id"];
-    expect(idOf("[Gone_Value] > 5")).toBe("Gone");
+    expect(["_Value", "_value", "_RowCount", "_DeletedRowCount", "_Fee", "_CoverBefore"].map((suffix) => idOf(`[Gone${suffix}] > 5`))).toEqual(Array(6).fill("Gone"));
     expect(idOf('[Record].HasEndorsement("SYN1")')).toBe("");
     expect(idOf('[RiskGroup_1.Insurer.Name] = "x"')).toBe("");
   });
@@ -218,8 +227,8 @@ describe("the About sheet", () => {
     expect(sheet(back, "Endorsements").rows).toHaveLength(4);
     expect(aboutLine(back, "Count", "Endorsements")?.Value).toBe(2);
     expect(aboutLine(back, "Sheet", "Endorsements")).toMatchObject({ Value: 2, Rows: 4, Details: expect.stringContaining("continues in the next row") });
-    // An equal number of rows says nothing more.
-    expect(aboutLine(back, "Sheet", "Rules")?.Rows).toBe("");
+    // An empty cell can look like missing rows, so an equal number also shows.
+    expect(aboutLine(back, "Sheet", "Rules")?.Rows).toBe(sheet(back, "Rules").rows.length);
     expect(aboutLine(back, "Sheet", "Rules")?.Details).not.toContain("continues");
     // The two rows of the long text have the same id.
     expect(columnBack(sheet(back, "Endorsements"), "Endorsement id")).toEqual(["1", "2", "2", "2"]);

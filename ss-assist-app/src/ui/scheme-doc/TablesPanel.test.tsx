@@ -266,6 +266,13 @@ describe("the file for one insurer", () => {
     expect(files).toEqual([]);
   });
 
+  // Another reader of the product specification would give the file for all insurers here.
+  it("has two choices of the reader, and no other reader of the product specification", async () => {
+    await open();
+    const choices = within(screen.getByRole("region", { name: TABLES_TEXT.who })).getAllByRole("radio");
+    expect(choices.map((radio) => radio.closest("label")!.textContent!.trim())).toEqual(["All insurers", "One insurer"]);
+  });
+
   it("asks nothing about a summary, and names the file and not a document of the scheme", async () => {
     await openFor();
     expect(screen.queryByText(INSURER_TEXT.drops)).toBeNull();
