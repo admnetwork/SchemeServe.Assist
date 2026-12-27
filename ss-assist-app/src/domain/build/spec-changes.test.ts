@@ -84,6 +84,8 @@ describe("a changed question of a text", () => {
   it.each([
     ["Remove gravel from what the hive can stand on.", true],
     ["The hive can stand on grass or slate now.", true],
+    ["Not many keepers let the hive stand on gravel, but slate is common.", false],
+    ["The hive can stand on slate, which comes after grass in the list.", false],
     ["Do not remove gravel from what the hive can stand on.", false],
     ["The hive can also stand on grass or slate.", false],
   ])("knows when a sentence takes an old answer away: %s", (sentence, isTaken) => {

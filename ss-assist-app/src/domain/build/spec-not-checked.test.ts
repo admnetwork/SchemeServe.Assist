@@ -135,9 +135,9 @@ describe("partsNotChecked", () => {
 
     it("keeps different words, and a sentence about all questions, in their own rows", () => {
       const found = withDropped(([first, second]) => [{ itemId: first!, part: "options", text: "Small" }, { itemId: second!, part: "place", text: "Small" }, { itemId: first!, part: "general", text: "Each answer is needed." }]);
-      expect(found.notUsed.map(({ part }) => part)).toEqual(["options", "general"]);
-      expect(found.notUsedClosed.map(({ part }) => part)).toEqual(["place"]);
-      expect(found.counts.decide).toBe(2);
+      expect(found.notUsed.map(({ part }) => part)).toEqual(["options", "place", "general"]);
+      expect(found.notUsedClosed).toEqual([]);
+      expect(found.counts.decide).toBe(3);
     });
 
     it("keeps the words for a place that say nothing about each item in the closed row", () => {
@@ -167,6 +167,16 @@ describe("partsNotChecked", () => {
       expect(found.notUsed.map(({ text }) => text)).toEqual(count === 1 ? [words] : []);
       expect(found.counts.decide).toBe(count);
       expect(found.notUsedClosed).toEqual([]);
+    });
+
+    it.each([[true, 0], [false, 1]])("reads the setting of a question with other words in the build (required: %s)", (required, count) => {
+      const checklist = checklistOf(body);
+      const itemId = checklist.sections[0]!.items[1]!.id;
+      const words = "We cannot go on until we get the vet name.";
+      const read = { ...checklist, sections: checklist.sections.map((section) => ({ ...section, model: { state: "read" as const, refused: [], dropped: [{ itemId, part: "required" as const, text: words, setting: "required" as const }] } })) };
+      const found = partsNotChecked(read, kennel({ operations: [q("KennelName", "Kennel name"), q("Vet", "Name of the vet", "Text", { required })] }));
+      expect(found.notUsed).toHaveLength(count);
+      expect(found.notUsedClosed).toHaveLength(1 - count);
     });
 
     it.each([

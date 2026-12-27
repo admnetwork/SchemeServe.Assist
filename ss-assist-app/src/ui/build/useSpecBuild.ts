@@ -123,6 +123,8 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rep
   conditionsNotChecked: boolean;
   // How many parts the person must decide and compare, from the start of the correction.
   notCheckedCounts: PartsNotChecked["counts"];
+  // True when that check has a fault, so it did not run.
+  partsNotChecked: boolean;
   // The count of the calls that read a text and that start after the Confirm.
   readsLeft: number;
   result: SpecResult | undefined;
@@ -578,7 +580,15 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
       return { conditions: [], hasFault: true };
     }
   }, [corrections]);
-  const notCheckedCounts = useMemo(() => (corrections === undefined ? { decide: 0, compare: 0 } : partsNotChecked(corrections.checklist, corrections.build, corrections).counts), [corrections]);
+  const parts = useMemo(() => {
+    const none = { counts: { decide: 0, compare: 0 }, hasFault: false };
+    try {
+      return corrections === undefined ? none : { ...none, counts: partsNotChecked(corrections.checklist, corrections.build, corrections).counts };
+    } catch {
+      // The same as for the conditions.
+      return { ...none, hasFault: true };
+    }
+  }, [corrections]);
   const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
@@ -586,7 +596,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   const canReadAgain = useMemo(() => corrections !== undefined && corrections.next === null && checklist !== undefined && unread(textsToRead(checklist, plan, leftOut, sections, state.division), reads ?? {}).length > 0, [corrections, checklist, plan, leftOut, sections, reads, state.division]);
-  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
+  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts: parts.counts, partsNotChecked: parts.hasFault, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, runAgain, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
 }
 
 // The sections whose text a model must read, without the ones that the person left out.

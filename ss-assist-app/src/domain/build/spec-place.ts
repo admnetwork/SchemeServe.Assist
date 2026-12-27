@@ -306,8 +306,29 @@ function movedTables({ pages }: SpecBuild): Map<string, string> {
   return new Map(items.flatMap((item) => (item.kind === "column" && item.isMoved === true ? [[item.sectionId, item.formName] as const] : [])).reverse());
 }
 
-// Money that is no limit of the policy can be the amount for each item, also with other words than "sum insured".
-const canBeItemAmount = (question: Question | TableColumn) => (isAmount(question) || isOtherMoney(question)) && !IS_LIMIT.test(plainWords(question.text ?? ""));
+// The amount for each item can have any type, such as a text for "Agreed hull value". Money with other words can be one too. A limit of the policy is
+// none. A table counts when one of its columns does.
+function canBeItemAmount(question: Question | TableColumn): boolean {
+  if ("columns" in question && question.columns.some(canBeItemAmount)) return true;
+  const words = plainWords(question.text ?? "");
+  const isLimit = IS_LIMIT.test(words);
+  return isLimit ? AMOUNT_WORDS.test(words.replace(/\b(?:limits?|indemnity)\b/g, " ")) : AMOUNT_WORDS.test(words) || isOtherMoney(question);
+}
+
+// True when nothing that depends on the question, directly or through another one, can be an amount for each item. An amount that code cannot see counts as one.
+function hasNoItemAmount(name: string, item: ChecklistItem | undefined, facts: Facts): boolean {
+  const fields = new Map<string, Question | TableColumn>(allQuestions(facts.build.set).flatMap((question) => [[question.formName ?? "", question] as const, ...question.columns.map((column) => [columnName(question, column), column] as const)]));
+  const seen = new Set([name]);
+  const queue = [...dependentsOf(name, item, facts)];
+  for (let one = queue.shift(); one !== undefined; one = queue.shift()) {
+    const field = fields.get(one.target);
+    if (one.certainty !== "certain" || field === undefined || canBeItemAmount(field)) return false;
+    if (seen.has(one.target)) continue;
+    seen.add(one.target);
+    queue.push(...dependentsOf(one.target, rowOf(one.target, facts), facts));
+  }
+  return true;
+}
 
 type Group = { sectionId: string; text: string; name: string; question: Question; pageId: string; item: ChecklistItem | undefined; words: CoverWords; dependents: readonly Dependent[]; tables: readonly Question[] };
 
@@ -355,8 +376,7 @@ function groupOf({ sectionId, text, name, question, pageId, item, words, depende
   const isForPolicy = policy !== null || [...group].some(([formName, one]) => placeWords(checklist, { text: one.text ?? "", sectionId, rows: [rowOf(formName, facts)].filter((row) => row !== undefined) }, table?.text ?? "").policy !== null);
   const why: PlaceDoubt["why"] | null =
     table === null ? "which-table" : isForPolicy ? "words-differ" : isElsewhere || hasOther ? "used-elsewhere" : certainties.has("missing") ? "missing-dependent" : certainties.has("unsure") ? "unsure-dependent" : item === undefined || amount === null || !isChoice ? "not-clear" : null;
-  // An amount that code cannot see can still make it a cover for each item.
-  const isPolicyCover = isChoice && !certainties.has("missing") && !certainties.has("unsure") && ![...group.values()].some(canBeItemAmount);
+  const isPolicyCover = isChoice && hasNoItemAmount(name, item, facts);
   if (table === null || why !== null) return { doubt: { sectionId, text, because: null, tableText: table?.text ?? null, name, isGeneral: true, dependents: followers.map((one) => one.text), ...(amount === null ? {} : { hasAmount: true as const }), ...(isPolicyCover ? { isPolicyCover: true as const } : {}), why: why ?? "which-table" }, names: [...group.keys()] };
   return { place: { cover: { sectionId, text, because: null }, question: { ...question, formName: name }, table, before: table.columns.length, isClear: false, followers, isGeneral: true } };
 }
@@ -472,7 +492,6 @@ function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<str
   if (moved.size === 0) return [];
   const facts = factsOf(build, checklist);
   const byName = new Map(allQuestions(build.set).map((question) => [question.formName ?? "", question]));
-  const fields = new Map<string, Question | TableColumn>([...byName, ...allQuestions(build.set).flatMap((table) => table.columns.map((column) => [columnName(table, column), column] as const))]);
   const isTableOfMoves = new Set(moved.values());
   return build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : [])).flatMap((item): PlaceStay[] => {
     if (item.kind !== "question" && item.kind !== "table") return [];
@@ -484,11 +503,7 @@ function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<str
     if (placeWords(checklist, { text, sectionId: item.sectionId, rows: row === undefined ? [] : [row] }, tableText).policy === "here") return [];
     const own = checklist.sections.find(({ sectionId }) => sectionId === item.sectionId);
     const beside = own?.items.filter((one) => one !== row).map((one) => one.text) ?? [];
-    const hasNoAmount = dependentsOf(item.formName, row, facts).every(({ target, certainty }) => {
-      const field = fields.get(target);
-      return certainty === "certain" && field !== undefined && !canBeItemAmount(field);
-    });
-    const isPolicyCover = isYesNo(question) && hasNoAmount && asksForCover([text, ...(row === undefined ? [] : [row.text])], beside);
+    const isPolicyCover = isYesNo(question) && hasNoItemAmount(item.formName, row, facts) && asksForCover([text, ...(row === undefined ? [] : [row.text])], beside);
     return [{ sectionId: item.sectionId, name: item.formName, text, tableText, ...(isPolicyCover ? { isPolicyCover: true as const } : {}) }];
   });
 }

@@ -5,6 +5,7 @@ import { answerType } from "./spec-answer-types";
 import { isMultiRow } from "../question-set/control-types";
 import type { Question, TableColumn } from "../question-set/types";
 import type { PlaceDoubt, PlaceStay } from "./spec-place";
+import { plainWords } from "./spec-texts";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
@@ -77,8 +78,22 @@ function optionalOf(checklist: Checklist, build: SpecBuild, comparisons: readonl
   });
 }
 
-// The words for the place that say "for each" or "for the policy". Only such words can show that the build is wrong.
-const SAYS_PLACE = /\b(?:each|every|per|all|polic(?:y|ies)|whole|overall|once)\b/i;
+// Words that code knows, and that say nothing about the place of a question. All other words go to the person, because code cannot tell.
+const ASKING = new Set("a also an and are ask asked asks be broker client customer do for from full get give have here i in is it need needed needs next of on our please proposer tell that the their them then they this to too us want wanted we well what when which will with you your".split(" "));
+// "Dog by dog" has only words of the question "Name of the dog".
+const isPlaceless = (words: string, question: string) => {
+  const own = new Set(plainWords(question).split(" "));
+  return !/\b(\w+) (?:by|per|to|for) \1\b/.test(plainWords(words)) && plainWords(words).split(" ").every((word) => word !== "by" && word !== "per" && (ASKING.has(word) || own.has(word)));
+};
+
+// Words that name a list of its own, such as "a schedule of the walks".
+const LIST_WORDS = /\b(?:lists?|tables?|schedules?|registers?|logs?|grids?|rows?|history|histories|records?|entries|several|multiple|many|one or more)\b/i;
+// "Previous owners" can be a list, and "Number of owners" is one answer.
+function namesList(text: string): boolean {
+  const lead = plainWords(text.split(/[,;:(]/, 1)[0]!).split(/ (?:of|in|at|for|with|that|which|from|on|to|by|over|during|within) /, 1)[0]!;
+  const last = lead.split(" ").at(-1) ?? "";
+  return LIST_WORDS.test(text) || (/s$/.test(last) && !/(?:ss|us|is)$/.test(last));
+}
 
 // The questions that code did not move to a table (CorrectionState).
 type Places = { notMoved: readonly PlaceDoubt[]; stayed: readonly PlaceStay[] };
@@ -110,8 +125,13 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
   for (const { sectionId, notChecked } of comparisons) {
     const byName = new Map<string, NotChecked[]>();
     // The type "table" of two or more questions that are columns of one table says only that they are in a table. Their own type is then not given.
+    // Each of them can also be a list of its own. Then the person must see it.
+    const isOwnList = (itemId: string) => {
+      const item = itemById.get(itemId);
+      return item === undefined || namesList(item.text) || LIST_WORDS.test(item.from?.quote ?? "");
+    };
     const isTableType = ({ itemId, name, what }: NotChecked) => what === "type" && tableOf.has(name) && answerType(itemById.get(itemId)?.type ?? "").kind === "table";
-    const isInTable = (one: NotChecked) => isTableType(one) && notChecked.some((other) => isTableType(other) && other.itemId !== one.itemId && other.name !== one.name && tableOf.get(other.name) === tableOf.get(one.name));
+    const isInTable = (one: NotChecked) => isTableType(one) && !isOwnList(one.itemId) && notChecked.some((other) => isTableType(other) && other.itemId !== one.itemId && other.name !== one.name && tableOf.get(other.name) === tableOf.get(one.name));
     for (const one of notChecked) {
       if (one.isKept === true) {
         kept.set(one.text, [...(kept.get(one.text) ?? []), texts.get(one.name) ?? ""]);
@@ -145,13 +165,17 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
       else decide.push({ ...row, lines: lines.map(({ text }) => text), shows });
     }
   }
+  // The required setting of each question of the build, also of a column.
+  const requiredOf = new Map(build.set.questionPages.flatMap(({ questions }) => questions).flatMap((question) => [[question.formName ?? "", question.required] as const, ...question.columns.map((column) => [`${question.formName ?? ""}_${column.formName ?? ""}`, column.required] as const)]));
+  // True when each question has the setting that the model read in the words. Then the build cannot be wrong because of them.
+  const agrees = ({ setting = "required" }: Dropped, names: readonly string[]) => names.length > 0 && names.every((name) => requiredOf.get(name) === (setting === "required"));
   const used = new Set<Dropped>();
   const droppedOf = new Map(checklist.sections.map(({ sectionId, model }) => [sectionId, model?.state === "read" ? model.dropped : []]));
   const notSaid = comparisons.flatMap(({ sectionId, matches, notSaid: lists }) =>
     (["type", "required"] as const).flatMap((what) => {
       const questions = (lists.find((list) => list.what === what)?.names ?? []).map((name) => {
         const ids = matches.filter((match) => match.name === name).map(({ itemId }) => itemId);
-        const words = what === "required" ? (droppedOf.get(sectionId) ?? []).filter(({ part, itemId }) => part === "required" && ids.includes(itemId)) : [];
+        const words = what === "required" ? (droppedOf.get(sectionId) ?? []).filter((one) => one.part === "required" && ids.includes(one.itemId) && agrees(one, [name])) : [];
         words.forEach((one) => used.add(one));
         return { text: texts.get(name) ?? "", unused: words.length === 0 ? null : words.map(({ text }) => text).join(" ") };
       });
@@ -161,7 +185,7 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
   );
   const [notUsed, closed] = [new Map<string, NotUsed>(), new Map<string, NotUsed>()];
   for (const { sectionId, items } of checklist.sections) {
-    const matches = comparisons.find((one) => one.sectionId === sectionId)?.matches ?? [];
+    const { matches = [], unsure = [] } = comparisons.find((one) => one.sectionId === sectionId) ?? {};
     for (const one of droppedOf.get(sectionId) ?? []) {
       // A sentence about all the questions has its own check (optionalOf).
       if (used.has(one) || (one.part === "general" && checklist.needed?.some(({ text }) => text === one.text) === true)) continue;
@@ -185,7 +209,9 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
           continue;
         }
       }
-      const saysNothing = (one.part === "required" && (item?.required === null || item?.neededBy !== undefined)) || (one.part === "place" && !SAYS_PLACE.test(one.text));
+      // A question with other words in the build has no certain match. Then each question that it can be must agree.
+      const canBe = names.length > 0 ? names : unsure.filter((other) => other.item?.id === one.itemId).flatMap(({ built }) => built.map(({ name }) => name));
+      const saysNothing = (one.part === "required" && agrees(one, canBe)) || (one.part === "place" && isPlaceless(one.text, item?.text ?? ""));
       const rows = saysNothing ? closed : notUsed;
       const key = `${one.part}\n${one.text}`;
       const row = rows.get(key) ?? { part: one.part, text: one.text, questions: [], sectionIds: [] };

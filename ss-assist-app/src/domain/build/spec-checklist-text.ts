@@ -1,12 +1,12 @@
 import { object } from "./spec-build";
 import { answerType } from "./spec-answer-types";
 import { hasConditionWords, isRule, sectionLimit, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting, type TextRead as TextState } from "./spec-checklist";
-import { changeWith, changedRows, changesOf, isChangeOf, laterThan, namesType, takesBack, type Change } from "./spec-changes";
+import { changeWith, changedRows, changesOf, hasTakeAway, isChangeOf, isClearChangeOf, laterThan, takesAway, namesType, takesBack, type Change } from "./spec-changes";
 import { isTextOf } from "./spec-compare";
 import { findAnswers, findItem, type ResolvedCondition } from "./spec-condition-text";
 import { PAGE_LINES, specQuotePlaces } from "./spec-quote";
 import { headingText, ownTitle, type SpecSection } from "./spec-sections";
-import { MAX_OPTION_CHARS, canBeSame, contentWords, optionKey, plainWords } from "./spec-texts";
+import { MAX_OPTION_CHARS, contentWords, optionKey, plainWords } from "./spec-texts";
 
 // The questions that the text of a specification asks for (slice 11 Task 35, Part B). specChecklist reads tables only. For a text, a
 // model call gives the questions, and code checks each one against the words of the specification.
@@ -211,7 +211,7 @@ type Refused = Extract<TextState, { state: "read" }>["refused"][number];
 // later has the later sentences that can change the question, and before has the old words near it. changed is what they changed.
 type Draft = { item: ChecklistItem; listed: ListedQuestion; at: Place; finder: Finder; dropped: Dropped[]; later: readonly Change[]; before: string; changed?: NonNullable<ChecklistItem["changed"]> };
 
-const markChanged = (draft: Draft, { text }: Change, more: { hasType?: true; hasCondition?: true } = {}) => void (draft.changed = { text, before: draft.before, ...draft.changed, ...more });
+const markChanged = (draft: Draft, { text }: Change, more: { hasType?: true; hasCondition?: true; list?: string[] } = {}) => void (draft.changed = { text, before: draft.before, ...draft.changed, ...more });
 
 // The place of the words about one part of an item: near the question, or with a word of it.
 // A later sentence about the question comes first, because it wins.
@@ -238,9 +238,9 @@ function readOptions(draft: Draft): Pick<ChecklistItem, "options" | "optionsAre"
   // A later sentence can give the whole list, or only the answer that it adds. Each answer must be in that sentence or in the old words.
   const inWords = (text: string, option: string) => plainWords(option) !== "" && ` ${plainWords(text)} `.includes(` ${plainWords(option)} `);
   const isOld = (option: string) => inWords(draft.before, option);
-  const change = draft.later.find(({ text }) => isChangeOf(text, item.text) && (changeWith([{ text, start: 0, end: 0 }], listed.optionsQuote, item.text) !== null || options.some((option) => !isOld(option) && inWords(text, option))));
+  const change = draft.later.find(({ text }) => isChangeOf(text, item.text) && (changeWith([{ text, start: 0, end: 0 }], listed.optionsQuote, item.text) !== null || options.some((option) => !isOld(option) && inWords(text, option)) || hasTakeAway(text)));
   if (change !== undefined && options.length > 1 && options.every((option) => option.length <= MAX_OPTION_CHARS && (isOld(option) || inWords(change.text, option)))) {
-    markChanged(draft, change);
+    markChanged(draft, change, { list: draft.later.filter(({ text }) => isChangeOf(text, item.text)).map(({ text }) => text) });
     return { options, optionsAre: { isOpen: true }, other: [] };
   }
   const words = supportOf(draft, listed.optionsQuote);
@@ -249,6 +249,8 @@ function readOptions(draft: Draft): Pick<ChecklistItem, "options" | "optionsAre"
   draft.dropped.push({ itemId: item.id, part: "options", text: cut(options.join(", ")) });
   return words === null ? none : { options: null, other: [{ heading: "Options", text: words }] };
 }
+
+const SETTINGS_READ: ReadonlySet<string> = new Set(["required", "optional"]);
 
 // The required setting that a whole sentence gives, and that sentence. A quote can leave out the word that changes the meaning, and the
 // sentence next to a question can be about another fact.
@@ -278,7 +280,7 @@ function readSetting(draft: Draft): { required: RequiredSetting | null; words: s
   const next = finder.sentencesAt(at, 1).slice(own.length).map(wordsOf).filter((words) => GOES_ON.test(words) || isAbout(words));
   const isTakenBack = listed.required === "required" && [...own.map(wordsOf), ...next].some((words) => NEED_NOT.test(words));
   if (found !== undefined && !isTakenBack) return { required: listed.required as RequiredSetting, words: wordsOf(found) };
-  draft.dropped.push({ itemId: item.id, part: "required", text: cut(listed.requiredQuote || listed.required) });
+  draft.dropped.push({ itemId: item.id, part: "required", text: cut(listed.requiredQuote || listed.required), ...(SETTINGS_READ.has(listed.required) ? { setting: listed.required as RequiredSetting } : {}) });
   return none;
 }
 
@@ -302,7 +304,7 @@ function isNotAsked(finder: Finder, at: Place): boolean {
 const typeOf = (type: string) => (type === NOT_SAID ? null : type);
 
 // Makes the items of one reply, with no condition. A question that a table has gives no item. One question two times at one place gives one item, and a line when its parts differ.
-function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly ListedQuestion[], later: readonly Change[], earlier: readonly ChecklistItem[]): { drafts: Draft[]; refused: Refused[] } {
+function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly ListedQuestion[], allLater: readonly Change[], earlier: readonly ChecklistItem[], texts: readonly string[]): { drafts: Draft[]; refused: Refused[] } {
   const finder = finderOf(section, read);
   // A question that a later sentence took back leaves its number free, and no other question gets it.
   const firstNumber = 1 + Math.max(0, ...read.items.map(({ id }) => Number(/item:(\d+)$/.exec(id)?.[1] ?? 0)));
@@ -310,20 +312,23 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
   const refused: Refused[] = [];
   for (const one of listed) {
     const text = oneLine(one.text);
+    // A sentence that is more about another question changes nothing here.
+    const later = allLater.filter((sentence) => isClearChangeOf(sentence.text, text, texts));
     if (read.items.some((item) => isTextOf(item, text))) continue;
     const places = finder.find(one.quote);
     const isSame = (draft: Draft) => plainWords(draft.item.text) === plainWords(text);
     const free = places.filter(({ start }) => !drafts.some((draft) => isSame(draft) && draft.at.start === start));
     const at = free.find((place) => !isNotAsked(finder, place)) ?? free[0];
     // The place of a later sentence that only changes a question of an earlier section.
-    const inChange = places.length === 0 ? undefined : later.find(({ start, end }) => section.start + places[0]!.start < end && section.start + places[0]!.end > start);
+    const inChange = places.length === 0 ? undefined : allLater.find(({ start, end }) => section.start + places[0]!.start < end && section.start + places[0]!.end > start);
     const back = one.required === NOT_ASKED_NOW ? changeWith(later, one.requiredQuote, text) : null;
+    const unclear = one.required === NOT_ASKED_NOW && back === null ? changeWith(allLater, one.requiredQuote, text) : null;
     const refuse = (why: Refused["why"]) => void refused.push({ text: cut(text === "" ? one.quote : text), why });
     if (places.length === 0) refuse("no-quote");
     else if (places[0]!.end - places[0]!.start > MAX_QUOTE_CHARS) refuse("long-quote");
     else if (!shares(finder.wordsAt(places[0]!), text)) refuse("other-words");
     else if (back !== null && takesBack(back.text)) refused.push({ text: cut(text), why: "taken-back", sentence: back.text });
-    else if (inChange !== undefined && earlier.some((item) => isTextOf(item, text) || canBeSame(item.text, text))) refused.push({ text: cut(text), why: "changes-earlier", sentence: inChange.text });
+    else if (inChange !== undefined && earlier.some((item) => isTextOf(item, text))) refused.push({ text: cut(text), why: "changes-earlier", sentence: inChange.text });
     else if (at !== undefined && isNotAsked(finder, at)) refused.push({ text: cut(text), why: "not-asked", sentence: sentenceOf(finder, at) });
     else if (at !== undefined) {
       const item: ChecklistItem = {
@@ -340,6 +345,7 @@ function draftsOf(section: SpecSection, read: ChecklistSection, listed: readonly
         from: { by: "model", quote: finder.wordsAt(at), start: section.start + at.start, end: section.start + at.end, sentence: sentenceOf(finder, at) },
       };
       const draft: Draft = { item, listed: one, at, finder, dropped: [], later, before: finder.wordsAt({ start: Math.max(0, at.start - NEAR_CHARS), end: at.end + NEAR_CHARS }) };
+      if (unclear !== null) refused.push({ text: cut(text), why: "change-unclear", sentence: unclear.text });
       const change = item.type === null ? undefined : later.find((sentence) => isChangeOf(sentence.text, text) && namesType(sentence.text, one.type));
       if (change !== undefined) markChanged(draft, change, { hasType: true });
       drafts.push(draft);
@@ -385,15 +391,24 @@ function withCondition(draft: Draft, items: readonly ChecklistItem[], limit: str
 
 // The question of a table after a later sentence. null is a question that the sentence takes back. Each part that the sentence does not give
 // stays. refused is there when code cannot read what the sentence changes.
-function changeRow(item: ChecklistItem, listed: ListedQuestion, later: readonly Change[], items: readonly ChecklistItem[]): { item: ChecklistItem | null; refused?: Refused } | null {
-  const change = changeWith(later, listed.quote, item.text) ?? changeWith(later, listed.requiredQuote, item.text);
-  if (change === null) return null;
+function changeRow(item: ChecklistItem, listed: ListedQuestion, allLater: readonly Change[], items: readonly ChecklistItem[], texts: readonly string[]): { item: ChecklistItem | null; refused?: Refused } | null {
+  const later = allLater.filter((sentence) => isClearChangeOf(sentence.text, item.text, texts));
+  const changeIn = (sentences: readonly Change[]) => changeWith(sentences, listed.quote, item.text) ?? changeWith(sentences, listed.requiredQuote, item.text);
+  const change = changeIn(later);
+  if (change === null) {
+    const other = changeIn(allLater);
+    return other === null ? null : { item, refused: { text: cut(item.text), why: "change-unclear", sentence: other.text } };
+  }
   if (listed.required === NOT_ASKED_NOW && takesBack(change.text)) return { item: null, refused: { text: cut(item.text), why: "taken-back", sentence: change.text } };
   const finder: Finder = { find: () => [], wordsAt: () => "", sentencesAt: () => [] };
   const draft: Draft = { item, listed, at: { start: 0, end: 0 }, finder, dropped: [], later, before: [...(item.options ?? []), item.notes ?? "", ...item.other.map(({ text }) => text)].join("\n") };
   const next = { ...item };
   const { options, optionsAre } = readOptions(draft);
-  if (options !== null && draft.changed !== undefined) Object.assign(next, { options, optionsAre: item.optionsAre ?? { isOpen: optionsAre?.isOpen === true && item.options === null } });
+  if (options !== null && draft.changed !== undefined) {
+    // The model can leave out an old answer. It stays when no sentence takes it away.
+    const old = (item.options ?? []).filter((option) => !options.some((one) => optionKey(one) === optionKey(option)) && !takesAway(draft.changed?.list ?? [], option, options));
+    Object.assign(next, { options: [...old, ...options], optionsAre: item.optionsAre ?? { isOpen: optionsAre?.isOpen === true && item.options === null } });
+  }
   const { required } = readSetting(draft);
   if (required !== null) next.required = required;
   if (listed.type !== NOT_SAID && listed.type !== item.type && namesType(change.text, listed.type)) {
@@ -444,6 +459,7 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
   const needed = new Set(sectionIds);
   const rowChanges = new Map<string, Refused[]>();
   const all = from.sections.flatMap(({ items }) => items);
+  const texts = [...all.map(({ text }) => text), ...Object.values(reads).flatMap((one) => ("questions" in one ? one.questions.map(({ text }) => oneLine(text)) : []))];
   const checklist: Checklist = {
     ...from,
     sections: from.sections.map((section) => {
@@ -453,7 +469,7 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
       const refused: Refused[] = [];
       const items = section.items.flatMap((item) => {
         const listed = given.questions.find(({ text }) => isTextOf(item, oneLine(text)));
-        const next = listed === undefined ? null : changeRow(item, listed, later, all);
+        const next = listed === undefined ? null : changeRow(item, listed, later, all, texts);
         if (next === null) return [item];
         if (next.refused !== undefined) refused.push(next.refused);
         return next.item === null ? [] : [next.item];
@@ -471,7 +487,7 @@ export function withTextReads(from: Checklist, sections: readonly SpecSection[],
       earlier.push(...section.items);
       return null;
     }
-    const found = draftsOf(own, section, given.questions.filter(({ text }) => !isRow(section.sectionId, text)), laterThan(changes, own), earlier);
+    const found = draftsOf(own, section, given.questions.filter(({ text }) => !isRow(section.sectionId, text)), laterThan(changes, own), earlier, texts);
     earlier.push(...section.items, ...found.drafts.map(({ item }) => item));
     return { section: own, drafts: found.drafts, refused: [...(rowChanges.get(section.sectionId) ?? []), ...found.refused] };
   });

@@ -2,6 +2,7 @@ import { isSelect } from "../change/one-change";
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { YES_NO_TYPES, answerType } from "./spec-answer-types";
+import { takesAway } from "./spec-changes";
 import { conditionRecords, type SectionState, type SpecBuild } from "./spec-build";
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
 import { resolveCondition } from "./spec-condition-text";
@@ -435,16 +436,17 @@ function compareOptions(of: Of, item: ChecklistItem, listed: readonly string[], 
   const lost = missing.filter((option) => !isPaired(option) && !isSplit(option));
   const extra = added.filter((option) => !isPaired(option));
   const isOpen = item.optionsAre?.isOpen === true;
-  // An answer that only the old words have, before a later sentence changed them, is a fault.
+  // An answer that only the old words have is a fault when a later sentence takes it away. If not, the model can have left it out.
   const isOld = (option: string) => item.changed !== undefined && ` ${plainWords(item.changed.before)} `.includes(` ${plainWords(option)} `);
-  const more = isOpen ? extra.filter(isOld) : extra;
+  const isTaken = (option: string) => takesAway(item.changed?.list ?? [], option, asked);
+  const more = extra.filter((option) => (isOld(option) ? isTaken(option) : !isOpen));
   const others = extra.filter((option) => !more.includes(option));
   return {
     faults: lost.length + more.length === 0 ? [] : [{ ...of, kind: "options", missing: lost, added: more }],
     notChecked: [
       ...(pairs.length === 0 ? [] : [doubt(pairs.map(([one, other]) => `"${one}" and "${other}"`).join(", "))]),
       ...(split.length === 0 ? [] : [doubt(split.join(", "))]),
-      ...(others.length > 0 ? [doubt(`The list of the specification is open. The build also has: ${others.join(", ")}.`)] : []),
+      ...(others.length > 0 ? [doubt(isOpen ? `The list of the specification is open. The build also has: ${others.join(", ")}.` : `A later sentence of the specification changes the answers. The build still has: ${others.join(", ")}.`)] : []),
     ],
   };
 }

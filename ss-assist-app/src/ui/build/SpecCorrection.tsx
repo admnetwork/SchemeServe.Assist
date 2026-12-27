@@ -4,7 +4,7 @@ import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refu
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
-import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed } from "../../domain/build/spec-not-checked";
+import { partsNotChecked, type CompareRow, type DecideRow, type NotUsed, type PartsNotChecked } from "../../domain/build/spec-not-checked";
 import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { Checklist, ChecklistSection } from "../../domain/build/spec-checklist";
@@ -292,6 +292,8 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
   return [...reasons, ...refusedTexts(refused, textOf, texts)];
 }
 
+const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
+
 type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
 
 // Adds the options to the question with this form name, or gives why SchemeServe does not take them.
@@ -315,7 +317,14 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const refused = refusedReads(checklist);
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
   const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
-  const parts = useMemo(() => partsNotChecked(checklist, build, { notMoved, stayed }), [checklist, build, notMoved, stayed]);
+  const parts = useMemo(() => {
+    try {
+      return partsNotChecked(checklist, build, { notMoved, stayed });
+    } catch {
+      // The list of the pages says that this check did not run (SpecBuild.tsx).
+      return NO_PARTS;
+    }
+  }, [checklist, build, notMoved, stayed]);
   const decide = [...parts.decide.map((row) => decideText(row) + from(row.sectionId)), ...parts.optional.map(({ sentence, questions }) => CORRECTION_TEXT.optional(sentence, quoted(questions))), ...parts.notUsed.map((row) => notUsedText(row, titleOf))];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
   const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
