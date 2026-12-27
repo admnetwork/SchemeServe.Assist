@@ -443,3 +443,13 @@ it("says that a question names no subject", () => {
   render(<SpecCorrection corrections={startCorrections(built, checklistOf(body))} sections={sectionsOf(body)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
   expect(screen.getByRole("list", { name: CORRECTION_TEXT.decide }).textContent).toContain('This question does not say what it is about: "What happened?".');
 });
+
+it("says which words ask about one item, for a question that moved because of them", () => {
+  const listed = { quote: "We ask whether the boat is laid up", text: "Is the boat laid up?", type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "" } as const;
+  const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), "We ask whether the boat is laid up.\n");
+  const list = withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions: [{ ...listed, options: [], conditionAnswers: [] }] } });
+  const boats = addTable("PageKennel", "BoatsTbl", [], { text: "Boats", columns: [item("BoatName", { text: "Boat name" })] });
+  const build = kennel({ operations: [boats] }, { operations: [q("LaidUpYN", "Is the boat laid up?", "YesNo")] });
+  render(<SpecCorrection corrections={startCorrections(build, list)} sections={sections} off={false} canCorrectAgain={false} onCorrectAgain={vi.fn()} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  expect(items(CORRECTION_TEXT.changed).join("\n")).toContain('"Is the boat laid up?" is now asked for each item of "Boats", because the specification asks about one item: "We ask whether the boat is laid up".');
+});

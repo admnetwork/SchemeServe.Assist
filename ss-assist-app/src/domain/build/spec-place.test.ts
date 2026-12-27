@@ -872,3 +872,62 @@ describe("a cover that a model read in the text", () => {
     });
   });
 });
+
+// "whether the boat is laid up" asks about one item, and the set has one table with these items (slice 11 Task 35).
+describe("a question whose words ask about one item", () => {
+  const listed = (quote: string, text: string, fields: object = {}) => ({ quote, text, type: "yes/no", options: [], optionsQuote: "", required: "not said", requiredQuote: "", conditionQuote: "", conditionQuestion: "", conditionAnswers: [], placeQuote: "", ...fields });
+  const LAID_UP = "Is the boat laid up for repairs?";
+  const WORDS = "We need to know whether the boat is laid up for repairs, and a yes should bring up more questions. The broker has to describe the repairs, and give us the cost of the repairs.";
+  const QUOTE = "We need to know whether the boat is laid up for repairs";
+  const FOLLOWERS = [listed("The broker has to describe the repairs", "Describe the repairs", { type: "text area" }), listed("give us the cost of the repairs", "Cost of the repairs", { type: "money" })];
+  const onPage = (text = LAID_UP) => [addPage("PageCovers", "Repairs"), onCovers("LaidUpYN", text), onCovers("RepairText", "Describe the repairs", "TextArea"), onCovers("RepairCost", "What is the cost of the repairs?", "Money")];
+  const SHOWS = [when("LaidUpYN", ["Yes"], "RepairText"), when("LaidUpYN", ["Yes"], "RepairCost")];
+  const placed = (text: string, questions: object[], build = marina(SHOWS, onPage())) => {
+    const sections = sectionsOf(rows("B1 | Boat name | Text | Yes | "), `${text}\n`);
+    return moveCovers(build, withTextReads(specChecklist(sections), sections, ["section-2"], { "section-2": { questions } } as Parameters<typeof withTextReads>[3]));
+  };
+
+  it("goes in the table with the questions that only its answer shows, and with their conditions", () => {
+    const { build, moves } = placed(WORDS, [listed(QUOTE, LAID_UP), ...FOLLOWERS]);
+    expect(moves).toMatchObject([
+      { from: "LaidUpYN", name: "Boats_LaidUpYN", tableText: "Boats", isClear: true, named: QUOTE },
+      { from: "RepairText", name: "Boats_RepairText", withCover: LAID_UP },
+      { from: "RepairCost", name: "Boats_RepairCost", withCover: LAID_UP },
+    ]);
+    expect(columnsOf(build)).toEqual(expect.arrayContaining(["LaidUpYN", "RepairText", "RepairCost"]));
+    expect(conditionRecords(build).filter(({ target }) => target.startsWith("Boats_Repair"))).toMatchObject([{ question: "Boats_LaidUpYN", answers: ["Yes"], state: "built" }, { question: "Boats_LaidUpYN", answers: ["Yes"], state: "built" }]);
+  });
+
+  const alone = (quote: string, text: string, more = "", first?: object[]) => placed(`${quote}. ${more}`, [listed(quote, text)], marina([], [addPage("PageCovers", "Repairs"), onCovers("LaidUpYN", text)], first)).moves.map(({ from }) => from);
+
+  it.each([
+    ["with this", "Ask whether this boat is laid up", "Is this boat laid up?"],
+    ["with each", "We ask if each boat has an alarm", "Does each boat have an alarm?"],
+    ["as a question", "Is the boat used for hire", "Is the boat used for hire?"],
+  ])("goes in the table %s", (_name, quote, text) => {
+    expect(alone(quote, text)).toEqual(["LaidUpYN"]);
+  });
+
+  it.each([
+    ["the item is a part of another name", "We ask whether the boat owner is a member of a club", "Is the boat owner a member of a club?", ""],
+    ["another thing is the subject", "We ask whether the proposer has sold the boat", "Has the proposer sold the boat?", ""],
+    ["the words name a second thing", "We ask whether the boat is moored beside the house", "Is the boat moored beside the house?", ""],
+    ["the words name the proposer", "We ask whether the boat is lent by the proposer", "Is the boat lent by the proposer?", ""],
+    ["the words name all the items", "We ask whether the boats are laid up", "Are the boats laid up?", ""],
+    ["the item is another one", "We ask whether the trailer is locked", "Is the trailer locked?", ""],
+    ["the text gives it to the policy", "We ask whether the boat is laid up", "Is the boat laid up?", "This is asked once for the policy."],
+  ])("stays when %s", (_name, quote, text, more) => {
+    expect(alone(quote, text, more)).toEqual([]);
+  });
+
+  it("stays when two tables have such items, and when the table is not a MultiPage", () => {
+    const quote = "We ask whether the boat is laid up";
+    expect(alone(quote, "Is the boat laid up?", "", [boats(), table("OldBoats", "Boats", column("OldName", "Old name"))])).toEqual([]);
+    expect(alone(quote, "Is the boat laid up?", "", [addTable("PageKennel", "Boats", [], { text: "Boats", controlType: "TableControl", columns: [column("BoatName", "Boat name")] })])).toEqual([]);
+  });
+
+  it("stays when a question of the policy also shows a question that depends on it", () => {
+    const build = marina([...SHOWS, when("LegalYN", ["Yes"], "RepairText")], [...onPage(), onCovers("LegalYN", "Legal costs cover required?")]);
+    expect(placed(WORDS, [listed(QUOTE, LAID_UP), ...FOLLOWERS], build).moves).toEqual([]);
+  });
+});

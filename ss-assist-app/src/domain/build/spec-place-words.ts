@@ -265,6 +265,30 @@ export function coverIsForItems(checklist: Checklist, { text, sectionId }: Cover
 // Words of a table text that name no item, such as "Property details".
 const ABOUT_TABLE = contentWords("detail list schedule table information");
 
+// The one noun for an item of the table, or null: "boat" for "Boats", "Boat details", and "For each boat, give the details below".
+function itemNoun(tableText: string): string | null {
+  const each = [...new Set([...plainWords(tableText).matchAll(EACH)].map(([, noun]) => stem(noun!)))].filter((noun) => !NO_ITEM.has(noun));
+  const own = each.length > 0 ? each : [...contentWords(tableText)].filter((word) => !ABOUT_TABLE.has(word)).map((word) => stem(word.replace(/ie$/, "y")));
+  return own.length === 1 ? own[0]! : null;
+}
+
+// Another person or thing, or a second statement.
+const OTHER_THING = /\b(?:the|that|this|these|those|each|every|any|all|other|another|same|we|us|you|they|who|whom|whose|whether|their|his|her|our|your|proposer|insured|insurer|client|customer|applicant|broker|owner|policy|policies)\b/;
+
+// True when the words of a question ask about one item of the table: "whether the boat is laid up", or "Is the boat in good repair?". The item must be
+// the subject, so the word after it is a verb, or a word that cannot make a longer name such as "the boat owner". No other thing can be there.
+export function asksAboutItem(quote: string, tableText: string): boolean {
+  const noun = itemNoun(tableText);
+  if (noun === null || NO_ITEM.has(noun)) return false;
+  // The words that follow a comma can be about the answer: "whether the boat is laid up, and a yes brings more questions".
+  const asked = quote.split(/[,;:](?!\d)|(?<=[.!?])\s/).map(plainWords).flatMap((clause) => {
+    const [, one, rest] = /\b(?:whether|if) (?:the|that|this|each) (\w+) ((?:is|has|was|will|can|does|needs|contains) .+)$/.exec(clause) ?? /^(?:is|has|was|will|can|does) (?:the|that|this|each) (\w+) ((?:in|on|at|near|within|under|used|let|empty|a|an|ever|currently|undergoing|\w{3,}ed)\b.*)$/.exec(clause) ?? [];
+    return one === undefined ? [] : [{ one, rest: rest!, before: clause.slice(0, clause.indexOf(` ${one} `)) }];
+  });
+  const [only] = asked;
+  return asked.length === 1 && only!.one === noun && !OTHER_THING.test(only!.rest) && !/\b(?:policy|policies|proposer|insured|client|once)\b/.test(only!.before);
+}
+
 // True when the words say that a question is for each item, and these are the items of the table: "For each dog" and the table "Dogs", or a table
 // with the words "each dog" in its text. A table such as "Dog visits" has other items, so the answer is then false.
 export function isForItemsOf(words: string, tableText: string): boolean {
