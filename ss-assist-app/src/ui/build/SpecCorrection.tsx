@@ -165,12 +165,12 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
   const names = coverNames(others);
   return [...single(first), `These covers are asked one time for the policy: ${names}. But the specification says in general that cover is for each item. Assist did not move them, because no sum insured or value shows that one of them is for each item. Check each one.`];
 }
+function stayedText(table: string, own: readonly string[]): string {
+  return `Assist asks other questions of the same section for each item of "${table}". But it asks ${own.length === 1 ? "this question" : "these questions"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
+}
 // One line for each table.
 function stayedTexts(stayed: readonly PlaceStay[]): string[] {
-  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => {
-    const own = stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text);
-    return `Assist asks other questions of the same section for each item of "${table}". But it asks ${own.length === 1 ? "this question" : "these questions"} one time for the policy: ${quoted(own)}. Check if each item needs its own answer.`;
-  });
+  return [...new Set(stayed.map(({ tableText }) => tableText))].map((table) => stayedText(table, stayed.filter(({ tableText }) => tableText === table).map(({ text }) => text)));
 }
 function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
@@ -298,7 +298,7 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
   return [...reasons, ...refusedTexts(refused, textOf, texts)];
 }
 
-const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
+const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], besideTable: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
 
 type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
 
@@ -386,7 +386,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
       <TextList title={CORRECTION_TEXT.refusedList} texts={refusedQuestions} />
       <TextList title={CORRECTION_TEXT.textLeft} lead={CORRECTION_TEXT.textLeftLead} texts={textLeft} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
-      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved.filter((one) => !one.isPolicyCover), from), ...stayedTexts(stayed.filter((one) => !one.isPolicyCover))]} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved.filter((one) => !one.isPolicyCover), from), ...stayedTexts(stayed.filter((one) => !one.isPolicyCover && !one.isToCompare))]} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
       {decide.length + parts.counts.compare > 0 && <h3 className="export-card__label">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
       {decide.length > 0 && (
@@ -405,6 +405,11 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
             <>
               {parts.compare.length > 0 && <p className="compare__note">{CORRECTION_TEXT.compareLead}</p>}
               {parts.compare.length > 0 && <CompareRows rows={parts.compare} titleOf={titleOf} />}
+              {parts.besideTable.map(({ sectionId, tableText, questions }) => (
+                <p key={sectionId} className="compare__note">
+                  {stayedText(tableText, questions) + from(sectionId)}
+                </p>
+              ))}
               {parts.policyCovers.length > 0 && <p className="compare__note">{CORRECTION_TEXT.policyCovers(coverNames(parts.policyCovers))}</p>}
             </>
           )}

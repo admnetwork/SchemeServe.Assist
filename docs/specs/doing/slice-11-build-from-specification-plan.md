@@ -884,6 +884,8 @@ Nic approved two more marks on the same day. All 13 conditions work. A build tak
 
 #### Task 35: A specification in plain language
 
+Status: the code of Parts A, B, and C is complete on 2026-12-27. Part D is open. Real builds of the plain E4 specification ran on 2026-12-26. [Model results](../../model-results.md), "Endless replies", has the results. Nic's final approval of the basic questions and his look at a build in the UI are also open.
+
 Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on the clear specification come first. Assist must take an unstructured PDF, build what it can, and say why it cannot build the rest.
 
 **State today:** the build accepts a PDF, and a model reads the text with the SchemeServe rules. Three parts are weak. Nobody measured a specification with no tables. The checklist of Task 33 reads tables only, so nothing checks such a build. Code finds sections by numbered or marked headings, so a text with none becomes one long section, and its call can take many minutes.
@@ -999,7 +1001,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
         - A recorded call gave " Level." without end in the text of `notBuilt`. The rule stops this form after about 4,000 characters.
 - **Part C, the evaluation.** The E4 specification in plain language, as text and as a PDF, with the same 63 requirements, and a judge for the pass marks of this form.
-- **Part D, the view.** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
+- **Part D, the view (open).** From a question or a reason, the underwriter goes to its words in the specification. A PDF of scanned pages uses the page reader of slice 5, or gives a clear message.
 
 Parts A and C can run at the same time. Part B comes after Part A, and Part D after Part B.
 
@@ -1126,7 +1128,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 - The list is open for a part of which nothing is built.
 - Follow-up, not built: a clearer line when one table shows for two questions, and another table shows for one of them. The condition of the first table can be too wide.
 - When some questions of a section are in a table and others stay on the page, one line names the ones that stay. It does not matter if code or the model put them in the table.
-- Open point: in the saved plain runs, that line mostly names the claims questions of the proposer. They are correct on the page, so the line can need a limit.
+- The line is open when code moved a question of the section. It is also open when the table has more questions of the section than the page.
+- In each other case the line is in the closed parts to compare. An example is a section with 1 question for each property and 5 for the proposer.
+- A cover of the policy does not count in this limit, because it has its own closed line.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - Follow-up, not built: when that question is the only one of its section, the section fails.

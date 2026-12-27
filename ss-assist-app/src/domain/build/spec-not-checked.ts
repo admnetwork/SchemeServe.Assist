@@ -44,7 +44,10 @@ export type PartsNotChecked = {
   notSaid: { sectionId: string; what: "type" | "required"; questions: { text: string; unused: string | null }[] }[];
   // The covers without an amount for each item. They stay with the policy (Nic, 2026-12-24), and they are one closed line.
   policyCovers: { text: string; dependents: string[] }[];
-  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed. compare has the rows of compare, and one for policyCovers.
+  // The questions that stay on the page beside a table in which the model put others of their section (PlaceStay.isToCompare). One closed line for each section.
+  besideTable: { sectionId: string; tableText: string; questions: string[] }[];
+  // The numbers for the title and the status. decide has the rows of decide, of optional, and of notUsed. compare has the rows of compare and of
+  // besideTable, and one for policyCovers.
   counts: { decide: number; compare: number };
 };
 
@@ -235,5 +238,10 @@ export function partsNotChecked(checklist: Checklist, build: SpecBuild, { notMov
   }
   const optional = optionalOf(checklist, build, comparisons, showsOf);
   const policyCovers = [...notMoved, ...stayed].filter((one) => one.isPolicyCover).map((one) => ({ text: one.text, dependents: "dependents" in one ? (one.dependents ?? []) : [] }));
-  return { decide, compare, optional, policyCovers, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length + (policyCovers.length === 0 ? 0 : 1) } };
+  const toCompare = stayed.filter((one) => one.isToCompare);
+  const besideTable = [...new Set(toCompare.map(({ sectionId }) => sectionId))].map((sectionId) => {
+    const own = toCompare.filter((one) => one.sectionId === sectionId);
+    return { sectionId, tableText: own[0]!.tableText, questions: own.map(({ text }) => text) };
+  });
+  return { decide, compare, optional, policyCovers, besideTable, kept: [...kept].map(([text, questions]) => ({ text, questions })), notUsed: [...notUsed.values()], notUsedClosed: [...closed.values()], notSaid, counts: { decide: decide.length + optional.length + notUsed.size, compare: compare.length + besideTable.length + (policyCovers.length === 0 ? 0 : 1) } };
 }

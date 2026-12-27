@@ -57,7 +57,9 @@ export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGen
 
 // A question that stays on its page when another question of its section is in the table of the items. Code moved the other one, or the model put it
 // there. The person must see the question that stays, because the specification can ask it for each item too.
-export type PlaceStay = { sectionId: string; name: string; text: string; tableText: string; isPolicyCover?: true };
+// isToCompare is true when only the model put questions in the table, and not more of them than the questions that stay. The page is then the usual
+// place, so the question goes to the closed parts to compare.
+export type PlaceStay = { sectionId: string; name: string; text: string; tableText: string; isPolicyCover?: true; isToCompare?: true };
 
 const allQuestions = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
 const columnName = (table: Question, column: TableColumn) => `${table.formName ?? ""}_${column.formName ?? ""}`;
@@ -552,12 +554,14 @@ export function moveCovers(from: SpecBuild, checklist: Checklist): { build: Spec
 // question that the specification clearly gives to the policy is right on its page.
 function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<string>): PlaceStay[] {
   // The table of the moves comes before the one of the model.
-  const moved = new Map([...tablesOfModel(build), ...movedTables(build)]);
+  const byCode = movedTables(build);
+  const moved = new Map([...tablesOfModel(build), ...byCode]);
   if (moved.size === 0) return [];
   const facts = factsOf(build, checklist);
   const byName = new Map(allQuestions(build.set).map((question) => [question.formName ?? "", question]));
   const isTableOfMoves = new Set(moved.values());
-  return build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : [])).flatMap((item): PlaceStay[] => {
+  const items = build.pages.flatMap((page) => page.sections).flatMap((state) => (state.state === "built" ? state.items : []));
+  const stayed = items.flatMap((item): PlaceStay[] => {
     if (item.kind !== "question" && item.kind !== "table") return [];
     const table = byName.get(moved.get(item.sectionId) ?? "");
     const question = isTableOfMoves.has(item.formName) || named.has(item.formName) ? undefined : byName.get(item.formName);
@@ -570,6 +574,9 @@ function stayedIn(build: SpecBuild, checklist: Checklist, named: ReadonlySet<str
     const isPolicyCover = isYesNo(question) && hasNoItemAmount(item.formName, row, facts) && asksForCover([text, ...(row === undefined ? [] : [row.text])], beside);
     return [{ sectionId: item.sectionId, name: item.formName, text, tableText, ...(isPolicyCover ? { isPolicyCover: true as const } : {}) }];
   });
+  // A cover of the policy has its own line, so it does not count.
+  const isUsual = (sectionId: string) => !byCode.has(sectionId) && items.filter((item) => item.kind === "column" && item.sectionId === sectionId && item.formName === moved.get(sectionId)).length <= stayed.filter((one) => one.sectionId === sectionId && one.isPolicyCover !== true).length;
+  return stayed.map((one) => (one.isPolicyCover !== true && isUsual(one.sectionId) ? { ...one, isToCompare: true } : one));
 }
 
 function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; moves: PlaceMove[]; doubts: PlaceDoubt[]; named: ReadonlySet<string> } {
