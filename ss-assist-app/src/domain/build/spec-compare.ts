@@ -920,7 +920,14 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
     const hasOne = (target: string) => context.records.some((record) => record.target === target && record.state === "built");
     return [...names].every((name) => hasOne(name) || pairs.built.some((one) => one.name === name && one.table !== null && hasOne(one.table.formName ?? "")));
   };
-  const own = [...[...judged, ...earlyOf].flatMap(({ notChecked }) => notChecked), ...lists.possible.flatMap((match) => linesFor(match, pairs, context, false, isShownOnly(match.item.id)))];
+  // "Details of the claims" can be near the item "Have there been claims?". When another candidate has the type of the item, that type says nothing about
+  // this one. The line of the doubt has all the candidates.
+  const hasOtherWithType = ({ item, built }: Match) => {
+    const names = lists.unsure.filter((one) => one.why === "reworded" && one.item?.id === item.id).flatMap((one) => one.built.map(({ name }) => name));
+    const accepts = (one: BuiltField) => typesOf(item, one)?.accepted.includes(parseControlType(one.field.controlType)!) === true;
+    return !accepts(built) && context.sections.flatMap((one) => one.built).some((one) => one.name !== built.name && names.includes(one.name) && accepts(one));
+  };
+  const own = [...[...judged, ...earlyOf].flatMap(({ notChecked }) => notChecked), ...lists.possible.flatMap((match) => linesFor(match, pairs, context, false, isShownOnly(match.item.id)).filter(({ what }) => what !== "type" || !hasOtherWithType(match)))];
   // A line with the words of the specification for the columns of a table is enough.
   const lines = [...own, ...emptyTableLines(pairs, context), ...lists.notChecked.filter(({ name }) => !own.some((one) => one.name === name && one.what === "columns")), ...pairs.several.flatMap(({ item, boxes }) => boxes.slice(0, 1).flatMap((built) => linesFor({ item, built }, pairs, context, true)))];
   const keyOf = ({ name, what, text }: NotChecked) => JSON.stringify([name, what, text]);
