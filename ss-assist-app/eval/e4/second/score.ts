@@ -141,6 +141,29 @@ function asYesNo(entry: Entry, { ref, options }: KeyItem): { Yes: string; No: st
 const optionsOf = (entry: Entry): Choice[] | null => choicesOf(entry) ?? (typeOf(entry) === "CheckBox" ? (entry.own.options ?? []).map(({ key, value }) => ({ label: key ?? "", value: value ?? "" })) : null);
 const unknownOptions = (entry: Entry, options: KeyItem["options"] = []) => (optionsOf(entry) ?? []).filter((choice) => !options.some((accepted) => isOption(choice, accepted)));
 
+// Words that do not say what a question is about.
+const GENERAL_WORDS = ["type", "kind", "sort", "form", "which", "what", "who", "where", "is", "are", "was", "the", "a", "an", "of", "for", "or", "on", "in", "at", "any", "one", "only", "name", "number", "level", "main"];
+
+// A question can name the answers and not its subject, such as "Is the business a sole trader or a partnership?". So an unmatched list with
+// exactly the options of a missing question is that question. The two must also share a word about the subject that is not a word of the
+// options. With more than one such list or question, code does not choose. The words do not prove the meaning, so a person checks each one.
+function matchOptions(entries: readonly Entry[], items: readonly KeyItem[]): [string, Match][] {
+  const fits = (entry: Entry, item: KeyItem): boolean => {
+    const choices = choicesOf(entry);
+    const options = item.options ?? [];
+    if (options.length === 0 || choices === null || choices.length !== options.length || !options.every((accepted) => choices.some((choice) => isOption(choice, accepted)))) return false;
+    const more = MORE_WORDS[item.ref] ?? [];
+    const outside = [...GENERAL_WORDS, ...options.flat().flatMap(wordsOf)];
+    const subject = [...wordsOf(item.text), ...[item, ...more].flatMap(({ words }) => words.flat())].filter((word) => !outside.includes(word));
+    return searchWords(entry).some((word) => subject.includes(word));
+  };
+  return items.flatMap((item): [string, Match][] => {
+    const found = entries.filter((entry) => fits(entry, item));
+    const isOnly = found.length === 1 && items.filter((other) => fits(found[0]!, other)).length === 1;
+    return isOnly ? [[item.ref, { entries: found, by: "words" }]] : [];
+  });
+}
+
 function listFindings(entry: Entry, { ref, options = [] }: KeyItem): Finding[] {
   const choices = optionsOf(entry);
   if (choices === null) return ref === "B17" && typeOf(entry) === "Number" ? [open("It is a number, and the text gives a list that ends with five or more.")] : [wrong(`The person cannot choose an answer, because the type is ${entry.own.controlType}.`)];
@@ -235,6 +258,7 @@ export function scoreSecond(set: QuestionSet, sections: readonly SectionReason[]
   if (parts !== null) matches.set("P4", { entries: partEntries, by: parts.every((part, index) => part === null || isSpelling(textOf(part), itemOf.get("P4")!.options![index]!)) ? "text" : "words" });
 
   const isMatched = (entry: Entry) => [...matches.values()].some(({ entries }) => entries.includes(entry));
+  for (const [ref, match] of matchOptions(pool.filter((entry) => !partEntries.includes(entry) && !isMatched(entry)), ANSWER_KEY.filter((item) => !matches.has(item.ref)))) matches.set(ref, match);
   // The lookup gives the make and the model too.
   const registration = matches.get("V1");
   const lookup = registration !== undefined && typeOf(registration.entries[0]!) === "DvlaLookup" ? registration : undefined;
