@@ -163,6 +163,15 @@ describe("placeAsked", () => {
     expect(place(3, planWith([["Dogs", [2, 3]]], [1], { "section-2": [], "section-3": [] }), readsOf(1)).plan.needs!["section-1"]).toEqual([]);
   });
 
+  it("adds the need for the section of the question that shows a table, with the questions that the calls gave", () => {
+    const texts = ["Is there a dog?\n", "Give the walks of the dog. Show the table only if “Is there a dog” is Yes.\n"];
+    const sections = texts.map((text, index): SpecSection => ({ id: `section-${index + 1}`, title: `Title ${index + 1}`, start: texts.slice(0, index).join("").length, end: texts.slice(0, index + 1).join("").length, text, isMadeTitle: true, asks: true }));
+    const plan = planWith([["Dogs", [1, 2]]], [], { "section-1": [], "section-2": [] });
+    const reads: TextReads = { "section-1": { questions: [{ ...listed("Is there a dog", "Is there a dog?"), type: "yes/no" }] } };
+    expect(placeAsked(plan, specChecklist(sections), sections, reads).plan.needs).toEqual({ "section-1": [], "section-2": ["section-1"] });
+    expect(placeAsked(plan, specChecklist(sections), sections, {}).plan).toEqual(plan);
+  });
+
   it("adds no needs to a plan that has none", () => {
     expect(place(2, planWith([["Dogs", [1]]], [2]), readsOf(2)).plan).not.toHaveProperty("needs");
   });

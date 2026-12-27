@@ -14,6 +14,7 @@ import { correctionInputOf, openFaults, recordCorrection, startCorrections, type
 import { checkPlanCoverage, parsePlan, planPageTitles, planSchema, type PlanPage, type PlanProblem, type SpecPlan } from "../../src/domain/build/spec-plan";
 import { CALLS_IN_FLIGHT, planNeeds, runPool, type CallEnd } from "../../src/domain/build/spec-schedule";
 import { divideParts, partsToDivide, parseSubjects, type Division, type SubjectsReply } from "../../src/domain/build/spec-divide";
+import { withConditionNeeds } from "../../src/domain/build/spec-condition-needs";
 import { leftOutAsks, placeAsked, planQuestions, type PlacedSection } from "../../src/domain/build/spec-early-reads";
 import type { Change } from "../../src/domain/build/spec-changes";
 import { withNeeded } from "../../src/domain/build/spec-needed";
@@ -134,6 +135,18 @@ function readBefore(plan: TimedLine, lines: readonly TimedLine[]): TimedLine[] {
   return lines.filter((line) => listedSection(line.caseId) !== null && line.runAt !== undefined && line.endMs !== undefined && line.runAt + line.endMs <= runAt + startMs);
 }
 
+// The plan without each need that code added, but that the call of its section did not see: the call started before the needed one ended, in a run
+// from before code added such needs. The build of that run then has the same names and conditions as at that time.
+function withoutUnseen(plan: SpecPlan, { needs: given }: SpecPlan, lines: readonly TimedLine[]): SpecPlan {
+  if (given === undefined || plan.needs === undefined) return plan;
+  const timesOf = (sectionId: string) => lines.filter(({ caseId }) => caseId.startsWith("page-") && caseId.endsWith(`~${sectionId}`)).map(({ runAt = Number.NaN, startMs = Number.NaN, endMs = Number.NaN }) => ({ start: runAt + startMs, end: runAt + endMs }));
+  const isSeen = (id: string, need: string) => {
+    const own = timesOf(id).at(-1);
+    return own === undefined || given[id]?.includes(need) === true || timesOf(need).some(({ end }) => end <= own.start);
+  };
+  return { ...plan, needs: Object.fromEntries(Object.entries(plan.needs).map(([id, own]) => [id, own.filter((need) => isSeen(id, need))])) };
+}
+
 export function planOf(lines: readonly E1Line[], input: ReturnType<typeof dividedInput>): E4Plan {
   const line = lines.filter((item) => item.caseId === E4_PLAN_ID).at(-1);
   if (line === undefined) return { ok: false, error: "no-call", problems: [] };
@@ -142,8 +155,10 @@ export function planOf(lines: readonly E1Line[], input: ReturnType<typeof divide
   if (!parsed.ok) return { ok: false, error: "unreadable", problems: [] };
   const problems = checkPlanCoverage(parsed.plan, input.sections.map(({ id }) => id));
   if (problems.length > 0) return { ok: false, error: "coverage", problems };
-  if (input.division === undefined) return { ok: true, plan: parsed.plan, placed: [] };
-  return { ok: true, ...placeAsked(parsed.plan, specChecklist(input.sections), input.sections, readsOf(readBefore(line, lines)), input.changes) };
+  const checklist = specChecklist(input.sections);
+  if (input.division === undefined) return { ok: true, plan: withoutUnseen(withConditionNeeds(parsed.plan, checklist), parsed.plan, lines), placed: [] };
+  const { plan, placed } = placeAsked(parsed.plan, checklist, input.sections, readsOf(readBefore(line, lines)), input.changes);
+  return { ok: true, plan: withoutUnseen(plan, parsed.plan, lines), placed };
 }
 
 // What the call of a section gave. The act route refuses a reply that does not parse or that is empty, and recordSection

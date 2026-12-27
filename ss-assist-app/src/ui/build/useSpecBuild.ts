@@ -12,6 +12,7 @@ import { partsNotChecked, type PartsNotChecked } from "../../domain/build/spec-n
 import type { NotKept } from "../../domain/build/spec-correct";
 import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorrection, roundPlace, startCorrections, type CorrectionOutcome, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import { divideParts, partsToDivide, type Division, type SubjectsReply } from "../../domain/build/spec-divide";
+import { withConditionNeeds } from "../../domain/build/spec-condition-needs";
 import { askedAgainst, earlySections, leftOutAsks, noAsks, placeAsked, planQuestions, type AskedAgainst, type LeftOutAsks, type NoAsk, type PlacedSection } from "../../domain/build/spec-early-reads";
 import { dividedOf, generalOf } from "../../domain/build/spec-general";
 import type { UnclearItems } from "../../domain/build/spec-item-needs";
@@ -297,7 +298,7 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         if (outcome.ended) callers.current.onSessionEnded();
         return;
       }
-      const { plan, placed, unclear } = division === undefined ? { plan: outcome.plan, placed: [], unclear: [] } : withUsable(reads, (usable) => placeAsked(outcome.plan, checklist, own, usable, division.changes));
+      const { plan, placed, unclear } = division === undefined ? { plan: withConditionNeeds(outcome.plan, checklist), placed: [], unclear: [] } : withUsable(reads, (usable) => placeAsked(outcome.plan, checklist, own, usable, division.changes));
       change((old) => ({ ...old, plan, ...(placed.length === 0 ? {} : { placed }), ...(unclear.length === 0 ? {} : { unclearItems: unclear }) }));
     });
   }, [start, source, base]);
