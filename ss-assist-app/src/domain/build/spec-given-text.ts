@@ -1,6 +1,7 @@
 import type { SpecBuild } from "./spec-build";
+import { ownGivenTexts } from "./spec-alone";
 import type { Checklist, ChecklistItem, ChecklistSection } from "./spec-checklist";
-import { NO_QUESTION, builtFields, matchesOf, type BuiltField } from "./spec-compare";
+import { NO_QUESTION, builtFields, canHaveType, compareBuild, type BuiltField } from "./spec-compare";
 import { parseControlType } from "../question-set/control-types";
 import { plainWords, withoutNote } from "./spec-texts";
 
@@ -8,28 +9,24 @@ import { plainWords, withoutNote } from "./spec-texts";
 // can still write "Is vet cover required?" for the row "Vet cover required?". Code then puts the text of the specification back (slice 11
 // Task 35). It changes the text only.
 //
-// Code must be certain that the two texts are one question. The build has each word of the given text, in the same order, and only words
-// with no meaning of their own beside them. Exactly one question of the section and exactly one given text must fit. Else nothing changes,
-// and the compare gives its doubt, as before. A lost note is not put back, because a rule of SchemeServe can say to leave it out.
+// Code must be certain that the two texts are one question:
+// - The build has each word of the given text, in the same order, and only words with no meaning of their own beside them.
+// - The answer types agree. "Dogs" with a number is not "Are there any dogs?".
+// - Exactly one question of the section and exactly one given text fit, and the compare has no other candidate for one of them.
+// Else nothing changes, and the compare gives its doubt, as before. A lost note is not put back, because a rule of SchemeServe can say to leave
+// it out. The text that code writes has no Markdown signs.
 
 export type GivenText = { sectionId: string; name: string; from: string; text: string };
 
 // The words that a model adds to make a sentence. "Not", "previous", and "for" are not here, because they can change what the question asks.
-// "Cover" is here because "Walks required?" in a list of covers and "Is walks cover required?" are one question.
-const ADDED = new Set("is are was were be been do does did has have had the a an any there what please cover covers".split(" "));
+const ADDED = new Set("is are was were be been do does did has have had the a an any there what please".split(" "));
+// "Walks required?" in a list of covers and "Is walks cover required?" are one question. But "What is the vet cover?" is not the question "Vet".
+const AFTER_COVER = new Set(["required", "needed", "wanted", "requested"]);
 // "For this dog" in a column says no more than its table.
 const OF_ROW = / (?:for|of|at|in|to|on) (?:this|each) \w+$/;
 
-// The words before a text in quotation marks that say that it is the text to show, such as 'the question "Vet on call"'.
-const SHOWS = /\b(?:questions?|text|wording|worded|words|labels?|labell?ed)\s*(?:is|are|as|should be|must be|:|,)?\s*$/i;
-
-// The texts that the specification gives for the item, as they are.
-function textsOf({ text, from }: ChecklistItem): string[] {
-  if (from === undefined) return [text, withoutNote(text)];
-  const questions = [from.quote, from.sentence].flatMap((part) => part.split(/(?<=[.!?])\s+/)).filter((part) => part.trim().endsWith("?"));
-  const shown = [...from.sentence.matchAll(/["“]([^"“”]+)["”]/g)].filter(({ 1: words, index }) => words!.trim().endsWith("?") || SHOWS.test(from.sentence.slice(0, index)));
-  return [...new Set([...questions, ...shown.map((match) => match[1]!)].map((one) => one.trim()))];
-}
+// The texts that the specification gives for the item. A row also counts without its note.
+const textsOf = (item: ChecklistItem): string[] => [...new Set(ownGivenTexts(item).flatMap((text) => (item.from === undefined ? [text, withoutNote(text)] : [text])))];
 
 // True when the built text is the given text with other words that add nothing.
 function isGiven(given: string, { text, table }: BuiltField): boolean {
@@ -39,7 +36,7 @@ function isGiven(given: string, { text, table }: BuiltField): boolean {
   let at = 0;
   for (const word of words) {
     if (word === asked[at]) at += 1;
-    else if (!ADDED.has(word)) return false;
+    else if (!ADDED.has(word) && !(word === "cover" && AFTER_COVER.has(asked[at] ?? ""))) return false;
   }
   return at === asked.length;
 }
@@ -50,24 +47,35 @@ function isChanged({ model }: ChecklistSection, { changed, text }: ChecklistItem
 }
 
 export function keepGivenTexts(build: SpecBuild, checklist: Checklist): { build: SpecBuild; changes: GivenText[] } {
-  const itemOf = new Map(matchesOf(checklist, build).map(({ item, built }) => [built.name, item.id]));
   const states = new Map(build.pages.flatMap((page) => page.sections).map((state) => [state.sectionId, state]));
-  const changes = checklist.sections.flatMap((section): GivenText[] => {
+  const fields = new Map([...states.values()].flatMap((state) => builtFields(build.set, state)).map((one) => [one.name, one]));
+  const items = new Map(checklist.sections.flatMap((section) => section.items).map((item) => [item.id, item]));
+  const pairs = checklist.sections.flatMap((section) => {
     const state = states.get(section.sectionId);
-    if (state === undefined) return [];
-    const built = builtFields(build.set, state).filter(({ field }) => !NO_QUESTION.includes(parseControlType(field.controlType)));
-    const pairs = section.items.flatMap((item) =>
-      textsOf(item)
-        .filter((text) => plainWords(text) !== "")
-        .flatMap((text) => built.filter((one) => isGiven(text, one)).map((one) => ({ item, text, one }))),
-    );
-    return built.flatMap((one): GivenText[] => {
-      const own = pairs.filter((pair) => pair.one === one);
-      const [pair] = own;
-      if (pair === undefined || own.some(({ item }) => item !== pair.item) || pairs.some((other) => other.item === pair.item && other.one !== one)) return [];
-      if (plainWords(pair.text) === plainWords(one.text) || isChanged(section, pair.item) || (itemOf.get(one.name) ?? pair.item.id) !== pair.item.id) return [];
-      return [{ sectionId: section.sectionId, name: one.name, from: one.text, text: pair.text.trim() }];
+    const built = state === undefined ? [] : builtFields(build.set, state).filter(({ field }) => !NO_QUESTION.includes(parseControlType(field.controlType)));
+    const all = section.items.flatMap((item) => textsOf(item).flatMap((text) => built.filter((one) => plainWords(text) !== "" && isGiven(text, one)).map((one) => ({ section, item, text, one }))));
+    return all.filter((pair) => canHaveType(pair.item, pair.one) && all.every((other) => (other.item === pair.item) === (other.one === pair.one)));
+  });
+  const isSame = ({ text, one }: (typeof pairs)[number]) => plainWords(text) === plainWords(one.text);
+  if (pairs.every(isSame)) return { build, changes: [] };
+  const comparisons = compareBuild(checklist, build);
+  const matches = comparisons.flatMap((one) => one.matches);
+  // Each item with the questions that can be its question. A row that code did not read has no item.
+  const doubts = comparisons.flatMap(({ unsure }) => unsure.flatMap(({ item, built }) => (item === null ? [] : built.map(({ name }) => ({ itemId: item.id, name })))));
+  // True when the item and the question have no other candidate. One that has its own pair is no candidate, and one with another type is none.
+  const isOnlyOne = ({ item, one }: (typeof pairs)[number]) =>
+    matches.every(({ itemId, name }) => (itemId === item.id) === (name === one.name)) &&
+    doubts.every(({ itemId, name }) => {
+      if ((itemId === item.id) === (name === one.name)) return true;
+      if (pairs.some((pair) => (itemId === item.id ? pair.one.name === name : pair.item.id === itemId))) return true;
+      const [other, field] = [items.get(itemId), fields.get(name)];
+      return other !== undefined && field !== undefined && !canHaveType(other, field);
     });
+  const changes = pairs.flatMap((pair): GivenText[] => {
+    const { section, item, text, one } = pair;
+    const own = pairs.filter((other) => other.one === one);
+    if (own[0] !== pair || own.some(isSame) || isChanged(section, item) || !isOnlyOne(pair)) return [];
+    return [{ sectionId: section.sectionId, name: one.name, from: one.text, text }];
   });
   if (changes.length === 0) return { build, changes };
   const texts = new Map(changes.map(({ name, text }) => [name, text]));

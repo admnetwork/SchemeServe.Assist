@@ -1,5 +1,6 @@
-import type { Checklist } from "./spec-checklist";
-import { plainWords } from "./spec-texts";
+import type { Checklist, ChecklistItem } from "./spec-checklist";
+import { withoutMarkup } from "./spec-quote";
+import { canBeSame, plainWords, withoutNote } from "./spec-texts";
 
 // The words of a question that need another text to have a meaning (slice 11 Task 35). A broker reads each question alone, so "Is it raced?" does not
 // say what is raced. The rule of the prompts is QUESTION_TEXT_RULE in build-page.ts. This check finds a text that does not follow it.
@@ -51,9 +52,29 @@ export function hasNoSubject(text: string): boolean {
   return words !== "" && words.split(" ").every((word) => NO_SUBJECT.has(word));
 }
 
-// The texts that the specification gives as a question: a row of a list of questions, a complete question in the running text, or words in quotation
-// marks. Assist keeps them as they are (Nic).
+// The words before a text in quotation marks that say that it is the text to show, such as 'the question "Vet on call"', and the words after it that
+// say that it is an answer.
+const SHOWS = /\b(?:questions?|text|wording|worded|words|labels?|labell?ed)\s*(?:is|are|as|should be|must be|:|,)?\s*$/i;
+const IS_ANSWER = /^\s*(?:as|is|for|to be)\s+(?:an?|the|one of the|one)\s+(?:possible\s+)?(?:answer|option|choice)s?\b/i;
+
+const questionsIn = (text: string) => text.split(/(?<=[.!?])\s+/).filter((part) => part.trim().endsWith("?"));
+const shownIn = (text: string) =>
+  [...text.matchAll(/["“]([^"“”]+)["”]/g)].flatMap(({ 0: all, 1: words, index }) => (!IS_ANSWER.test(text.slice(index + all.length)) && (words!.trim().endsWith("?") || SHOWS.test(text.slice(0, index))) ? [words!] : []));
+
+// The texts that the specification gives for a question: a row of a list of questions, a complete question in the running text, or words in quotation
+// marks that are the text to show. Assist keeps them as they are (Nic). They have no Markdown signs. The words of the quote come first, because
+// its sentence can also have the text of another question.
+export function givenTextsOf({ text, from }: ChecklistItem): string[] {
+  if (from === undefined) return [withoutMarkup(text)];
+  const [quote, sentence] = [withoutMarkup(from.quote), withoutMarkup(from.sentence)];
+  const first = (find: (text: string) => string[]) => (find(quote).length > 0 ? find(quote) : find(sentence));
+  return [...new Set([...first(questionsIn), ...first(shownIn)].map((one) => one.trim()))];
+}
+
+// The given texts that ask for the fact of the item. The words around a question can also name another question.
+export const ownGivenTexts = (item: ChecklistItem): string[] => givenTextsOf(item).filter((text) => item.from === undefined || canBeSame(text, item.text));
+
+// The plain words of each given text, with its note and without it.
 export function givenTexts(checklist: Checklist): ReadonlySet<string> {
-  const items = checklist.sections.flatMap((section) => section.items);
-  return new Set(items.flatMap(({ text, from }) => (from === undefined ? [text] : [...[from.quote, from.sentence].filter((one) => one.trim().endsWith("?")), ...[...from.sentence.matchAll(/["“]([^"“”]+)["”]/g)].map((match) => match[1]!)])).map(plainWords));
+  return new Set(checklist.sections.flatMap((section) => section.items).flatMap(givenTextsOf).flatMap((text) => [plainWords(text), plainWords(withoutNote(text))]));
 }

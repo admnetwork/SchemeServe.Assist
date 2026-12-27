@@ -2,6 +2,7 @@ import { isSelect } from "../change/one-change";
 import { isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { YES_NO_TYPES, answerType } from "./spec-answer-types";
+import { ownGivenTexts } from "./spec-alone";
 import { takesAway } from "./spec-changes";
 import { conditionRecords, type SectionState, type SpecBuild } from "./spec-build";
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
@@ -167,6 +168,16 @@ function pairUp(allItems: readonly ChecklistItem[], allBuilt: readonly BuiltFiel
       result.built = result.built.filter((one) => !built.includes(one));
     }
   }
+  // The build can have the text that the specification gives, in place of the words of the model that read it. It is certain for one item
+  // and one question only.
+  const pairs = result.items.flatMap((item) => {
+    const given = ownGivenTexts(item);
+    return result.built.filter((one) => given.some((text) => WAYS.some(([ofGiven, ofBuilt]) => ofGiven(text) !== "" && ofGiven(text) === ofBuilt(textOf.get(one)!)))).map((built) => ({ item, built }));
+  });
+  const certain = pairs.filter((pair) => pairs.every((other) => other === pair || (other.item !== pair.item && other.built !== pair.built)));
+  result.matches.push(...certain);
+  result.items = result.items.filter((item) => !certain.some((pair) => pair.item === item));
+  result.built = result.built.filter((one) => !certain.some((pair) => pair.built === one));
   return result;
 }
 
@@ -484,6 +495,32 @@ function askedAnswers({ options, type, text }: ChecklistItem): string[] | null {
 
 const NO_OPTIONS = "The specification gives no list of answers that code can read.";
 
+// The control types that fit the answer type of the item, and the ones that can also be right. The result is null when the specification gives no
+// type that code knows.
+function typesOf(item: ChecklistItem, built: BuiltField): { accepted: readonly ControlType[]; possible: readonly ControlType[] } | null {
+  const type = item.type === null ? null : answerType(item.type, item.text);
+  if (type === null || type.accepted === null) return null;
+  const isYesNo = type.kind === "choice" && item.options?.length === 2 && ["yes", "no"].every((answer) => item.options!.some((option) => optionKey(option) === answer));
+  const accepted = [
+    ...type.accepted,
+    ...(isYesNo ? YES_NO_TYPES : []),
+    // A table cannot hold a table, so a table in a row becomes one TextArea column (rule 10 in build-page.ts).
+    ...(type.kind === "table" && built.table !== null ? (["TextArea"] as const) : []),
+    // A TableControl cannot have a CheckBox (several-answers in schemeserve-rules.ts).
+    ...((type.kind === "tick" || type.kind === "several") && isInTableControl(built.table) ? (["YesNoDropDown", "YesNo"] as const) : []),
+  ];
+  // With a list of answers, a text can be a choice. With no list, a choice can be yes or no.
+  const possible = [...(type.possible ?? []), ...(type.accepted.includes("Text") && item.options !== null ? (["DropDown", "Radio"] as const) : []), ...(type.kind === "choice" && item.options === null ? YES_NO_TYPES : [])];
+  return { accepted, possible };
+}
+
+// False when the built question has another type of answer than the item. It is true when code cannot tell.
+export function canHaveType(item: ChecklistItem, built: BuiltField): boolean {
+  const types = typesOf(item, built);
+  const controlType = parseControlType(built.field.controlType);
+  return types === null || (controlType !== null && [...types.accepted, ...types.possible].includes(controlType));
+}
+
 function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
   const type = item.type === null ? null : answerType(item.type, item.text);
   const controlType = parseControlType(built.field.controlType);
@@ -496,18 +533,9 @@ function compareType(of: Of, item: ChecklistItem, built: BuiltField): Judged {
     notChecked.push(doubt("options", `A later sentence of the specification changes the answers: "${changedList.join(" ")}" ${answers.length === 0 ? "The build has no list of answers." : `The build has: ${answers.join(", ")}.`}`));
   }
   if (type !== null && type.accepted === null) notChecked.push(doubt("type", item.type!));
-  if (type?.accepted) {
-    const isYesNo = type.kind === "choice" && item.options?.length === 2 && ["yes", "no"].every((answer) => item.options!.some((option) => optionKey(option) === answer));
-    const accepted = [
-      ...type.accepted,
-      ...(isYesNo ? YES_NO_TYPES : []),
-      // A table cannot hold a table, so a table in a row becomes one TextArea column (rule 10 in build-page.ts).
-      ...(type.kind === "table" && built.table !== null ? (["TextArea"] as const) : []),
-      // A TableControl cannot have a CheckBox (several-answers in schemeserve-rules.ts).
-      ...((type.kind === "tick" || type.kind === "several") && isInTableControl(built.table) ? (["YesNoDropDown", "YesNo"] as const) : []),
-    ];
-    // With a list of answers, a text can be a choice. With no list, a choice can be yes or no.
-    const possible = [...(type.possible ?? []), ...(type.accepted.includes("Text") && item.options !== null ? ["DropDown", "Radio"] : []), ...(type.kind === "choice" && item.options === null ? YES_NO_TYPES : [])];
+  const types = typesOf(item, built);
+  if (types !== null) {
+    const { accepted, possible } = types;
     if (controlType === null || !accepted.includes(controlType)) {
       const known = built.field.controlType ?? "";
       if (controlType !== null && possible.includes(controlType)) return { faults: [], notChecked: [...notChecked, doubt("type", `${item.type!}, built as ${known}`)] };

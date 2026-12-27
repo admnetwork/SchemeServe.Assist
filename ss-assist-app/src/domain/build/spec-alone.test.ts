@@ -87,6 +87,11 @@ describe("the line for a question that a broker cannot read alone", () => {
     expect(found.counts.compare).toBe(1);
   });
 
+  it("knows a given text without its note", () => {
+    const found = partsNotChecked(checklistOf(rows("K1 | What happened? (refer when yes) | Text | Yes | ")), kennel({ operations: [q("Story", "What happened?")] }));
+    expect([found.unclear, found.unclearGiven.map(({ questions }) => questions)]).toEqual([[], [["What happened?"]]]);
+  });
+
   it.each([
     ["a complete question is given", "We ask about the kennel. Is it heated?\n", "Is it heated?", true],
     ["words in quotation marks are given", "Show the text \"Is it heated?\" for the kennel.\n", "Is it heated?", true],

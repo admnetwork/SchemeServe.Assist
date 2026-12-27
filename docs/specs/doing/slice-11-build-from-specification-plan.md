@@ -1140,7 +1140,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - The rule changes the prompt, so real builds must prove it. No real build used the new rule yet.
 - Code puts the given text of a question or a column back (`spec-given-text.ts`). It does so when the model only added words such as "Is", "the", or "cover".
   - Exactly one given text and one built question of the section must fit. A later sentence that changes the question stops it.
-  - It changes the text only. A note that the build left out stays out.
+  - The answer types must agree, and the compare must have no other candidate. The row "Dogs" with a number is not "Are there any dogs?".
+  - It changes the text only. A note that the build left out stays out. The text that code writes has no Markdown signs.
+  - The compare also accepts the given text of a question that a model read. In 28 saved runs, this gives 4 more certain matches and no new fault.
   - "Changed by Assist" has one line for each section. The E4 report lists each text.
   - In 28 saved runs it changes 13 texts in 3 runs, and each change is right. Ten of them are in the build with the 11 changed texts, which now has 1.
 - Code finds a question with a word such as "you", "it", or "those" that names nothing in the same question (`spec-alone.ts`).
@@ -1158,7 +1160,9 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
   - Assist goes on by itself only when each page has text. Else the person reads the open pages again, or goes on without them.
   - A page for which the model gives no text counts as not read.
   - Each section with text from a picture says so and names the page. The list of the sections says if Assist checked the tick boxes.
-  - Nobody read a real scan yet. The prompt of the reader calls the page "a broker submission", because the two uses have one prompt.
+  - A page of a specification has its own prompt and counts in the usage of the build. The prompt of a submission did not change.
+  - The prompt of a specification asks for a Markdown table, because code reads the questions from such a table.
+  - Nobody read a real scan yet, so the new prompt has no measured result.
 - Code drops the options Yes and No of a yes/no question or a tick box, because they say nothing more than the type.
 - Other options on such a question stay a problem. The section then loses only that question, with a line.
 - When that question is the only one of its section, the section fails, because nothing is built. The row names the question and says why.
