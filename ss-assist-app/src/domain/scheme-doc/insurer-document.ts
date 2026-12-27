@@ -26,6 +26,8 @@ const LAYERS: typeof LAYER_TEXT = {
 const dayWords = (iso: string): string => dateWords(iso.slice(0, 10));
 const noteHead = ({ source, data }: FactOf<"note">): string => `Note of the author on ${itemWords(source)}, ${dayWords(data.savedAt)}`;
 const valuesText = (hasValues: boolean): string => (hasValues ? "This document holds rating values, such as rates, fees, loads, discounts, and commissions." : "This document holds no rating values. It gives the name of each rating factor, and no figure.");
+// This line is in each version, so it does not tell if a trigger stays out.
+const CONDITIONS = "A question or a page can have a condition that this document does not show.";
 const NO_VALUES = "This document does not have the values of this rating.";
 const EMPTY = "This document has no item here.";
 // The line on the rules that the document does not have. Nic decides on its words, so they stand in one place.
@@ -225,7 +227,7 @@ export function insurerSpecification(version: InsurerVersion, made: Date, hasVal
     layer: "about",
     count: gapParts.length,
     unit: "part",
-    lead: `This document is not the whole record of the scheme. ${rulesLeftText(version)}`,
+    lead: `This document is not the whole record of the scheme. ${rulesLeftText(version)} ${CONDITIONS}`,
     entries: [
       ...(gapParts.length === 0 ? [] : [{ items: 0, blocks: bullets(gapParts.flatMap((name) => line(PART_TEXT[name], "Assist did not read this part in full. So this document can miss an item of it."))) }]),
       { items: 0, blocks: [heading(3, "What to know about the facts"), ...bullets(cautions.flatMap(({ part: name, text }) => line(PART_TEXT[name], text)))] },
