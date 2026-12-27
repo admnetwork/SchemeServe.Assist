@@ -586,7 +586,7 @@ export function buildVersion(internal: Specification): BuildVersion {
 // The file
 
 const HEAD = ["Ref", "Question", "Answer type", "Required", "Condition", "System ID", "SchemeServe type"];
-const WIDTHS = [2, 5, 4, 2.4, 4, 3.6, 3.6];
+const WIDTHS = [1.5, 4.5, 4, 2.2, 3.5, 4.2, 4.2];
 
 function sectionBlocks({ title, intro, after, rows }: BuildSection, index: number): MarkdownBlock[] {
   // Most sections have no limit, so the column is there only when a row needs it.
