@@ -227,8 +227,8 @@ describe("the build version", () => {
   it("says that the columns of a table repeat, with its settings", () => {
     const boats = versionOf(roundTripFacts()).sections.find(({ table }) => table === "Boats")!;
     expect(boats.title).toBe("Boats: Boats");
-    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”."]);
-    expect(boats.after).toEqual(["SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30.", "The table is optional."]);
+    expect(boats.intro).toEqual(["The following questions should be repeated for each item of “Boats”.", "SchemeServe type: MultiPage. System ID: Boats. Link text: “Add a boat”. Row limit: 30."]);
+    expect(boats.after).toEqual(["The table is optional."]);
   });
 
   it("gives a page another title when the reader would misread its words, and says the real one", () => {

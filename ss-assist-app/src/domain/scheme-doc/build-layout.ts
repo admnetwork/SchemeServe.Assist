@@ -23,7 +23,10 @@ import type { FactOf, PartName, SchemeFacts, TriggerCondition } from "./types";
 //   the cell of the type, after a colon (answerType). It keeps each other column as it is, and the model of the build reads it.
 // - The build keeps the words of the question. So the cell has the whole text and nothing more.
 // - A condition names a question by its reference in the same section. In another section it has the whole text, because the call of a section
-//   does not see the references of the others.
+//   does not see the references of the others. The call can also miss the question itself, and then it needs the form name for the condition.
+//   Code adds the condition by that name, and it checks the name against the finished set (spec-conditions.ts). So the file gives the system ID
+//   too. It has a column of its own, because the reader does not read a condition with a system ID in it (resolveCondition), and code would then
+//   not check the built condition. The reader does not take the sentence of a table as a condition, so that sentence has the system ID in it.
 // - The columns of a table stand in a section of their own, with words that say that they repeat (spec-place-words.ts).
 // - A text with a "?" or with more than 200 characters gives one more model call for the section (needsRead in spec-checklist-text.ts). So a
 //   section has a short text before its table and one after it.
@@ -111,12 +114,15 @@ export const BUILD_TEXT = {
   listTitle: (name: string) => `Parts to add after the import: ${name}`,
   questions: "Questions in the file",
   none: "The file would have no question, so there is no download.",
+  // The heading of a column of the file. The reader of slice 11 must not know it as a heading of its own (HEADINGS in spec-checklist.ts).
+  testedId: "System ID that the condition tests",
   fact: "Assist read these questions from SchemeServe. The files have the same tables.",
 } as const;
 
 // One group of parts that the file does not have. items is empty for a part that the facts do not have.
 export type Limit = Readonly<{ title: string; text: string; items: readonly string[] }>;
-type Row = Readonly<{ ref: string; text: string; answer: string; required: boolean; condition: string; quoteTypes?: readonly string[]; systemId: string; type: string }>;
+type Row = Readonly<{ ref: string; text: string; answer: string; required: boolean; condition: string; testedId: string; quoteTypes?: readonly string[]; systemId: string; type: string }>;
+// testedId has the system ID of each question of another section that the condition tests.
 // table is the text of the table whose columns the section has. after has the sentences below the rows.
 export type BuildSection = Readonly<{ title: string; intro: readonly string[]; after: readonly string[]; rows: readonly Row[]; table?: string }>;
 // document has the sections of the page. sections has those of the file. tables is the number of the tables that have a section.
@@ -202,6 +208,8 @@ const sameAnswers = (one: readonly string[], other: readonly string[]) => one.le
 // The name of a question in the words of the page. target is the target of the trigger, which can be a column of the same table.
 type NameOf = (id: string | null, target?: string) => string;
 type Reasons = ReadonlyMap<Trigger, string>;
+// words is the condition for the reader. withIds has the system ID of each question of another section in it. ids has these system IDs.
+type Condition = { words: string; withIds: string; ids: readonly string[] };
 const OTHER_TRIGGER = "another trigger of the question is not in the file, and one part alone would hide the question too often";
 const UNCLEAR = "the build could read the words of the condition in another way";
 
@@ -224,7 +232,7 @@ function readTrigger(target: Target, { conditions }: Trigger, items: ReadonlyMap
 
 // The words of all the Show triggers of one target, or the reason of each trigger when the build cannot make one of them. A part of them would show the target in
 // other cases than the scheme does. SchemeServe joins the triggers with "or", and the conditions of one trigger with "and".
-function conditionOf(target: Target, triggers: readonly Trigger[], items: ReadonlyMap<string, Item>, isOnce: (text: string) => boolean, reader: Reader, nameOf: NameOf): string | Reasons {
+function conditionOf(target: Target, triggers: readonly Trigger[], items: ReadonlyMap<string, Item>, isOnce: (text: string) => boolean, reader: Reader, nameOf: NameOf): Condition | Reasons {
   const tests = new Map<Item, string[]>();
   const reasons = new Map<Trigger, string>();
   for (const trigger of triggers) {
@@ -236,11 +244,14 @@ function conditionOf(target: Target, triggers: readonly Trigger[], items: Readon
   const unclear = new Map(triggers.map((trigger) => [trigger, UNCLEAR]));
   const parts = [...tests].map(([item, words]) => {
     const text = labelOf(item.control);
-    const name = item.section === target.section ? item.ref : isOnce(text) ? quoted(text) : `${quoted(text)} (system ID ${item.own})`;
+    const isHere = item.section === target.section;
+    const longName = isHere ? item.ref : `${quoted(text)} (system ID ${item.name})`;
+    const name = !isHere && isOnce(text) ? quoted(text) : longName;
     // "is A or B" for two answers of one question.
     const canJoin = words.every((one) => !one.startsWith("is more than "));
     const after = canJoin ? `is ${words.map((one) => one.slice(3)).join(" or ")}` : null;
-    return { item, answers: words.map((one) => one.slice(3)), name, after, text: after === null ? words.map((one) => `${name} ${one}`).join(" or ") : `${name} ${after}` };
+    const withName = (own: string) => (after === null ? words.map((one) => `${own} ${one}`).join(" or ") : `${own} ${after}`);
+    return { item, answers: words.map((one) => one.slice(3)), name, after, text: withName(name), withId: withName(longName), ids: isHere ? [] : [item.name] };
   });
   // The reader gives null when it cannot read the words, and then the model of the build reads them.
   const { reader: own } = target;
@@ -258,7 +269,8 @@ function conditionOf(target: Target, triggers: readonly Trigger[], items: Readon
     if (name === item.ref || name === quoted(labelOf(item.control)) || isRight(`${item.ref} ${after}`) !== true) return unclear;
   }
   const whole = parts.map(({ text }) => text).join(" or ");
-  return parts.length > 1 && read(whole) !== null ? unclear : whole;
+  if (parts.length > 1 && read(whole) !== null) return unclear;
+  return { words: whole, withIds: parts.map(({ withId }) => withId).join(" or "), ids: parts.flatMap(({ ids }) => ids) };
 }
 
 // The trigger in the words of a person, for the list of the page.
@@ -408,17 +420,16 @@ export function buildVersion(internal: Specification): BuildVersion {
       const settings = [...settingsOf(control, true), ...(isLimit ? ["link text"] : []), ...(maxQuestionsPerPage ? ["maximum number of questions on a page"] : [])];
       if (settings.length > 0) lost.settings.push(`${label}: ${settings.join(", ")}`);
       const lead = `The following questions should be repeated for each item of ${quoted(label)}.`;
+      // The settings stand before the rows, because the text after them has the condition, and each text has a limit of 200 characters.
+      const tableSettings = [`SchemeServe type: ${question.type}`, control.name && `System ID: ${control.name}`, !isLimit && linkText, maxPageLimit && `Row limit: ${maxPageLimit}`].filter(Boolean).join(". ") + ".";
       drafts.push({
         title: name.title,
         table: question,
         page: source.id,
         items: rows,
         // The label "Losses (if any)" in the sentence of the questions would limit each question.
-        intro: limitsAll(lead) ? ["The following questions should be repeated for each item.", `The text of the table is ${quoted(label)}.`] : [lead],
-        after: [
-          [`SchemeServe type: ${question.type}`, control.name && `System ID: ${control.name}`, !isLimit && linkText, maxPageLimit && `Row limit: ${maxPageLimit}`].filter(Boolean).join(". ") + ".",
-          ...(control.quoteTypes === undefined ? [] : [`The table is for these quote types: ${control.quoteTypes.join(", ") || "none"}.`]),
-        ],
+        intro: limitsAll(lead) ? ["The following questions should be repeated for each item.", `The text of the table is ${quoted(label)}.`, tableSettings] : [lead, tableSettings],
+        after: control.quoteTypes === undefined ? [] : [`The table is for these quote types: ${control.quoteTypes.join(", ") || "none"}.`],
       });
     }
     // A page with tables only gives no section of its own, so its first table says what the page needs.
@@ -443,7 +454,7 @@ export function buildVersion(internal: Specification): BuildVersion {
   const isOnce = (text: string) => texts.get(plainWords(text)) === 1;
 
   const title = `Questions of ${facts.scheme.name || `scheme ${facts.scheme.schemeId}`}`;
-  const plainRow = ({ control, ref, own, terms }: Item): Row => ({ ref, text: control.text!.trim(), answer: answerCell(control, terms), required: control.required, condition: "", ...(control.quoteTypes === undefined ? {} : { quoteTypes: control.quoteTypes }), systemId: own, type: control.type ?? "" });
+  const plainRow = ({ control, ref, own, terms }: Item): Row => ({ ref, text: control.text!.trim(), answer: answerCell(control, terms), required: control.required, condition: "", testedId: "", ...(control.quoteTypes === undefined ? {} : { quoteTypes: control.quoteTypes }), systemId: own, type: control.type ?? "" });
   const used = drafts.flatMap((draft, section) => (draft.items.length === 0 ? [] : [{ ...draft, section }]));
   const plain = used.map(({ title: name, intro, after, items: own }): BuildSection => ({ title: name, intro, after, rows: own.map(plainRow) }));
   const readBack = specChecklist(specSections(fileText(title, plain))).sections.flatMap(({ items: own }) => own);
@@ -468,37 +479,38 @@ export function buildVersion(internal: Specification): BuildVersion {
   // The conditions, and the triggers that no cell has, each with its reason.
   const written = new Set<Trigger>();
   const reasons = new Map<Trigger, string>();
-  const conditionFor = (target: Target, canUse: (words: string) => boolean = () => true): string => {
+  const conditionFor = (target: Target, canUse: (condition: Condition) => boolean = () => true): Condition | null => {
     const own = allTriggersOf(target.name).filter(({ action, hidden }) => action === "Show" && !hidden);
-    if (own.length === 0) return "";
+    if (own.length === 0) return null;
     const giveAll = (why: string) => new Map(own.map((trigger) => [trigger, why]));
     const found = hasOtherQuotes(target.name) ? giveAll("the question is on more than one page, for different quote types") : conditionOf(target, own, items, isOnce, reader, nameOf);
-    const words = typeof found === "string" && !canUse(found) ? giveAll("its words would limit each question of the table") : found;
-    if (typeof words !== "string") {
-      for (const [trigger, why] of words) reasons.set(trigger, why);
-      return "";
+    const condition = "words" in found && !canUse(found) ? giveAll("its words would limit each question of the table") : found;
+    if (!("words" in condition)) {
+      for (const [trigger, why] of condition) reasons.set(trigger, why);
+      return null;
     }
     for (const trigger of own) written.add(trigger);
-    return words;
+    return condition;
   };
   // True when the target shows in more cases than in the scheme. One place can be hidden at all times, and then only a condition of another place proves the cases.
   const isOpen = ({ name }: Pick<Target, "name">) => {
     const own = allTriggersOf(name);
     return own.some((trigger) => !trigger.hidden && !written.has(trigger)) || (pagesOf(name).some((page) => isNever(triggersOf(name, page))) && !own.some((trigger) => written.has(trigger)));
   };
-  const tableCondition = (words: string) => `Show the table only if ${words.replaceAll("?", "")}.`;
+  const tableCondition = ({ withIds }: Condition) => `Show the table only if ${withIds.replaceAll("?", "")}.`;
   const sections = used.map(({ title: name, intro, after, items: own, table, page, section }): BuildSection => {
     const pageIsOpen = triggersOfPage(page).some(({ hidden }) => !hidden);
     const first = reader.byRef.get(own[0]!.ref);
     const target: Target = { name: table?.name ?? "", section, reader: first && { ...first, id: "" } };
-    const condition = table === undefined ? "" : conditionFor(target, (words) => !limitsAll(tableCondition(words)));
+    const condition = table === undefined ? null : conditionFor(target, (found) => !limitsAll(tableCondition(found)));
     const ownIsOpen = table !== undefined && isOpen(target);
     const tableIsOpen = pageIsOpen || ownIsOpen;
     if (ownIsOpen || (table?.required && tableIsOpen)) lost.open.push(wasRequired(labelOf(table!), table!.required));
     const rows = own.map((item): Row => {
       const { control } = item;
       const label = `${item.table ? `${labelOf(item.table)}, column ` : ""}${labelOf(control)}`;
-      const row = { ...plainRow(item), condition: conditionFor({ ...item, reader: reader.byRef.get(item.ref) }) };
+      const shownBy = conditionFor({ ...item, reader: reader.byRef.get(item.ref) });
+      const row = { ...plainRow(item), condition: shownBy?.words ?? "", testedId: shownBy?.ids.join(", ") ?? "" };
       const answers = LISTS.includes(control.type ?? "") ? [...answersOf(control), ...item.terms].map((text) => text.trim()) : [];
       if (answers.length > 0 && JSON.stringify(reader.byRef.get(item.ref)?.options) !== JSON.stringify(answers)) lost.options.push(label);
       const open = isOpen(item);
@@ -510,7 +522,7 @@ export function buildVersion(internal: Specification): BuildVersion {
     return {
       title: name,
       intro,
-      after: [...after, ...(table === undefined ? [] : [`The table is ${table.required && !tableIsOpen ? "required" : "optional"}.`]), ...(condition === "" ? [] : [tableCondition(condition)])],
+      after: [...after, ...(table === undefined ? [] : [`The table is ${table.required && !tableIsOpen ? "required" : "optional"}.`]), ...(condition === null ? [] : [tableCondition(condition)])],
       rows,
       ...(table === undefined ? {} : { table: labelOf(table) }),
     };
@@ -592,20 +604,32 @@ export function buildVersion(internal: Specification): BuildVersion {
 
 // The file
 
-const HEAD = ["Ref", "Question", "Answer type", "Required", "Condition", "System ID", "SchemeServe type"];
-const WIDTHS = [1.5, 4.5, 4, 2.2, 3.5, 4.2, 4.2];
+type Column = { head: string; width: number; cell: (row: Row) => string };
+const COLUMNS: readonly Column[] = [
+  { head: "Ref", width: 1.5, cell: ({ ref }) => ref },
+  { head: "Question", width: 4.5, cell: ({ text }) => text },
+  { head: "Answer type", width: 4, cell: ({ answer }) => answer },
+  { head: "Required", width: 2.2, cell: ({ required }) => (required ? "Yes" : "No") },
+  { head: "Condition", width: 3.5, cell: ({ condition }) => condition },
+];
+const TESTED: Column = { head: BUILD_TEXT.testedId, width: 3.5, cell: ({ testedId }) => testedId };
+const NAMES: readonly Column[] = [
+  { head: "System ID", width: 4.2, cell: ({ systemId }) => systemId },
+  { head: "SchemeServe type", width: 4.2, cell: ({ type }) => type },
+];
+const QUOTES: Column = { head: "Quote types", width: 2, cell: ({ quoteTypes }) => (quoteTypes === undefined ? "all" : quoteTypes.join(", ") || "none") };
 
 function sectionBlocks({ title, intro, after, rows }: BuildSection, index: number): MarkdownBlock[] {
-  // Most sections have no limit, so the column is there only when a row needs it.
-  const hasTypes = rows.some(({ quoteTypes }) => quoteTypes !== undefined);
+  // Most sections do not need the two other columns, so each one is there only when a row needs it.
+  const columns = [...COLUMNS, ...(rows.some(({ testedId }) => testedId !== "") ? [TESTED] : []), ...NAMES, ...(rows.some(({ quoteTypes }) => quoteTypes !== undefined) ? [QUOTES] : [])];
   return [
     { kind: "heading", level: 2, text: `${index + 1}. ${title}` },
     ...(intro.length === 0 ? [] : [paragraph(intro.join(" "))]),
     {
       kind: "table",
-      head: hasTypes ? [...HEAD, "Quote types"] : HEAD,
-      rows: rows.map(({ ref, text, answer, required, condition, systemId, type, quoteTypes }) => [ref, text, answer, required ? "Yes" : "No", condition, systemId, type, ...(hasTypes ? [quoteTypes === undefined ? "all" : quoteTypes.join(", ") || "none"] : [])]),
-      widths: hasTypes ? [...WIDTHS, 2] : WIDTHS,
+      head: columns.map(({ head }) => head),
+      rows: rows.map((row) => columns.map(({ cell }) => cell(row))),
+      widths: columns.map(({ width }) => width),
     },
     ...(after.length === 0 ? [] : [paragraph(after.join(" "))]),
   ];
