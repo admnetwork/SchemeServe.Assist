@@ -9,8 +9,9 @@ import { notesLookup } from "../../../test/scheme-facts";
 import { AUTHOR, FABRIKANT, INTERNAL_IDS, MUTUAL, OTHERS, QUILLON, threeDocuments, threeEndorsements, threeNotes, threeReads, threeRules, threeSet } from "../../../test/three-insurers";
 import { columnBack, sheetsOf } from "../../../test/xlsx-cells";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
-import { XLSX_MIME } from "../../domain/office/xlsx-write";
+import * as writer from "../../domain/office/xlsx-write";
 import * as check from "../../domain/scheme-doc/other-insurer-check";
+import { pageWork } from "../synthetic/page-work";
 import { INSURER_TEXT } from "./InsurerPart";
 import { SPEC_TEXT } from "./SpecificationPanel";
 import { TABLES_TEXT, TablesPanel, type TablesPanelProps } from "./TablesPanel";
@@ -22,6 +23,7 @@ vi.mock("../../client/retry", async (importOriginal) => {
   return { ...actual, pacedReads: (...[api, options]: Parameters<typeof actual.pacedReads>) => actual.pacedReads(api, { ...options, pauseMs: 0 }) };
 });
 vi.mock("../../domain/scheme-doc/other-insurer-check", { spy: true });
+vi.mock("../../domain/office/xlsx-write", { spy: true });
 
 function server(rules: unknown[] = threeRules(), extra: Record<string, FetchHandler> = {}) {
   const { rows } = notesLookup(...threeNotes()).data.lookup;
@@ -97,7 +99,7 @@ describe("the file for all insurers", () => {
     const { api } = await open();
     const { name, type, sheets, text } = await download();
     expect(name).toBe(`scheme-tables-internal-dev-40001-saved-${new Date().toISOString().slice(0, 10)}.xlsx`);
-    expect(type).toBe(XLSX_MIME);
+    expect(type).toBe(writer.XLSX_MIME);
     expect([...sheets.keys()]).toEqual(["About", "Questions", "Triggers", "Rules", "Rule parts", "Endorsements", "Notes"]);
     expect(columnBack(sheets.get("Rules")!, "Rule id")).toHaveLength(threeRules().length);
     expect(text).toContain("Alpaca");
@@ -126,14 +128,64 @@ describe("the file for all insurers", () => {
   });
 
   it("does not come when the writer cannot write it", async () => {
-    await open(server([rawRule(5001, [{ type: "Always Run" }], [{ type: "Refer", values: { AuthLevel: "2", Reason: "x" } }])]));
-    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
+    await open();
+    vi.mocked(writer.writeXlsx).mockImplementationOnce(() => {
       throw new Error("Made-up error.");
     });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fireEvent.click(button());
     expect((await screen.findByRole("alert")).textContent).toBe(TABLES_TEXT.failed("Made-up error."));
     expect(files).toEqual([]);
+  });
+});
+
+describe("a press on the download", () => {
+  const pick = (insurerId: number) => fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(insurerId) } });
+  // The writer waits until the test goes on.
+  function held() {
+    const wait = deferred<void>();
+    vi.spyOn(pageWork, "pause").mockImplementationOnce(() => wait.promise);
+    return async () => {
+      wait.resolve();
+      await waitFor(() => expect(screen.queryByText(SPEC_TEXT.making)).toBeNull());
+    };
+  }
+
+  it("gives one file for two fast clicks", async () => {
+    await open();
+    fireEvent.click(button());
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("scheme-tables-internal"));
+    expect(files).toHaveLength(1);
+  });
+
+  it.each([
+    ["the sheets", () => fireEvent.click(box("Rules"))],
+    ["the insurer", () => (pick(FABRIKANT.insurerId), press(INSURER_TEXT.askInsurer))],
+    ["a decision", () => fireEvent.click(within(screen.getByRole("group", { name: INSURER_TEXT.notes })).getAllByRole("checkbox")[3]!)],
+  ])("gives no file after a change of %s before the file is there", async (_label, change) => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    tick();
+    const goOn = held();
+    fireEvent.click(button());
+    expect(screen.getByText(SPEC_TEXT.making)).toBeTruthy();
+    change();
+    await goOn();
+    expect(files).toEqual([]);
+    expect(writer.writeXlsx).not.toHaveBeenCalled();
+  });
+
+  it("gives no file after the panel closes", async () => {
+    await open();
+    const wait = deferred<void>();
+    vi.spyOn(pageWork, "pause").mockImplementationOnce(() => wait.promise);
+    fireEvent.click(button());
+    cleanup();
+    wait.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(files).toEqual([]);
+    expect(writer.writeXlsx).not.toHaveBeenCalled();
   });
 });
 
@@ -178,6 +230,32 @@ describe("the file for one insurer", () => {
     expect((await download()).text).toContain("Ask Quillon first");
   });
 
+  it("says in the reason that the check reads a sheet that the person did not pick", async () => {
+    await openFor(withReason("Ask Quillon first"));
+    expect(screen.queryByText(TABLES_TEXT.eachSheet)).toBeNull();
+    fireEvent.click(box("Rule parts"));
+    const reason = document.getElementById(button().getAttribute("aria-describedby")!)!;
+    expect(reason.textContent).toContain(INSURER_TEXT.waitsMatches(1));
+    expect(reason.textContent).toContain(TABLES_TEXT.eachSheet);
+  });
+
+  it("goes to another insurer only after a question, when the person made a decision", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    const select = screen.getByLabelText(INSURER_TEXT.insurer) as HTMLSelectElement;
+    const pick = () => fireEvent.change(select, { target: { value: String(FABRIKANT.insurerId) } });
+    pick();
+    expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDecisions);
+    expect(select.parentElement!.contains(screen.getByRole("alert"))).toBe(true);
+    press(SPEC_TEXT.askKeep);
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe(String(MUTUAL.insurerId));
+    pick();
+    press(INSURER_TEXT.askInsurer);
+    expect(select.value).toBe(String(FABRIKANT.insurerId));
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it("does not come when the finished file has a name that no list showed", async () => {
     await openFor();
     choose(INSURER_TEXT.values.no);
@@ -197,6 +275,28 @@ describe("the file for one insurer", () => {
 });
 
 describe("the read", () => {
+  it("starts again with all insurers and no decision, and the panel says so", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.no);
+    tick();
+    expect(screen.getByText(TABLES_TEXT.againNote).textContent).toContain("All insurers");
+    press(SPEC_TEXT.again);
+    await screen.findByRole("button", { name: TABLES_TEXT.download }, { timeout: 5_000 });
+    expect((screen.getByRole("radio", { name: TABLES_TEXT.readers.internal }) as HTMLInputElement).checked).toBe(true);
+    choose(TABLES_TEXT.readers.insurer);
+    expect((screen.getByLabelText(INSURER_TEXT.insurer) as HTMLSelectElement).value).toBe("");
+  });
+
+  it("leaves the line on the three panels in view, and marks the file for all insurers beside the button", async () => {
+    await open();
+    expect(screen.getByText(TABLES_TEXT.which)).toBeTruthy();
+    expect(button().closest(".spec__send")!.textContent).toContain(TABLES_TEXT.internal);
+    choose(TABLES_TEXT.readers.insurer);
+    fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(MUTUAL.insurerId) } });
+    expect(screen.queryByText(TABLES_TEXT.internal)).toBeNull();
+    expect(screen.getByText(/apart from those of “Product specification”/)).toBeTruthy();
+  });
+
   it("keeps the panel from the chat until the download", async () => {
     const onUnsent = vi.fn();
     await open(server(), { onUnsent });

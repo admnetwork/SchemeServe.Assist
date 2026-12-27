@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { rawRule, validSet } from "../../../test/chat-reads";
 import { cpuTimer } from "../../../test/cpu-time";
 import { endorsement, http, noteFor, notesLookup, ok, readsWith, refer } from "../../../test/scheme-facts";
-import { AUTHOR, INTERNAL_IDS, MUTUAL, OTHERS, stripTags, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
+import { AUTHOR, HARD_INSURERS, INTERNAL_IDS, MUTUAL, OTHERS, stripTags, threeEndorsements, threeFacts, threeRules, threeSet } from "../../../test/three-insurers";
 import { columnBack, recordsBack, sheetsOf, type SheetBack } from "../../../test/xlsx-cells";
 import type { QuestionSet } from "../question-set/types";
 import { schemeFacts } from "./facts";
-import { insurerVersion, type InsurerChoice } from "./insurer";
-import { keptTexts, notShown, otherInsurerSearch, othersIn, xlsxTexts } from "./other-insurer-check";
+import { codesOf, insurerVersion, type InsurerChoice } from "./insurer";
+import { fieldsOf, keptTexts, notShown, otherInsurerSearch, othersIn, placesOf, placesToSee, xlsxTexts } from "./other-insurer-check";
 import { fixedTableTexts, insurerTables, internalTables, TABLE_SHEETS, tableTexts, tablesVersion, tablesXlsx, type TableSheet } from "./tables";
 import type { FactReads, SchemeFacts } from "./types";
 
@@ -30,10 +30,11 @@ function forInsurer(choice: Partial<InsurerChoice> = {}, over: Partial<FactReads
   const whole = insurerVersion(all, { insurerId: MUTUAL.insurerId, notes: new Set(), ratingValues: false, ...choice });
   const version = tablesVersion(whole);
   const tables = insurerTables(version, MADE, hasValues, all, sheets);
-  const search = otherInsurerSearch(all, whole, fixedTableTexts(version, MADE, hasValues, all));
+  const fixed = fixedTableTexts(version, MADE, hasValues, all);
+  const search = otherInsurerSearch(all, whole, fixed);
   const matches = othersIn(version, all, search);
   const bytes = tablesXlsx(tables);
-  return { version, tables, search, matches, bytes, back: sheetsOf(bytes), texts: [tables.fileName, ...xlsxTexts(bytes)] };
+  return { version, tables, fixed, search, matches, bytes, back: sheetsOf(bytes), texts: [tables.fileName, ...xlsxTexts(bytes)] };
 }
 
 describe("the sheets", () => {
@@ -96,18 +97,20 @@ describe("the sheets", () => {
 // Each value of an id column must be in the sheet that has the item, in the same type.
 function badJoins(back: Map<string, SheetBack>, word: string): string[] {
   const values = (name: string, column: string) => columnBack(sheet(back, name), `${column} ${word}`).filter((value) => value !== "");
+  // A list of numbers is a text. Each single id or number must have the same type in each sheet.
+  const list = (cell: string | number) => (typeof cell === "string" && word === "number" ? cell.split("; ").map(Number) : typeof cell === "string" ? cell.split("; ") : [cell]);
   const questions = new Set(values("Questions", "Question"));
   const pages = new Set(values("Questions", "Page"));
   const rules = new Set(values("Rules", "Rule"));
   const endorsements = new Set(columnBack(sheet(back, "Endorsements"), "Code"));
   const items: Record<string, Set<string | number>> = { Question: questions, Page: pages, Rule: rules, Endorsement: new Set(values("Endorsements", "Endorsement")) };
   const targets = records(back, "Triggers").filter((row) => row.Target === "Question").map((row) => row[`Target ${word}`]!);
-  const each = (cells: (string | number)[]) => cells.flatMap((cell) => String(cell).split("; "));
+  const each = (cells: (string | number)[]) => cells.flatMap(list);
   return [
     ...[...targets, ...values("Triggers", "Question"), ...each(values("Rule parts", "Question"))].filter((id) => !questions.has(id)).map((id) => `question ${id}`),
     ...values("Triggers", "Page").filter((id) => !pages.has(id)).map((id) => `page ${id}`),
     ...values("Rule parts", "Rule").filter((id) => !rules.has(id)).map((id) => `rule ${id}`),
-    ...each(columnBack(sheet(back, "Rule parts"), "Endorsement code").filter((code) => code !== "")).filter((code) => !endorsements.has(code)).map((code) => `endorsement ${code}`),
+    ...columnBack(sheet(back, "Rule parts"), "Endorsement code").filter((code) => code !== "").flatMap((code) => String(code).split("; ")).filter((code) => !endorsements.has(code)).map((code) => `endorsement ${code}`),
     ...(back.has("Notes") ? records(back, "Notes").filter((row) => row.Item !== "Scheme" && !items[String(row.Item)]?.has(row[`Item ${word}`]!)).map((row) => `note ${row.Item}`) : []),
   ];
 }
@@ -135,6 +138,36 @@ describe("the ids", () => {
     expect(isWhole(columnBack(sheet(back, "Endorsements"), "Endorsement number"))).toBe(true);
     expect(isWhole(columnBack(sheet(back, "Rules"), "Place in the run order, in this file"))).toBe(true);
     expect(records(back, "Rule parts").filter((row) => row["Question number"] !== "").length).toBeGreaterThan(0);
+  });
+
+  it("are real numbers in the file for one insurer, so that a sort gives 1, 2, 10", () => {
+    const { back } = forInsurer({ ratingValues: true, notes: new Set(["rule:5101"]) });
+    const cells = [...back].flatMap(([name, one]) => one.head.filter((head) => / number$/.test(head)).flatMap((head) => columnBack(one, head).filter((cell) => cell !== "").map((cell) => [`${name}, ${head}`, typeof cell])));
+    expect(new Set(cells.map(([place]) => place))).toEqual(new Set(["Questions, Page number", "Questions, Question number", "Questions, Column number", "Triggers, Trigger number", "Triggers, Target number", "Triggers, Page number", "Triggers, Question number", "Rules, Rule number", "Rule parts, Rule number", "Rule parts, Question number", "Endorsements, Endorsement number", "Notes, Item number"]));
+    expect(cells.filter(([, type]) => type !== "number")).toEqual([]);
+    expect(typeof columnBack(sheet(back, "Endorsements"), "Code")[0]).toBe("string");
+  });
+
+  it("find the tested column also when two columns have the same text", () => {
+    const set = threeSet((one) => {
+      const page = one.questionPages[0]!;
+      const like = page.questionTriggers[0]!;
+      const { columns } = page.questions.find(({ formName }) => formName === "StockItems")!;
+      for (const column of columns!) {
+        column.text = "Amount";
+        page.questionTriggers.push({ ...like, targetQuestion: `StockItems_${column.formName}`, rules: [{ ...like.rules[0]!, testQuestionName: `StockItems_${column.formName}` }] });
+      }
+    });
+    const rows = records(forInsurer({}, { questionSet: ok(set), publishedSet: ok(set) }).back, "Triggers").filter((row) => row.Question === "Amount");
+    expect(rows.map((row) => [row["Question number"], row["Column number"], row["Target column number"]])).toEqual([[3, 1, 1], [3, 2, 2]]);
+  });
+
+  it("name a question of a formula that the scheme does not have now, and no part of the case record", () => {
+    const formula = (FormulaOne: string) => rawRule(5130, [{ type: "Formula", values: { FormulaOne }, testValue: "true" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "x" } }]);
+    const idOf = (text: string) => records(internal({ rules: ok([formula(text)]) }), "Rule parts")[0]!["Question id"];
+    expect(idOf("[Gone_Value] > 5")).toBe("Gone_Value");
+    expect(idOf('[Record].HasEndorsement("SYN1")')).toBe("");
+    expect(idOf('[RiskGroup_1.Insurer.Name] = "x"')).toBe("");
   });
 });
 
@@ -185,6 +218,8 @@ describe("the About sheet", () => {
     expect(sheet(back, "Endorsements").rows).toHaveLength(4);
     expect(aboutLine(back, "Count", "Endorsements")?.Value).toBe(2);
     expect(aboutLine(back, "Sheet", "Endorsements")).toMatchObject({ Value: 2, Rows: 4, Details: expect.stringContaining("continues in the next row") });
+    // An equal number of rows says nothing more.
+    expect(aboutLine(back, "Sheet", "Rules")?.Rows).toBe("");
     expect(aboutLine(back, "Sheet", "Rules")?.Details).not.toContain("continues");
     // The two rows of the long text have the same id.
     expect(columnBack(sheet(back, "Endorsements"), "Endorsement id")).toEqual(["1", "2", "2", "2"]);
@@ -198,6 +233,15 @@ describe("the About sheet", () => {
     expect(aboutLine(back, "Sheet", "Endorsements")).toMatchObject({ Value: "Not read in full", Rows: 1 });
     expect(aboutLine(back, "Gap", "Rules")?.Details).toBe("Assist could not read the rules. SchemeServe did not permit the read.");
     expect(aboutLine(back, "Gap", "Endorsements")?.Details).toContain("SchemeServe reported 3 endorsements, and Assist read 1.");
+  });
+
+  it("says that Assist held back a part, and that pages have the same id", () => {
+    const set = validSet() as QuestionSet;
+    set.questionPages[1]!.questionPageId = set.questionPages[0]!.questionPageId;
+    expect(aboutText(internal({ questionSet: ok(set) }))).toContain("More than one page has the id of page Page1");
+    expect(aboutText(internal())).not.toMatch(/More than one page|held back/);
+    const rules = [rawRule(5130, [{ type: "Always Run" }], [{ type: "Web Call", values: { Url: "https://example.test", ApiKey: "made-up" } }])];
+    expect(aboutLine(internal({ rules: ok(rules) }), "File", "Complete")).toMatchObject({ Value: "Yes", Details: "Assist held back a part of 1 item. See the rows “Left out”." });
   });
 
   it("names what the tables do not have, such as a page with no question and the ratings", () => {
@@ -245,6 +289,72 @@ describe("the file for one insurer", () => {
     expect(aboutLine(back, "Count", "Rules")?.Value).toBe(sheet(back, "Rules").rows.length);
     expect(aboutLine(back, "Count", "Endorsements")?.Value).toBe(2);
     expect(aboutText(back)).not.toMatch(/any insurer|other insurer/i);
+  });
+
+  it("keeps the whole name of a document that has the words of Assist in it", () => {
+    const name = "Schedule, visible to broker";
+    const rules = [rawRule(5130, [{ type: "Always Run" }], [{ type: "Generate Document", values: { DocumentName: name, Visible: "true", SendEmail: "false" } }])];
+    const { back } = forInsurer({}, { rules: ok(rules), documents: ok({ items: [{ documentTemplateId: 8201, name, insurerId: 0 }], reported: 1 }) });
+    expect(records(back, "Rule parts")[1]!["In words"]).toBe(`Generates document ${name}`);
+    expect(records(back, "Rules")[0]!.Actions).toBe(`Generates document ${name}`);
+  });
+
+  // Review of Task 46: a code of this scheme is no text of Assist.
+  it("asks for a decision on a short code of another insurer that is also in a code of this file", () => {
+    const items = [...threeEndorsements(), endorsement(8110, 7005, { identifier: "F9", title: "Heliotrope two" }), endorsement(8111, 0, { identifier: "F9-A", title: "Plain", body: "Plain" })];
+    const rules = [rawRule(5130, [{ type: "Always Run" }], [{ type: "Include Endorsement", values: { EndorsementValue: "F9-A" } }]), rawRule(5131, [{ type: "Always Run" }], [{ type: "Refer", values: { AuthLevel: "1", Reason: "Needs F9 first" } }])];
+    const over = { endorsements: ok({ items, reported: items.length }), rules: ok(rules) };
+    const { fixed, matches, search, texts, back } = forInsurer({}, over);
+    const { facts } = threeFacts(over);
+    const codes = facts.flatMap((fact) => (fact.kind === "endorsement" ? [fact.data.code!] : fact.kind === "rule" ? codesOf([...fact.data.conditions, ...fact.data.actions]) : []));
+    expect(fixed.filter((text) => codes.some((code) => text.includes(code)))).toEqual([]);
+    expect(columnBack(sheet(back, "Rule parts"), "Endorsement code")).toContain("F9-A");
+    expect(matches.map(({ source }) => source?.id)).toContain("5131");
+    expect(notShown(search, [], texts)).toEqual(["endorsement “F9”"]);
+  });
+
+  describe("with a risk group that has the name of another insurer", () => {
+    const setWith = (name: string) => {
+      const set = threeSet((one) => {
+        one.riskGroups[1]!.name = name;
+        for (const { questions } of one.questionPages) for (const question of questions) if (question.formName !== "ShopType") question.riskGroup = name;
+      });
+      return { questionSet: ok(set), publishedSet: ok(set) };
+    };
+
+    it("asks one time, for the group, and each question stays after “Leave out”", () => {
+      const over = setWith("Quillon cover");
+      const { matches, back } = forInsurer({}, over);
+      expect(matches.map(({ place }) => place)).toEqual(["risk-group"]);
+      const after = forInsurer({ leave: [matches[0]!.removes!] }, over);
+      expect(after.matches).toEqual([]);
+      expect(notShown(after.search, [], after.texts)).toEqual([]);
+      expect(sheet(after.back, "Questions").rows).toHaveLength(sheet(back, "Questions").rows.length);
+      expect(after.version.left.map(({ kind, why }) => [kind, why])).toContainEqual(["risk-group", "person"]);
+      // The person can keep it.
+      const first = forInsurer({}, over);
+      const kept = keptTexts(first.version, undefined, first.search, first.matches, new Map(first.matches.map(({ key, approval }) => [key, approval])));
+      expect(notShown(first.search, kept, first.texts)).toEqual([]);
+    });
+
+    it("shows a normal word of the group for a look", () => {
+      const { version, tables, search } = forInsurer({}, { ...setWith("Royal cover"), insurers: ok(HARD_INSURERS) });
+      const royal = placesOf(search, version.insurer, tableTexts(tables), fieldsOf(version)).find(({ word }) => word === "Royal")!;
+      expect(placesToSee(royal).map(({ text }) => text)).toContain("Risk group: Royal cover");
+    });
+
+    it("asks nothing on a group that no question has", () => {
+      const set = threeSet((one) => void (one.riskGroups[1]!.name = "Quillon cover"));
+      set.questionPages.forEach(({ questions }) => questions.forEach((question) => void (question.riskGroup = "Main")));
+      expect(forInsurer({}, { questionSet: ok(set), publishedSet: ok(set) }).matches).toEqual([]);
+    });
+  });
+
+  it("finds a name in a source text that ends like a text that continues", () => {
+    const bodies = ["Quillon wording\n[Part 1 of 2. The text continues in the next row.]", "Fabrikant wording\n[Part 1 of 2. The text continues in the next row.]", "Plain"];
+    const items = bodies.map((body, index) => endorsement(8101 + index, 0, { identifier: `GEN${index}`, title: "General", body }));
+    const { search, texts } = forInsurer({}, { endorsements: ok({ items, reported: items.length }) });
+    expect(notShown(search, [], texts)).toEqual(["insurer “Quillon Assurance Ltd”", "insurer “Fabrikant Fire & Marine plc”"]);
   });
 
   it("names only the part of a gap", () => {

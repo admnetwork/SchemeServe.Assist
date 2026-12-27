@@ -173,6 +173,31 @@ describe("the choices", () => {
   });
 });
 
+describe("a change of the insurer", () => {
+  const insurer = () => (screen.getByLabelText(INSURER_TEXT.insurer) as HTMLSelectElement).value;
+
+  it("asks before it drops the answers and the decisions, also with no summary", async () => {
+    await openFor();
+    choose(INSURER_TEXT.values.yes);
+    pick(FABRIKANT.insurerId);
+    expect(screen.getByRole("alert").textContent).toContain(INSURER_TEXT.askDecisions);
+    expect(insurer()).toBe(String(MUTUAL.insurerId));
+    press(SPEC_TEXT.askKeep);
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.yes }) as HTMLInputElement).checked).toBe(true);
+    pick(FABRIKANT.insurerId);
+    press(INSURER_TEXT.askInsurer);
+    expect(insurer()).toBe(String(FABRIKANT.insurerId));
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.yes }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("asks nothing when the person made no decision", async () => {
+    await openFor();
+    pick(FABRIKANT.insurerId);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(insurer()).toBe(String(FABRIKANT.insurerId));
+  });
+});
+
 describe("the files", () => {
   it.each([SPEC_TEXT.markdown, SPEC_TEXT.docx])("have no data of another insurer and no internal id: %s", async (button) => {
     await openFor();
@@ -608,12 +633,14 @@ describe("the cases of the review", () => {
     const { name } = await download(SPEC_TEXT.markdown);
     expect(screen.getByText(SPEC_TEXT.done(name))).toBeTruthy();
     pick(FABRIKANT.insurerId);
+    press(INSURER_TEXT.askInsurer);
     expect(screen.queryByText(SPEC_TEXT.done(name))).toBeNull();
     pick(MUTUAL.insurerId);
     ready();
     press(SPEC_TEXT.markdown);
     press(SPEC_TEXT.docx);
     pick(FABRIKANT.insurerId);
+    press(INSURER_TEXT.askInsurer);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(files).toHaveLength(1);
   });
@@ -648,6 +675,7 @@ describe("the cases of the review", () => {
     ready();
     expect(isOff()).toBe(false);
     pick(FABRIKANT.insurerId);
+    press(INSURER_TEXT.askInsurer);
     pick(MUTUAL.insurerId);
     choose(INSURER_TEXT.values.no);
     tick();
