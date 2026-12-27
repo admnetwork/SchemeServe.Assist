@@ -468,7 +468,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
   // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
   const leftOutLines = spec.leftOutConditions;
-  const changed = new Set([...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
+  const changed = new Set([...(spec.corrections?.texts ?? []), ...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">

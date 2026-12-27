@@ -109,7 +109,7 @@ export const isTermChoice = (controlType: string | null | undefined): boolean =>
 const isTable = ({ field, table }: BuiltField) => table === null && isMultiRow(field.controlType);
 const shown = ({ name, text }: BuiltField) => ({ name, text });
 
-function builtFields(set: QuestionSet, state: SectionState): BuiltField[] {
+export function builtFields(set: QuestionSet, state: SectionState): BuiltField[] {
   if (state.state !== "built") return [];
   const questions = new Map(set.questionPages.flatMap((page) => page.questions).map((question) => [question.formName, question]));
   return state.items.flatMap((item): BuiltField[] => {

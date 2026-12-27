@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { compareBuild, matchesOf, unlistedAnswers, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
 import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refused } from "../../domain/build/spec-correct";
+import type { GivenText } from "../../domain/build/spec-given-text";
 import { MAX_ROUNDS, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { withoutNames } from "../../domain/build/spec-fault-words";
 import { readOptions, type OptionProblem } from "../../domain/build/spec-given-options";
@@ -138,6 +139,14 @@ function changeText(change: CorrectionChange): string {
 }
 
 const requiredText = ({ text, required, note }: RequiredChange) => `"${text}" is now ${required ? "required" : "optional"}.${note === undefined ? "" : ` ${note}`}`;
+
+// One line for each section, because the model often changes all the questions of a list.
+function givenTextLines(texts: readonly GivenText[], from: (sectionId: string) => string): string[] {
+  return [...new Set(texts.map(({ sectionId }) => sectionId))].map((sectionId) => {
+    const own = texts.filter((one) => one.sectionId === sectionId);
+    return `The specification gives the text of ${own.length === 1 ? "this question" : "these questions"}, so Assist put it back: ${own.map(({ from: old, text }) => `"${text}" in place of "${old}"`).join(", ")}.${from(sectionId)}`;
+  });
+}
 
 const placeText = ({ text, tableText, because, isClear, withCover }: PlaceMove) => withCover !== undefined ? `"${text}" is now asked for each item of "${tableText}", because it depends on "${withCover}", which moved there.` : `"${text}" is now asked for each item of "${tableText}", because ${because === null ? "the specification asks it for each item" : `"${because}" is there`}.${isClear ? "" : " The specification does not say clearly if this cover is for each item or for the whole policy."}`;
 
@@ -321,7 +330,7 @@ type AddOptions = (name: string, question: string, options: string[]) => NotKept
 
 export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
-  const { required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
+  const { texts: givenTexts, required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
   const open = useMemo(() => openFaults(corrections), [corrections]);
   const compared = useMemo(() => compareBuild(checklist, build), [checklist, build]);
   const texts = useMemo(
@@ -353,7 +362,7 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
     ...parts.unclear.map((row) => lineOf(`A broker reads each question alone. ${unclearText(row)}${from(row.sectionId)}`, row.sectionId, row.questions, ofAll(row.questions))),
   ];
   const renamed = corrections.renamed.flatMap((one) => (one.kind === "renamed" && one.why !== undefined ? [SECTION_NOTE_TEXT.freed(one.text, one.from, one.to, one.why) + from(one.sectionId)] : []));
-  const changed = [...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
+  const changed = [...givenTextLines(givenTexts, from), ...moves.map((move) => placeText(move) + from(move.sectionId)), ...required.map((change) => requiredText(change) + from(change.sectionId)), ...changes.map((change) => changeText(change) + (hasUnlisted(change) ? ` ${CORRECTION_TEXT.unlisted}` : "") + from(change.sectionId)), ...renamed];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
   const emptyLists = new Map(compared.flatMap(({ faults }) => faults.flatMap((fault) => (fault.kind === "no-options" ? [[faultId(fault), fault] as const] : []))));
   const places = listPlaces([...emptyLists.values()], build.set);

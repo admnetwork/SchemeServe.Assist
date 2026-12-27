@@ -427,3 +427,12 @@ it("says under the note of a section that Assist changed the section after it", 
   expect(noteOf("1. Kennel").getByText('Assist also changed this section. See "Changed by Assist to follow the specification".')).toBeTruthy();
   expect(noteOf("2. Alarm").queryByText(SPEC_BUILD_TEXT.changedLater)).toBeNull();
 });
+
+it("names the texts of the specification that code put back, in one line for each section", () => {
+  const body = rows("K1 | Vet cover required? | Yes/No | Yes | ", "K2 | Walks required? | Yes/No | Yes | ");
+  const built = kennel({ operations: [q("VetYN", "Is vet cover required?", "YesNo"), q("WalksYN", "Is walks cover required?", "YesNo")] });
+  const own = sectionsOf(body);
+  render(<SpecCorrection corrections={startCorrections(built, checklistOf(body))} sections={own} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  const lines = within(screen.getByRole("list", { name: CORRECTION_TEXT.changed })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(lines).toEqual([`The specification gives the text of these questions, so Assist put it back: "Vet cover required?" in place of "Is vet cover required?", "Walks required?" in place of "Is walks cover required?". Section "${own[0]!.title}".`]);
+});

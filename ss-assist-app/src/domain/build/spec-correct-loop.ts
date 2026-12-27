@@ -6,6 +6,7 @@ import { applyCorrection, closeSame, faultId, sendableFaults, type CorrectionCha
 import { correctionInput, type CorrectionInput } from "./spec-correct-input";
 import { faultWords, withoutNames } from "./spec-fault-words";
 import type { GivenOptions } from "./spec-given-options";
+import { keepGivenTexts, mergeGivenTexts, type GivenText } from "./spec-given-text";
 import { moveCovers, type PlaceDoubt, type PlaceMove, type PlaceStay } from "./spec-place";
 import { FREED_TEXT, setRequired, type RequiredChange, type RequiredKept } from "./spec-required";
 import type { SpecSection } from "./spec-sections";
@@ -51,6 +52,8 @@ export type CorrectionState = {
   // the reason is about (seenOf). The fault goes again only when a question changed since then.
   // call is the place of its call in calls.
   answers: Readonly<Record<string, { reason: string; seen: string; call: number }>>;
+  // The texts of the specification that code put back in place of other words of the model.
+  texts: GivenText[];
   // The settings that code changed from the reply of the model, without a setting that changed back.
   required: RequiredChange[];
   // The questions that a rule of SchemeServe keeps optional.
@@ -178,31 +181,33 @@ function mergeRequired(old: readonly RequiredChange[], next: readonly RequiredCh
   return [...byName.values()];
 }
 
-// The changes that code makes with no model call. The place comes first, because the required setting depends on it.
+// The changes that code makes with no model call. The texts come first, because a question with the text of the specification has a certain match. The
+// place comes next, because the required setting depends on it.
 function followSpecification(from: SpecBuild, checklist: Checklist) {
-  const { build: placed, moves, doubts, stayed } = moveCovers(from, checklist);
-  return { ...setRequired(placed, checklist), moves, notMoved: doubts, stayed };
+  const { build: worded, changes: texts } = keepGivenTexts(from, checklist);
+  const { build: placed, moves, doubts, stayed } = moveCovers(worded, checklist);
+  return { ...setRequired(placed, checklist), texts, moves, notMoved: doubts, stayed };
 }
 
 // The records of the correction with the new name of each question that moved.
-function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "changes" | "given">>(state: T, moves: readonly PlaceMove[]): T {
+function withNewNames<T extends Pick<CorrectionState, "answers" | "required" | "changes" | "given" | "texts">>(state: T, moves: readonly PlaceMove[]): T {
   if (moves.length === 0) return state;
   const names = new Map(moves.map(({ from, name }) => [from, name]));
   const renamed = <R extends { name: string }>(record: R): R => ({ ...record, name: names.get(record.name) ?? record.name });
   const ids = new Map(moves.map(({ from, name }) => [`invented:${from}`, `invented:${name}`]));
   const answers = Object.fromEntries(Object.entries(state.answers).map(([id, answer]) => [ids.get(id) ?? id, answer]));
-  return { ...state, answers, required: state.required.map(renamed), given: state.given.map(renamed), changes: state.changes.map(renamed) };
+  return { ...state, answers, required: state.required.map(renamed), texts: state.texts.map(renamed), given: state.given.map(renamed), changes: state.changes.map(renamed) };
 }
 
 // Start with round 1. old is the state of an earlier correction of this build, when a section ran again or the person asked
 // for another try. Its reasons, changes, calls, and the options of the person stay.
 export function startCorrections(from: SpecBuild, read: Checklist, old?: CorrectionState): CorrectionState {
   const known = withOldSame(read, old?.checklist);
-  const { build, changes, kept, moves, notMoved, stayed } = followSpecification(from, known);
+  const { build, changes, kept, texts: newTexts, moves, notMoved, stayed } = followSpecification(from, known);
   const checklist = withMovedNames(known, moves);
-  const none = { answers: {}, required: [], moves: [], given: [], changes: [], corrected: [], renamed: [], problems: [], calls: [] };
-  const { answers, required, moves: oldMoves, given, changes: oldChanges, corrected, renamed, problems, calls } = withNewNames(old ?? none, moves);
-  return withNext({ build, checklist, next: null, done: [], progress: false, answers, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, stayed, given, changes: oldChanges, corrected, renamed, problems, calls }, 1);
+  const none = { answers: {}, texts: [], required: [], moves: [], given: [], changes: [], corrected: [], renamed: [], problems: [], calls: [] };
+  const { answers, texts, required, moves: oldMoves, given, changes: oldChanges, corrected, renamed, problems, calls } = withNewNames({ ...(old ?? none), texts: mergeGivenTexts(old?.texts ?? [], newTexts) }, moves);
+  return withNext({ build, checklist, next: null, done: [], progress: false, answers, texts, required: mergeRequired(required, changes), kept, moves: [...oldMoves, ...moves], notMoved, stayed, given, changes: oldChanges, corrected, renamed, problems, calls }, 1);
 }
 
 // The place of the next call in its round, for the progress text.
@@ -237,6 +242,7 @@ export function recordCorrection(state: CorrectionState, outcome: CorrectionOutc
   const seen = seenOf(placed.build);
   const records = withNewNames(
     {
+      texts: mergeGivenTexts(state.texts, placed.texts),
       answers: { ...state.answers, ...Object.fromEntries(result.reasons.map(({ fault, reason }) => [fault, { reason, seen, call: state.calls.length }])) },
       required: mergeRequired(state.required, result.required),
       given: state.given,
@@ -282,6 +288,7 @@ export function addOptions(state: CorrectionState, name: string, options: readon
   const round = state.next?.round ?? Math.max(1, ...state.calls.map((call) => call.round));
   const records = withNewNames(
     {
+      texts: mergeGivenTexts(state.texts, placed.texts),
       answers: state.answers,
       required: mergeRequired(state.required, result.required),
       given: [...state.given, { sectionId, name, options: [...options] }],

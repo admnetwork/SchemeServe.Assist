@@ -114,11 +114,12 @@ const MEASURES = [
   ["Place", "place"],
 ] as const satisfies readonly (readonly [string, keyof E4KeyScore])[];
 
-function correctionText({ state, rounds, calls, replayed, durationMs, promptTokens, completionTokens, moves, notMoved, requiredChanges, corrected, open, notKept }: E4Correction): string[] {
+function correctionText({ state, rounds, calls, replayed, durationMs, promptTokens, completionTokens, texts, moves, notMoved, requiredChanges, corrected, open, notKept }: E4Correction): string[] {
   const list = (title: string, items: readonly string[]) => [`${title}: ${items.length}`, ...items.map((item) => `  - ${item}`)];
   return [
     calls === 0 ? (state === "not-run" ? "The run has no correction call. The final score has the changes of code only." : "Correction: no call was necessary.") : `Correction: ${calls} calls in ${rounds} rounds, ${Math.ceil(durationMs / 6000) / 10} minutes, ${promptTokens} prompt tokens, ${completionTokens} completion tokens`,
     ...(replayed < calls ? [`Only ${replayed} of the correction replies apply, because the code changed after the run.`] : []),
+    ...list("Texts of the specification that code put back", texts),
     ...list("Covers that code moved to each item", moves),
     ...list("Doubts about the place of a question", notMoved),
     ...list("Required settings that code changed", requiredChanges),

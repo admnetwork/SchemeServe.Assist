@@ -400,6 +400,8 @@ export type E4Correction = {
   promptTokens: number;
   completionTokens: number;
   // The covers that code moved to a MultiPage, and the questions that can belong in a table but that it did not move.
+  // The texts of the specification that code put back.
+  texts: string[];
   moves: string[];
   notMoved: string[];
   requiredChanges: string[];
@@ -497,6 +499,7 @@ function correctionReport(state: CorrectionState | null, lines: readonly E1Line[
     durationMs: sum(timeOf),
     promptTokens: sum(({ promptTokens }) => promptTokens),
     completionTokens: sum(({ completionTokens }) => completionTokens),
+    texts: (state?.texts ?? []).map(({ from, text }) => `"${from}" is now "${text}"`),
     moves: (state?.moves ?? []).map(({ from, name, isClear, withCover }) => `${from} is now ${name}${withCover !== undefined ? `, with "${withCover}"` : isClear ? "" : ", and the specification does not say its place clearly"}`),
     notMoved: [...(state?.stayed ?? []).map(({ name, tableText, isPolicyCover, isToCompare }) => `${name}: ${isPolicyCover ? POLICY_COVER : `stays, and others of its section are in "${tableText}"${isToCompare ? ", to compare" : ""}`}`), ...(state?.notMoved ?? []).map(({ name, why, isPolicyCover, dependents = [] }) => `${name}: ${isPolicyCover ? POLICY_COVER : why}${dependents.length === 0 ? "" : `, with ${dependents.map((text) => `"${text}"`).join(", ")}`}`)],
     requiredChanges: (state?.required ?? []).map(({ name, required }) => `${name}: ${required ? "required" : "optional"}`),
