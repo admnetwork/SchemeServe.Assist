@@ -75,6 +75,7 @@ describe("the registry", () => {
       ["search_clients", "view"],
       ["open_case", "view"],
       ["open_panel", "view"],
+      ["open_specification", "view"],
       ["test_rules", "work"],
       ["compare_versions", "work"],
       ["make_answer_sets", "generate"],

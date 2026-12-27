@@ -8,7 +8,7 @@ import type { SchemeItems } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { loadNotes, SAVE_NOTE_TEXT, saveNote } from "./save-note";
+import { loadNotes, readNotesLookup, SAVE_NOTE_TEXT, saveNote } from "./save-note";
 
 // Slice 13 Task 27. The fake Core is in test/fake-lookups.ts. All data is made up.
 
@@ -46,6 +46,26 @@ const lost = (): never => {
 const old = makeNote({ text: "Old text." });
 const others = [question("RoofAge", "Old roofs leak."), makeNote({ item: { kind: "rule", id: "1235" }, text: "Another person wrote this.", author: "second.author" })];
 const next = makeNote({ savedAt: "2026-12-26T09:00Z" });
+
+// Slice 13 Task 32. The scheme facts check the columns and the rows.
+describe("readNotesLookup", () => {
+  it("gives the lookup as SchemeServe sent it, and null when the scheme has none", async () => {
+    const read = await readNotesLookup(page(fakeLookups([lookupOf([old, ...others])])).api, 410);
+    expect(read).toMatchObject({ ok: true, data: { lookup: { columns: expect.any(Array), rows: [{}, {}, {}] } } });
+    expect(await readNotesLookup(page(fakeLookups()).api, 410)).toEqual({ ok: true, data: { lookup: null } });
+  });
+
+  it("gives a failure, and not an empty list, to a person who cannot read the lookup", async () => {
+    expect(await readNotesLookup(page(fakeLookups([lookupOf([old])], { master: false })).api, 410)).toEqual({ ok: false, kind: "http", status: 403, text: expect.stringContaining(SAVE_NOTE_TEXT.noAccess) });
+  });
+
+  it("carries the warnings of loadNotes", async () => {
+    const two = [lookupOf(others, { id: 90 }), lookupOf([old], { id: 80 })];
+    expect(await readNotesLookup(page(fakeLookups(two)).api, 410)).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.twoLookups(NAME, 80, [90]) } });
+    const none = await readNotesLookup(page(fakeLookups([lookupOf([])])).api, 410);
+    expect(none).toMatchObject({ ok: true, data: { warning: SAVE_NOTE_TEXT.noRows(NAME, 71) } });
+  });
+});
 
 describe("loadNotes", () => {
   it("gives no notes when the scheme has no lookup, also when a lookup has a longer name", async () => {

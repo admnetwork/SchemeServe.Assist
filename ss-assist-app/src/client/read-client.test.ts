@@ -175,6 +175,7 @@ const CALLS: Record<string, unknown> = {
   propose_scheme_change: {},
   report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" },
   give_feedback: {},
+  open_specification: {},
   propose_status_change: { status: "Declined" },
   map_submission: {},
   propose_quote: {},

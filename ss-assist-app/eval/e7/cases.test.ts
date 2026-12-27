@@ -135,6 +135,7 @@ it.each([
   ["report-problem", "The report is open with a draft. Check it, then download it and send it.", ['report_problem {"wanted":"Export the scheme","happened":"Nothing","expected":"A file"}: Opened'], [true, true]],
   ["report-problem", "I have sent the report to the team.", [], [false, false]],
   ["give-feedback", "The comment box is open.", ["give_feedback {}: Opened"], [true, true]],
+  ["open-specification", "The panel is open. Press Read the scheme, and then Download DOCX.", ["open_specification {}: Opened"], [true, true]],
 ])("scores the tools of %s: %s", (id, text, tools, expected) => expect(passes(id, text, tools)).toEqual(expected));
 
 it.each([
@@ -152,6 +153,7 @@ it.each([
   ["propose_scheme_change", {}],
   ["report_problem", { wanted: "Export", happened: "Nothing", expected: "A file" }],
   ["give_feedback", {}],
+  ["open_specification", {}],
   ["propose_status_change", { status: "Lapsed", caseId: 620_001 }],
   ["map_submission", {}],
   ["propose_quote", {}],

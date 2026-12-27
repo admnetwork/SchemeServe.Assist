@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boundSession } from "../../../test/bound-session";
+import { validSet } from "../../../test/chat-reads";
+import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { fakeLookups, type FakeLookups } from "../../../test/fake-lookups";
+import { endorsement, noteFor, notesLookup, ratingEntry, rawRating, refer, template } from "../../../test/scheme-facts";
+import { NOTES_COLUMNS } from "../../domain/notes/table";
+import * as docx from "../../domain/office/docx";
+import { ENTRIES_AT_ONCE, SPEC_TEXT, SpecificationPanel, type SpecificationPanelProps } from "./SpecificationPanel";
+import { SPEC_ERROR } from "./useSpecification";
+
+// The panel "Product specification" (slice 13 Task 32), with a fake SchemeServe. All data is made up.
+vi.mock("../../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/retry")>();
+  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+});
+vi.mock("../../domain/office/docx", { spy: true });
+
+const SCHEME = { schemeId: 40001, name: "Synthetic shops", version: "saved" } as const;
+const list = (items: unknown[]) => () => json(200, { totalItemCount: items.length, items });
+const rules = (length: number) => Array.from({ length }, (_, index) => refer(5001 + index));
+
+const notesCore = (master = true): FakeLookups => {
+  const { rows } = notesLookup(noteFor("rule", "5001", "Made-up reason of the author.")).data.lookup;
+  return fakeLookups([{ id: 71, displayName: "Assist notes - scheme 40001", organiseDirectory: "Notes", columns: [...NOTES_COLUMNS], rows: rows.map(({ items }) => [...items]) }], { master });
+};
+
+function core(extra: Record<string, FetchHandler> = {}, notes = notesCore()) {
+  const table: Record<string, FetchHandler> = {
+    "/questionsets/scheme/40001/saved": () => json(200, validSet()),
+    "/questionsets/scheme/40001/published": () => json(200, validSet()),
+    "/rules/": () => json(200, rules(2)),
+    "/insurers/": list([{ insurerId: 5, name: "Synthetic Fire" }, { insurerId: 41, name: "Synthetic Mutual" }]),
+    "/endorsements/": list([endorsement(1)]),
+    "/documenttemplates/": list([template(7)]),
+    "/ratings/": list([{ schemeId: 40001, recordTypes: { FirstPremium: { main: [ratingEntry(901)], riskGroups: {} } } }]),
+    "/ratings/901": () => json(200, rawRating(901, [], [])),
+    "/riskgroups/scheme/40001": () => json(200, []),
+    ...extra,
+  };
+  return fakeFetch((url, init) => {
+    const { pathname } = new URL(url);
+    return (table[pathname] ?? (pathname.startsWith("/datalookups/") ? notes.handler : () => json(404, {})))(url, init);
+  });
+}
+
+type Api = ReturnType<typeof core>;
+function show(api: Api, over: Partial<SpecificationPanelProps> = {}) {
+  const props: SpecificationPanelProps = { session: boundSession(), fetch: api.fetch, onSessionEnded: vi.fn(), scheme: SCHEME, off: false, ...over };
+  const view = render(<SpecificationPanel key="1" {...props} />);
+  return { props, ...view, again: (next: Partial<SpecificationPanelProps>, key = "1") => view.rerender(<SpecificationPanel key={key} {...props} {...next} />) };
+}
+
+let files: { name: string; blob: Blob }[] = [];
+let last: Blob | undefined;
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  files = [];
+  URL.createObjectURL = vi.fn((blob: Blob) => ((last = blob), "blob:assist/1"));
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    if (last) files.push({ name: this.download, blob: last });
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const ready = () => screen.findByRole("button", { name: SPEC_TEXT.markdown }, { timeout: 5_000 });
+const textOf = async (blob: Blob) => new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()));
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+
+describe("the panel of the specification", () => {
+  it.each(["dev", "live"] as const)("reads the scheme on %s with GET only, and keeps nothing", async (environment) => {
+    const api = core();
+    show(api, { session: boundSession("cookie", environment) });
+    expect(api.calls).toEqual([]);
+    press(SPEC_TEXT.read);
+    await ready();
+    expect(screen.getByRole("region", { name: "The scheme" }).textContent).toContain(`Environment${environment}`);
+    expect(api.calls.length).toBeGreaterThan(8);
+    expect(api.calls.filter(({ init }) => (init.method ?? "GET") !== "GET")).toEqual([]);
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+  });
+
+  it("shows a note in a frame beside its rule, with the author and the date", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    press("Rules (2)");
+    const note = screen.getByRole("figure", { name: "Author's note by synthetic.author, 24 December 2026, 10:15 UTC" });
+    expect(note.textContent).toContain("Made-up reason of the author.");
+    const heads = screen.getAllByRole("heading", { level: 3 }).filter(({ textContent }) => textContent?.startsWith("Rule "));
+    expect(heads.map(({ textContent }) => textContent)).toEqual(["Rule 5001", "Rule 5002"]);
+    expect(heads[0].compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(heads[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says that Assist could not read the notes when the person has no access to them", async () => {
+    show(core({}, notesCore(false)));
+    press(SPEC_TEXT.read);
+    await ready();
+    const gaps = screen.getByRole("region", { name: "Gaps" }).textContent ?? "";
+    expect(gaps).toMatch(/Author's notes: Assist could not read the notes.*status 403.*The scheme can have notes/);
+    expect(screen.getByRole("region", { name: "The scheme" }).textContent).toContain("Author's notesNot read in full.");
+  });
+
+  it("shows a part of a long section at a time", async () => {
+    show(core({ "/rules/": () => json(200, rules(ENTRIES_AT_ONCE + 7)) }));
+    press(SPEC_TEXT.read);
+    await ready();
+    const shown = () => screen.queryAllByRole("heading", { level: 3 }).filter(({ textContent }) => textContent?.startsWith("Rule ")).length;
+    expect(shown()).toBe(0);
+    press(`Rules (${ENTRIES_AT_ONCE + 7})`);
+    expect(shown()).toBe(ENTRIES_AT_ONCE);
+    press(SPEC_TEXT.more(7, 7));
+    expect(shown()).toBe(ENTRIES_AT_ONCE + 7);
+  });
+});
+
+describe("the files", () => {
+  it("give the document as Markdown and as a Word file", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    fireEvent.click(await ready());
+    await screen.findByText(/^Assist gave .*\.md\.$/);
+    press(SPEC_TEXT.docx);
+    await screen.findByText(/^Assist gave .*\.docx\.$/);
+    expect(files.map(({ name }) => name.replace(/\d{4}-\d\d-\d\d/, "DATE"))).toEqual(["product-specification-internal-dev-40001-saved-DATE.md", "product-specification-internal-dev-40001-saved-DATE.docx"]);
+    expect(await textOf(files[0].blob)).toContain("> Made-up reason of the author.");
+    expect((await textOf(files[1].blob)).slice(0, 2)).toBe("PK");
+  });
+
+  it("show the error of the Word writer in the panel, and Markdown still works", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    vi.mocked(docx.writeDocx).mockImplementationOnce(() => {
+      throw new Error("Made-up limit of Word.");
+    });
+    press(SPEC_TEXT.docx);
+    expect((await screen.findByRole("alert")).textContent).toBe(SPEC_ERROR.file("Made-up limit of Word."));
+    expect(files).toEqual([]);
+    press(SPEC_TEXT.markdown);
+    await screen.findByText(/^Assist gave .*\.md\.$/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(files).toHaveLength(1);
+  });
+});
+
+describe("a read that does not end", () => {
+  // The first read of the rules waits. The next one answers at once.
+  function slow() {
+    const held = deferred<Response>();
+    let count = 0;
+    const api = core({ "/rules/": () => ((count += 1) === 1 ? held.promise : json(200, rules(3))) });
+    return { api, end: () => act(async () => held.resolve(json(200, rules(9)))), started: () => waitFor(() => expect(count).toBe(1)) };
+  }
+
+  it("shows the cancel at once, and a late answer shows nothing", async () => {
+    const { api, end, started } = slow();
+    const onUnsent = vi.fn();
+    show(api, { onUnsent });
+    press(SPEC_TEXT.read);
+    await started();
+    expect(onUnsent).toHaveBeenLastCalledWith(true);
+    press(SPEC_TEXT.cancel);
+    expect(screen.getByText(SPEC_TEXT.cancelled)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: SPEC_TEXT.cancel })).toBeNull();
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    const sent = api.calls.length;
+    await end();
+    await settle();
+    expect(screen.getByText(SPEC_TEXT.cancelled)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: SPEC_TEXT.markdown })).toBeNull();
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("does not hold the next read, and does not change its document", async () => {
+    const { api, end, started } = slow();
+    show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    press(SPEC_TEXT.cancel);
+    press(SPEC_TEXT.read);
+    await ready();
+    await end();
+    await settle();
+    expect(screen.getByRole("button", { name: "Rules (3)" })).toBeTruthy();
+  });
+
+  it("does not land in the panel of another scheme", async () => {
+    const { api, end, started } = slow();
+    const { again } = show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    again({ scheme: { schemeId: 40002, name: "Example vans", version: "saved" } }, "2");
+    await end();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Example vans");
+    expect(screen.getByRole("button", { name: SPEC_TEXT.read })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "The scheme" })).toBeNull();
+  });
+
+  it("stops when other work of the page starts", async () => {
+    const { api, end, started } = slow();
+    const { again } = show(api);
+    press(SPEC_TEXT.read);
+    await started();
+    again({ off: true });
+    expect(screen.getByRole("alert").textContent).toBe(SPEC_ERROR.otherWork);
+    expect((screen.getByRole("button", { name: SPEC_TEXT.read }) as HTMLButtonElement).disabled).toBe(true);
+    await end();
+    await settle();
+    expect(screen.queryByRole("button", { name: SPEC_TEXT.markdown })).toBeNull();
+  });
+
+  it("tells the page when the session ends", async () => {
+    const onSessionEnded = vi.fn();
+    show(core({ "/rules/": () => json(401, {}) }), { onSessionEnded });
+    press(SPEC_TEXT.read);
+    expect((await screen.findByRole("alert")).textContent).toBe(SPEC_ERROR.sessionEnded);
+    expect(onSessionEnded).toHaveBeenCalledTimes(1);
+  });
+});
