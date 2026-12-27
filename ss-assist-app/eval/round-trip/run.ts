@@ -18,7 +18,7 @@ import { roundTripFacts, roundTripSet } from "./scheme";
 // model, and the compare of the bundles. It uses the calls and the code of E4 (eval/e4/build.ts). It has no answer key, because the scheme
 // is the key, and it makes no call that suggests questions.
 
-export const NOT_IN_FACTS = "The facts of the specification do not have the validators and the default values. So the build cannot have them, and the compare shows them as differences.";
+export const NOT_IN_FACTS = "The file of the specification does not have the validators and the default values. Its page names them. So the build cannot have them. This report shows the default values as differences, and it does not compare the validators.";
 
 // The fields that the person asked to see apart, by the name in Core's JSON.
 const MAIN = { controlType: "type", options: "options", required: "required", text: "text" } as const;
@@ -105,9 +105,9 @@ const placesOf = (set: QuestionSet, nameIn: (name: string) => string = (name) =>
 
 const titleOf = (set: QuestionSet, page: number) => `“${set.questionPages[page]?.pageTitle ?? "no title"}”`;
 
-// pages has the page of the scheme for the id of a page of the build.
-function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name: string) => string): { places: RoundTripReport["places"]; pages: ReadonlyMap<string, number> } {
-  const pages = new Map<string, number>();
+// pages has the pages of the scheme for the id of a page of the build.
+function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name: string) => string): { places: RoundTripReport["places"]; pages: ReadonlyMap<string, readonly number[]> } {
+  const pages = new Map<string, number[]>();
   const after = new Map(placesOf(built, nameIn).map((one, index) => [one.name, { ...one, index }]));
   const result: RoundTripReport["places"] = { titles: [], moved: [], order: [] };
   const all = placesOf(reference).filter(({ name }) => after.has(name));
@@ -119,7 +119,8 @@ function placeChanges(reference: QuestionSet, built: QuestionSet, nameIn: (name:
     const counts = new Map<number, number>();
     for (const { name } of questions) counts.set(after.get(name)!.page, (counts.get(after.get(name)!.page) ?? 0) + 1);
     const [builtPage] = [...counts].reduce((most, one) => (one[1] > most[1] ? one : most));
-    pages.set(built.questionPages[builtPage]!.questionPageId ?? "", page);
+    const id = built.questionPages[builtPage]!.questionPageId ?? "";
+    pages.set(id, [...(pages.get(id) ?? []), page]);
     if (titleOf(reference, page) !== titleOf(built, builtPage)) result.titles.push(`${titleOf(reference, page)} became ${titleOf(built, builtPage)}`);
     const isMoved = ({ name }: Placed) => after.get(name)!.page !== builtPage;
     result.moved.push(...questions.filter(isMoved).map(({ name }) => `${name}: from ${titleOf(reference, page)} to ${titleOf(built, after.get(name)!.page)}`));
@@ -162,7 +163,7 @@ export function reportOf(reference: QuestionSet, built: QuestionSet, version: Bu
   const nameIn = (name: string) => builtNames.get(name) ?? name;
   const { places, pages } = placeChanges(reference, built, nameIn);
   const pageOf = (set: QuestionSet, id: string) => titleOf(set, set.questionPages.findIndex(({ questionPageId }) => questionPageId === id));
-  const builtPageOf = (id: string) => (pages.has(id) ? titleOf(reference, pages.get(id)!) : pageOf(built, id));
+  const builtPageOf = (id: string) => pages.get(id)?.map((page) => titleOf(reference, page)).join(" and ") ?? pageOf(built, id);
   const [ofTriggers, ownTriggers] = [triggersOf(reference, (id) => pageOf(reference, id)), triggersOf(built, builtPageOf, nameIn)];
   const missing = without(ofTriggers, ownTriggers);
   const notInFile = new Set(version.triggersNotInFile);

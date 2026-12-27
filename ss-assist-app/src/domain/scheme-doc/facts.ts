@@ -64,6 +64,8 @@ const notRead = (what: string, failure: ToolFailure): string => `Assist could no
 export const IN_SPEC = "The product specification and the scheme tables do not have it.";
 
 // What the facts leave out, in words that the version of an insurer also uses.
+// The words for the links in leftOut. The build version names the questions that have one.
+export const TEMPLATE_LINKS = "links from a question to a document template";
 export const WHAT = { warnings: "the warning texts of the conditions", formatting: "the formatting, images, and links of the wording", files: "the file and the settings of each document template" } as const;
 
 // The line for the fields that Assist does not know, or nothing. items has each item with such a field.
@@ -263,7 +265,7 @@ function setFacts(set: QuestionSet, raw: unknown, names: ReadonlyMap<number, str
   made.leftOut.push(
     { part: "questions", what: LEFT_OUT.validators, count: summary.validators, reason: IN_SPEC, items: set.questionPages.flatMap(({ validators }, index) => (validators.length > 0 ? [pageSource(index)] : [])) },
     { part: "questions", what: LEFT_OUT.defaults, count: defaults.length, reason: IN_SPEC, items: once(defaults.map(({ source }) => source)) },
-    { part: "questions", what: "links from a question to a document template", count: templates.length, reason: IN_SPEC, items: once(templates.map(({ source }) => source)) },
+    { part: "questions", what: TEMPLATE_LINKS, count: templates.length, reason: IN_SPEC, items: once(templates.map(({ source }) => source)) },
     { part: "questions", what: `${LEFT_OUT.cancellation}; ${LEFT_OUT.display}; the coverage flag; the question that a percentage uses`, count: null, reason: IN_SPEC },
     { part: "triggers", what: WHAT.warnings, count: warned.reduce((sum, { count }) => sum + count, 0), reason: IN_SPEC, items: warned.map(({ id }) => ({ kind: "trigger", id })) },
     { part: "riskGroups", what: "the id, the position, the colour, and the report settings of each risk group", count: groups.length, reason: IN_SPEC, items: groups },

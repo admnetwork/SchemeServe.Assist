@@ -371,7 +371,7 @@ export function gapLineOf(facts: SchemeFacts): string | undefined {
   return isOther ? `${line} SchemeServe can hide other parts, because the scheme can be of another account.` : line;
 }
 
-function gapsSection(facts: SchemeFacts): SpecSection {
+export function gapsSection(facts: SchemeFacts): SpecSection {
   const { gaps, cautions, leftOut } = facts;
   const rows = leftOut
     .filter(({ count }) => count !== 0)

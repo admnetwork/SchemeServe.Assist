@@ -56,6 +56,8 @@ export type DocxDocument = {
   pageNumbers?: boolean;
   // Keeps each row of a table on one page, when it is short enough.
   keepRows?: boolean;
+  // Turns each page, so that a table with many columns has more width.
+  landscape?: boolean;
   blocks: readonly DocxBlock[];
 };
 
@@ -74,7 +76,8 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
 
 // The page is A4 with margins of one inch. The unit is one twentieth of a point.
 const PAGE = { width: 11906, height: 16838, margin: 1440, edge: 708 };
-const TEXT_WIDTH = PAGE.width - 2 * PAGE.margin;
+const sizeOf = (landscape: boolean) => (landscape ? { width: PAGE.height, height: PAGE.width } : { width: PAGE.width, height: PAGE.height });
+const textWidthOf = (landscape: boolean) => sizeOf(landscape).width - 2 * PAGE.margin;
 
 // The cell margins at the left and the right of a text.
 const CELL_MARGIN = 108;
@@ -134,13 +137,13 @@ function paragraph(text: DocxText, properties = "", allBold = false): string {
 }
 
 // The width of each column. The sum is always the text width.
-function columnWidths(shares: readonly number[]): number[] {
+function columnWidths(shares: readonly number[], textWidth: number): number[] {
   const total = shares.reduce((sum, share) => sum + share, 0);
   let share = 0;
   let edge = 0;
   return shares.map((one) => {
     share += one;
-    const next = Math.round((TEXT_WIDTH * share) / total);
+    const next = Math.round((textWidth * share) / total);
     const width = next - edge;
     edge = next;
     return width;
@@ -152,20 +155,20 @@ const KEEP_NEXT = "<w:keepNext/>";
 const linesOf = (text: string, width: number): number =>
   text.split(new RegExp(LINE_END)).reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length * CHARACTER_WIDTH) / (width - 2 * CELL_MARGIN))), 0);
 
-function table({ head, rows, widths, keepNext = false }: DocxTable & KeepNext, keepRows: boolean): string {
+function table({ head, rows, widths, keepNext = false }: DocxTable & KeepNext, keepRows: boolean, textWidth: number): string {
   const count = head.length;
   if (count === 0) throw new Error("A table needs at least one column.");
   const shares = widths ?? head.map(() => 1);
   if (shares.length !== count || !shares.every((share) => Number.isFinite(share) && share > 0)) {
     throw new Error("A table needs one width above 0 for each column.");
   }
-  const columns = columnWidths(shares);
+  const columns = columnWidths(shares, textWidth);
   // A sum of shares over the largest number gives NaN, which is also not wide enough.
   const narrow = columns.findIndex((width) => !(width >= MIN_COLUMN_WIDTH));
   if (narrow >= 0) {
     throw new Error(
       `Column ${narrow + 1} of a table ("${plainText(head[narrow])}") is too narrow for text. ` +
-        `Its width is ${columns[narrow]} of ${TEXT_WIDTH}, and it needs ${MIN_COLUMN_WIDTH}.`,
+        `Its width is ${columns[narrow]} of ${textWidth}, and it needs ${MIN_COLUMN_WIDTH}.`,
     );
   }
   const isShort = (cells: readonly DocxText[]) => cells.every((cell, index) => linesOf(plainText(cell), columns[index]) <= MAX_KEPT_LINES);
@@ -183,7 +186,7 @@ function table({ head, rows, widths, keepNext = false }: DocxTable & KeepNext, k
   });
   // The empty paragraph keeps this table apart from the next one. Word shows two tables with nothing between as one.
   return (
-    `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
+    `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${textWidth}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
     `<w:tblGrid>${columns.map((width) => `<w:gridCol w:w="${width}"/>`).join("")}</w:tblGrid>${row(head, true, keepRows && rows.length > 0)}${body.join("")}</w:tbl>${keepNext ? `<w:p><w:pPr>${KEEP_NEXT}</w:pPr></w:p>` : "<w:p/>"}`
   );
 }
@@ -191,7 +194,7 @@ function table({ head, rows, widths, keepNext = false }: DocxTable & KeepNext, k
 const styled = (id: string) => `<w:pStyle w:val="${id}"/>`;
 
 // The document part, and the number of ordered lists in it. Ordered list n has the list id BULLET_LIST + n.
-function documentXml({ blocks, header, pageNumbers = false, keepRows = false }: DocxDocument): { xml: string; orderedLists: number } {
+function documentXml({ blocks, header, pageNumbers = false, keepRows = false, landscape = false }: DocxDocument): { xml: string; orderedLists: number } {
   let orderedLists = 0;
   const body = blocks.map((block) => {
     switch (block.kind) {
@@ -207,18 +210,19 @@ function documentXml({ blocks, header, pageNumbers = false, keepRows = false }: 
         return block.items.map((item, index) => paragraph(item, properties(block.keepNext === true && index === block.items.length - 1))).join("");
       }
       case "table":
-        return table(block, keepRows);
+        return table(block, keepRows, textWidthOf(landscape));
       case "pageBreak":
         return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
     }
   });
   if (orderedLists > MAX_ORDERED_LISTS) throw new Error(`A document can have at most ${MAX_ORDERED_LISTS} ordered lists. This one has ${orderedLists}.`);
-  const { width, height, margin, edge } = PAGE;
+  const { margin, edge } = PAGE;
+  const { width, height } = sizeOf(landscape);
   const hasHeader = header !== undefined;
   const references =
     (hasHeader ? `<w:headerReference ${R} w:type="default" r:id="${HEADER_ID}"/>` : "") + (pageNumbers ? `<w:footerReference ${R} w:type="default" r:id="${footerId(hasHeader)}"/>` : "");
   const section =
-    `<w:sectPr>${references}<w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
+    `<w:sectPr>${references}<w:pgSz w:w="${width}" w:h="${height}"${landscape ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}"` +
     ` w:header="${edge}" w:footer="${edge}" w:gutter="0"/></w:sectPr>`;
   return { xml: `<w:document ${W}><w:body>${body.join("")}${section}</w:body></w:document>`, orderedLists };
 }

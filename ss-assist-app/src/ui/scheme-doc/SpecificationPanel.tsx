@@ -15,6 +15,7 @@ import "../bundle/export.css";
 import { decisionOf } from "../../domain/scheme-doc/other-insurer-check";
 import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
+import { BuildList } from "./BuildList";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
 import "./specification.css";
 import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
@@ -310,10 +311,10 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
               </p>
             )}
           </div>
-          <p className="compare__note">{SPEC_TEXT.againNote}</p>
-          <p className="compare__note">{SPEC_TEXT.print}</p>
+          <p className="compare__note">{isBuild ? BUILD_TEXT.again : SPEC_TEXT.againNote}</p>
+          <p className="compare__note">{isBuild ? BUILD_TEXT.filesNote : SPEC_TEXT.print}</p>
           {insurerFile === undefined && summaryPart}
-          <Document key={shown.forInsurer?.name ?? version.choices.reader} document={shown} goal={goal} onGo={setGoal} />
+          <Document key={shown.forInsurer?.name ?? version.choices.reader} document={shown} goal={goal} onGo={setGoal} buildList={build && <BuildList build={build} />} />
         </>
       )}
     </article>
@@ -322,11 +323,11 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
 
 const OPEN_AT_START: ReadonlySet<SpecSection["id"]> = new Set(["scheme", "note-list", "gaps", "build", "build-limits"]);
 
-function Document({ document: { sections, notes, forInsurer, layers }, goal, onGo }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void }) {
+function Document({ document: { sections, notes, forInsurer, layers }, goal, onGo, buildList }: { document: Specification; goal?: Goal; onGo: (goal: Goal) => void; buildList?: ReactNode }) {
   return (
     <>
       {sections.map((section) => (
-        <Section key={section.id} section={section} layers={layers ?? forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined}>
+        <Section key={section.id} section={section} layers={layers ?? forInsurer?.layers ?? LAYER_TEXT} goal={goal?.section === section.id ? goal : undefined} actions={section.id === "build-limits" ? buildList : undefined}>
           {section.id === "note-list" && notes.length > 0 ? <NoteList notes={notes} onGo={onGo} /> : undefined}
         </Section>
       ))}
@@ -348,8 +349,8 @@ const NoteList = ({ notes, onGo }: { notes: readonly NotePlace[]; onGo: (goal: G
   </ul>
 );
 
-// children take the place of the entries.
-function Section({ section, layers, goal, children }: { section: SpecSection; layers: typeof LAYER_TEXT; goal?: Goal; children?: ReactNode }) {
+// children take the place of the entries. actions stand before them.
+function Section({ section, layers, goal, actions, children }: { section: SpecSection; layers: typeof LAYER_TEXT; goal?: Goal; actions?: ReactNode; children?: ReactNode }) {
   const { id, title, layer, unit, lead, entries } = section;
   const bodyId = useId();
   const [isOpen, setIsOpen] = useState(OPEN_AT_START.has(id));
@@ -397,6 +398,7 @@ function Section({ section, layers, goal, children }: { section: SpecSection; la
         <span className={`spec__mark spec__mark--${layer}`}>{layers[layer].name}</span> {layers[layer].what}
       </p>
       {lead !== undefined && <p>{lead}</p>}
+      {isOpen && actions}
       {isOpen && children && (
         <div id={bodyId} className="spec__body">
           {children}
