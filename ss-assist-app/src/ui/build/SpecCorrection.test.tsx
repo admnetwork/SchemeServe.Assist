@@ -436,3 +436,10 @@ it("names the texts of the specification that code put back, in one line for eac
   const lines = within(screen.getByRole("list", { name: CORRECTION_TEXT.changed })).getAllByRole("listitem").map(({ textContent }) => textContent);
   expect(lines).toEqual([`The specification gives the text of these questions, so Assist put it back: "Vet cover required?" in place of "Is vet cover required?", "Walks required?" in place of "Is walks cover required?". Section "${own[0]!.title}".`]);
 });
+
+it("says that a question names no subject", () => {
+  const body = rows("K1 | Kennel name | Text | Yes | ");
+  const built = kennel({ operations: [q("KennelName", "Kennel name"), q("Story", "What happened?", "TextArea")] });
+  render(<SpecCorrection corrections={startCorrections(built, checklistOf(body))} sections={sectionsOf(body)} off={false} canCorrectAgain={false} onCorrectAgain={() => undefined} canReadAgain={false} onReadAgain={() => undefined} onAddOptions={() => null} />);
+  expect(screen.getByRole("list", { name: CORRECTION_TEXT.decide }).textContent).toContain('This question does not say what it is about: "What happened?".');
+});

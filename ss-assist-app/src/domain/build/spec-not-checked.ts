@@ -7,7 +7,7 @@ import type { Question, TableColumn } from "../question-set/types";
 import type { PlaceDoubt, PlaceStay } from "./spec-place";
 import { PLACE_WORDS } from "./spec-checklist-text";
 import { plainWords } from "./spec-texts";
-import { givenTexts, unclearWords } from "./spec-alone";
+import { givenTexts, hasNoSubject, unclearWords } from "./spec-alone";
 import { isForItemsOf } from "./spec-place-words";
 import { conditionWords } from "./spec-fault-words";
 
@@ -33,7 +33,8 @@ export type CompareRow = { sectionId: string; name: string; text: string; asked:
 type Dropped = Extract<NonNullable<Checklist["sections"][number]["model"]>, { state: "read" }>["dropped"][number];
 // built is the setting that the build has, for words about the required setting that do not agree with it.
 export type NotUsed = { part: Dropped["part"]; text: string; questions: string[]; sectionIds: string[]; built?: "required" | "optional" };
-// The questions of a section with the same words that have no noun in the question (spec-alone.ts).
+// The questions of a section with the same words that have no noun in the question (spec-alone.ts). words is empty for questions that name no subject,
+// such as "What happened?".
 export type Unclear = { sectionId: string; words: string[]; questions: string[] };
 export type PartsNotChecked = {
   decide: DecideRow[];
@@ -124,7 +125,7 @@ function unclearOf(checklist: Checklist, build: SpecBuild): Pick<PartsNotChecked
     const text = field?.text ?? "";
     if (field === undefined || NO_QUESTION.includes(parseControlType(field.controlType))) continue;
     const words = unclearWords(text);
-    if (words.length === 0) continue;
+    if (words.length === 0 && (item.kind === "column" || !hasNoSubject(text))) continue;
     const rows = given.has(plainWords(text)) ? unclearGiven : unclear;
     const key = `${item.sectionId}\n${words.join(" ")}`;
     const row = rows.get(key) ?? { sectionId: item.sectionId, words, questions: [] };

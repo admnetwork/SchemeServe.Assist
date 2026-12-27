@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addTable, item } from "../../../test/spec-build";
 import { checklistOf, kennel, q, rows, sectionsOf } from "../../../test/spec-kennel";
-import { unclearWords } from "./spec-alone";
+import { hasNoSubject, unclearWords } from "./spec-alone";
 import { specChecklist } from "./spec-checklist";
 import { withTextReads } from "./spec-checklist-text";
 import { partsNotChecked } from "./spec-not-checked";
@@ -47,7 +47,24 @@ describe("unclearWords", () => {
   });
 });
 
+// "What happened?" follows another question of the specification, and alone it asks about nothing.
+describe("hasNoSubject", () => {
+  it.each(["What happened?", "When did this happen?", "How many?", "Please give the details", "What was the reason?", "Date"])("is true for %s", (text) => {
+    expect(hasNoSubject(text)).toBe(true);
+  });
+
+  it.each(["What happened to the boat?", "Date of the survey", "How many skippers?", "Skipper", "What was stolen?", ""])("is false for %s", (text) => {
+    expect(hasNoSubject(text)).toBe(false);
+  });
+});
+
 describe("the line for a question that a broker cannot read alone", () => {
+  it("names a question of a page with no subject, and not a column, because its table says what it is about", () => {
+    const table = addTable("PageKennel", "Bites", [], { text: "Bites by dogs", columns: [item("What", { text: "What happened?" })] });
+    const found = partsNotChecked(checklistOf(rows("K1 | Kennel name | Text | Yes | ")), kennel({ operations: [q("Story", "What happened?", "TextArea"), table] }));
+    expect(found.unclear).toEqual([{ sectionId: "section-1", words: [], questions: ["What happened?"] }]);
+  });
+
   const body = rows("K1 | Kennel name | Text | Yes | ", "K2 | Is it heated? | Yes/No | Yes | ");
   const heated = q("HeatedYN", "Is it heated?", "YesNo");
 

@@ -44,6 +44,13 @@ export function unclearWords(text: string): string[] {
   return [...new Set(found)];
 }
 
+// Words that ask, and words that name a part of something but not the thing. "What was the reason?" does not say the reason for what.
+const NO_SUBJECT = new Set(`${TIMES} a about all also an and any anything are at be been by can could did do does else explain describe few for from give given had happen happened happens has have how if in is it its kind kinds many may more much of on or other please say so some state tell that the then there these this those to type types us was we were what when where which who why will with would amount cause date dates detail details information number outcome reason reasons result status value`.split(" "));
+export function hasNoSubject(text: string): boolean {
+  const words = plainWords(text);
+  return words !== "" && words.split(" ").every((word) => NO_SUBJECT.has(word));
+}
+
 // The texts that the specification gives as a question: a row of a list of questions, a complete question in the running text, or words in quotation
 // marks. Assist keeps them as they are (Nic).
 export function givenTexts(checklist: Checklist): ReadonlySet<string> {

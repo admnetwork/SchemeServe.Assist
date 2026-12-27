@@ -181,6 +181,7 @@ function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) 
 const lineOf = (text: string, sectionId: string | undefined, about: readonly string[], of: string, quotes: readonly string[] = []): Line => ({ text, words: { ...(sectionId === undefined ? {} : { sectionId }), about, quotes }, of });
 const ofAll = (questions: readonly string[]) => questions.join(", ");
 function unclearText({ words, questions }: Unclear): string {
+  if (words.length === 0) return `${questions.length === 1 ? "This question does" : "These questions do"} not say what ${questions.length === 1 ? "it is" : "they are"} about: ${quoted(questions)}.`;
   const named = words.map((word) => `"${word}"`).join(" and ");
   return `${questions.length === 1 ? "This question does" : "These questions do"} not say who or what ${named} ${words.length === 1 ? "means" : "mean"}: ${quoted(questions)}.`;
 }
