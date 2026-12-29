@@ -37,8 +37,8 @@ async function open(api: ReturnType<typeof server>, environment = "dev") {
   render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: `acme.${environment}.schemeserve.com` }} fetch={api.fetch} />);
   // The page does nothing for a press before its first effects ran (mounted in useLoop.ts), so press until the panel shows.
   await waitFor(() => {
-    if (panel().queryByRole("heading", { name: "Find personal data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Find personal data" }));
-    panel().getByRole("heading", { name: "Find personal data" });
+    if (panel().queryByRole("heading", { name: "Sanitise data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Sanitise data" }));
+    panel().getByRole("heading", { name: "Sanitise data" });
   });
 }
 function paste(text: string) {
@@ -339,7 +339,7 @@ describe("the data", () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Find personal data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sanitise data" }));
     await panel().findByLabelText("Text of the document");
     expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley/);
   });

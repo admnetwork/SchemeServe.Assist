@@ -15,7 +15,7 @@ import { CleanCopyReview, SEND_AGAIN } from "./CleanCopyReview";
 import { useCleanCopy, type CleanCopyState } from "./useCleanCopy";
 import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type PersonalRun } from "./useFindPersonal";
 
-// The panel "Find personal data" (slice 13 Task 42). The person gives a document, reads that its original text goes to the
+// The panel "Sanitise data" (slice 13 Task 42). The person gives a document, reads that its original text goes to the
 // model, and starts the search. The result never says that Assist found each value, because code cannot prove that.
 
 const TEXT = {
@@ -72,7 +72,7 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   return (
     <section className="export-card" aria-labelledby={`${id}-title`} data-clarity-mask="true">
       <h2 id={`${id}-title`} className="export-card__title">
-        Find personal data
+        Sanitise data
       </h2>
       <p>{TEXT.lead}</p>
       {document === null ? (
