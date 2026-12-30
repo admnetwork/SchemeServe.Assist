@@ -44,6 +44,34 @@
   background: var(--surface);
 }
 
+.export-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+/* The body adds no box, so the gap of the card stays between its parts. */
+.export-card__body {
+  display: contents;
+}
+
+.export-card__body[hidden] {
+  display: none;
+}
+
+.export-card__line {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.export-card__toggle {
+  margin-left: auto;
+}
+
 .export-card__title {
   margin: 0;
   font-size: 14px;
@@ -90,13 +118,20 @@
 /* Check boxes in two or three columns, as many as the width holds. */
 .export-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 0 14px;
+  grid-template-columns: repeat(auto-fill, minmax(max(200px, 30%), 1fr));
+  gap: 2px 12px;
   min-width: 0;
 }
 
+/* The version, the kinds, and the shape, in one line when the width allows. */
+.export-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
 .export-grid--wide {
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(280px, 40%), 1fr));
 }
 
 .export-grid__item {
@@ -126,6 +161,102 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* A control that opens a list, or closes it. */
+.export-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-link:hover {
+  background: var(--accent-soft);
+}
+
+.export-fold,
+.export-fold__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.export-fold__body {
+  padding-left: 22px;
+}
+
+.export-fold__body[hidden] {
+  display: none;
+}
+
+/* The two safety notes: one line when the width allows. */
+.export-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.export-flags__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.export-flags .export-panel__flag {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.export-flags__item--warning > .icon {
+  color: var(--warning-text);
+}
+
+/* The second line of a message with a bold title. */
+.export-message__text {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-strong);
+}
+
+.export-problem,
+.export-unmoved {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.export-problem {
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+.export-unmoved {
+  color: var(--text-strong);
+}
+
+.export-problem > .icon,
+.export-unmoved > .icon {
+  margin-top: 2px;
+}
+
+.export-unmoved > .icon {
+  color: var(--state-warning);
 }
 
 .export-list__details {
@@ -173,9 +304,9 @@
 }
 
 .export-progress__bar {
-  height: 6px;
+  height: 8px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: 999px;
   background: var(--border-soft);
 }
 
@@ -222,7 +353,7 @@
   min-width: 180px;
 }
 
-.export-table__number {
+.export-table .export-table__number {
   text-align: right;
   white-space: nowrap;
 }
@@ -235,6 +366,37 @@
   font-weight: 600;
   white-space: normal;
   color: var(--warning-text);
+}
+
+/* The plan of the export: the last column takes the space that is left. */
+.export-plan th:not(:last-child),
+.export-plan td:not(:last-child) {
+  width: 1%;
+}
+
+.export-plan .export-table__warning {
+  display: flex;
+  gap: 4px;
+  width: 290px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.export-plan .export-table__warning > .icon {
+  margin-top: 2px;
+}
+
+/* The export panel has the gaps of the artboards. */
+.export-panel.export-bundle {
+  gap: 12px;
+}
+
+/* The endorsement export is another job, below the bundle export. */
+.export-panel.export-panel--second {
+  gap: 12px;
+  margin-top: 40px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
 }
 
 /* The import panel, slice 7 Task 6. Artboards E07 to E09. The drop zone uses the classes of the submission drop. */

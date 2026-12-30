@@ -1991,8 +1991,8 @@ button.session-chip:focus-visible {
 }
 
 /* A column has its own gap, so its lines have no margin. */
-:where(.proposal, .export-card, .export-card__field, .proposal__header, .export-row) > .compare__lead,
-:where(.proposal, .export-card, .export-card__field, .proposal__header, .export-row) > .compare__note {
+:where(.proposal, .export-card, .export-card__field, .export-card__body, .export-fold__body, .proposal__header, .export-row) > .compare__lead,
+:where(.proposal, .export-card, .export-card__field, .export-card__body, .export-fold__body, .proposal__header, .export-row) > .compare__note {
   margin: 0;
 }
 
