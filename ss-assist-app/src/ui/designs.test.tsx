@@ -19,11 +19,22 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-// A narrow or a dark board can have the same steps as a wide one. One test is then enough.
-const IDS = Object.keys(BOARDS).filter((id, index, ids) => ids.findIndex((other) => BOARDS[other].steps === BOARDS[id].steps) === index);
+// A board opens on the way to another board when it has the same page and answers, and its steps are the first steps of
+// the other one. Each step waits for its result, so the longer board then checks both.
+function opensOnTheWayTo(id: string, other: string): boolean {
+  const [a, b] = [BOARDS[id], BOARDS[other]];
+  return a.environment === b.environment && a.answers === b.answers && a.steps.every((step, index) => step === b.steps[index]);
+}
+
+const ALL = Object.keys(BOARDS);
+const LONGEST = ALL.filter((id, index) => !ALL.some((other, at) => other !== id && opensOnTheWayTo(id, other) && (at < index || !opensOnTheWayTo(other, id))));
 
 describe("The states of the design pictures", () => {
-  it.each(IDS)("opens %s", { timeout: 30_000 }, async (id) => {
+  it("open each board, or a longer board that has its steps", () => {
+    expect(ALL.filter((id) => !LONGEST.some((other) => opensOnTheWayTo(id, other)))).toEqual([]);
+  });
+
+  it.each(LONGEST)("opens %s", { timeout: 30_000 }, async (id) => {
     const root = document.body.appendChild(document.createElement("div"));
     const shown = await showBoard(root, id);
     close = shown.close;

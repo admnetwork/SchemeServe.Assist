@@ -23,47 +23,51 @@ async function openImport() {
   await proposal().findByRole("heading", { name: "Import a bundle: no proposal open" });
 }
 
-async function load(unknownType: boolean) {
-  await openImport();
+// The bundle of the labs boards has rules with an action type that the target does not have.
+const load = (unknownType: boolean) => async () => {
   const file = await landlordBundle({ unknownType });
   fireEvent.change(proposal().getByLabelText("Bundle files"), { target: { files: [file] } });
   await proposal().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
-}
+};
 
-async function review(environment: string, unknownType: boolean) {
-  await load(unknownType);
+const review = (environment: string) => async () => {
   await press(`Map to ${environment}`, proposal());
   await proposal().findByRole("heading", { name: `Mapping review: ${BUNDLE_SCHEME} to ${environment}` });
+};
+
+async function createCalderRe() {
+  await press("Create from the source record", within(await proposal().findByRole("listitem", { name: "Insurer Calder Re" })));
 }
 
-async function build(environment: string, unknownType: boolean) {
-  await review(environment, unknownType);
-  if (!unknownType) await press("Create from the source record", within(await proposal().findByRole("listitem", { name: "Insurer Calder Re" })));
+async function build() {
   await press("Build the proposal", proposal());
   await proposal().findByRole("button", { name: /^Confirm/ });
 }
 
 async function readyToConfirm() {
-  await build("dev", false);
   await proposal().findByText(/^Ready/);
 }
 
-async function blocked() {
-  await build("labs", true);
-  // The person leaves out the step that creates the lookup.
+// The person leaves out the step that creates the lookup.
+async function leaveOutLookup() {
   const step = (await proposal().findByText(/^Create 1 lookup from/)).closest("li");
   if (!step) throw new Error("The proposal has no lookup step.");
   await tick(/^Include step/, within(step));
 }
 
+const LOADED = [openImport, load(true)];
+const REVIEWED = [...LOADED, review("labs")];
+const BLOCKED = [...REVIEWED, build, leaveOutLookup];
+const READY = [openImport, load(false), review("dev"), createCalderRe, build, readyToConfirm];
+
 const labs = { environment: "labs" as const, answers: target({ resolved: false }) };
 
 export const IMPORT_BOARDS: Record<string, BoardState> = {
-  E07: { environment: "dev", at: "2026-11-25T14:00:00Z", answers: {}, steps: openImport },
-  E09: { ...labs, at: "2026-11-25T14:02:00Z", steps: () => load(true) },
-  E10: { ...labs, at: "2026-11-25T14:04:00Z", steps: () => review("labs", true) },
-  E12: { ...labs, at: "2026-11-25T14:11:00Z", steps: blocked },
-  E13: { environment: "dev", at: "2026-11-25T15:20:00Z", answers: target({ resolved: true }), steps: readyToConfirm },
-  E18b: { ...labs, at: "2026-11-25T14:04:00Z", steps: () => review("labs", true) },
-  E19b: { ...labs, at: "2026-11-25T14:11:00Z", steps: blocked },
+  E07: { environment: "dev", at: "2026-11-25T14:00:00Z", answers: {}, steps: [openImport] },
+  E09: { ...labs, at: "2026-11-25T14:02:00Z", steps: LOADED },
+  E10: { ...labs, at: "2026-11-25T14:04:00Z", steps: REVIEWED },
+  E12: { ...labs, at: "2026-11-25T14:11:00Z", steps: BLOCKED },
+  E13: { environment: "dev", at: "2026-11-25T15:20:00Z", answers: target({ resolved: true }), steps: READY },
+  E18b: { ...labs, at: "2026-11-25T14:04:00Z", steps: REVIEWED },
+  E19b: { ...labs, at: "2026-11-25T14:11:00Z", steps: BLOCKED },
 };

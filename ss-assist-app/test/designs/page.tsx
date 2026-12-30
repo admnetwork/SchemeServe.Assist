@@ -7,22 +7,10 @@ import { App } from "../../src/ui/App";
 import { fakeAccessToken, fakeFetch, json } from "../fake-fetch";
 import { BOARDS } from "./index";
 import { ACCOUNT_ID } from "./scheme";
-import "../../src/ui/tokens.css";
-import "../../src/ui/shell.css";
-import "../../src/ui/layout.css";
-import "../../src/ui/parts.css";
-import "../../src/ui/rules/rules.css";
-import "../../src/ui/rules/rule-words.css";
-import "../../src/ui/rules/rules-view.css";
-import "../../src/ui/rules/rule-test.css";
-import "../../src/ui/notes/notes.css";
-import "../../src/ui/case/case.css";
-import "../../src/ui/ingest/ingest.css";
-import "../../src/ui/bundle/export.css";
-import "../../src/ui/usage/usage.css";
+import "../../src/ui/styles";
 
-// The page that `pnpm designs` opens (scripts/designs.mjs). It shows the whole App, with the styles in the order of
-// src/ui/main.tsx. A fake fetch answers each call, so no call leaves the page.
+// The page that `pnpm designs` opens (scripts/designs.mjs). It shows the whole App, with the styles of the app.
+// A fake fetch answers each call, so no call leaves the page.
 
 const HOSTS: Record<EnvironmentName, string> = {
   dev: "harbourline.dev.schemeserve.com",
@@ -71,6 +59,6 @@ export async function showBoard(root: HTMLElement, id: string): Promise<Shown> {
     </StrictMode>,
   );
   await screen.findByText("Priya Nair");
-  await board.steps();
+  for (const step of board.steps) await step();
   return { unanswered, close: () => react.unmount() };
 }

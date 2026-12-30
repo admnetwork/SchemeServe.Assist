@@ -3,7 +3,14 @@
 // Each picture has the artboard of design/handoff/ on the left and the V1 page with a synthetic state on the right. The
 // pictures go to designs-out/, which git ignores. test/designs/ has the states.
 // The run is offline. The browser gets the handoff files from the disk, and the page from a Vite server on a free port.
-// Each other request stops. The script changes no file of the handoff.
+// Each other request stops, and so does each socket of a page or a worker. scripts/designs.test.mjs proves the sockets.
+// The guard covers the browser only. It does not stop WebRTC, which the app does not use, or a call of the Vite server.
+// The script changes no file of the handoff.
+//
+// Read a picture with care:
+// - The window grows to the height of the longest panel. So a size in vh is not the size that a user sees. The states
+//   of the S boards must handle the limit in vh of layout.css.
+// - The fonts are substitutes. The run has no Graphik, Inter, or Roboto Mono of the web.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
@@ -15,6 +22,10 @@ const OUT = path.join(ROOT, "designs-out");
 const BASE = "/apps/assist/";
 // A host that does not exist. The browser gets each file of it from the handoff folder.
 const HANDOFF_ORIGIN = "http://handoff.invalid";
+// The only host that the browser can reach. A host below localhost is a secure context, which the hashes of a bundle need.
+const APP_HOST = "assist-designs.localhost";
+// The time for the page of one board.
+const LIMIT_MS = 60_000;
 // Boards at the same time.
 const AT_ONCE = 4;
 // The largest height of a Chromium picture is 16,384 pixels.
@@ -49,11 +60,52 @@ export function handoffPath(pathname) {
   return file === "support.js" ? "_runtime/support.js" : file;
 }
 
+/** Gives the answer for a URL path of the handoff. A path that is not a readable file gives 404. */
+export function handoffAnswer(pathname) {
+  try {
+    const file = handoffPath(pathname);
+    if (file === undefined) return { status: 404 };
+    return { status: 200, body: readFileSync(path.join(HANDOFF, file)), contentType: TYPES[path.extname(file)] ?? "application/octet-stream" };
+  } catch {
+    // A path that does not decode, a folder, or no file.
+    return { status: 404 };
+  }
+}
+
+/** Gives the result of `work`, or an error that names the board after `ms`. */
+export function withLimit(work, ms, id) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The page of ${id} was not ready in ${ms / 1000} s.`)), ms);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+export const appOrigin = (port) => `http://${APP_HOST}:${port}`;
+
+/** Chromium arguments that give one address for the app, and none for each other host, IP addresses included. */
+export function browserArgs(port) {
+  return [`--host-resolver-rules=MAP ${APP_HOST} 127.0.0.1:${port}, MAP * ~NOTFOUND`];
+}
+
+/** Lets a context reach the app and the handoff files only. browserArgs stops what a route does not see, such as a socket of a worker. */
+export async function guard(context, origin) {
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    return url.origin === HANDOFF_ORIGIN ? route.fulfill(handoffAnswer(url.pathname)) : route.abort();
+  });
+  await context.routeWebSocket(/.*/, (socket) => {
+    // The Vite client loads the page again when its socket closes. So that socket stays open, with no server behind it.
+    if (new URL(socket.url()).host !== new URL(origin).host) return socket.close();
+  });
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = createNetServer();
     server.once("error", reject);
-    server.listen(0, "localhost", () => {
+    server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
       server.close(() => resolve(port));
     });
@@ -73,7 +125,7 @@ async function startVite() {
     define: { __ASSIST_VERSION__: JSON.stringify("design pictures") },
     // Vite does not see the JSX runtime in its scan. A dependency that it finds late gives the page a second React.
     optimizeDeps: { entries: ["test/designs/index.html"], include: ["react/jsx-dev-runtime"] },
-    server: { host: "localhost", port: await freePort(), strictPort: true, hmr: false, watch: null },
+    server: { host: "127.0.0.1", port: await freePort(), strictPort: true, hmr: false, watch: null },
     plugins: [
       {
         // The page reads with no pause, as the tests of the whole page do.
@@ -89,17 +141,6 @@ async function startVite() {
   });
   await server.listen();
   return server;
-}
-
-async function answerRequests(context, appOrigin) {
-  await context.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === appOrigin) return route.continue();
-    const file = url.origin === HANDOFF_ORIGIN ? handoffPath(url.pathname) : undefined;
-    const full = file && path.join(HANDOFF, file);
-    if (!full || !existsSync(full)) return route.abort();
-    return route.fulfill({ body: readFileSync(full), contentType: TYPES[path.extname(full)] ?? "application/octet-stream" });
-  });
 }
 
 // The page scrolls each panel. So make the window as high as the longest panel, and the picture shows the full panel.
@@ -166,8 +207,10 @@ async function makePicture(browser, origin, id, at, file, look) {
   try {
     // Before the first page, because the clock is that of the whole context.
     await context.clock.setFixedTime(new Date(at));
-    await answerRequests(context, origin);
-    const [left, right] = await Promise.all([pictureOfArtboard(context, file, look), pictureOfPanel(context, origin, id, look)]);
+    await guard(context, origin);
+    // withLimit gives the error with the board, so no wait of a page ends before it.
+    context.setDefaultTimeout(LIMIT_MS + 5000);
+    const [left, right] = await Promise.all([pictureOfArtboard(context, file, look), withLimit(pictureOfPanel(context, origin, id, look), LIMIT_MS, id)]);
     const out = path.join(OUT, `${id}.png`);
     await joinPictures(browser, id, file, left, right, look.width, out);
     return out;
@@ -201,8 +244,9 @@ async function main(args) {
     }
     mkdirSync(OUT, { recursive: true });
     const { chromium } = await import("@playwright/test");
-    browser = await chromium.launch();
-    const origin = `http://localhost:${server.config.server.port}`;
+    const { port } = server.config.server;
+    browser = await chromium.launch({ args: browserArgs(port) });
+    const origin = appOrigin(port);
     const waiting = [...asked.ids];
     let failed = 0;
     const work = async () => {
