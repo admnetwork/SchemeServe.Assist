@@ -120,6 +120,14 @@ One small question opens when a click leaves work that the person did not finish
 - [ ] A run in progress keeps its present rule: the buttons that leave are off.
 - [ ] One part gives the question for every panel, and V2 can use the same answer.
 
+Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes more than a few seconds to do again, or when the person typed it. So these five cases do not ask:
+
+- Another status while a status change waits.
+- A leave with only a status change that waits.
+- Changed choices for answer sets.
+- An export with changed choices.
+- A file that the person added and did not use. Typed text still asks.
+
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
 #### Task 8: Match the import entry and the mapping review
@@ -166,9 +174,7 @@ Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of 
 |---|---|---|
 | Markdown | Formatted and source | Source text |
 | CSV | A grid with row numbers and marks on uneven rows | Cells, rows, columns, and header names |
-| QSD | A frame with no script and no network, and the source | Source text |
 | JSON | Formatted, with parts that fold | None |
-| HTML | A frame with no script and no network | None |
 | PDF | The pages | None |
 | Word and other files | Name, size, and type | None |
 
@@ -184,6 +190,17 @@ One function decides who can edit, from the access group and the place of the fi
 - [ ] A list for Nic names each place, with a proposed answer for who can edit.
 
 **Dependencies:** Task 24, Task 25. **Size:** L.
+
+#### Task 27: View a document template of SchemeServe
+
+Assist makes and loads no QSD or HTML file today. It lists the names of the document templates only. Nic agreed on 2026-12-30 to do this as its own task, after Task 26.
+
+- [ ] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
+- [ ] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
+- [ ] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
+- [ ] The read of the file is proven from Core, with the file and the line, before the build starts.
+
+**Dependencies:** Task 26. **Size:** M.
 
 ## Phase 3: Submission and quote
 
