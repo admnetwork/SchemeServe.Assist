@@ -7,6 +7,7 @@ import { RULE_RESULT_TEXT } from "../../jobs/import/words";
 import { plural } from "../text";
 import { Card } from "./Card";
 import { SharedLine, StateMark } from "./ReviewLine";
+import { SearchList } from "./SearchList";
 import { useStepFold } from "./useStepFold";
 import type { TargetRuleReads } from "../../jobs/import/useTargetScheme";
 
@@ -78,8 +79,8 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
     onEdit(withRulePriority(edits, row.key, text));
   }
 
-  const ruleRow = (row: RuleMatchRow) => (
-    <li key={row.key} className={isBad(row) ? "map-row map-row--unresolved" : "map-row"} aria-label={row.label}>
+  const ruleRow = (row: RuleMatchRow, isHidden = false) => (
+    <li key={row.key} hidden={isHidden} className={isBad(row) ? "map-row map-row--unresolved" : "map-row"} aria-label={row.label}>
       <div className="map-row__head">
         <StateMark state={row.match === "equal" ? "matched" : row.match === "similar" ? "choice" : "create"} />
         <span className="map-row__name">{row.label}</span>
@@ -139,7 +140,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
 
   const lineOf = (kind: "equal" | "none", rows: readonly RuleMatchRow[], title: string) =>
     rows.length <= LINES_MAX ? (
-      rows.map(ruleRow)
+      rows.map((row) => ruleRow(row))
     ) : (
       <SharedLine
         key={kind}
@@ -156,9 +157,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
         end={<></>}
       >
         {() => (
-          <ul className="map-list" aria-label={title}>
-            {inOrder(kind, rows).map(ruleRow)}
-          </ul>
+          <SearchList label={title} name={`rule-match-${kind}`} className="map-list" items={inOrder(kind, rows).map((row) => ({ key: row.key, text: row.label, node: (isHidden: boolean) => ruleRow(row, isHidden) }))} />
         )}
       </SharedLine>
     );
@@ -187,7 +186,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
         </div>
       )}
       <ul className="map-list" aria-label="Rule match">
-        {similar.map(ruleRow)}
+        {similar.map((row) => ruleRow(row))}
         {lineOf("none", none, RULE_REVIEW_TEXT.noneLine(none.length))}
         {lineOf("equal", equal, RULE_REVIEW_TEXT.equalLine(equal.length))}
       </ul>

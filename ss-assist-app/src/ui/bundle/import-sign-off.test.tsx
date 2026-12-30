@@ -174,12 +174,29 @@ describe("The result (I9, P17)", () => {
     expect(table.getAllByText("Matches")).toHaveLength(150);
   });
 
-  it("folds the long message of a done step, and never that of another step", () => {
-    const long = `Created: ${Array.from({ length: 60 }, (_, index) => `Rule ${index}`).join(", ")}.`;
-    show(ready(), { run: finished([{ n: 1, state: "done", message: long }, { n: 2, state: "outcome unknown", message: long }]) });
-    const text = (n: number) => within(screen.getByRole("listitem", { name: `Result of step ${n}` })).getByText(long);
-    expect(text(1).closest("details")!.open).toBe(false);
-    expect(text(2).closest("details")).toBeNull();
+  it("folds only the long list of created items of a done step, and shows each other word of the result", () => {
+    const list = `Created: ${Array.from({ length: 60 }, (_, index) => `Rule ${index} (id ${index + 1})`).join(", ")}.`;
+    const rest = "Not moved: Rule 99 has no insurer.";
+    show(ready(), { run: finished([{ n: 1, state: "done", message: `${list} ${rest}` }, { n: 2, state: "outcome unknown", message: `${list} ${rest}` }]) });
+    const row = (n: number) => within(screen.getByRole("listitem", { name: `Result of step ${n}` }));
+    expect(row(1).getByText("Created 60 items")).toBeTruthy();
+    expect(row(1).getByText(list).closest("details")!.open).toBe(false);
+    expect(row(1).getByText(rest).closest("details")).toBeNull();
+    expect(row(2).getByText(`${list} ${rest}`).closest("details")).toBeNull();
+  });
+
+  it("keeps the step names of the run after the proposal changed, and says that it changed", () => {
+    const built = ready();
+    const state = { ...finished([{ n: 1, state: "done" }]).state, plan: built } as ImportRunView["state"];
+    const later = { ...built, steps: [{ ...built.steps[0], key: "rules:later", title: "Create 9 later rules" }] };
+    show(later, { run: { ...idle, state } });
+    expect(within(screen.getByRole("listitem", { name: "Result of step 1" })).getByText(built.steps[0].title)).toBeTruthy();
+    expect(screen.getByText("This is the result of the last run. The proposal above changed after it.")).toBeTruthy();
+    expect(screen.getByText("the exact thing to sign off")).toBeTruthy();
+    cleanup();
+    show(built, { run: { ...idle, state } });
+    expect(screen.queryByText(/changed after it/)).toBeNull();
+    expect(screen.getByText("what was signed off")).toBeTruthy();
   });
 
   it("ends with one box that says what the person must still do", () => {

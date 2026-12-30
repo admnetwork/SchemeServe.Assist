@@ -56,7 +56,7 @@ export function EndorsementMatches({ plan, edits, onEdit, environment }: { plan:
   if (matches.length === 0) return null;
   return (
     <>
-      <h3 className="export-card__label">{ENDORSEMENT_MATCHES_TEXT.heading}</h3>
+      <h4 className="export-card__label">{ENDORSEMENT_MATCHES_TEXT.heading}</h4>
       <p className="compare__note">{ENDORSEMENT_MATCHES_TEXT.note}</p>
       <ul className="mapping-list" aria-label={ENDORSEMENT_MATCHES_TEXT.heading}>
         {matches.map((match) => (

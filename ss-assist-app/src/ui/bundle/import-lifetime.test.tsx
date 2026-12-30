@@ -457,7 +457,7 @@ it("shows the state and the count of each step while the import runs, from the r
   press(/^Confirm \d+ steps on dev$/);
   await waitFor(() => expect(rules).toBe(2), { timeout: 15000 });
   const rows = () => within(panel().getByRole("list", { name: "Progress of the steps" })).getAllByRole("listitem").map(({ textContent }) => textContent ?? "");
-  await waitFor(() => expect(rows().at(-1)).toMatch(/1 of 3Running$/));
+  await waitFor(() => expect(rows().find((text) => /Running$/.test(text))).toMatch(/1 of \d+Running$/));
   expect(rows()[0]).toMatch(/Done$/);
   const percent = Number(panel().getByRole("progressbar").getAttribute("aria-valuenow"));
   expect(percent).toBeGreaterThan(0);

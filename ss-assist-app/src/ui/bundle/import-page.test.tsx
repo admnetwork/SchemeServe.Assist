@@ -320,11 +320,27 @@ describe("The import page, review fixes (slice 2a Task 18)", () => {
   });
 
   it("O1: asks first after a run, and says that the run summary and the result download go", () => {
-    const { onClose } = renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    const { onClose } = renderPanel({ runState: { status: "finished", run: { result: { steps: [{ n: 1, state: "failed" }], readBack: [], sideEffects: [] }, loadAgain: false } } });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     expect(onClose).not.toHaveBeenCalled();
     const ask = within(screen.getByRole("alertdialog"));
     expect(ask.getByText(/The run summary and the result download go\./)).toBeTruthy();
+  });
+
+  it("names no result after a run that Assist refused", () => {
+    renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
+    expect(screen.getByRole("alertdialog").textContent).not.toMatch(/result download/);
+  });
+
+  it("goes from the open problems of the proposal to the mapping review, also when the review is folded", () => {
+    renderPanel({});
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const hide = screen.queryByRole("button", { name: /^Hide Mapping review/ });
+    if (hide) fireEvent.click(hide);
+    fireEvent.click(screen.getByRole("button", { name: "Open the mapping review" }));
+    expect(document.activeElement?.textContent).toMatch(/^Mapping review/);
+    expect(screen.getByRole("button", { name: /^Hide Mapping review/ })).toBeTruthy();
   });
 
   it("O2: closes the question when a run starts, and it stays closed after the run", () => {

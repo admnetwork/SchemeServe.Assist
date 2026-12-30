@@ -433,7 +433,10 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
     renderProposal(buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS }));
     const step = within(screen.getByRole("listitem", { name: "Step 2" }));
     expect(step.getByText("10 fields and 3 settings from the source.")).toBeTruthy();
-    // Each field and setting with its value, so that the person sees what Confirm sends (review R3).
+    // Each field and setting with its value, so that the person sees what Confirm sends (review R3). The line of the step
+    // gives the count, and one press shows the values (slice 19 Task 9).
+    expect(step.getByText("sends 13 values")).toBeTruthy();
+    fireEvent.click(step.getByRole("button", { name: "Show the details of step 2" }));
     const values = within(step.getByRole("list", { name: "Fields and settings of the new scheme" }));
     expect(values.getByText("description: \"Synth home cover\"")).toBeTruthy();
     expect(values.getByText("defaultCommissionPercentage: 12.5")).toBeTruthy();
