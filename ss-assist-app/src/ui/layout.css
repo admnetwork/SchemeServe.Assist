@@ -64,7 +64,6 @@
 .panel--context,
 .context-rail {
   grid-area: 2 / 3;
-  background: var(--surface-page);
 }
 
 .panel--context {
@@ -249,8 +248,9 @@
   white-space: nowrap;
 }
 
-/* One press on the rail opens Context over the view, beside the rail. */
+/* One press on the rail opens Context over the view, beside the rail. The grid row puts it below the band. */
 .panel--context-over {
+  grid-row: 2;
   position: absolute;
   top: 0;
   bottom: 0;
@@ -441,6 +441,7 @@
 }
 
 .composer__box {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -468,10 +469,6 @@
 }
 
 /* The focus ring goes around the box, not around the text only. */
-.composer__box {
-  position: relative;
-}
-
 .composer__box .composer__input:focus-visible {
   outline: none;
   box-shadow: none;
