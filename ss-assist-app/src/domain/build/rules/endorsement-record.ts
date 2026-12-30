@@ -36,6 +36,8 @@ export const ENDORSEMENT_ROW_TEXT = {
   split: (identifier: string) => `The identifier "${identifier}" has "," or "/". A rule reads it as more than one identifier. Use another character, such as "-".`,
   duplicate: (identifier: string, count: number) => `The identifier "${identifier}" is on ${count} rows. Each endorsement needs its own identifier.`,
   type: (type: string) => `The type "${type}" is not Conditions or Memorandum. Assist uses Memorandum.`,
+  tags: (tags: readonly string[]) => `Assist took these tags out of the identifier or the title: ${tags.join(", ")}. Check that no word is missing.`,
+  unsafe: (items: readonly string[]) => `The identifier or the title holds HTML that Assist does not save: ${items.join(", ")}.`,
   moreText: "The next row has more text and no title of its own. The text can be a part of this wording.",
   otherText: (used: string, others: readonly string[]) => `Assist uses the text of the column "${used}". The row also has text in: ${others.join(", ")}.`,
 } as const;
@@ -105,7 +107,8 @@ const cleaned = (cell: string) =>
     .trim();
 
 // table is the place of the header of the table. isPartial is true for a table that can be about the endorsements of another table.
-type Draft = { row: EndorsementRow; table: number; isPartial: boolean; body: string; reasons: string[]; type: EndorsementType; needsWording: boolean; warnings: string[] };
+// hasWording is true for a row with text in a column of wording, and not only in a column such as "Description".
+type Draft = { row: EndorsementRow; table: number; isPartial: boolean; hasWording: boolean; body: string; reasons: string[]; type: EndorsementType; needsWording: boolean; warnings: string[] };
 
 function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, table: number): Draft {
   const { identifiers, title, texts, complete } = columns;
@@ -119,6 +122,8 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
   const body = markdownToHtml(text);
   const html = checkBodyHtml(body);
   const { identifier } = row;
+  const nameHtml = checkBodyHtml(`${identifier} ${row.title}`);
+  const tags = [cell(identifiers[0] ?? -1), cell(title)].flatMap((words) => words.match(TAGS) ?? []);
   const { noColumn, noIdentifier, noTitle, noText, twoIdentifiers, moreCells, split, otherText } = ENDORSEMENT_ROW_TEXT;
   const identifierReason = () => {
     if (identifiers.length === 0) return noColumn("identifier");
@@ -131,6 +136,7 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
     SPLITS.test(identifier) ? split(identifier) : undefined,
     title === -1 ? noColumn("title") : isBlank(row.title) ? noTitle : checkTitle(row.title),
     texts.length === 0 ? noColumn("wording") : from === -1 ? noText : undefined,
+    nameHtml.unsafe.length > 0 ? ENDORSEMENT_ROW_TEXT.unsafe(nameHtml.unsafe) : undefined,
     html.unsafe.length > 0 ? READ_TEXT.unsafe(html.unsafe) : undefined,
   ].filter((reason) => reason !== undefined);
   // SchemeServe needs a type, and a specification seldom gives one.
@@ -138,11 +144,13 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
   const type = parseType(givenType);
   const warnings = [
     html.unusual.length > 0 ? LOAD_TEXT.unusualHtml(html.unusual) : undefined,
+    tags.length > 0 ? ENDORSEMENT_ROW_TEXT.tags(tags) : undefined,
     givenType !== "" && type === undefined ? ENDORSEMENT_ROW_TEXT.type(givenType) : undefined,
     others.length > 0 ? otherText(header[from]!, others.map((index) => header[index]!)) : undefined,
   ].filter((warning) => warning !== undefined);
   const isPartial = title === -1 || texts.length === 0 || /\b(triggers?|rules?)\b/i.test(unit.sectionTitle);
-  return { row, table, isPartial, body, reasons, type: type ?? DEFAULT_TYPE, needsWording: !complete.includes(from) || UNFINISHED.test(text), warnings };
+  const hasWording = from !== -1 && WORDING.test(plainHeading(header[from]!));
+  return { row, table, isPartial, hasWording, body, reasons, type: type ?? DEFAULT_TYPE, needsWording: !complete.includes(from) || UNFINISHED.test(text), warnings };
 }
 
 // checkResult finds an identifier in any case, so two rows that differ only in case are the same here.
@@ -168,10 +176,13 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
     if (known.has(unit.sectionId) || [unit.sectionTitle, ...unit.header, ...header].some((words) => NAMES_ENDORSEMENT.test(words.toLowerCase()))) unread.push(unit);
   }
 
-  // A table of triggers can have the identifier of an endorsement of another table.
-  const complete = new Set(drafts.filter(({ isPartial }) => !isPartial).map(keyOf));
+  // A row of a trigger table repeats the identifier of an endorsement of another table, or has no column for one. A row with wording or
+  // with another title is never a trigger. It stays as a record or a refusal, so that the person sees it.
+  const complete = drafts.filter(({ isPartial }) => !isPartial);
+  const repeats = (draft: Draft) => complete.some((other) => keyOf(other) === keyOf(draft) && ["", other.row.title.toLowerCase()].includes(draft.row.title.toLowerCase()));
+  const hasNoIdentifier = ({ row, reasons }: Draft) => /\btriggers?\b/i.test(row.unit.sectionTitle) && reasons.includes(ENDORSEMENT_ROW_TEXT.noColumn("identifier"));
   const rows = drafts.filter((draft) => {
-    const isTrigger = draft.isPartial && draft.row.identifier !== "" && complete.has(keyOf(draft));
+    const isTrigger = draft.isPartial && !draft.hasWording && (hasNoIdentifier(draft) || (draft.row.identifier !== "" && repeats(draft)));
     if (isTrigger) unread.push(draft.row.unit);
     return !isTrigger;
   });
