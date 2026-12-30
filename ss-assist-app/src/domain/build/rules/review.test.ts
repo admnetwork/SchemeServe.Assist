@@ -8,7 +8,7 @@ import { wordsText } from "../../rules/words";
 import { specSections } from "../spec-sections";
 import type { Suggestion } from "../spec-suggest";
 import { specEndorsements } from "./endorsement-record";
-import { askUnitsAgain, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
+import { askUnitsAgain, MATCH_FAULT, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
 import { ruleItems } from "./record";
 import type { CheckedResult } from "./result";
@@ -46,6 +46,10 @@ function open(text: string, replies: Replies = {}, more: More = {}) {
   };
 }
 type Opened = ReturnType<typeof open>;
+const setWithout = (name: string): QuestionSet => {
+  const set = reviewSet();
+  return { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== name) })) };
+};
 const states = ({ now }: Opened) => now().items.map(({ state }) => state);
 const wordsOf = ({ words }: ReviewItem) => words.map((one) => (one === null ? null : wordsText(one)));
 const accept = (review: Opened, words: string) => review.act({ do: "accept", ids: [review.item(words).id] });
@@ -421,10 +425,102 @@ describe("choices that do not agree", () => {
   });
 });
 
+// The results of a unit can change and then come back. The last choice of the person for the unit counts, and not the oldest one.
+describe("a result that comes back after a newer choice", () => {
+  const TEXT = listSpec("Aa rule");
+  const VET = { "- Aa": [refer("Aa rule", "VetYN", { untested: "An agreement" })] };
+  const FENCE = { "- Aa": [refer("Aa rule", "FenceYN", { untested: "An agreement" })] };
+  const again = (review: Opened, next: Replies) => review.again([review.unitId("- Aa")], next);
+
+  it("asks when the person left out its fault", () => {
+    const review = open(TEXT, VET);
+    accept(review, "Aa rule");
+    review.use(setWithout("VetYN"));
+    expect(review.item("Aa rule")).toMatchObject({ kind: "fault", open: ["changed"] });
+    leaveOut(review, "Aa rule");
+    review.use(reviewSet());
+    expect(review.item("Aa rule")).toMatchObject({ kind: "rule", state: "decision" });
+    expect(review.item("Aa rule").open).toContain("changed");
+    expect(review.now().accepted.rules).toEqual([]);
+    accept(review, "Aa rule");
+    expect(review.item("Aa rule")).toMatchObject({ state: "built", open: [] });
+  });
+
+  it("asks when the person left out the result that took its place", () => {
+    const review = open(TEXT, VET);
+    accept(review, "Aa rule");
+    again(review, FENCE);
+    leaveOut(review, "Aa rule");
+    again(review, VET);
+    expect(review.item("Aa rule").open).toContain("changed");
+    // A new insurer is not a decision about the rule.
+    review.act({ do: "insurer", id: review.item("Aa rule").id, insurerId: 7 });
+    expect(review.item("Aa rule").open).toContain("changed");
+    accept(review, "Aa rule");
+    expect(review.item("Aa rule").state).toBe("built");
+  });
+
+  it("asks when the person accepted the result that took the place of a left-out one", () => {
+    const review = open(TEXT, VET);
+    leaveOut(review, "Aa rule");
+    again(review, FENCE);
+    accept(review, "Aa rule");
+    again(review, VET);
+    expect(review.item("Aa rule").open).toContain("changed");
+    leaveOut(review, "Aa rule");
+    expect(review.item("Aa rule")).toMatchObject({ state: "left-out", open: [] });
+  });
+
+  it("stays left out when the person left out both results", () => {
+    const review = open(TEXT, VET);
+    leaveOut(review, "Aa rule");
+    again(review, FENCE);
+    leaveOut(review, "Aa rule");
+    again(review, VET);
+    expect(states(review)).toEqual(["left-out"]);
+  });
+
+  it("does not ask about a result that was there at the time of the newer choice", () => {
+    const review = open(listSpec("Aa rule. Bb rule"), { "- Aa": [refer("Aa rule", "VetYN"), refer("Bb rule", "FenceYN")] });
+    accept(review, "Aa rule");
+    leaveOut(review, "Bb rule");
+    review.use(setWithout("FenceYN"));
+    expect(review.item("Aa rule")).toMatchObject({ state: "built", open: [] });
+    expect(review.item("Bb rule")).toMatchObject({ kind: "fault", open: ["changed"] });
+  });
+
+  it("asks about the kept side of a pair when the person left out its fault", () => {
+    const two = { anyOf: [[test("VetYN", "is", "Yes")], [test("Dogs", "more-than", "5")]] };
+    const review = open(listSpec("Ll rule", "Kk rule"), { "- Ll": [refer("Ll rule", "VetYN")], "- Kk": [decline("Kk rule", "", two)] });
+    review.act({ do: "pair", pairId: review.now().pairs[0]!.id, keep: review.item("Kk rule").id });
+    review.use(setWithout("Dogs"));
+    leaveOut(review, "Kk rule");
+    review.use(reviewSet());
+    expect(review.item("Kk rule")).toMatchObject({ state: "decision" });
+    expect(review.item("Kk rule").open).toContain("changed");
+    expect(review.now().accepted.rules).toEqual([]);
+    accept(review, "Kk rule");
+    expect([review.item("Kk rule").state, review.item("Ll rule").state]).toEqual(["built", "left-out"]);
+  });
+});
+
+it("permits a set back only when it changes something", () => {
+  const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "VetYN")] });
+  review.act({ do: "divide", id: review.item("Refer A").id });
+  leaveOut(review, "Refer A");
+  expect(review.item("Refer A").can.setBack).toBe(true);
+  review.act({ do: "join", id: review.item("Refer B").id });
+  expect(review.item("Refer A")).toMatchObject({ open: ["changed"], can: { setBack: false } });
+  review.act({ do: "insurer", id: review.item("Refer A").id, insurerId: 7 });
+  expect(review.item("Refer A").can.setBack).toBe(true);
+  review.act({ do: "set-back", id: review.item("Refer A").id });
+  expect(review.item("Refer A")).toMatchObject({ open: ["changed"], rule: { insurerId: 0 }, can: { setBack: false } });
+});
+
 describe("a unit that is not complete", () => {
   it("shows a result that code cannot read, also beside a fault", () => {
     const review = open(listSpec("Refer A. Refer B"), { "- Refer": [refer("Refer A", "CatYN"), null as unknown as GivenResult] });
-    expect(review.now().units[0]).toMatchObject({ unread: 1 });
+    expect(review.now().units[0]).toMatchObject({ unread: 1, problem: MATCH_FAULT.unreadable });
     expect(review.now().items).toMatchObject([{ kind: "fault", state: "not-built" }, { kind: "unit", state: "decision", open: ["missing"] }]);
   });
 
@@ -650,14 +746,29 @@ describe("the counts", () => {
     const asked = new Set<string>();
     const why = (key: string) => out.get(key) ?? out.set(key, new Set()).get(key)!;
     const keysOf = (item: ReviewItem | undefined) => (item?.sources ?? []).filter(({ decides }) => decides).map(({ key }) => key);
+    // The last decision about each source, in the order of the decisions. there has the sources that the review had at that time.
+    let decisions: { key: string; unitId: string; there: Set<string>; isOut: boolean; pairId?: string }[] = [];
+    const sourcesIn = (list: readonly ReviewItem[]) => list.flatMap(({ sources }) => sources);
+    const record = (item: ReviewItem, before: readonly ReviewItem[], isOut: boolean, pairId?: string) => {
+      const there = new Set(sourcesIn(before).map(({ key }) => key));
+      // A later decision about a source takes the place of the earlier one.
+      decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
+      decisions.push(...item.sources.filter(({ decides }) => decides).map(({ key, unitId }) => ({ key, unitId, there, isOut, pairId })));
+    };
+    // The last decision about the source, or about a result of its unit that came in its place and is not there now.
+    const isLastOut = (key: string, unitId: string, present: ReadonlySet<string>) =>
+      decisions.filter((one) => one.key === key || (one.unitId === unitId && !one.there.has(key) && !present.has(one.key))).at(-1)?.isOut ?? false;
     const settle = (keys: readonly string[]) => keys.forEach((key) => (out.delete(key), asked.delete(key)));
     const checkChoices = (step: string) => {
-      for (const item of review.now().items) {
+      const { items } = review.now();
+      const present = new Set(sourcesIn(items).map(({ key }) => key));
+      for (const item of items) {
         const keys = keysOf(item);
         // A covered rule is never out with the wider one, and the person made no choice against it.
         const covered = item.sources.filter(({ isCovered }) => isCovered);
         expect(item.state === "left-out" ? covered : covered.filter(({ key }) => why(key).size > 0), `covered after ${step}`).toEqual([]);
         if (item.state === "built") {
+          expect(item.sources.filter(({ decides, key, unitId }) => decides && isLastOut(key, unitId, present)).map(({ key }) => key), `the last choice for the unit is out, and built after ${step}`).toEqual([]);
           expect(keys.filter((key) => why(key).size > 0), `left out, and built after ${step}`).toEqual([]);
           expect(keys.filter((key) => asked.has(key)), `"changed" closed after ${step}`).toEqual([]);
         }
@@ -667,7 +778,7 @@ describe("the counts", () => {
     checkChoices("start");
     for (let step = 0; step < 25; step += 1) {
       const { items, pairs } = review.now();
-      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again"]);
+      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set"]);
       // An action that needs a special item gets one, when there is one.
       const able = items.filter(({ can }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : true));
       const item = items.length === 0 ? undefined : pick(able.length > 0 ? able : items);
@@ -681,19 +792,27 @@ describe("the counts", () => {
       const run: Record<string, () => unknown> = {
         accept: () => {
           review.act({ do: "accept", ids: [id] });
-          if (item?.can.accept) settle(keysOf(item));
+          if (!item?.can.accept) return;
+          settle(keysOf(item));
+          record(item, items, false);
         },
         "leave-out": () => {
           review.act({ do: "leave-out", ids: [id] });
           if (!item?.can.leaveOut) return;
           settle(keysOf(item));
           keysOf(item).forEach((key) => why(key).add("own"));
+          record(item, items, true);
         },
         "set-back": () => {
           review.act({ do: "set-back", id });
           // It opens each pair of the item, also for the other side. With "changed", the choices of the item stay.
-          for (const one of pairs.filter(({ itemIds, chosen }) => itemIds.includes(id) && chosen !== null)) for (const reasons of out.values()) reasons.delete(one.id);
-          if (item !== undefined && !item.open.includes("changed")) settle(keysOf(item));
+          for (const one of pairs.filter(({ itemIds, chosen }) => itemIds.includes(id) && chosen !== null)) {
+            for (const reasons of out.values()) reasons.delete(one.id);
+            decisions = decisions.filter(({ pairId }) => pairId !== one.id);
+          }
+          if (item === undefined || item.open.includes("changed")) return;
+          settle(keysOf(item));
+          decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
         },
         level: () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
         insurer: () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
@@ -716,10 +835,17 @@ describe("the counts", () => {
             // The kept side can still be out because of another pair.
             const others = pairs.filter(({ id: other, chosen, itemIds }) => other !== pair.id && itemIds.includes(side) && chosen !== null && chosen !== "both" && chosen !== side).map((one) => one.id);
             settle(keys);
-            for (const key of keys) for (const reason of [...others, ...(keep === "both" || keep === side ? [] : [pair.id])]) why(key).add(reason);
+            const isLost = keep !== "both" && keep !== side;
+            for (const key of keys) for (const reason of [...others, ...(isLost ? [pair.id] : [])]) why(key).add(reason);
+            record(items.find((one) => one.id === side)!, items, isLost, pair.id);
           }
         },
         again: () => again(pick(review.now().units).unit.id),
+        set: () => {
+          // A change of the set can change each result, so an earlier question can go away.
+          asked.clear();
+          review.use(pick([reviewSet(), setWithout("VetYN")]));
+        },
       };
       run[action]!();
       check();

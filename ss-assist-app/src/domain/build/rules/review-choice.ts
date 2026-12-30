@@ -4,7 +4,8 @@ import type { Review, ReviewItem, ReviewSource } from "./review";
 //
 // A choice belongs to one source of an item, with the content of its result. The key of a source holds both. When a new match call or a
 // change of the question set changes the result, the key changes too, so the choice does not move to the new result. The old entry stays.
-// It shows that the person must decide again, and it applies again when the old result comes back.
+// It shows that the person must decide again. It applies again when the old result comes back, but not when the person decided about another
+// result of the unit in the meantime (isStale in review.ts).
 
 // - level: the authority level of a referral with no level, or with more than one.
 // - insurerId: absent for any insurer.
@@ -13,7 +14,8 @@ import type { Review, ReviewItem, ReviewSource } from "./review";
 export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; insurerId?: number; isAlone?: true; isInPair?: true };
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
-type Entry = { unitId: string; beside: readonly string[]; choice: Choice };
+// at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
+type Entry = { unitId: string; beside: readonly string[]; at: number; choice: Choice };
 // keep is the side that stays. lost has the keys of the sources of the other side, and kept has those of each side that stays. A later
 // decision to build a source takes it out of lost. The choice then no longer applies to the pair, so the person decides again.
 type PairEntry = { keep: 0 | 1 | "both"; kept: readonly string[]; lost: readonly string[] };
@@ -46,14 +48,18 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
   const all = review.items.flatMap(({ sources }) => sources);
   const byId = (id: string) => review.items.find((item) => item.id === id);
 
-  const edit = (sources: readonly ReviewSource[], change: (old: Choice) => Choice) => {
+  const last = Math.max(0, ...[...items.values()].map(({ at }) => at));
+  // An action that is not a decision, such as a new insurer, keeps the number of the entry.
+  const edit = (sources: readonly ReviewSource[], change: (old: Choice) => Choice, at?: number) => {
     for (const { key, unitId } of sources) {
-      const choice = change(items.get(key)?.choice ?? {});
+      const old = items.get(key);
+      const choice = change(old?.choice ?? {});
       if (Object.keys(choice).length === 0) items.delete(key);
-      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), choice });
+      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), at: at ?? old?.at ?? 0, choice });
     }
   };
   const deciding = (item: ReviewItem) => item.sources.filter(({ decides }) => decides);
+  const settle = (item: ReviewItem, change: (old: Choice) => Choice) => edit(deciding(item), change, last + 1);
   // The person wants these sources built. So an earlier choice for a pair cannot leave them out later.
   const keepSources = (keys: readonly string[], isIncluded: (pairId: string) => boolean) => {
     for (const [id, entry] of pairs) {
@@ -71,10 +77,10 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     case "leave-out":
       for (const item of action.ids.flatMap((id) => byId(id) ?? [])) {
         if (action.do === "accept" && item.can.accept) {
-          edit(deciding(item), (old) => ({ ...without(old, "isLeftOut", ...staleLevel(item)), isAccepted: true }));
+          settle(item, (old) => ({ ...without(old, "isLeftOut", ...staleLevel(item)), isAccepted: true }));
           keepSources(decidingKeys(item), () => true);
         }
-        if (action.do === "leave-out" && item.can.leaveOut) edit(deciding(item), (old) => ({ ...without(old, "isAccepted", ...staleLevel(item)), isLeftOut: true }));
+        if (action.do === "leave-out" && item.can.leaveOut) settle(item, (old) => ({ ...without(old, "isAccepted", ...staleLevel(item)), isLeftOut: true }));
       }
       break;
     case "level":
@@ -100,7 +106,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       const sides = pair.itemIds.map((id) => byId(id)!);
       const isLost = (side: number) => keep !== "both" && keep !== side;
       // The choice for the pair takes the place of an earlier choice for an item. So the other side does not come back as an accepted one.
-      sides.forEach((item, side) => edit(deciding(item), (old) => ({ ...without(old, "isLeftOut", ...(isLost(side) || item.isMixed ? ["isAccepted" as const] : [])), isInPair: true })));
+      sides.forEach((item, side) => settle(item, (old) => ({ ...without(old, "isLeftOut", ...(isLost(side) || item.isMixed ? ["isAccepted" as const] : [])), isInPair: true })));
       const keysOf = (isIn: (side: number) => boolean) => sides.flatMap((item, side) => (isIn(side) ? decidingKeys(item) : []));
       const kept = keysOf((side) => !isLost(side));
       // The choices for the other pairs in the list stay, because the item can be in more than one pair.
