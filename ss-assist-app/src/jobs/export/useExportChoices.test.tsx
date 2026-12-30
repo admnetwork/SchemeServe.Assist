@@ -28,6 +28,12 @@ const SCHEME_ID = 55;
 
 type Json = Record<string, unknown>;
 
+// The pages of the set that the admin screen shows, and the triggers of the set.
+type RawPage = { questionPageId: string; questions: unknown[]; questionTriggers: unknown[] };
+const SET = JSON.parse(validRaw) as { questionPages: RawPage[]; pageTriggers: unknown[] };
+const SET_PAGES = SET.questionPages.filter(({ questionPageId }) => !["PageCalculation", "PageUnderwriting"].includes(questionPageId));
+const SET_TRIGGERS = SET.pageTriggers.length + SET_PAGES.flatMap(({ questionTriggers }) => questionTriggers).length;
+
 function liveSession() {
   const opened = openCookieSession(PAGE);
   if (!opened.ok) throw new Error("no session");
@@ -74,7 +80,7 @@ function endorsement(endorsementLibId: number, insurerId: number, identifier: st
   return { schemeId: SCHEME_ID, insurerId, title: `Title ${identifier}`, body: "Synthetic body", type: "Conditions", identifier, endorsementLibId, orderByField: 0, masterAccountId: 7 };
 }
 
-function fakeApi() {
+function fakeApi({ rows = 1 } = {}) {
   const table: Record<string, FetchHandler> = {
     [`/schemes/${SCHEME_ID}`]: () => json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5, 6] }),
     [`/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID }),
@@ -95,7 +101,7 @@ function fakeApi() {
   for (const raw of RULES) table[`/rules/${String(raw.ruleId)}`] = () => json(200, raw);
   for (const [id, displayName] of [[3302, "Postcodes"], [3311, "Synth Picked"]] as const) {
     table[`/datalookups/${id}`] = () =>
-      json(200, { dataLookupId: id, displayName, organiseDirectory: null, columns: [{ position: 0, name: "Code", dataType: "NVarChar" }], rows: [{ rowNumber: 1, items: ["ZZ1"] }], rowCount: 1 });
+      json(200, { dataLookupId: id, displayName, organiseDirectory: null, columns: [{ position: 0, name: "Code", dataType: "NVarChar" }], rows: Array.from({ length: rows }, (_, index) => ({ rowNumber: index + 1, items: [`ZZ${index + 1}`] })), rowCount: rows });
   }
   return fakeFetch((url, init) => {
     const handler = url.startsWith(LIVE) ? table[new URL(url).pathname] : undefined;
@@ -163,6 +169,11 @@ describe("an export with the hooks only", () => {
     // 4 units of the question set, 3 rules, 2 endorsements, and 1 lookup.
     expect(result.current.plan?.units).toBe(10);
 
+    // X9: the counts of the question set come from the read of the set.
+    const setSource = result.current.plan?.sources.find(({ id }) => id === "export-question-set");
+    expect(setSource?.size).toEqual({ pages: SET_PAGES.length, questions: SET_PAGES.flatMap(({ questions }) => questions).length, triggers: SET_TRIGGERS });
+    expect(result.current.plan?.sources.find(({ id }) => id === "export-rules")?.size).toEqual({ rules: 3 });
+
     act(() => result.current.holdPick(3311, true));
     act(() => result.current.read());
     await planReady();
@@ -179,6 +190,8 @@ describe("an export with the hooks only", () => {
     act(() => result.current.typeRules("1"));
     act(() => result.current.applyLimits());
     await planReady();
+    // X5: no lookup is split.
+    expect(result.current.plan?.batchList.flatMap(({ parts }) => parts)).toEqual([]);
     expect(result.current.plan?.limits.maxRules).toBe(1);
 
     act(() => result.current.chooseShape("files"));
@@ -194,6 +207,24 @@ describe("an export with the hooks only", () => {
     expect(manifest.units.filter(({ kind }) => kind === "rule" || kind === "lookup").map(({ sourceId }) => sourceId).sort()).toEqual([3311, 4001, 4002]);
     expect((await checkBundle(files)).problems).toEqual([]);
     expect(withoutSummaries(api.calls).filter(({ init }) => (init.method ?? "GET") !== "GET")).toEqual([]);
+  });
+});
+
+describe("a split lookup", () => {
+  it("gives the part of each batch file in the plan", async () => {
+    const api = fakeApi({ rows: 60 });
+    const session = liveSession();
+    const onSessionEnded = vi.fn();
+    const { result } = renderHook(() => useExportChoices({ version: "published", off: false, ...useExport({ session, fetch: api.fetch, onSessionEnded }).ofScheme(SCHEME_ID) }));
+    act(() => result.current.holdKind("rules", true));
+    act(() => result.current.read());
+    await waitFor(() => expect(result.current).toMatchObject({ building: false, plan: expect.anything() }), { timeout: 5000 });
+    act(() => result.current.typeMegabytes("0.002"));
+    act(() => result.current.applyLimits());
+    await waitFor(() => expect(result.current).toMatchObject({ building: false, plan: { limits: { maxBytes: 2097 } } }), { timeout: 5000 });
+    const parts = result.current.plan!.batchList.flatMap((batch) => batch.parts);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts).toEqual(parts.map((_, index) => ({ sourceId: 3302, part: index + 1, of: parts.length })));
   });
 });
 
@@ -312,6 +343,18 @@ describe("the choices of an export", () => {
     act(() => result.current.chooseInsurers([]));
     expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ insurers: [] }));
     expect(onChoose).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives every insurer as a choice of its own, which holds no list of insurers", () => {
+    const insurerChoices = [5, 6].map((sourceId) => ({ sourceId, name: `Insurer ${sourceId}` }));
+    const { result, rerender, onChoose } = show({ state: ready({ insurerChoices }) });
+    expect(result.current.allInsurers).toBe(true);
+    act(() => result.current.chooseInsurers([]));
+    expect(onChoose).not.toHaveBeenCalled();
+    rerender({ state: ready({ insurerChoices, chosenInsurers: [6] }) });
+    expect(result.current.allInsurers).toBe(false);
+    act(() => result.current.holdInsurer(6, false));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ insurers: [] }));
   });
 
   it("gives the same function to hold an item on each render, and it uses the last plan", () => {

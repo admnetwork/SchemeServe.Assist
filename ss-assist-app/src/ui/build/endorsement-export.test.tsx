@@ -140,6 +140,14 @@ async function textOf(blob: Blob): Promise<string> {
 }
 
 describe("Export endorsements", () => {
+  // Slice 19, X10: the note of the bundle export is in the same view, so it does not come again here.
+  it("shows below the bundle export, with one note that the export only reads", async () => {
+    await start(LIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await panel().findByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.read });
+    expect(screen.getAllByText("Export only reads. It writes nothing to SchemeServe.")).toHaveLength(1);
+  });
+
   it("gives the file of every endorsement of the scheme on live, with reads only", async () => {
     const api = await start(LIVE);
     await readEndorsements();

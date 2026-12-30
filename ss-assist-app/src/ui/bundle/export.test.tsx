@@ -422,6 +422,9 @@ describe("Export rules, endorsements, and lookups", () => {
   it("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view", async () => {
     await readRules();
     const context = within(screen.getByRole("region", { name: "Context" }));
+    // X9: the counts of the set, and the line on what no export reads.
+    expect(context.getByText(/^\d+ pages?, \d+ questions?, \d+ triggers?$/)).toBeTruthy();
+    expect(context.getByText(EXPORT_PANEL_TEXT.notRead)).toBeTruthy();
     const card = context.getByText("Rules, each read by id", { selector: ".source-row__name" }).closest("li")!;
     fireEvent.click(within(card).getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
