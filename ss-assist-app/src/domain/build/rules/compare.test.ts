@@ -3,7 +3,7 @@ import { deepFreeze } from "../../../../test/deep-freeze";
 import { rule, show } from "../../../../test/property-owners-set";
 import { column, question, setWithPages } from "../../../../test/question-set-builder";
 import { ruleResult, test } from "../../../../test/rule-result";
-import type { QuestionTrigger } from "../../question-set/types";
+import type { QuestionSet, QuestionTrigger } from "../../question-set/types";
 import { compareUnits, type CompareOptions } from "./compare";
 import type { GivenResult } from "./match-reply";
 import { ruleItems } from "./record";
@@ -14,7 +14,7 @@ import { specUnits } from "./units";
 
 const options = (...values: string[]) => values.map((value) => ({ key: value, value }));
 
-function kennelSet(...questionTriggers: QuestionTrigger[]) {
+function kennelSet(...questionTriggers: QuestionTrigger[]): QuestionSet {
   const set = setWithPages([
     { ...question("Region", "DropDown"), options: options("North", "South", "East") },
     question("LicenceYN", "YesNo"),
@@ -39,6 +39,8 @@ const decline = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) =
 const adds = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, { kind: "endorsement-trigger", endorsement: "K-01", reason: null, authorityLevel: null, ...fields });
 const warns = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, { kind: "warning", authorityLevel: null, ...fields });
 
+const resultsOf = ([, ...results]: Row) => results;
+
 // Each row is one unit, such as "R8 | Flat roof over 50%".
 function matched(rows: Row[], set = SET) {
   const text = `Rules\n\n| Ref | Rule |\n| --- | --- |\n${rows.map(([row]) => `| ${row} |\n`).join("")}`;
@@ -46,7 +48,7 @@ function matched(rows: Row[], set = SET) {
   expect(units).toHaveLength(rows.length);
   return units.map((unit, index) => ({
     unit,
-    results: rows[index]!.slice(1).map((item, place) => {
+    results: resultsOf(rows[index]!).map((item, place) => {
       const checked = checkResult({ ...item, unitId: unit.id }, { set, endorsements: ["K-01", "K-02"] });
       if (!checked.ok) throw new Error(JSON.stringify(checked.faults));
       return { result: checked.result, quote: { start: place, end: unit.text.length } };
@@ -100,6 +102,11 @@ describe("a referral and a decline for the same answer", () => {
 
   it("is no conflict when the answers are different, or when the questions are different", () => {
     expect(compare([["R1 | East", refer([[test("Region", "is", "East")]])], ["D1 | North", decline([[test("Region", "is", "North")]])], ["D2 | No licence", decline([[test("LicenceYN", "is", "No")]])]])).toMatchObject({ open: [], links: [] });
+  });
+
+  it("is no conflict when each one also tests a question that the other one does not", () => {
+    const [empty, inWales] = [EMPTY, test("Kennels_Country", "is", "Wales")].map((other) => [[test("Region", "is", "East"), other]]);
+    expect(compare([["R1 | East, empty", refer(empty!)], ["D1 | East, in Wales", decline(inWales!)]]).links).toEqual([]);
   });
 
   it("is no conflict when the decline has a stricter limit", () => {
@@ -205,6 +212,13 @@ describe("the condition that shows a hidden question", () => {
     expect(compare(rows, { set })).toMatchObject({ names: ["P17", "R12"], open: ["P17", "R12"], links: ["maybe-same: P17 / R12"] });
   });
 
+  it("can be a trigger of the table or of the page", () => {
+    const licence = [test("LicenceYN", "is", "Yes"), DAYS_30];
+    const byTable = kennelSet(show("Kennels", rule("LicenceYN", "EQUAL", "String", "Yes")));
+    const byPage = { ...SET, pageTriggers: [{ action: "Show" as const, pageName: "Page1", rules: [rule("LicenceYN", "EQUAL", "String", "Yes")] }] };
+    for (const set of [byTable, byPage]) expect(compare([rows[0]!, ["R12 | With a licence", refer([licence])]], { set }).names).toEqual(["P17+R12"]);
+  });
+
   it("does not hide a conflict", () => {
     expect(compare([rows[0]!, ["D1 | Empty over 30", decline([[EMPTY, DAYS_30]])]], { set: shown }).links).toEqual(["conflict: P17 / D1"]);
   });
@@ -216,6 +230,7 @@ describe("two limits for the same action", () => {
     expect(compare([["K-01 | Over 30", adds([[DAYS_30]])], ["T1 | 31 or more", from31]])).toMatchObject({ names: ["K-01", "T1"], links: ["maybe-same: K-01 / T1"] });
     const rows = (name: "more-than" | "at-least", value: string) => refer([[{ ...test("Kennels", name, value), measure: "row-count" as const }]]);
     expect(compare([["R4 | Over 10", rows("more-than", "10")], ["P1 | 11 or more", rows("at-least", "11")]]).names).toEqual(["R4+P1"]);
+    expect(compare([["R4 | Over 10", rows("more-than", "10")], ["P1 | Over 12", rows("more-than", "12")]])).toMatchObject({ names: ["R4", "P1"], links: ["limits: R4 / P1"] });
   });
 
   it("asks when two units give another limit with the same level or with none", () => {
@@ -225,6 +240,13 @@ describe("two limits for the same action", () => {
   it("does not ask when the level goes up with the limit, or when one unit gives both", () => {
     expect(compare([["R12 | Over 50", refer(FLAT_50)], ["R13 | Over 75", refer(FLAT_75, { authorityLevel: 10 })]])).toMatchObject({ open: [], links: [] });
     expect(compare([["P1 | Both", refer(FLAT_50), refer(FLAT_75)]]).links).toEqual([]);
+  });
+});
+
+describe("two wordings of one endorsement", () => {
+  it("asks, and does not compare them with a trigger", () => {
+    const wording = (endorsement: string) => ruleResult([], { kind: "endorsement", endorsement, reason: null, authorityLevel: null });
+    expect(compare([["K-01 | Wording", wording("K-01")], ["K-01b | Wording", wording("K-01")], ["K-02 | Wording", wording("K-02")], ["T1 | Trigger", adds(FLAT_50)]]).links).toEqual(["maybe-same: K-01 / K-01b"]);
   });
 });
 
