@@ -524,7 +524,7 @@
   "cardId": "eec79e9210e41f72f34127d3",
   "column": "Doing",
   "deps": [],
-  "hash": "9ec88c5cb4d97a97",
+  "hash": "e8a389d68363f0c0",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests.md",
   "sequentialId": 9530,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9530"
@@ -4322,31 +4322,31 @@
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#27": {
   "cardId": "db734bf16064b1d409acdcfe",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#26"
   ],
-  "hash": "e4b2b31808f7b186",
+  "hash": "a065e45ea7232253",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9532,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9532"
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#28": {
   "cardId": "ab38b53309f8b883db73a4cc",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#26"
   ],
-  "hash": "c3566691338a93b5",
+  "hash": "ae8a1b8ee1b4a884",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9533,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9533"
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#29": {
   "cardId": "500a61ed440a8ca239460ff8",
-  "column": null,
+  "column": "Done",
   "deps": [],
-  "hash": "8ef83207c22773e0",
+  "hash": "987acee8e3296029",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9534,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9534"
@@ -4357,7 +4357,7 @@
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#29"
   ],
-  "hash": "2f0fda7c974ea6d1",
+  "hash": "afde5be5fec89b1e",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9535,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9535"
@@ -4368,7 +4368,7 @@
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#30"
   ],
-  "hash": "0f243094f54dd1d8",
+  "hash": "3c2f34ecb8b10b0e",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9536,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9536"
@@ -4379,7 +4379,7 @@
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#30"
   ],
-  "hash": "6d2b711d7e973156",
+  "hash": "ed0d83f3333db83b",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9537,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9537"
@@ -4390,7 +4390,7 @@
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#32"
   ],
-  "hash": "2b8460b4970de39b",
+  "hash": "75f19e9b906817e9",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9538,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9538"
@@ -4408,11 +4408,11 @@
  },
  "task:slice-5-ingestion-e2e-tests-plan.md#35": {
   "cardId": "145869783f3d89060ad38ef3",
-  "column": "done",
+  "column": "Done",
   "deps": [
    "task:slice-5-ingestion-e2e-tests-plan.md#27"
   ],
-  "hash": "126fb3c0ac7d6074",
+  "hash": "0425af71e4f2bfbc",
   "path": "docs/specs/doing/slice-5-ingestion-e2e-tests-plan.md",
   "sequentialId": 9577,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9577"
