@@ -789,6 +789,18 @@ describe("broken on the source too, by reason code", () => {
     expect(state({ kind: "lookup", sourceId: 16, name: "L16", held: false }, [{ kind: "lookup", sourceId: 16, reason: "Changed text.", code: "lookup:not-found" }])).toBe("broken");
   });
 
+  // Slice 19 Task 8, P5.
+  it("tells an item that is gone from an item that the account may not read, by code and by text", () => {
+    const cause = (reference: Manifest["references"][number], reason: string, code?: "lookup:forbidden" | "lookup:not-found") =>
+      buildMappings(manifestOf({ references: [reference], unmoved: [{ kind: "lookup", sourceId: 16, reason, ...(code ? { code } : {}) }] }), [], target).find((item) => item.state === "broken")?.broken;
+    const lookup = { kind: "lookup", sourceId: 16, name: "L16", held: false } as const;
+    expect(cause(lookup, "Changed text.", "lookup:forbidden")).toBe("refused");
+    expect(cause(lookup, "Changed text.", "lookup:not-found")).toBe("gone");
+    expect(cause(lookup, LOOKUP_UNMOVED_TEXT.forbidden)).toBe("refused");
+    expect(cause({ kind: "endorsement", sourceId: null, byName: true, name: "END7", held: false, reason: REFERENCE_REASON.otherInsurer }, "")).toBe("other-insurer");
+    expect(cause({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate }, "")).toBe("gone");
+  });
+
   it("matches the text for a bundle with no codes", () => {
     expect(state({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate })).toBe("broken");
   });
