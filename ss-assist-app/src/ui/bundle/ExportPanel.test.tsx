@@ -33,6 +33,7 @@ function plan(batches: number): ExportPlan {
       unitCount: 1,
       bytes: 500,
       dependsOn: [],
+      parts: [],
       overLimit: false,
     })),
     limits: DEFAULT_BATCH_LIMITS,

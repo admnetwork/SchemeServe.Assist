@@ -18,6 +18,12 @@ export const EXPORT_RESULT_TEXT = {
   ratingsInCut: (count: number) => `The cut holds ${plural(count, "rating", "ratings")}.`,
   manyBatches: "That is a large count of files to download and to load. Raise the limits to make fewer batches.",
   badLimits: "Enter a whole number of rules from 1, and a size from 0.001 MB.",
+  // Slice 19, X4: the title above the reason. A read, a build of the cut, or a download can fail.
+  failedTitle: "The export stopped.",
+  // X7: beside the name of a cleared item.
+  cleared: "cleared: the manifest lists it as not held",
+  // X9: no export reads these, whatever the kinds.
+  notRead: "Assist did not read cases, quotes, or clients. A bundle holds scheme configuration only.",
   overUnit: "It is over the size limit, because one unit alone is larger than the limit.",
   overSet: "It is over the size limit. The question set does not split, because SchemeServe saves the whole set at once.",
 } as const;
@@ -60,10 +66,19 @@ export function overText(batch: PlanBatch): string {
   return batch.kinds.includes("question-set") ? EXPORT_RESULT_TEXT.overSet : EXPORT_RESULT_TEXT.overUnit;
 }
 
+// The parts of split lookups in a batch. The first part says that the parts go together.
+export function partsText(batch: PlanBatch): string | undefined {
+  if (batch.parts.length === 0) return undefined;
+  return batch.parts
+    .map(({ sourceId, part, of }) => `Lookup ${sourceId}, part ${part} of ${of}.${part === 1 ? ` Load all ${of} parts in the same import.` : ""}`)
+    .join(" ");
+}
+
 export function batchText(batch: PlanBatch): string {
   const depends = batch.dependsOn.length === 0 ? "It depends on no other batch." : `It depends on ${batch.dependsOn.join(", ")}.`;
   const over = batch.overLimit ? ` ${overText(batch)}` : "";
-  return `${batch.file}: ${plural(batch.unitCount, "unit", "units")}, ${sizeText(batch.bytes)}. ${depends}${over}`;
+  const parts = partsText(batch);
+  return `${batch.file}: ${plural(batch.unitCount, "unit", "units")}, ${sizeText(batch.bytes)}. ${depends}${over}${parts === undefined ? "" : ` ${parts}`}`;
 }
 
 export function referencesText(plan: ExportPlan): string {
@@ -90,7 +105,27 @@ export function readCompleteText(plan: ExportPlan): string {
   return parts.length === 0 ? "Read complete." : `Read complete: ${parts.join(", ")}.`;
 }
 
+// The cut in one line, for the closed Cut card. `insurers` is false when a choice of insurers changes nothing.
+export function cutText(plan: ExportPlan, insurers: boolean): string {
+  const parts: string[] = [];
+  if (plan.kinds.includes("question-set") && plan.choices.length > 0) {
+    parts.push(plan.chosen.length === 0 ? "every risk group" : `Main and ${plan.chosen.length} of ${plural(plan.choices.length, "risk group", "risk groups")}`);
+  }
+  if (insurers) parts.push(plan.chosenInsurers.length === 0 ? "every insurer" : `${plan.chosenInsurers.length} of ${plural(plan.insurerChoices.length, "insurer", "insurers")}`);
+  const cleared = plan.exclusions.filter((item) => item.excluded).length;
+  if (cleared > 0) parts.push(`${plural(cleared, "item", "items")} cleared`);
+  const historic = plan.historic.filter((item) => item.leftOut).length;
+  if (historic > 0) parts.push(`${plural(historic, "historic item", "historic items")} left out`);
+  const text = parts.length === 0 ? "no item cleared" : parts.join(", ");
+  return `${text[0]!.toUpperCase()}${text.slice(1)}.`;
+}
+
+// The short line beside a download message, which has the full text.
+export function unmovedCountText(count: number): string {
+  return `${plural(count, "item", "items")} of the cut did not go in the bundle.`;
+}
+
 export function unmovedText(count: number, summary: boolean): string {
   const lists = summary ? `The manifest and ${SUMMARY_FILE} list each one with the reason.` : "The manifest lists each one with the reason.";
-  return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
+  return `${unmovedCountText(count)} ${lists}`;
 }

@@ -151,9 +151,11 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   };
 
   // Set the whole list of insurers. An empty list means every insurer. Use this for more than one insurer: each action starts
-  // from the plan of the last render, so the second of two actions in one event replaces the first.
+  // from the plan of the last render, so the second of two actions in one event replaces the first. When every insurer is
+  // already chosen, an empty list changes nothing, so the plan does not build again.
   const chooseInsurers = (ids: readonly number[]) => {
-    if (plan) change({ insurers: plan.insurerChoices.map((choice) => choice.sourceId).filter((id): id is number => typeof id === "number" && ids.includes(id)) });
+    if (!plan || (ids.length === 0 && plan.chosenInsurers.length === 0)) return;
+    change({ insurers: plan.insurerChoices.map((choice) => choice.sourceId).filter((id): id is number => typeof id === "number" && ids.includes(id)) });
   };
 
   const holdInsurer = (insurerId: number, on: boolean) => {
@@ -232,6 +234,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     picked,
     // True when a choice of insurers changes what goes in the bundle.
     canCutInsurers: plan !== undefined && (["rules", "endorsements", "ratings"] as const).some((kind) => plan.kinds.includes(kind)) && plan.insurerChoices.length > 0,
+    // True when the cut holds every insurer. chooseInsurers([]) chooses it, and a clear of the last insurer chooses it again.
+    allInsurers: plan !== undefined && plan.chosenInsurers.length === 0,
     rulesText,
     megabytesText,
     // Why the typed limits did not apply.

@@ -51,6 +51,7 @@ import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
+import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
 import { ImportPanel } from "./bundle/ImportPanel";
@@ -1480,7 +1481,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // The export panel has no proposal. Context lists the reads of the last export of this scheme.
     const exportSubject = scheme.subject;
     const exportState = exporter.stateFor(exportSubject.schemeId);
-    if (exportState.status === "ready") showContext(exportState.plan.sources, []);
+    if (exportState.status === "ready") showContext(exportState.plan.sources, [EXPORT_RESULT_TEXT.notRead]);
     else showContext([], [TEXT.notExported]);
     proposal = (
       <>

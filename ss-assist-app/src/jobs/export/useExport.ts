@@ -34,8 +34,10 @@ import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
 import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
-import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch } from "../../domain/bundle/types";
+import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch, type ManifestUnit, type SourceId } from "../../domain/bundle/types";
 import type { Source, SourceRecord } from "../../domain/proposal";
+import { isCorePage } from "../../domain/question-set/core-page";
+import { parseQuestionSet } from "../../domain/question-set/parse";
 import { failureReason } from "../text";
 import type { JobContext } from "../../domain/usage/job-context";
 import { useJobs } from "../usage/useJobs";
@@ -144,8 +146,11 @@ function copyHistoric(cut: HistoricCut): HistoricCut {
   return { leftOut: [...cut.leftOut], kept: cut.kept.map((item) => ({ ...item })) };
 }
 
-// One batch of the plan, as the manifest lists it, with a mark when it is over a limit.
-export type PlanBatch = Pick<ManifestBatch, "file" | "kinds" | "unitCount" | "bytes" | "dependsOn"> & { overLimit: boolean };
+// A part of a split lookup, with its number from 1.
+export type PlanPart = { sourceId: SourceId; part: number; of: number };
+
+// One batch of the plan, as the manifest lists it, with each part of a split lookup in it, and a mark when it is over a limit.
+export type PlanBatch = Pick<ManifestBatch, "file" | "kinds" | "unitCount" | "bytes" | "dependsOn"> & { parts: PlanPart[]; overLimit: boolean };
 
 // The plan of the export: the cut, the counts, the total size, and the recommended shape.
 export type ExportPlan = {
@@ -300,8 +305,30 @@ async function build(input: ExportRead["input"], cut: ExportCut): Promise<Built>
   return { kind: "failed", reason: EXPORT_TEXT.problems, debug: problemKinds(built.problems) };
 }
 
+// The parts of split lookups in each batch file.
+function partsByFile(units: readonly ManifestUnit[]): Map<string, PlanPart[]> {
+  const parts = new Map<string, PlanPart[]>();
+  for (const { batch, sourceId, part, parts: of } of units) {
+    if (part !== undefined && of !== undefined) parts.set(batch, [...(parts.get(batch) ?? []), { sourceId, part: part + 1, of }]);
+  }
+  return parts;
+}
+
+// The counts of the question set for Context. As the open scheme does, it leaves out the pages that SchemeServe generates.
+function setSize(raw: unknown): Record<string, number> {
+  const parsed = parseQuestionSet(raw);
+  if (!parsed.ok) return {};
+  const pages = parsed.set.questionPages.filter((page) => !isCorePage(page));
+  return {
+    pages: pages.length,
+    questions: pages.reduce((sum, page) => sum + page.questions.length, 0),
+    triggers: parsed.set.pageTriggers.length + pages.reduce((sum, page) => sum + page.questionTriggers.length, 0),
+  };
+}
+
 function planOf(read: ExportRead): ExportPlan {
   const { manifest, files, choices, historic } = read.built;
+  const parts = partsByFile(manifest.units);
   // The size from the manifest, so that no batch file is made again here.
   const bytes = (files.get(MANIFEST_FILE)?.byteLength ?? 0) + manifest.batches.reduce((sum, batch) => sum + batch.bytes, 0);
   return {
@@ -323,6 +350,7 @@ function planOf(read: ExportRead): ExportPlan {
       unitCount,
       bytes: size,
       dependsOn: [...dependsOn],
+      parts: parts.get(file) ?? [],
       overLimit: batchOverLimit({ bytes: size, kinds, unitCount }, read.cut.limits),
     })),
     limits: { ...read.cut.limits },
@@ -630,7 +658,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const built = await build(input, cut);
       if (built.kind === "failed") return built;
       if (!isCurrent()) return { kind: "dropped" };
-      sources[1] = { ...sources[1], size: { units: built.built.manifest.units.length } };
+      sources[1] = { ...sources[1], size: setSize(set.data) };
       return { kind: "done", read: { id, version, environment, input, sources, built: built.built, cut, lookups: lookupPlan } };
     },
     [queue, jobs, session, fetch],
