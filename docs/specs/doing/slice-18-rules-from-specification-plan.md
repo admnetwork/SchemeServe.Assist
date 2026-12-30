@@ -270,9 +270,20 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 
 A trigger with two conditions needs both. So the check of a hidden tick box in `result.ts` must then ask for both controlling questions, not one of them. A trigger cannot test a row of another table, so code refuses such a warning.
 
-- [ ] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
-- [ ] An empty year of build does not show the warning.
-- [ ] The conditions of slice 11 give the same result as before.
+- [x] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
+- [x] An empty year of build does not show the warning.
+- [x] The conditions of slice 11 give the same result as before.
+
+Notes for Task 13:
+
+- Give the condition of a warning to `withConditions` as an `AskedCondition`. Its field `and` holds the other conditions that must also be true. The section call cannot give `and` or "less-than", so its schema and prompt did not change.
+- One rule of the checked result is one condition. Do not copy its test for an empty answer, because `spec-conditions.ts` adds that test to "less than".
+- `spec-conditions.ts` has no test for "is-not" and "at-most". It also has none for a count of rows or a total. `result.ts` accepts them in a warning, so Task 13 must build them or give a reason.
+- Put a warning about a table in that table. From outside, code refuses "less than" and two conditions on the rows of one table (`rowsTwice`). SchemeServe could match a different row for each condition.
+- A warning with entries about two tables needs one question for each table. Code refuses one entry that reads two tables.
+- A question with a wrong condition always shows. So check `recordsOf` before you add a warning, and do not add one that is "not-built".
+- Add the warnings after the corrections of slice 11. The correction call does not get these conditions, because its reply cannot repeat them.
+- The compare now gives a pair for two rules with different conditions of one trigger. It never joins them.
 
 **Dependencies:** none. **Size:** M.
 
