@@ -174,11 +174,17 @@ const rowCountSubject: Subject = (p, names) => {
   return name ? [text("the number of rows in "), question(name, names)] : null;
 };
 
-// "the total of column index <n> of <question>".
+// The key of QuestionTexts for the column of a total, because the rule has only the place of the column. A caller that knows the columns
+// adds these keys (src/domain/build/rules/review-signs.ts). No form name has a "#".
+export const columnTotalName = (table: string, index: string) => `${table}#${index}`;
+
+// "the total of <column> in <question>", or "the total of column index <n> of <question>" with no key for the column.
 const columnTotalSubject: Subject = (p, names) => {
   const table = p.get("QuestionName");
   const index = p.get("ColumnIndex");
   if (!table || !index) return null;
+  const column = names.get(columnTotalName(table, index));
+  if (column !== undefined) return [text("the total of "), { kind: "question", text: column }, text(" in "), question(table, names)];
   return [text("the total of column index "), value(index), text(" of "), question(table, names)];
 };
 

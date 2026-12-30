@@ -1,0 +1,166 @@
+import type { QuestionSet } from "../../question-set/types";
+import { specQuoteFinder } from "../spec-quote";
+import type { SpecSection } from "../spec-sections";
+import { compareUnits, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
+import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./endorsement-record";
+import type { MatchedUnit, WrongResult } from "./match";
+import { pagesOfSection, type PicturePage } from "./review-signs";
+import type { ReviewChoices } from "./review-choice";
+import type { SpecUnit } from "./units";
+
+// The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
+// that are not complete. Each unit with none of them has no rule.
+
+// - rule: a referral, a decline, or a trigger of an endorsement.
+// - warning: Assist does not build it yet (Phase 4).
+// - endorsement: a record. refused: a row that code refused. no-record: the model found an endorsement, and no row gives its record.
+// - fault: a result with a fault.
+// - unit: the unit itself, because its results are not complete or not known.
+export type ItemKind = "rule" | "warning" | "endorsement" | "refused" | "no-record" | "fault" | "unit";
+// Why an item is not built. For a unit:
+// - waiting: a call is necessary or in progress. failed: its call failed.
+// - unread: a text about the endorsements that gave no record and no result.
+export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "waiting" | "failed" | "unread";
+
+// One text of the specification that an item comes from.
+// - key: the id with the content. A choice of the person belongs to it (review-choice.ts).
+// - decides: false for a result that only repeats an endorsement record.
+// - quote: the place of the words in the text of the unit, or null for the whole unit.
+// - openLines: the lines of the unit that no rule uses. pages: the pages of its section that the model read from a picture.
+export type ReviewSource = {
+  id: string;
+  key: string;
+  unitId: string;
+  unit: SpecUnit;
+  decides: boolean;
+  quote: { start: number; end: number } | null;
+  reference: string | null;
+  untested: string | null;
+  openLines: string[];
+  pages: number[];
+};
+
+// - missing: the model gave no result that code can read, so the person must read the unit.
+// - parts: the keys of the sources of the whole item, for a part of a divided one.
+export type Draft = {
+  id: string;
+  kind: ItemKind;
+  reason: NotBuiltReason | null;
+  isMissing: boolean;
+  sources: ReviewSource[];
+  parts: string[];
+  rule?: ComparedItem;
+  endorsement?: BuiltEndorsement;
+  refused?: RefusedEndorsement;
+  wrong?: WrongResult;
+};
+
+// asking has the units that wait for a call with a new question. set must be the set that checked the units.
+export type ReviewInput = {
+  units: readonly MatchedUnit[];
+  set: QuestionSet;
+  endorsements: SpecEndorsements;
+  sections: readonly SpecSection[];
+  pictures: readonly PicturePage[];
+  toPlain: (html: string) => string;
+  asking?: ReadonlySet<string>;
+};
+
+const RULE_KINDS = ["refer", "decline", "endorsement-trigger"];
+export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
+
+export function draftsOf({ units, set, endorsements, sections, pictures, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
+  const byId = new Map(units.map((one, index) => [one.unit.id, { ...one, index }]));
+  const pages = new Map(sections.map((section) => [section.id, pagesOfSection(section, pictures)]));
+  const sourceOf = (unit: SpecUnit, id: string, content: unknown, more: Partial<ReviewSource> = {}): ReviewSource => ({
+    id,
+    key: keyOf(id, content),
+    unitId: unit.id,
+    unit,
+    decides: true,
+    quote: null,
+    reference: null,
+    untested: null,
+    openLines: byId.get(unit.id)?.openLines ?? [],
+    pages: pages.get(unit.sectionId) ?? [],
+    ...more,
+  });
+  const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
+  const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, ...more });
+  const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], ...more });
+
+  // The results, with the choices of the person that change what is the same.
+  const choiceOf = (source: ItemSource) => choices.items.get(keyOfResult(source))?.choice;
+  const insurers = new Map(sourcesOf(units).flatMap((source) => {
+    const insurerId = choiceOf(source)?.insurerId;
+    return insurerId === undefined ? [] : [[source.id, insurerId] as const];
+  }));
+  const compared = compareUnits(units, { set, insurers });
+  // The parts of a divided item: each source that is alone, and the other ones together.
+  const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
+    const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
+    if (alone.length === 0) return [item.id, [item]];
+    const rest = item.sources.filter((source) => !alone.includes(source));
+    const lists = item.sources.flatMap((source) => (alone.includes(source) ? [[source]] : source === rest[0] ? [rest] : []));
+    return [item.id, lists.map((list) => itemOf(list, item.insurerId))];
+  }));
+  const isRule = ({ result }: ComparedItem) => RULE_KINDS.includes(result.kind);
+  const results = compared.items.flatMap((whole) =>
+    divided.get(whole.id)!.map((item) => ({ item, parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
+  );
+  // An endorsement and a warning have no pair here, because neither of them gives a rule.
+  const byItem = new Map(compared.items.map((item) => [item.id, item]));
+  const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
+  const split = pairs.flatMap(({ kind, itemIds: [a, b] }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ kind, itemIds: [one.id, other.id] }))));
+
+  const drafts = results.flatMap(({ item, parts }) => {
+    if (item.result.kind === "endorsement") return [];
+    const isWarning = item.result.kind === "warning";
+    return [draft(item.id, isWarning ? "warning" : "rule", isWarning ? "warning" : null, item.sources.map((one) => resultSource(one)), { rule: item, parts })];
+  });
+
+  // The endorsement records. A result of the model for the same endorsement is one more source of the record.
+  const records = [
+    ...endorsements.built.filter(({ unit }) => byId.has(unit.id)).map((endorsement) => ({ endorsement, refused: undefined, row: endorsement })),
+    ...endorsements.refused.filter(({ unit }) => byId.has(unit.id)).map((refused) => ({ endorsement: undefined, refused, row: refused })),
+  ].map(({ row, ...one }) => {
+    const id = `${row.unit.id}:record`;
+    const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text]);
+    return { row, draft: draft(id, one.refused === undefined ? "endorsement" : "refused", one.refused === undefined ? null : "refused", [source], one) };
+  });
+  for (const { item } of results.filter((one) => one.item.result.kind === "endorsement")) {
+    const [source] = item.sources;
+    const same = records.filter(({ row }) => sameIdentifier(row.identifier, item.result.endorsement ?? ""));
+    // A refused row can have no identifier.
+    const record = same.find(({ row }) => row.unit.id === source!.unitId) ?? same[0] ?? records.find(({ row }) => row.unit.id === source!.unitId && row.identifier === "");
+    if (record === undefined) drafts.push(draft(item.id, "no-record", "no-record", [resultSource(source!)], { rule: item }));
+    else record.draft.sources.push(resultSource(source!, { decides: source!.result.untested !== null }));
+  }
+  drafts.push(...records.map((record) => record.draft));
+
+  const unread = new Set(endorsements.unread.map(({ id }) => id));
+  const used = new Set(drafts.flatMap(({ sources }) => sources.map(({ unitId }) => unitId)));
+  for (const { unit, state: matchState, wrong, problem, unread: notRead, failure } of units) {
+    const state = asking?.has(unit.id) ? "waiting" : matchState;
+    // Before the end of the calls, the next call can still correct a fault.
+    const seen = new Map<string, number>();
+    const faults = (state === "waiting" ? [] : wrong).map((one) => {
+      const base = `${unit.id}:fault:${one.given.kind}:${one.given.quote}`;
+      const count = (seen.get(base) ?? 0) + 1;
+      seen.set(base, count);
+      const id = count === 1 ? base : `${base}:${count}`;
+      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: specQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
+    });
+    drafts.push(...faults);
+    const isMissing = state === "not-built" && (faults.length === 0 || notRead > 0);
+    const reason = state === "waiting" || state === "failed" ? state : state === "done" && !used.has(unit.id) && unread.has(unit.id) ? "unread" : null;
+    const id = `${unit.id}:unit`;
+    if (isMissing || reason !== null) drafts.push(draft(id, "unit", reason, [sourceOf(unit, id, [isMissing ? "missing" : reason, problem, failure?.kind ?? null, notRead])], { isMissing }));
+  }
+
+  const placeOf = ({ sources: [first] }: Draft) => [byId.get(first!.unitId)!.index, first!.quote?.start ?? -1] as const;
+  drafts.sort((a, b) => placeOf(a)[0] - placeOf(b)[0] || Number(a.kind === "unit") - Number(b.kind === "unit") || placeOf(a)[1] - placeOf(b)[1]);
+  return { drafts, pairs: split };
+}

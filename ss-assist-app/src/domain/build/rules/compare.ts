@@ -40,7 +40,8 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - A result with a fault. It has no checked form.
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
-export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null };
+// quote is the place of the words in the text of the unit.
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number } };
 
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
@@ -235,33 +236,35 @@ const plain = (text: string | null) => (text ?? "").trim().toLowerCase().replace
 type Read = { source: ItemSource; insurerId: number; rules: Parts[] };
 type Group = { item: ComparedItem; rules: Parts[] };
 
-function groupOf(reads: Read[]): Group {
-  const results = reads.map(({ source }) => source.result);
+// The item of these sources. The review also makes the parts of a divided item with it. needsDecision does not know the pairs.
+export function itemOf(sources: ItemSource[], insurerId: number): ComparedItem {
+  const results = sources.map(({ result }) => result);
   const levels = unique(results.flatMap(({ authorityLevel }) => authorityLevel ?? []));
   const untested = unique(results.flatMap((result) => result.untested ?? []));
-  const { source: main, insurerId, rules } = reads.find(({ source }) => source.result.authorityLevel !== null) ?? reads[0]!;
-  const item: ComparedItem = {
-    id: reads[0]!.source.id,
+  const main = sources.find(({ result }) => result.authorityLevel !== null) ?? sources[0]!;
+  return {
+    id: sources[0]!.id,
     result: { ...main.result, untested: main.result.untested ?? untested[0] ?? null },
     reference: main.reference,
     insurerId,
-    sources: reads.map(({ source }) => source),
+    sources,
     levels,
     untested,
-    isCompared: rules.length > 0,
+    isCompared: main.result.rules.length > 0,
     needsDecision: levels.length > 1 || untested.length > 0,
   };
-  return { item, rules };
 }
 
-function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
+const groupOf = (reads: Read[]): Group => ({ item: itemOf(reads.map(({ source }) => source), reads[0]!.insurerId), rules: reads[0]!.rules });
+
+export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
   const seen = new Map<string, number>();
   return units.flatMap(({ unit, results }) =>
     results.map(({ result, quote }) => {
       const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
       const count = (seen.get(id) ?? 0) + 1;
       seen.set(id, count);
-      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit) };
+      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote };
     }),
   );
 }

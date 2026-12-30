@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { useMemo, useState } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
+import { EAST, KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
+import { reviewSet, type Replies } from "../../../test/rules-review";
+import type { RulesInput } from "../../domain/build/rules/match-reply";
+import { specSections } from "../../domain/build/spec-sections";
+import type { Suggestion } from "../../domain/build/spec-suggest";
+import { useRulesReview } from "./useRulesReview";
+
+// The hook of the review of the rules (slice 18 Task 8a). Synthetic values only.
+
+afterEach(cleanup);
+
+const COUNTRY = given("A kennel in the East", { kind: "decline", anyOf: [], reason: "The region", authorityLevel: null, untested: "The region" });
+const SUGGESTION = { id: ":the region", at: KENNEL_SPEC.indexOf("A kennel in the East"), text: "The region" } as Suggestion;
+const FULL = reviewSet();
+const NO_REGION = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Region") })) };
+
+type Options = { replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
+
+// A build that has no question Region before the person accepts the suggestion.
+function open({ replies = () => ({}), fits = true, canAccept = true }: Options = {}) {
+  let calls = 0;
+  const bodies: RulesInput[] = [];
+  const api = fakeFetch(async (_url, init) => {
+    const body = JSON.parse(String(init.body)) as RulesInput;
+    bodies.push(body);
+    const change = await replies((calls += 1), body);
+    return change instanceof Response ? change : json(200, { reply: replyFor(body.units, change), model: "synth-model", durationMs: 1, issues: [] });
+  });
+  const accepts = vi.fn();
+  const hook = renderHook(
+    ({ sections }) => {
+      const [accepted, setAccepted] = useState<string[]>([]);
+      const isIn = accepted.length > 0 && fits;
+      const suggested = useMemo(
+        () => ({
+          suggestions: [SUGGESTION],
+          accepted,
+          added: isIn ? [{ id: SUGGESTION.id, name: "Region" }] : [],
+          canAccept,
+          accept: (id: string) => {
+            accepts(id);
+            setAccepted((old) => [...old, id]);
+          },
+        }),
+        [accepted, isIn],
+      );
+      return useRulesReview({ send: api.fetch, onSessionEnded: vi.fn(), sections, set: isIn ? FULL : NO_REGION, pictures: [], suggested });
+    },
+    { initialProps: { sections: specSections(KENNEL_SPEC) } },
+  );
+  const now = () => hook.result.current;
+  const item = (words: string) => now().items.find(({ sources: [one] }) => one!.unit.text.includes(words))!;
+  const idle = () => waitFor(() => expect(now().match.work).toBeUndefined());
+  const start = async () => {
+    act(() => now().match.start());
+    await idle();
+  };
+  return { hook, now, item, idle, start, bodies, accepts };
+}
+const noRegion = { "- A kennel": [COUNTRY] };
+
+it("has nothing before the start, and then the items with the decisions first", async () => {
+  const { now, start } = open({ replies: () => noRegion });
+  expect(now()).toMatchObject({ items: [], open: [], counts: { total: 0 } });
+  await start();
+  expect(now().items.map(({ state }) => state)).toEqual(["decision", "decision", "decision", "built", "built"]);
+  expect(now().counts).toEqual({ built: 1, needsDecision: 3, leftOut: 0, notBuilt: 2, noRule: 2, total: 6 });
+});
+
+it("changes the review with each function, and the order stays", async () => {
+  const { now, start, item } = open({ replies: () => noRegion });
+  await start();
+  const order = now().items.map(({ id }) => id);
+  act(() => now().setLevel(now().noLevel, 4));
+  act(() => now().leaveOut([item("A kennel").id]));
+  expect(now().items.map(({ id }) => id)).toEqual(order);
+  expect(now()).toMatchObject({ open: [], noLevel: [], counts: { built: 3, needsDecision: 0, leftOut: 1 } });
+  expect(now().accepted.rules).toHaveLength(4);
+  act(() => now().setBack(item("A kennel").id));
+  expect(now().open).toMatchObject([{ itemId: item("A kennel").id, why: ["untested"] }]);
+});
+
+it("accepts the suggested question, and then calls only the unit that needs it", async () => {
+  const { now, start, item, idle, bodies, accepts } = open({ replies: (call) => (call === 1 ? noRegion : { "- A kennel": [EAST] }) });
+  await start();
+  expect(item("A kennel").suggestionIds).toEqual([SUGGESTION.id]);
+  act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  await idle();
+  expect(accepts).toHaveBeenCalledTimes(1);
+  expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["- A kennel in the East"]);
+  expect(JSON.stringify(bodies[1]!.pages)).toContain('"Region"');
+  expect(item("A kennel")).toMatchObject({ kind: "rule", state: "built" });
+});
+
+it("calls the unit again with a question that is already in the build, and accepts it one time only", async () => {
+  const { now, start, item, idle, bodies, accepts } = open({ replies: (call) => (call < 3 ? noRegion : { "- A kennel": [EAST] }) });
+  await start();
+  for (const calls of [2, 3]) {
+    expect(item("A kennel").open).toEqual(["untested"]);
+    act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+    await waitFor(() => expect(bodies).toHaveLength(calls));
+    await idle();
+  }
+  expect(accepts).toHaveBeenCalledTimes(1);
+  expect(item("A kennel").state).toBe("built");
+});
+
+it("blocks the hand over from the accept to the end of the new call", async () => {
+  const gate = deferred<Response>();
+  const { now, start, item, bodies } = open({ replies: (call) => (call === 1 ? noRegion : gate.promise) });
+  await start();
+  act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(now().open.flatMap(({ why }) => why)).toContain("waiting");
+  await act(async () => gate.resolve(json(200, { reply: replyFor(bodies[1]!.units), issues: [] })));
+  await waitFor(() => expect(now().open.flatMap(({ why }) => why)).not.toContain("waiting"));
+});
+
+it("makes no call when the question does not fit the build, or when the person cannot accept now", async () => {
+  for (const options of [{ fits: false }, { canAccept: false }]) {
+    const { now, start, item, bodies, accepts } = open({ replies: () => noRegion, ...options });
+    await start();
+    act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+    expect(bodies).toHaveLength(1);
+    expect(accepts).toHaveBeenCalledTimes(options.canAccept === false ? 0 : 1);
+    expect(item("A kennel")).toMatchObject({ kind: "rule", open: ["untested"] });
+    expect(now().open.flatMap(({ why }) => why)).not.toContain("waiting");
+    cleanup();
+  }
+});
+
+it("drops the choices of a specification that is not there", async () => {
+  const { hook, now, start, item } = open({ replies: () => noRegion });
+  await start();
+  act(() => now().leaveOut([item("A kennel").id]));
+  hook.rerender({ sections: specSections(KENNEL_SPEC) });
+  expect(now().items).toEqual([]);
+  await start();
+  expect(item("A kennel").state).toBe("decision");
+});
