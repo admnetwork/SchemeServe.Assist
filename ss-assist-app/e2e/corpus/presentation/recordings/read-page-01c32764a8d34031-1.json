@@ -2,14 +2,14 @@
   "version": 1,
   "key": {
     "kind": "read-page",
-    "hash": "5025a356fcfcadcef41c747f8518a9f0414863c64498abde615f9d4e20b8a265",
-    "id": "read-page||5025a356fcfcadcef41c747f8518a9f0414863c64498abde615f9d4e20b8a265"
+    "hash": "01c32764a8d340317f15bf1b3c6ac74861eda4a36e934aa408606c7bdc30b93e",
+    "id": "read-page||01c32764a8d340317f15bf1b3c6ac74861eda4a36e934aa408606c7bdc30b93e"
   },
   "parts": {
     "system": "5aaaf3efb9dde3e56cfa73d86a8e849e40cfb7f289aebefa7eb22d41cda7cead",
     "transcript": "5866c8b9d6415285abd39ca406e649e61a9d545f38ed4bcca0ca6ea579bd5f27",
     "context": "50b79a4df95198fe14de3bf7fc477998a6978e136a63634bd8497edb7e335d24",
-    "settings": "1e2be38caa0228c72543948a485188bcdd32160e925a0f411dc0a8e43f96ff2e"
+    "settings": "c632671003d1e302ddef8a3fd65248c8bb0f94bc8f2db2c311f0ff139167f7d3"
   },
   "sequence": 1,
   "request": {
@@ -54,52 +54,14 @@
           "additionalProperties": false
         }
       },
-      "max_tokens": 114277
+      "max_tokens": 114277,
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
     }
   },
   "reply": {
-    "choices": [
-      {
-        "finish_reason": "stop",
-        "index": 0,
-        "logprobs": null,
-        "message": {
-          "annotations": null,
-          "audio": null,
-          "content": "{\"lines\": []}",
-          "function_call": null,
-          "reasoning": null,
-          "refusal": null,
-          "role": "assistant"
-        },
-        "routed_experts": null,
-        "stop_reason": null,
-        "token_ids": null
-      }
-    ],
-    "created": 1796203402,
-    "ec_transfer_params": null,
-    "id": "chatcmpl-add0e85f-5c8a-4332-9f70-aac5dc5a57ba",
-    "kv_transfer_params": null,
-    "metrics": null,
-    "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
-    "object": "chat.completion",
-    "prompt_logprobs": null,
-    "prompt_text": null,
-    "prompt_token_ids": null,
-    "response": {
-      "lines": []
-    },
-    "service_tier": null,
-    "tool_calls": [],
-    "usage": {
-      "prompt_tokens": 2597,
-      "completion_tokens": 6,
-      "total_tokens": 2603,
-      "prompt_tokens_details": {
-        "cached_tokens": 0
-      },
-      "neurons": 64.20818328857422
-    }
+    "sse": "data: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"6a39b6uaxo6\",\"prompt_text\":null,\"prompt_token_ids\":null,\"response\":\"\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":2597,\"completion_tokens\":0,\"total_tokens\":2597,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":63.74454879760742}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"{\\\"\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"vdd9kya59jggz31\",\"response\":\"{\\\"\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"lines\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"hlv1elnxa0ma7yb7n8j09szggia0o2m5suour\",\"response\":\"lines\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\\\":\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"k6p156jdymszzjuole23d4rrlnsjlab87p1931jref667\",\"response\":\"\\\":\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\" []\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"5d08f6b8avr9t32y9enu1u\",\"response\":[],\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"}\"},\"finish_reason\":null,\"index\":0,\"logprobs\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"dtsgvp1\",\"response\":\"}\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0,\"logprobs\":null,\"stop_reason\":null,\"token_ids\":null}],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"7160lzkty4601xdpx7r1t9m4khxi8i4baio37\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":1,\"total_tokens\":1,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0.07727272808551788}}\n\ndata: {\"choices\":[],\"created\":1798666222,\"id\":\"chatcmpl-cf42091e-8839-47f9-bf17-0cdf1183b8e8\",\"model\":\"@cf/meta/llama-4-scout-17b-16e-instruct\",\"object\":\"chat.completion.chunk\",\"p\":\"auy3kt2d9hve532golbo3p31b5ggo28uxmot99zgaye4t3ak\",\"tool_calls\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":0}}\n\ndata: {\"response\":\"\",\"usage\":{\"prompt_tokens\":2597,\"completion_tokens\":6,\"total_tokens\":2603,\"prompt_tokens_details\":{\"cached_tokens\":0},\"neurons\":64.20818516612053}}\n\ndata: [DONE]\n\n"
   }
 }
