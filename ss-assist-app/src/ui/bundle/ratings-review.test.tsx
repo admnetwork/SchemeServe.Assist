@@ -186,12 +186,13 @@ describe("The ratings step in the import proposal", () => {
 
   // Slice 19 Task 9, P16 and P19. SchemeServe refuses an empty value (Core request R27, proved 2026-12-30).
   it("says before Confirm that SchemeServe refuses an empty value, so the rating goes in a file, and counts it there", () => {
-    const item = (value: string) => ({ name: "Answer", parameter: "Town", value, columnIndex: 0 });
-    const body = (parameter: string): RatingBody => ({ schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [{ rows: [{ conditions: [{ ...item(""), parameter }], actions: [] }] }] });
+    const item = (value: string, columnIndex: number) => ({ name: "Answer", parameter: "Town", value, columnIndex });
+    // A rating file cannot hold a row with an empty first cell.
+    const body = (...values: string[]): RatingBody => ({ schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [{ rows: [{ conditions: values.map(item), actions: [] }] }] });
     const warnings = [RATING_IMPORT_TEXT.emptyItem(1, 1, 1, 0)];
     renderWith([
-      makeRating(6101, { mapping: { state: "mapped", body: body("Town"), warnings } }),
-      makeRating(6102, { mapping: { state: "mapped", body: body("Town:b"), warnings } }),
+      makeRating(6101, { mapping: { state: "mapped", body: body("North", ""), warnings } }),
+      makeRating(6102, { mapping: { state: "mapped", body: body("", "North"), warnings } }),
       makeRating(6103, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings } }),
       makeRating(6104),
     ]);

@@ -1,6 +1,7 @@
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import type { PlannedRating, RatingTarget } from "../../domain/bundle/rating-plan";
+import { hasEmptyValue, isEmptyItemText } from "../../domain/bundle/rating-import";
+import { fileReasonsOf, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating, type RatingRouteCounts, type RatingTarget } from "../../domain/bundle/rating-plan";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import { plural } from "../text";
 
@@ -13,6 +14,15 @@ export const RATINGS_RESULT_TEXT = {
       unmoved === 0 ? "" : ` Confirm does not move ${plural(unmoved, "rating", "ratings")}: the ratings that show "not moved" or "blocked".`
     }`,
   post: "Assist posts this rating when the import runs. If the live ratings of its group change before the post, Assist does not post it.",
+  postWithout: (tables: readonly number[]) =>
+    `Assist posts this rating without ${plural(tables.length, "table", "tables")} ${tables.join(", ")} when the import runs. If the live ratings of its group change before the post, Assist does not post it.`,
+  // P19 of slice 19, Core request R27.
+  refusedToFiles:
+    "This rating goes in the rating files. It has an empty value, and SchemeServe refuses a rating with an empty value. Assist sends the post, SchemeServe refuses it and writes nothing, and the rating then goes in the rating files. A rating file keeps the empty value and each table.",
+  refusedNotMoved:
+    "Confirm does not move this rating. It has an empty value, and SchemeServe refuses a rating with an empty value. A rating file cannot hold this rating.",
+  // P16 of slice 19: what a strip changes, for a rating that goes in the files now.
+  stripToPost: "To let Assist post the rating, strip each table below that says that the post keeps it. The post then does not have that table.",
   toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
   noFile: (reasons: readonly string[]) => `A rating file cannot hold this rating, so Assist gives no file for it. ${reasons.join(" ")}`,
   // For a rating that the import posts and that a rating file cannot hold.
@@ -88,6 +98,50 @@ function datesText({ effectiveFromDate: from, effectiveToDate: to }: PlannedRati
 export function ratingFactsText(rating: PlannedRating, environment: string, insurers: readonly TargetItem[]): string {
   const size = `${plural(rating.tables, "table", "tables")}, ${plural(rating.rows, "row", "rows")}`;
   return `${insurerText(rating.insurer, environment, insurers)}, ${riskGroupText(rating.riskGroup)}. ${rating.recordType}. ${datesText(rating)}. ${size}.`;
+}
+
+// True when Assist sends a post that SchemeServe refuses, because the rating has an empty value.
+export function isRefusalExpected(rating: Pick<PlannedRating, "mapping" | "post" | "kept">): boolean {
+  const { mapping, post, kept } = rating;
+  if (mapping.state === "blocked" || !post.post) return false;
+  // The strip can remove the empty value.
+  if (mapping.state === "mapped") return hasEmptyValue(mapping.strip && !kept ? mapping.strip.body : mapping.body);
+  return ((mapping.strip && !kept ? mapping.strip.warnings : mapping.warnings) ?? []).some(isEmptyItemText);
+}
+
+// The tables that the post of the rating does not have, from 1.
+export function strippedTables({ mapping, post, kept }: Pick<PlannedRating, "mapping" | "post" | "kept">): number[] {
+  if (mapping.state === "blocked" || !post.post || !mapping.strip || kept) return [];
+  const { tables, indexTables, unknownTables } = mapping.strip;
+  return [...new Set([...tables, ...[...indexTables, ...unknownTables].filter(({ stripped }) => stripped)].map(({ table }) => table))].sort((a, b) => a - b);
+}
+
+// Where the rating goes, with the refusal that Assist expects. The run still sends the post.
+export type ExpectedRoute = "post" | "files" | "not moved" | "blocked" | "pending";
+
+export function expectedRoute(rating: PlannedRating): ExpectedRoute {
+  const { route } = ratingRoute(rating);
+  if (route !== "post" || !isRefusalExpected(rating) || rating.mapping.state === "blocked") return route;
+  return fileReasonsOf(rating.mapping).length > 0 ? "not moved" : "files";
+}
+
+export function expectedRouteCounts(ratings: readonly PlannedRating[]): RatingRouteCounts {
+  const counts = ratingRouteCounts(ratings);
+  for (const rating of ratings) {
+    if (ratingRoute(rating).route !== "post") continue;
+    const route = expectedRoute(rating);
+    if (route === "files") counts.files += 1;
+    if (route === "not moved") counts.notMoved += 1;
+    if (route !== "post") counts.post -= 1;
+  }
+  return counts;
+}
+
+// True when the person can strip a table, so that Assist can post the rating.
+export function canStripToPost(rating: PlannedRating): boolean {
+  const { mapping, post, kept } = rating;
+  if (post.post || kept || mapping.state === "blocked" || !mapping.strip || !stripApplies(rating)) return false;
+  return [...mapping.strip.indexTables, ...mapping.strip.unknownTables].some(({ stripped }) => !stripped);
 }
 
 // The text above the name warnings. The post sentence shows only for a rating that the import posts. The files sentence
