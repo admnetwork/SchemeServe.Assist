@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import { EAST, KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
+import { test } from "../../../test/rule-result";
 import { reviewSet, type Replies } from "../../../test/rules-review";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { specSections } from "../../domain/build/spec-sections";
@@ -143,4 +144,20 @@ it("drops the choices of a specification that is not there", async () => {
   expect(now().items).toEqual([]);
   await start();
   expect(item("A kennel").state).toBe("decision");
+});
+
+it("gives the set of the hand over, where the question of a warning comes and goes with the choice", async () => {
+  const warns = given("A kennel in the East", { kind: "warning", anyOf: [[test("VetYN", "is", "No")]], reason: "Please confirm the vet is near.", authorityLevel: null });
+  const { now, start, item } = open({ replies: () => ({ "- A kennel": [warns] }) });
+  expect(now().withWarnings.set).toBe(NO_REGION);
+  await start();
+  const { id } = item("A kennel");
+  const added = () => now().withWarnings.added.map(({ name, controlType }) => `${name} ${controlType}`);
+  expect(added()).toEqual(["WarningConfirmVetNear CheckBox"]);
+  act(() => now().setAnswer(id, "details"));
+  expect(added()).toEqual(["WarningConfirmVetNear TextArea"]);
+  act(() => now().leaveOut([id]));
+  expect(now().withWarnings.set).toBe(NO_REGION);
+  act(() => now().accept([id]));
+  expect(added()).toEqual(["WarningConfirmVetNear TextArea"]);
 });

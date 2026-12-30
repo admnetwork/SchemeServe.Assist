@@ -3,7 +3,7 @@ import { column, question, setWithPages } from "../../../test/question-set-build
 import { questionsInPlay } from "../ingest/in-play";
 import type { QuestionSet } from "../question-set/types";
 import { CONDITION_REASON, conditionsSchema, MAX_TRIGGERS, readConditions, recordsOf, withConditions, type AskedCondition, type TestedAnswer } from "./spec-conditions";
-import { conditionWords } from "./spec-fault-words";
+import { conditionWords, testWords } from "./spec-fault-words";
 
 // The triggers of a warning (slice 18 Task 12): "less than", and two or more conditions that must all be true. A reply of slice 11 cannot
 // ask for them. questionsInPlay follows the check of Core line by line, so it proves that a question shows and hides. All values are
@@ -156,5 +156,33 @@ describe("a trigger with two or more conditions", () => {
   it("has words that name each condition", () => {
     const records = recordsOf(SET, sectionsOf([asked("Kennels_Warning", under("Kennels_Built", "1900"), is("LicenceYN", "No")), asked("Kennels_Warning", over("Dogs", "5"))]));
     expect(conditionWords(records, (name) => name)).toBe('"Kennels_Built" is less than 1900 and "LicenceYN" is No, or "Dogs" is more than 5');
+  });
+});
+
+// Only code gives these two tests, for a warning (slice 18 Task 13).
+describe("the tests is-not and at-most", () => {
+  const test = (name: string, kind: "is-not" | "at-most", ...answers: string[]): TestedAnswer => ({ question: name, test: kind, answers });
+  const showsFor = (condition: AskedCondition, name: string, answers: readonly string[]) => answers.filter((answer) => inPlay(built(condition), { [name]: answer }).shown.includes(condition.target));
+
+  it("shows the question for each other answer of a list, and not for an empty answer", () => {
+    expect(triggersOf(built(asked("Warning", test("LicenceYN", "is-not", "Yes"))))).toEqual([['LicenceYN EQUAL "No" String']]);
+    expect(showsFor(asked("Warning", test("LicenceYN", "is-not", "Yes")), "LicenceYN", ["", "Yes", "No"])).toEqual(["No"]);
+    expect(reasonsOf([asked("Warning", test("LicenceYN", "is-not", "Yes", "No"))])).toEqual([CONDITION_REASON.noOther("LicenceYN")]);
+    expect(reasonsOf([asked("Warning", test("LicenceYN", "is-not", "Maybe"))])).toEqual([CONDITION_REASON.option("Maybe", "LicenceYN", ["Yes", "No"])]);
+  });
+
+  it("excludes each number, and an empty answer", () => {
+    expect(triggersOf(built(asked("Warning", test("Dogs", "is-not", "5", "7"))))).toEqual([['Dogs NOT_EQUAL "5" Decimal', 'Dogs NOT_EQUAL "7" Decimal', 'Dogs NOT_EQUAL "" String']]);
+    expect(showsFor(asked("Warning", test("Dogs", "is-not", "5", "7")), "Dogs", ["", "0", "5", "6", "7"])).toEqual(["0", "6"]);
+  });
+
+  it("includes the limit of at-most, and not an empty answer", () => {
+    expect(showsFor(asked("Warning", test("Dogs", "at-most", "5")), "Dogs", ["", "0", "4", "5", "6"])).toEqual(["0", "4", "5"]);
+    expect(showsFor(asked("Warning", test("Dogs", "at-most", "0")), "Dogs", ["", "0", "1"])).toEqual(["0"]);
+    expect(inPlay(built(asked("Kennels_Warning", test("Kennels_Built", "at-most", "1900"))), { "Kennels_Built_Row#0": "1900", "Kennels_Built_Row#1": "" }).shown.filter((name) => name.startsWith("Kennels_Warning"))).toEqual(["Kennels_Warning_Row#0"]);
+  });
+
+  it("has words for a person", () => {
+    expect(["is-not", "at-most"].map((kind) => testWords(test("Dogs", kind as "is-not", "5")))).toEqual(["not 5", "5 or less"]);
   });
 });

@@ -15,6 +15,7 @@ import type { CheckedResult } from "./result";
 import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
 import { formulaOptions, suggestionsFor } from "./review-signs";
+import { WARNING_REASON } from "./warning-questions";
 
 // The state of the review of the rules (slice 18 Task 8a). All values are synthetic.
 
@@ -459,11 +460,76 @@ describe("the endorsements", () => {
   });
 });
 
-it("shows a warning as not built, in words and with its reason", () => {
-  const review = open(listSpec("Warn with no alarm"), { "- Warn": [refer("Warn with no alarm", "AlarmYN", { kind: "warning", authorityLevel: null, untested: "A detail" })] });
-  expect(review.now().items).toMatchObject([{ kind: "warning", state: "not-built", reason: "warning", open: [] }]);
-  expect(wordsOf(review.now().items[0]!)).toEqual(["Shows a warning when the answer to “The AlarmYN” is Yes"]);
-  expect(review.now()).toMatchObject({ counts: { notBuilt: 1, noRule: 0 }, accepted: { rules: [] } });
+describe("a warning", () => {
+  const warns = (quote: string, name: string, more: Partial<GivenResult> = {}) => refer(quote, name, { kind: "warning", authorityLevel: null, reason: `Please confirm the ${name} is right.`, ...more });
+  const ONE = listSpec("Warn with no alarm");
+
+  it("is built as a question, in words and with its answer", () => {
+    const { items, accepted, counts } = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN")] }).now();
+    expect(items).toMatchObject([{ kind: "warning", state: "built", reason: null, open: [], question: { answer: "confirm", reason: null, added: [{ table: null, controlType: "CheckBox" }] }, can: { answer: true, insurer: false } }]);
+    expect(wordsOf(items[0]!)).toEqual(["Shows a warning when the answer to “The AlarmYN” is Yes"]);
+    expect(accepted).toMatchObject({ rules: [], warnings: [{ id: items[0]!.id, answer: "confirm" }] });
+    expect(counts).toMatchObject({ built: 1, notBuilt: 0 });
+  });
+
+  it("gets the answer that the person chose, and set back gives the first one again", () => {
+    const review = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN")] });
+    const { id } = review.item("Warn");
+    review.act({ do: "answer", id, answer: "details" });
+    expect(review.now().accepted.warnings).toMatchObject([{ answer: "details" }]);
+    expect(review.item("Warn")).toMatchObject({ state: "built", question: { answer: "details" }, can: { setBack: true } });
+    review.act({ do: "set-back", id });
+    expect(review.now().accepted.warnings).toMatchObject([{ answer: "confirm" }]);
+  });
+
+  it("goes away with a leave-out, and comes back with an accept", () => {
+    const review = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN")] });
+    leaveOut(review, "Warn");
+    expect(review.now()).toMatchObject({ accepted: { warnings: [] }, items: [{ state: "left-out" }] });
+    accept(review, "Warn");
+    expect(review.now().accepted.warnings).toHaveLength(1);
+  });
+
+  it("needs a decision for an untested text, and an accept cannot build one with no condition", () => {
+    const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [warns("Warn one", "AlarmYN", { untested: "A detail" })], "- Warn two": [warns("Warn two", "VetYN", { anyOf: [], untested: "All of it" })] });
+    expect(review.now().items).toMatchObject([{ state: "decision", open: ["untested"], can: { accept: true, question: true } }, { state: "decision", open: ["untested"], can: { accept: false, question: true } }]);
+    expect(review.now().accepted.warnings).toEqual([]);
+    accept(review, "Warn one");
+    accept(review, "Warn two");
+    expect(states(review)).toEqual(["built", "decision"]);
+    expect(review.now().accepted.warnings).toHaveLength(1);
+  });
+
+  it("is not built, with a plain reason, when a question cannot have its condition", () => {
+    const count = { ...test("Kennels", "more-than", "2"), measure: "row-count" as const };
+    const { items, accepted } = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN", { anyOf: [[count]] })] }).now();
+    expect(items).toMatchObject([{ state: "not-built", reason: "warning", open: [], question: { reason: WARNING_REASON.count("Kennels"), added: [] }, can: { accept: false, answer: false } }]);
+    expect(accepted.warnings).toEqual([]);
+  });
+
+  it("asks about one trigger with two texts, and the person keeps one or both", () => {
+    const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [warns("Warn one", "AlarmYN")], "- Warn two": [warns("Warn two", "AlarmYN", { reason: "Please confirm the bell is on." })] });
+    const [pair] = review.now().pairs;
+    expect(pair).toMatchObject({ kind: "maybe-same", isOpen: true });
+    expect(review.now().accepted.warnings).toEqual([]);
+    review.act({ do: "pair", pairId: pair!.id, keep: review.item("Warn two").id });
+    expect(review.now().accepted.warnings.map(({ result }) => result.reason)).toEqual(["Please confirm the bell is on."]);
+    review.act({ do: "pair", pairId: pair!.id, keep: "both" });
+    expect(review.now().accepted.warnings).toHaveLength(2);
+  });
+
+  it("asks when two sources of one warning have different answers of the person", () => {
+    const both = [warns("Warn one", "AlarmYN"), warns("Warn two", "AlarmYN", { reason: "Please confirm the AlarmYN is right." })];
+    const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [both[0]!], "- Warn two": [warns("Warn two", "VetYN", { reason: "Please confirm the AlarmYN is right." })] });
+    review.act({ do: "answer", id: review.item("Warn one").id, answer: "details" });
+    review.act({ do: "answer", id: review.item("Warn two").id, answer: "confirm" });
+    // The entry of the old result stays, so the two results are one item with one choice.
+    review.again([review.unitId("- Warn two")], { "- Warn two": [both[1]!] });
+    expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed"] }]);
+    review.act({ do: "answer", id: review.now().items[0]!.id, answer: "details" });
+    accept(review, "Warn one");
+    expect(review.now().accepted.warnings).toMatchObject([{ answer: "details" }]);
+  });
 });
 
 describe("the signs", () => {
@@ -593,7 +659,7 @@ describe("the counts", () => {
       expect(counts).toMatchObject({ built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built") });
       for (const { state, open: decisions } of items) if (state !== "not-built") expect(decisions.length > 0).toBe(state === "decision");
       expect(blocks.map(({ itemId }) => itemId)).toEqual(items.filter(({ open: decisions }) => decisions.length > 0).map(({ id }) => id));
-      expect(accepted.rules.length + accepted.endorsements.length).toBe(items.filter(({ state }) => state === "built").length);
+      expect(accepted.rules.length + accepted.endorsements.length + accepted.warnings.length).toBe(items.filter(({ state }) => state === "built").length);
       expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
       // Each item that is out has a choice of the person: its own, or a pair whose kept side is not out.
       const isOut = (id: string) => items.find((item) => item.id === id)!.state === "left-out";
