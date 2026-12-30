@@ -199,8 +199,31 @@ Look at R4 (a count), R5 (a total), and a "less than" rule on a property questio
 
 Each row of section 8 becomes an endorsement record, with its identifier, title, and text.
 
-- [ ] All 10 are in the bundle. Each summary has the mark "Wording needed".
-- [ ] Code refuses an identifier with "," or "/", or with more than 25 characters.
+- [x] All 10 become records of the bundle. Each summary has the mark "Wording needed". Task 9 puts the records in the built bundle.
+- [x] Code refuses an identifier with "," or "/", or with more than 25 characters.
+
+How it works:
+
+- `specEndorsements` in `rules/endorsement-record.ts` gives `built`, `refused`, and `unread`. It reads tables with a header, and calls no model.
+- A text has the mark unless the heading of its column says that it is complete, such as "Full wording". An unfinished text, such as "TBC", keeps the mark.
+- Each record is for any insurer. Its type is `Conditions` when the row gives no type, because SchemeServe needs one.
+- Two rows with the same identifier are both refused, because code cannot choose.
+
+Notes for Task 8:
+
+- Show `needsWording` and `warnings` of each record, and `reasons` of each refused row. The mark is beside the record and not in it.
+- `unread` has the other texts of the endorsement sections, such as the triggers. The match call can find an endorsement there, for example in the text of a PDF. Such an endorsement has no record, so the review must say so.
+- The type is a choice of Assist. Let the person change it.
+
+Notes for Task 9:
+
+- Call `withSchemeId` with the bundle id for each record, as for a rule. A test proves that the bundle check and the import plan accept the records.
+- The cut of the bundle must name the kind `endorsements`.
+
+Notes for Task 11:
+
+- A trigger can name only an identifier in `built`. The import cannot find the endorsement of a refused row.
+- Take the identifier from the record, because a rule must have it in the same case.
 
 **Dependencies:** Task 4. **Size:** M.
 
