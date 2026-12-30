@@ -30,7 +30,10 @@ describe("failureText", () => {
     expect(failureText("bad-id", undefined)).toBe("The call failed (bad-id).");
     expect(failureText("stopped", undefined)).toBe("The call failed (stopped).");
     expect(failureText("auth-route", undefined)).toBe("The call failed (auth-route).");
-    expect(failureText("unauthorized-after-send", 401)).toBe("The call failed (unauthorized-after-send).");
+  });
+
+  it("says in plain words that the sign-in expired during a write, and that a new Confirm continues", () => {
+    expect(failureText("unauthorized-after-send", 401)).toBe("The sign-in expired during the call. It is valid again now, so a new Confirm continues the run.");
   });
 });
 

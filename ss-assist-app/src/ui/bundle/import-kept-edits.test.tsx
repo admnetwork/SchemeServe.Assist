@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
-import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
+import { NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { ImportPanel } from "./ImportPanel";
+import { IMPORT_PROPOSAL_TEXT } from "./ImportProposal";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
 
 // Slice 2a Task 13: the edits of the import proposal come back from browser storage after a reload, and each edit goes
@@ -23,7 +24,7 @@ function files(): Map<string, Uint8Array> {
   return map;
 }
 
-function renderPanel(keptEdits: ImportEdits | undefined, onEdits: (edits: ImportEdits) => void) {
+function renderPanel(keptEdits: ImportEdits | undefined, onEdits: (edits: ImportEdits) => void, earlierLeftOut: readonly string[] = []) {
   const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-12-04T10:00:00Z" };
   return render(
     <ImportPanel
@@ -39,6 +40,7 @@ function renderPanel(keptEdits: ImportEdits | undefined, onEdits: (edits: Import
       accountId={4471}
       settingsReadable
       {...(keptEdits ? { keptEdits } : {})}
+      earlierLeftOut={earlierLeftOut}
       onEdits={onEdits}
     />,
   );
@@ -59,6 +61,52 @@ describe("The kept edits of an import (slice 2a Task 13)", () => {
     renderPanel(undefined, vi.fn());
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect((screen.getByLabelText("Name of the new scheme") as HTMLInputElement).value).toBe(MANIFEST.source.schemeName);
+  });
+});
+
+// 2026-12-30: six units of an earlier session stayed left out, and the person did not know why.
+describe("The units left out in an earlier session", () => {
+  const EARLIER = [21, 22].map((sourceId) => planUnitKey({ kind: "endorsement", sourceId }));
+  const NOW = planUnitKey({ kind: "lookup", sourceId: 3 });
+  const NOTE = "2 units are left out, from your choices in an earlier session. They stay out until you put them back, also with a new import map.";
+  const mapSection = () => within(screen.getByRole("region", { name: "Import map" }));
+  const proposal = () => within(screen.getByRole("region", { name: /^Import proposal/ }));
+
+  it("says so before the steps, gives the reason of each unit, and puts them all back with one button", () => {
+    const onEdits = vi.fn();
+    renderPanel({ ...NO_EDITS, leftOutUnits: [...EARLIER, NOW] }, onEdits, EARLIER);
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const note = proposal().getByText(NOTE);
+    expect(note.compareDocumentPosition(proposal().getByRole("list", { name: "Steps" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const left = within(screen.getByRole("list", { name: "Units left out" }));
+    expect(left.getAllByText(PLAN_TEXT.youEarlier)).toHaveLength(2);
+    expect(left.getAllByText(PLAN_TEXT.you)).toHaveLength(1);
+
+    fireEvent.click(proposal().getByRole("button", { name: "Put back all 2 units" }));
+    expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [NOW] }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(screen.queryByText(PLAN_TEXT.youEarlier)).toBeNull();
+  });
+
+  it("offers it in the import map section too, also before the proposal", () => {
+    const onEdits = vi.fn();
+    renderPanel({ ...NO_EDITS, leftOutUnits: EARLIER }, onEdits, EARLIER);
+    expect(mapSection().getByText(NOTE)).toBeTruthy();
+    fireEvent.click(mapSection().getByRole("button", { name: "Put back all 2 units" }));
+    expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [] }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it("gives the text and the button for one unit", () => {
+    expect(IMPORT_PROPOSAL_TEXT.earlierLeftOut(1)).toBe("1 unit is left out, from your choice in an earlier session. It stays out until you put it back, also with a new import map.");
+    expect(IMPORT_PROPOSAL_TEXT.putBackEarlier(1)).toBe("Put back the unit");
+  });
+
+  it("says nothing about a unit that the person left out in this session", () => {
+    renderPanel({ ...NO_EDITS, leftOutUnits: [NOW] }, vi.fn());
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getByText(PLAN_TEXT.you)).toBeTruthy();
+    expect(screen.queryByText(/earlier session/)).toBeNull();
   });
 });
 
