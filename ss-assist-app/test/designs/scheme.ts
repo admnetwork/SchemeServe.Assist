@@ -26,14 +26,16 @@ function lookup(dataLookupId: number, displayName: string, count = 40): LookupRe
 
 const ENDORSEMENTS = [["061A", 31], ["061M", 44], ["084A", 31], ["084M", 44], ["112A", 31], ["112M", 102]] as const;
 
-const endorsements = (schemeId: number) =>
-  ENDORSEMENTS.map(([identifier, insurerId], index) => ({
+type Code = readonly [identifier: string, insurerId: number];
+
+const endorsements = (schemeId: number, codes: readonly Code[] = ENDORSEMENTS) =>
+  codes.map(([identifier, insurerId], index) => ({
     schemeId, insurerId, title: `Made-up wording ${identifier}`, body: `<p>Made-up text ${identifier}</p>`, type: "Conditions", identifier, endorsementLibId: 2201 + index, orderByField: index, masterAccountId: ACCOUNT_ID,
   }));
 
 const PAGES = ["The property", "Construction", "Occupancy", "Security", "Flood and subsidence", "Covers", "Previous losses", "Declarations"];
 
-function questionSet(schemeId: number): Json {
+function questionSet(schemeId: number, lookups: readonly (readonly [number, string])[] = LOOKUPS): Json {
   const text = JSON.stringify(validSet()).replaceAll('"Contents"', '"Residential let"').replaceAll('"defaultInsurer":5', '"defaultInsurer":31');
   const set = JSON.parse(text) as Json & { questionPages: Json[]; riskGroups: Json[] };
   const [first] = set.questionPages;
@@ -49,7 +51,7 @@ function questionSet(schemeId: number): Json {
       ...question,
       formName: `Harbour${page}_${index}`,
       text: `${pageTitle}, question ${index + 1}`,
-      ...(index === 0 && LOOKUPS[page] ? { controlType: "DropDown", fileLookup: String(LOOKUPS[page][0]) } : {}),
+      ...(lookups[index * PAGES.length + page] ? { controlType: "DropDown", fileLookup: String(lookups[index * PAGES.length + page][0]) } : {}),
     })),
   }));
   set.questionPages.splice(1, 0, ...pages);
@@ -123,12 +125,34 @@ export function schemeAnswers({ ruleCount = 126, floodRows = 40 } = {}): Record<
 
 export const BUNDLE_SCHEME = "Harbour Landlord Contents";
 
+// A bundle of the size of a real one: 265 endorsements, 355 rules, 15 lookups, and 34 types.
+const LARGE_LOOKUPS = Array.from({ length: 15 }, (_, index) => LOOKUPS.filter(([id]) => id !== 77)[index] ?? ([300 + index, `Made-up table ${index + 1}`] as const));
+const LARGE_ENDORSEMENTS = Array.from({ length: 265 }, (_, index): Code => [`${String(index + 1).padStart(3, "0")}Z`, INSURERS[index % 3].insurerId]);
+
+function largeRules(schemeId: number) {
+  return Array.from({ length: 355 }, (_, index) => {
+    const [identifier, insurerId] = LARGE_ENDORSEMENTS[index % LARGE_ENDORSEMENTS.length];
+    const n = index % 17;
+    const raw = rawRule(
+      48001 + index,
+      [{ type: n === 0 ? "Get Answer" : `Made-up condition ${n}`, values: { QuestionName: "Harbour2_1" }, testValue: `Made-up use ${index + 1}` }],
+      [{ type: n === 0 ? "Include Endorsement" : `Made-up action ${n}`, values: n === 0 ? { EndorsementValue: identifier } : {} }],
+      { schemeId, insurerId, priority: index + 1, masterAccountId: ACCOUNT_ID },
+    );
+    return { ...raw, conditions: [{ ...raw.conditions[0], conditionTypeId: 700 + n }], actions: [{ ...raw.actions[0], actionTypeId: 800 + n }] };
+  });
+}
+
 // The bundle of E09 to E13, as the export of the product makes it. With `unknownType`, 14 rules use an action type that
-// the target does not have.
-export async function landlordBundle({ unknownType = false } = {}): Promise<File> {
+// the target does not have. `large` gives the bundle of the size of a real one.
+export async function landlordBundle({ unknownType = false, large = false } = {}): Promise<File> {
+  return new File([zipBundle(await landlordFiles({ unknownType, large })).slice()], "assist-bundle.zip", { type: "application/zip" });
+}
+
+export async function landlordFiles({ unknownType = false, large = false } = {}): Promise<Map<string, Uint8Array>> {
   const schemeId = 5120;
-  const held = LOOKUPS.filter(([id]) => id !== 77);
-  const set = questionSet(schemeId);
+  const held = large ? LARGE_LOOKUPS : LOOKUPS.filter(([id]) => id !== 77);
+  const set = large ? questionSet(schemeId, held) : questionSet(schemeId);
   // This scheme does not use the flood lookup.
   const without = JSON.parse(JSON.stringify(set).replace(',"fileLookup":"77"', "")) as Json;
   const result = await buildSchemeBundle({
@@ -138,13 +162,13 @@ export async function landlordBundle({ unknownType = false } = {}): Promise<File
     kinds: ["question-set", "rules", "endorsements", "lookups"],
     set: without,
     riskGroups: ["Residential let", "Student let", "Commercial unit"],
-    rules: rulesOf(schemeId, 320, unknownType ? 14 : 0).map((raw) => ({ ruleId: raw.ruleId, insurerId: raw.insurerId as unknown as number, raw })),
-    endorsements: endorsements(schemeId),
+    rules: (large ? largeRules(schemeId) : rulesOf(schemeId, 320, unknownType ? 14 : 0)).map((raw) => ({ ruleId: raw.ruleId, insurerId: raw.insurerId as unknown as number, raw })),
+    endorsements: endorsements(schemeId, large ? LARGE_ENDORSEMENTS : ENDORSEMENTS),
     lookups: new Map(held.map(([id, name]) => [id, lookup(id, name)])),
     lookupNames: new Map(held),
     templates: [],
     limits: { ...DEFAULT_BATCH_LIMITS, maxRules: 120 },
   });
   if (!result.ok) throw new Error(`The made-up bundle has problems: ${result.reason} ${JSON.stringify(result.problems)}`);
-  return new File([zipBundle(new Map(result.files)).slice()], "assist-bundle.zip", { type: "application/zip" });
+  return new Map(result.files);
 }
