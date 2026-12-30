@@ -467,6 +467,55 @@ button.top-bar__product:focus-visible {
   cursor: default;
 }
 
+/* The question before a click drops work in progress (src/ui/parts/LeaveBox.tsx). It covers the page. */
+.leave-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: rgb(0 0 0 / 45%);
+}
+
+.leave-box {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+
+.leave-box__title {
+  margin: 0;
+  font: 700 16px/1.4 var(--font-sans);
+  color: var(--text-strong);
+}
+
+.leave-box__text {
+  margin: 0;
+  font: 400 13px/1.5 var(--font-sans);
+}
+
+.leave-box__text + .leave-box__text {
+  margin-top: 8px;
+}
+
+.leave-box__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Find a scheme. The panel opens below the subject bar, above the workspace. */
 .find-scheme-layer {
   box-sizing: border-box;
