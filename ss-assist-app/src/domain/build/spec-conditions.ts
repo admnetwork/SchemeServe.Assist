@@ -25,6 +25,8 @@ import type { Question, QuestionPage, QuestionSet, QuestionTrigger, Rule, TableC
 //   So the trigger also has a NOT_EQUAL with an empty value. Core compares that one as a string (SER:881-899, RES:430-434),
 //   and it uses the same test for a required question (VD:738-749). The set can hold an empty value (QSA/Models/QuestionSets/Rule.cs,
 //   TestValue is NotNull and not Required). The editor shows LESS_THAN as "Less than or equal to", but Core compares with "<".
+// - Is not, and at most (slice 18 Task 13). For a list, "is not A" is "is" each other answer, so an empty answer does not match. For a
+//   number, each trigger also has the test for an empty answer.
 // - More than one trigger. Show triggers of one target join with "or" (IVS:215-226, :250-261). The rules of one trigger
 //   join with "and" (IVS:345-367).
 // - Two conditions on the rows of one table (slice 18 Task 12). A column reads its own row for each of them. For a question
@@ -52,9 +54,9 @@ import type { Question, QuestionPage, QuestionSet, QuestionTrigger, Rule, TableC
 
 const TESTS = ["is", "more-than", "at-least"] as const;
 export type ConditionTest = (typeof TESTS)[number];
-// A section reply cannot give "less-than". Only code gives it, for a warning of slice 18, so the schema and the prompt of the section
+// A section reply cannot give the last three. Only code gives them, for a warning of slice 18, so the schema and the prompt of the section
 // call stay the same.
-export type TriggerTest = ConditionTest | "less-than";
+export type TriggerTest = ConditionTest | "less-than" | "is-not" | "at-most";
 
 // A condition as the model gives it. show and question hold form names, or "<table>_<column>".
 export type SpecCondition = { show: string[]; question: string; test: ConditionTest; answers: string[] };
@@ -75,7 +77,7 @@ export type ConditionRecord = RecordBase & ({ state: "built" } | { state: "not-b
 export const testedAnswers = ({ question, test, answers, and = [] }: TestedAnswer & { and?: readonly TestedAnswer[] }): TestedAnswer[] => [{ question, test, answers }, ...and];
 
 // True for a condition that a reply of slice 11 can give.
-export const isReplyCondition = <T extends TestedAnswer & { and?: readonly TestedAnswer[] }>(condition: T): condition is T & { test: ConditionTest; and?: undefined } => condition.test !== "less-than" && condition.and === undefined;
+export const isReplyCondition = <T extends TestedAnswer & { and?: readonly TestedAnswer[] }>(condition: T): condition is T & { test: ConditionTest; and?: undefined } => TESTS.includes(condition.test as ConditionTest) && condition.and === undefined;
 
 // The most triggers of one question with "less than" or more than one condition. The number is our choice, because Core shows no limit. A
 // trigger has one answer of each condition, so the number is the product of the answers.
@@ -91,6 +93,7 @@ export const CONDITION_REASON = {
   loop: "The questions depend on each other in a loop, so SchemeServe could keep them hidden.",
   noAnswer: "The condition gives no answer.",
   option: (answer: string, name: string, options: readonly string[]) => `"${answer}" is not an answer of ${name}. Its answers are: ${options.join(", ")}.`,
+  noOther: (name: string) => `The condition excludes each answer of ${name}.`,
   tick: "Assist can test a tick box only for a tick.",
   type: (name: string, type: string) => `Assist builds no condition on ${name}, because its type is ${type}.`,
   notNumber: (name: string) => `${name} does not hold a number, so Assist cannot compare it with a limit.`,
@@ -227,9 +230,11 @@ export function plainNumbers(answers: readonly string[]): string[] | null {
 
 function numberTests(answers: readonly string[], test: TriggerTest): Tests {
   const numbers = plainNumbers(answers);
-  if (numbers === null || (test !== "is" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
+  if (numbers === null || (test !== "is" && test !== "is-not" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
   const testOf = (testType: Rule["testType"], testValue: string): Test => ({ testType, testValueType: "Decimal", testValue });
   if (test === "less-than") return { answers: numbers, ways: numbers.map((limit) => [testOf("LESS_THAN", limit), NOT_EMPTY]) };
+  if (test === "at-most") return { answers: numbers, ways: numbers.flatMap((limit) => (["LESS_THAN", "EQUAL"] as const).map((type) => [testOf(type, limit), NOT_EMPTY])) };
+  if (test === "is-not") return { answers: numbers, ways: [[...numbers.map((value) => testOf("NOT_EQUAL", value)), NOT_EMPTY]] };
   if (test !== "more-than" && numbers.some((text) => Number(text) === 0)) return { reason: CONDITION_REASON.zero };
   const types: Rule["testType"][] = test === "is" ? ["EQUAL"] : test === "more-than" ? ["GREATER_THAN"] : ["GREATER_THAN", "EQUAL"];
   return { answers: numbers, ways: numbers.flatMap((value) => types.map((type) => [testOf(type, value)])) };
@@ -256,16 +261,18 @@ function testsOf({ name, field }: Control, { test, answers }: TestedAnswer): Tes
   if (answers.length === 0) return { reason: CONDITION_REASON.noAnswer };
   if (isNumberControl(field.controlType)) return numberTests(answers, test);
   if (!isListType(field.controlType) && type !== "CheckBox") return { reason: CONDITION_REASON.type(name, field.controlType ?? "") };
-  if (test !== "is") return { reason: CONDITION_REASON.notNumber(name) };
+  if (test !== "is" && test !== "is-not") return { reason: CONDITION_REASON.notNumber(name) };
   if (type === "CheckBox") {
-    if (!answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
+    // An empty box has no answer, so a question for "not ticked" would show before a person reads the box.
+    if (test === "is-not" || !answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
     return { answers: ["ticked"], ways: [[textTest("checked")]] };
   }
   const { options, found } = listAnswers(field, answers);
   const wrong = found.indexOf(undefined);
   if (wrong !== -1) return { reason: CONDITION_REASON.option(answers[wrong]!, name, options) };
   const values = [...new Set(found.flatMap((value) => value ?? []))];
-  return { answers: values, ways: values.map((value) => [textTest(value)]) };
+  const matches = test === "is" ? values : options.filter((option) => !values.includes(option));
+  return matches.length === 0 ? { reason: CONDITION_REASON.noOther(name) } : { answers: values, ways: matches.map((value) => [textTest(value)]) };
 }
 
 // The question that controls the target, or why it cannot. The model can give the bare name of a column in the table of

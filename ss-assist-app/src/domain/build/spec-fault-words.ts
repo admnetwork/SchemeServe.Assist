@@ -33,6 +33,8 @@ export const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}
 // The answers that a condition tests for, in words: "more than 5".
 export function testWords({ test, answers }: Pick<TestedAnswer, "test" | "answers">): string {
   const value = answers.join(" or ");
+  if (test === "is-not") return `not ${value}`;
+  if (test === "at-most") return `${value} or less`;
   return test === "more-than" ? `more than ${value}` : test === "less-than" ? `less than ${value}` : test === "at-least" ? `${value} or more` : value;
 }
 
