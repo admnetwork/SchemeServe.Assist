@@ -290,7 +290,110 @@ describe("a choice of the person", () => {
   });
 });
 
+describe("choices that do not agree", () => {
+  const NO_LEVEL = { authorityLevel: null };
+  const keep = (review: Opened, words: string, index = 0) => review.act({ do: "pair", pairId: review.now().pairs[index]!.id, keep: review.item(words).id });
+  const divideAndLeaveOut = (review: Opened, words: string, other: string) => {
+    review.act({ do: "divide", id: review.item(words).id });
+    leaveOut(review, words);
+    review.act({ do: "join", id: review.item(other).id });
+  };
+
+  it("stay open after a level, also when a join made them", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", NO_LEVEL)], "- Refer B": [refer("Refer B", "VetYN", NO_LEVEL)] });
+    divideAndLeaveOut(review, "Refer A", "Refer B");
+    expect(review.item("Refer A").open).toEqual(["changed", "level"]);
+    review.act({ do: "level", ids: [review.item("Refer A").id], level: 4 });
+    expect(review.item("Refer A").open).toEqual(["changed"]);
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(review.item("Refer A").open).toContain("changed");
+    accept(review, "Refer A");
+    expect(review.item("Refer A")).toMatchObject({ state: "built", rule: { result: { authorityLevel: 4 } } });
+  });
+
+  it("stay open after one level for all, when a new call made them", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", NO_LEVEL)], "- Refer B": [refer("Refer B", "FenceYN", { ...NO_LEVEL, untested: "An agreement" })] });
+    leaveOut(review, "Refer A");
+    review.again([review.unitId("- Refer B")], { "- Refer B": [refer("Refer B", "VetYN", NO_LEVEL)] });
+    review.act({ do: "level", ids: review.now().items.map(({ id }) => id), level: 4 });
+    expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed"] }]);
+    leaveOut(review, "Refer A");
+    expect(states(review)).toEqual(["left-out"]);
+  });
+
+  it("stay open when the person sets back the other side of a pair", () => {
+    const review = open(listSpec("Refer A", "Refer B", "Decline K"), { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "VetYN")], "- Decline": [decline("Decline K", "VetYN")] });
+    divideAndLeaveOut(review, "Refer A", "Refer B");
+    review.act({ do: "set-back", id: review.item("Decline K").id });
+    leaveOut(review, "Decline K");
+    expect(review.item("Refer A")).toMatchObject({ state: "decision", open: ["changed"] });
+  });
+
+  it.each([["before", ["Aa rule", "Bb rule"]], ["after", ["Bb rule", "Aa rule"]]])("stay open when a new source joins %s the side that lost", (_name, order) => {
+    const review = open(listSpec(...order, "Kk rule"), {
+      "- Aa": [refer("Aa rule", "FenceYN", { untested: "An agreement" })],
+      "- Bb": [refer("Bb rule", "VetYN")],
+      "- Kk": [decline("Kk rule", "VetYN", { untested: "An agreement" })],
+    });
+    keep(review, "Kk rule");
+    review.again([review.unitId("- Kk")], { "- Kk": [decline("Kk rule", "TruthYN")] });
+    expect(review.item("Bb rule").open).toEqual(["changed"]);
+    review.again([review.unitId("- Aa")], { "- Aa": [refer("Aa rule", "VetYN")] });
+    expect(review.item("Bb rule")).toMatchObject({ state: "decision", open: ["changed"], sources: [{}, {}] });
+  });
+
+  it("ask again when an old choice for a pair comes back after an accept", () => {
+    const set = reviewSet();
+    const noDogs = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Dogs") })) };
+    const two = { anyOf: [[test("VetYN", "is", "Yes")], [test("Dogs", "more-than", "5")]] };
+    const review = open(listSpec("Ll rule", "Kk rule"), { "- Ll": [refer("Ll rule", "VetYN")], "- Kk": [decline("Kk rule", "", two)] }, { set });
+    keep(review, "Kk rule");
+    review.use(noDogs);
+    expect(review.item("Ll rule").open).toEqual(["changed"]);
+    accept(review, "Ll rule");
+    expect(review.item("Ll rule").state).toBe("built");
+    review.use(set);
+    expect(review.item("Ll rule")).toMatchObject({ state: "decision", open: ["pair"] });
+  });
+
+  it("ask about a part that lost a pair, when the person accepts the other part", () => {
+    const review = open(listSpec("Refer A", "Refer B", "Decline K"), { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "VetYN")], "- Decline": [decline("Decline K", "VetYN")] });
+    keep(review, "Decline K");
+    review.act({ do: "divide", id: review.item("Refer A").id });
+    accept(review, "Refer A");
+    leaveOut(review, "Decline K");
+    expect(review.item("Refer A").state).toBe("built");
+    expect(review.item("Refer B")).toMatchObject({ state: "decision", open: ["changed"] });
+  });
+
+  it("ask when the level of the person is not the level of the specification", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", NO_LEVEL)], "- Refer B": [refer("Refer B", "FenceYN", { untested: "An agreement" })] });
+    review.act({ do: "level", ids: [review.item("Refer A").id], level: 4 });
+    review.again([review.unitId("- Refer B")], { "- Refer B": [refer("Refer B", "VetYN")] });
+    expect(review.item("Refer A").open).toEqual(["changed"]);
+    accept(review, "Refer A");
+    expect(review.item("Refer A")).toMatchObject({ state: "built", rule: { result: { authorityLevel: 9 } } });
+  });
+});
+
 describe("a unit that is not complete", () => {
+  it("shows a result that code cannot read, also beside a fault", () => {
+    const review = open(listSpec("Refer A. Refer B"), { "- Refer": [refer("Refer A", "CatYN"), null as unknown as GivenResult] });
+    expect(review.now().units[0]).toMatchObject({ unread: 1 });
+    expect(review.now().items).toMatchObject([{ kind: "fault", state: "not-built" }, { kind: "unit", state: "decision", open: ["missing"] }]);
+  });
+
+  it("lets the person close the question about a fault, and the fault stays not built", () => {
+    const review = open(listSpec("Refer no vet"), { "- Refer": [refer("Refer no vet", "VetYN")] });
+    accept(review, "Refer no vet");
+    const set = reviewSet();
+    review.use({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "VetYN") })) });
+    expect(review.item("Refer no vet")).toMatchObject({ kind: "fault", state: "decision", can: { accept: true } });
+    accept(review, "Refer no vet");
+    expect(review.item("Refer no vet")).toMatchObject({ state: "not-built", open: [], can: { accept: false, leaveOut: true } });
+    expect(review.now().counts).toMatchObject({ notBuilt: 1, leftOut: 0 });
+  });
+
   it("shows a fault as not built, beside the good result of the unit", () => {
     const review = open(listSpec("Refer A. Refer B"), { "- Refer": [refer("Refer A", "VetYN"), refer("Refer B", "CatYN")] });
     expect(review.now().items).toMatchObject([{ kind: "rule", state: "built" }, { kind: "fault", state: "not-built", reason: "fault", can: { accept: false, question: true } }]);
@@ -451,10 +554,21 @@ describe("the counts", () => {
     wording(name, "K-01"),
   ];
 
-  it.each(Array.from({ length: 40 }, (_, index) => index + 1))("add up to the units after each random action, seed %i", (seed) => {
+  // Few questions, so that the rules are often the same or in conflict.
+  const close = (name: string): GivenResult[] => [null, "An agreement"].flatMap((untested) => [
+    refer(name, "VetYN", { untested }),
+    refer(name, "VetYN", { untested, authorityLevel: null }),
+    decline(name, "VetYN", { untested }),
+    refer(name, "FenceYN", { untested }),
+  ]);
+  const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
+
+  it.each([...seeds("all", 30), ...seeds("close", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
-    const replies = (): Replies => Object.fromEntries(starts.map((name) => [`- ${name}`, next() < 0.1 ? null : Array.from({ length: Math.floor(next() * 4) }, () => pick(pool(`${name} rule`)))]));
-    const review = open(TEXT, replies());
+    const isClose = kind === "close";
+    const [results, names, text] = isClose ? [close, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [pool, starts, TEXT];
+    const replies = (): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, !isClose && next() < 0.1 ? null : Array.from({ length: isClose ? 1 : Math.floor(next() * 4) }, () => pick(results(`${name} rule`)))]));
+    const review = open(text, replies());
     const total = review.now().units.length;
     const check = () => {
       const { items, noRule, counts, open: blocks, accepted, units } = review.now();
@@ -482,22 +596,78 @@ describe("the counts", () => {
     check();
     // Code alone leaves out nothing.
     expect(states(review)).not.toContain("left-out");
+    // A model of its own. out has why each source is out: its own choice, or the id of a pair. asked has the sources of each item with "changed".
+    const out = new Map<string, Set<string>>();
+    const asked = new Set<string>();
+    const why = (key: string) => out.get(key) ?? out.set(key, new Set()).get(key)!;
+    const keysOf = (item: ReviewItem | undefined) => (item?.sources ?? []).filter(({ decides }) => decides).map(({ key }) => key);
+    const settle = (keys: readonly string[]) => keys.forEach((key) => (out.delete(key), asked.delete(key)));
+    const checkChoices = (step: string) => {
+      for (const item of review.now().items) {
+        const keys = keysOf(item);
+        if (item.state === "built") {
+          expect(keys.filter((key) => why(key).size > 0), `left out, and built after ${step}`).toEqual([]);
+          expect(keys.filter((key) => asked.has(key)), `"changed" closed after ${step}`).toEqual([]);
+        }
+        if (item.open.includes("changed")) keys.forEach((key) => asked.add(key));
+      }
+    };
+    checkChoices("start");
     for (let step = 0; step < 25; step += 1) {
       const { items, pairs } = review.now();
-      const id = items.length === 0 ? "" : pick(items).id;
+      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again"]);
+      // An action that needs a special item gets one, when there is one.
+      const able = items.filter(({ can }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : true));
+      const item = items.length === 0 ? undefined : pick(able.length > 0 ? able : items);
+      const id = item?.id ?? "";
       const pair = pairs.length === 0 ? undefined : pick(pairs);
-      pick([
-        () => review.act({ do: "accept", ids: [id] }),
-        () => review.act({ do: "leave-out", ids: [id] }),
-        () => review.act({ do: "set-back", id }),
-        () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
-        () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
-        () => review.act({ do: "divide", id }),
-        () => review.act({ do: "join", id }),
-        () => pair !== undefined && review.act({ do: "pair", pairId: pair.id, keep: pick([...pair.itemIds, "both"]) }),
-        () => review.again([pick(review.now().units).unit.id], replies()),
-      ])();
+      const again = (unitId: string) => {
+        // The results of this unit are new, so an earlier question about them can go away.
+        items.flatMap(({ sources }) => sources).filter((source) => source.unitId === unitId).forEach(({ key }) => asked.delete(key));
+        review.again([unitId], replies());
+      };
+      const run: Record<string, () => unknown> = {
+        accept: () => {
+          review.act({ do: "accept", ids: [id] });
+          if (item?.can.accept) settle(keysOf(item));
+        },
+        "leave-out": () => {
+          review.act({ do: "leave-out", ids: [id] });
+          if (!item?.can.leaveOut) return;
+          settle(keysOf(item));
+          keysOf(item).forEach((key) => why(key).add("own"));
+        },
+        "set-back": () => {
+          review.act({ do: "set-back", id });
+          // It opens each pair of the item, also for the other side. With "changed", the choices of the item stay.
+          for (const one of pairs.filter(({ itemIds, chosen }) => itemIds.includes(id) && chosen !== null)) for (const reasons of out.values()) reasons.delete(one.id);
+          if (item !== undefined && !item.open.includes("changed")) settle(keysOf(item));
+        },
+        level: () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
+        insurer: () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
+        divide: () => {
+          review.act({ do: "divide", id });
+          // The parts can agree with their own choices.
+          if (item?.can.divide) keysOf(item).forEach((key) => asked.delete(key));
+        },
+        join: () => review.act({ do: "join", id }),
+        pair: () => {
+          if (pair === undefined) return;
+          const keep = pick([...pair.itemIds, "both"]);
+          review.act({ do: "pair", pairId: pair.id, keep });
+          for (const side of pair.itemIds) {
+            const keys = keysOf(items.find((one) => one.id === side));
+            // The kept side can still be out because of another pair.
+            const others = pairs.filter(({ id: other, chosen, itemIds }) => other !== pair.id && itemIds.includes(side) && chosen !== null && chosen !== "both" && chosen !== side).map((one) => one.id);
+            settle(keys);
+            for (const key of keys) for (const reason of [...others, ...(keep === "both" || keep === side ? [] : [pair.id])]) why(key).add(reason);
+          }
+        },
+        again: () => again(pick(review.now().units).unit.id),
+      };
+      run[action]!();
       check();
+      checkChoices(`step ${step}, ${action}`);
     }
   });
 });
