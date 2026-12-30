@@ -1,10 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { extractFactsFixedPart } from "../../src/worker/prompts/extract-facts";
 import { mapSubmissionFixedPart } from "../../src/worker/prompts/map-submission";
 import { readPageMessages } from "../../src/worker/prompts/read-page";
+import { sse, SSE_DONE, textPart } from "../../test/fake-ai";
 import { replayingAi } from "../recorder/bindings";
 import { requestHash, type ModelCall } from "../recorder/key";
 import { startRecorder, type Recorder } from "../recorder/server";
@@ -42,10 +44,18 @@ function messagesOf(call: ModelCall): Message[] {
   return call.inputs.messages as Message[];
 }
 
+// The replay of the call of a recording gives the reply of the recording.
+async function expectReplay(recorder: Recorder, { request, reply }: RecordingFile): Promise<void> {
+  const given = await replayingAi(new URL(recorder.url)).run(request.model, request.inputs);
+  expect(given).toEqual(reply);
+}
+
 const recorders: Recorder[] = [];
+const folders: string[] = [];
 
 afterEach(async () => {
   await Promise.all(recorders.splice(0).map((recorder) => recorder.stop()));
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 describe("the recordings of the synthetic corpus", () => {
@@ -119,7 +129,19 @@ describe("a change to one rule of the extract-facts prompt", () => {
     expect(recorder.misses()[0]).not.toContain("the transcript");
 
     // The same call with the prompt of the recording gets the recorded reply.
-    const original = extract.file.request;
-    await expect(ai.run(original.model, original.inputs)).resolves.toEqual(extract.file.reply);
+    await expectReplay(recorder, extract.file);
+  });
+
+  // A recording of a call that streams holds { sse }, and the replay gives a stream.
+  it("does not stop the replay of the recorded prompt, also for a stream recording", async () => {
+    const extract = recordingsOf("presentation").find(({ file }) => file.key.kind === "extract-facts");
+    if (extract === undefined) throw new Error("presentation has no extract-facts recording.");
+    const file: RecordingFile = { ...extract.file, reply: { sse: sse(textPart('{"facts":[],"note":"\u00a35"}', "stop")) + SSE_DONE } };
+    const recordingsDir = mkdtempSync(join(tmpdir(), "assist-corpus-"));
+    folders.push(recordingsDir);
+    writeFileSync(join(recordingsDir, extract.name), JSON.stringify(file));
+    const recorder = await startRecorder({ mode: "replay", recordingsDirs: [recordingsDir], port: 0 });
+    recorders.push(recorder);
+    await expectReplay(recorder, file);
   });
 });
