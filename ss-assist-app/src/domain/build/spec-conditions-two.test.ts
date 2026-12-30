@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { questionsInPlay } from "../ingest/in-play";
 import type { QuestionSet } from "../question-set/types";
-import { CONDITION_REASON, conditionsSchema, readConditions, recordsOf, withConditions, type AskedCondition, type TestedAnswer } from "./spec-conditions";
+import { CONDITION_REASON, conditionsSchema, MAX_TRIGGERS, readConditions, recordsOf, withConditions, type AskedCondition, type TestedAnswer } from "./spec-conditions";
 import { conditionWords } from "./spec-fault-words";
 
 // The triggers of a warning (slice 18 Task 12): "less than", and two or more conditions that must all be true. A reply of slice 11 cannot
@@ -137,6 +137,20 @@ describe("a trigger with two or more conditions", () => {
     expect(requiredWith({ LicenceYN: "No", "Runs_Built_Row#1": "1850" }, ...before1900)).toEqual(["Runs_Warning_Row#1"]);
     // With two questions outside the table, the column would stop a quote with no row, so it is optional.
     expect(requiredWith({ LicenceYN: "No", VetYN: "No" }, is("LicenceYN", "No"), is("VetYN", "No"))).toEqual([]);
+  });
+
+  it("is not built when it needs too many triggers, and the limit is for all conditions of the question", () => {
+    const wide = (count: number) => ({ question: "Dogs", test: "is" as const, answers: Array.from({ length: count }, (_, index) => String(index + 1)) });
+    const both = is("LicenceYN", "Yes", "No");
+    expect(reasonsOf([asked("Warning", wide(MAX_TRIGGERS / 2), both)])).toEqual(["built"]);
+    expect(reasonsOf([asked("Warning", wide(MAX_TRIGGERS / 2 + 1), both)])).toEqual([CONDITION_REASON.tooMany(MAX_TRIGGERS + 2)]);
+    // Without the check before the join, this one would make 10^12 triggers.
+    const huge = wide(1000);
+    expect(reasonsOf([asked("Warning", huge, huge, huge, huge)])).toEqual([CONDITION_REASON.tooMany(1e12)]);
+    const half = asked("Warning", wide(MAX_TRIGGERS / 2), is("LicenceYN", "Yes"));
+    expect(reasonsOf([half, half, half])).toEqual(Array(3).fill(CONDITION_REASON.tooMany((MAX_TRIGGERS * 3) / 2)));
+    // A condition of slice 11 has one trigger for each answer, and it has no limit.
+    expect(reasonsOf([asked("Warning", wide(MAX_TRIGGERS * 2))])).toEqual(["built"]);
   });
 
   it("has words that name each condition", () => {
