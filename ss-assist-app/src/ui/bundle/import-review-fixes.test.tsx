@@ -102,7 +102,7 @@ const LAST_PICK: [string, MappingChoice] = [keyOf("insurer", 12), { kind: "use",
 describe("A fold after a build (C1)", () => {
   it("takes a category id of more than one digit, and folds only on the next press of Build the proposal", async () => {
     const { manifest: built, records } = await builtBundle();
-    const manifest = { ...built, scheme: { ...built.scheme, primaryCategory: { sourceId: null, name: "" } } } as Manifest;
+    const manifest = { ...built, scheme: { ...built.scheme, primaryCategory: { sourceId: "", name: "" } } };
     const mappings = buildMappings(manifest, records, TARGET);
     const start = mappings.filter(({ idKind, state }) => idKind === "insurer" && state !== "matched").map(({ key }): [string, MappingChoice] => [key, { kind: "use", target: TARGET.insurers[0] }]);
     render(<Page manifest={manifest} records={records} mappings={mappings} start={start} />);
