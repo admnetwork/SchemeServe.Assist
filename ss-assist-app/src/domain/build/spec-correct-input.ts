@@ -5,7 +5,7 @@ import { conditionRecords, namesOf, sectionPlace, type SpecBuild, type SpecNameI
 import type { Checklist } from "./spec-checklist";
 import { compareBuild, isTermChoice, type Fault } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
-import type { ConditionTest } from "./spec-conditions";
+import { isReplyCondition, type ConditionTest } from "./spec-conditions";
 import { faultId } from "./spec-correct";
 import { faultWords } from "./spec-fault-words";
 import type { SpecSection } from "./spec-sections";
@@ -85,7 +85,8 @@ const NO_TERMS = " Give the type DropDown with these answers, because Assist can
 export function correctionInput(build: SpecBuild, checklist: Checklist, section: SpecSection, faults: readonly Fault[]): CorrectionInput {
   const fields = namedFields(build.set);
   const byName = new Map(fields.map((one) => [one.name, one]));
-  const records = conditionRecords(build);
+  // The call can only repeat a condition that a reply can give. So it gets no trigger of a warning (slice 18 Task 12).
+  const records = conditionRecords(build).filter(isReplyCondition);
   const items = checklist.sections.flatMap((one) => one.items);
   // A question with more than one answer has one CheckBox for each answer, so an item can have more than one name.
   const matches = compareBuild(checklist, build).flatMap((one) => one.matches);

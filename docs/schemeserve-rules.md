@@ -136,7 +136,8 @@ A condition names the question that controls another one, and the answers that s
 - The controlling question can be a yes or no question, a Radio, a DropDown, a CheckBox with a tick, or a number.
 - A number condition is "is", "more than", or "at least". Core reads an empty number as 0 (QA `BLL/RuleEvaluationService.cs:381-405`), so "is 0" is not built.
 - "At least" works on a number, such as names behind a count. It does not work on a DropDown with an option such as "3+". For a DropDown, the model lists each answer.
-- "Less than" is not built. The editor shows `LESS_THAN` as "Less than or equal to", and Core compares with "less than". An empty number also matches it.
+- "Less than" is only for the warnings of slice 18. The section call cannot give it. An empty number also matches it, so the trigger has a second test that the answer is not empty. The editor shows `LESS_THAN` as "Less than or equal to", but Core compares with "less than".
+- A trigger can have two or more conditions, also only for a warning. All of them must be true (QA `BLL/InternalValidationServiceDataProcessor.cs:345-367`). From outside a table, Core can match a different row for each condition (QA `BLL/RuleEvaluationService.cs:42-65`). So Assist does not build two conditions on the rows of one table there.
 - Core reads the text of an `EQUAL` test as a number or a date when it can (QSA `BLL/QuestionSetSerializerService.cs:881-899`). So an option with a digit or the name of a month gets a `REGEX` test.
 - Core tests a column in place of a question when the column has the same form name (QA `DAL/ValidationData.cs:797-811`). Assist does not build that condition.
 - A condition with a wrong name or answer, or in a loop, does not fail the section. The question stays, always shows, and is optional. The build view and the coverage give the reason.

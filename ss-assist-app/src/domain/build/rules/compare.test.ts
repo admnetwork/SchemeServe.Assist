@@ -219,10 +219,25 @@ describe("a condition on a question that controls another one", () => {
     for (const own of [few, low]) expect(compare([["P17 | a", refer([[own]])], ["R12 | b", refer([[own, test("LicenceYN", "is", "Yes")]])]], { set })).toMatchObject(asks);
   });
 
-  it("does not join the rules of a tick box when its trigger has two conditions", () => {
+  describe("when its trigger has two conditions", () => {
     const set = kennelSet(show("Kennels_Inspected", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"), rule("Kennels_DaysEmpty", "GREATER_THAN", "Decimal", "30")));
-    const open = test("Kennels_Inspected", "is-not", "ticked");
-    expect(compare([["A1 | a", refer([[open, EMPTY]])], ["A2 | b", refer([[open, EMPTY, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: [] });
+    const ticked = test("Kennels_Inspected", "is", "ticked");
+
+    it("asks about two rules that each have another one of them, and does not join them", () => {
+      expect(compare([["A1 | a", refer([[ticked, EMPTY]])], ["A2 | b", refer([[ticked, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: ["maybe-same: A1 / A2"] });
+      expect(compare([["A1 | a", refer([[ticked, EMPTY]])], ["A2 | b", refer([[ticked, EMPTY, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: ["maybe-same: A1 / A2"] });
+    });
+
+    it("needs a decision when one of them refers and the other one declines", () => {
+      expect(compare([["R1 | a", refer([[ticked, EMPTY]])], ["D1 | b", decline([[ticked, DAYS_30]])]], { set }).links).toEqual(["conflict: R1 / D1"]);
+      expect(compare([["D1 | b", decline([[ticked, DAYS_30]])], ["R1 | a", refer([[ticked, EMPTY]])]], { set }).links).toEqual(["conflict: D1 / R1"]);
+    });
+
+    it("does not ask when no case can match both, or when the rules differ in more", () => {
+      const [north, south] = [test("Region", "is", "North"), test("Region", "is", "South")];
+      expect(compare([["R1 | a", refer([[ticked, EMPTY, north]])], ["D1 | b", decline([[ticked, DAYS_30, south]])], ["A2 | c", refer([[ticked, DAYS_30, south]])]], { set }).links).toEqual(["conflict: D1 / A2"]);
+      expect(compare([["R1 | a", refer([[ticked, EMPTY]])], ["D1 | b", decline([[test("Kennels_Inspected", "is-not", "ticked"), EMPTY, DAYS_30]])]], { set }).links).toEqual([]);
+    });
   });
 
   it("can be a trigger of the table or of the page, or one that code cannot read", () => {

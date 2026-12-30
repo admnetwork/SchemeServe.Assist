@@ -19,24 +19,21 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - A result with no condition is never the same as another one, because code has nothing to compare.
 //
 // Pairs that the person decides about. Code never leaves out one of the two:
-// - conflict: one refers and the other declines for the same answer. A decline with a stricter limit than the referral is not a conflict,
-//   such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
+// - conflict: one refers and the other declines for the same answer, also when each one has a different condition on a controlling question.
+//   A decline with a stricter limit than the referral is not a conflict, such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
 // - limits: two units give the same action and insurer with another limit, and the same level or none. Also when the stricter limit has the
 //   lower level.
 // - maybe-same: code cannot prove that the two are the same. Examples: "over 30" and "31 or more", a condition on a controlling question that
-//   only one of them has, the same rule for any insurer and for one insurer, one trigger with two warning texts, and one endorsement with
-//   two wordings.
+//   only one of them has, two rules that each have a different condition on a controlling question, the same rule for any insurer and for
+//   one insurer, one trigger with two warning texts, and one endorsement with two wordings.
 //
 // Not detected:
 // - A conflict in a result with no condition, such as for a question that the build does not have. Its item has isCompared false, and its
 //   untested text already needs a decision. When the person adds the question and the match runs again, the compare can find the conflict.
-// - A conflict between two different questions, or between two rules that each test a question that the other one does not. A case can
-//   match both rules, but code cannot know that they are about the same risk.
+// - A conflict between two different questions, or between two rules that each test a question that the other one does not, when it is not a
+//   controlling question. A case can match both rules, but code cannot know that they are about the same risk.
 // - Two results of the same action when the answers of one contain the answers of the other, with no other limit.
-// - Two rules that each have a different condition on a controlling question, or that both keep one and differ in another one. An example is a
-//   tick box with "is-not" and a trigger with two conditions, when one rule has one of them and the other rule has both. They stay two items
-//   with no pair, so no rule is lost. Code also finds no conflict between two such rules. Task 12 adds triggers with two conditions, so look at
-//   this again there.
+// - Two rules that each have a different condition on a controlling question, when they also differ in another condition.
 // - A conflict that exists only because a hidden table has no rows, such as a count of at most 2 beside the answer that hides the table.
 // - An excluded number that is outside the limit, such as "over 5 and is-not 3" beside "over 5". They stay two items.
 // - Two limits when only one of the rules has the condition on the controlling question.
@@ -211,6 +208,15 @@ function isConflict(refer: Parts, decline: Parts, isController: (parts: Parts, s
   return !isStricter;
 }
 
+// True when a tests a question that b does not.
+const testsMore = (a: Parts, b: Parts) => [...a.keys()].some((subject) => !b.has(subject));
+
+// True for two rules that differ in which controlling questions they test, when a case can match both. An example is a trigger with two
+// conditions, when each rule has another one of them. short gives a rule with no controlling question.
+function hasOtherController(a: Parts, b: Parts, short: (parts: Parts) => string): boolean {
+  return (testsMore(a, b) || testsMore(b, a)) && short(a) === short(b) && [...a].every(([subject, { answers }]) => !b.has(subject) || overlaps(answers, b.get(subject)!.answers));
+}
+
 // True for two rules that differ only in their limits, when a case can match both.
 function hasOtherLimit(a: Parts, b: Parts): boolean {
   if (a.size !== b.size || ![...a.keys()].every((subject) => b.has(subject))) return false;
@@ -282,18 +288,25 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: 
   const whole = (rules: readonly Parts[]): Parts[] => rules.map((parts) => new Map([...parts].map(([subject, part]) => [subject, { ...part, answers: wholeAnswers(part.answers) }])));
   const guesses = new Map(groups.map(({ item, rules }) => [item.id, { own: keyOfAll(whole(rules)), short: keyOfAll(whole(reader.withoutControllers(rules))) }]));
 
+  // One time for each rule, because each pair of items reads it.
+  const shortOf = new Map(groups.flatMap(({ rules }) => rules.map((parts) => [parts, keyOfAll(whole(reader.withoutControllers([parts])))] as const)));
+  const short = (parts: Parts) => shortOf.get(parts)!;
+
   function pairKind(a: Group, b: Group): ItemPair["kind"] | null {
     const [one, two] = [a.item, b.item];
     const kinds = [one.result.kind, two.result.kind];
     const anyRule = (test: (first: Parts, second: Parts) => boolean) => a.rules.some((first) => b.rules.some((second) => test(first, second)));
     // No insurer means any insurer.
     if (one.insurerId !== two.insurerId && one.insurerId !== 0 && two.insurerId !== 0) return null;
-    if (kinds.includes("refer") && kinds.includes("decline")) return anyRule((first, second) => (kinds[0] === "refer" ? isConflict(first, second, reader.isController) : isConflict(second, first, reader.isController))) ? "conflict" : null;
+    if (kinds.includes("refer") && kinds.includes("decline")) {
+      const [refer, decline] = kinds[0] === "refer" ? [a, b] : [b, a];
+      return refer.rules.some((first) => decline.rules.some((second) => isConflict(first, second, reader.isController) || (testsMore(first, second) && testsMore(second, first) && hasOtherController(first, second, short)))) ? "conflict" : null;
+    }
     if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement) return null;
     if (kinds[0] === "endorsement") return "maybe-same";
     if (!one.isCompared || !two.isCompared) return null;
     const [first, second] = [guesses.get(one.id)!, guesses.get(two.id)!];
-    if (first.own === second.own || first.own === second.short || first.short === second.own) return "maybe-same";
+    if (first.own === second.own || first.own === second.short || first.short === second.own || (first.short === second.short && anyRule((rule, other) => hasOtherController(rule, other, short)))) return "maybe-same";
     // A person chose the insurer of an item, so another limit for it is no question.
     if (one.insurerId !== two.insurerId) return null;
     // Two levels that go up with the limits are a scale, and one unit that gives two limits does so on purpose.
