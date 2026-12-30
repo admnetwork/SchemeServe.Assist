@@ -169,12 +169,24 @@ describe("the saved mocks", () => {
 });
 
 describe("the notes", () => {
-  it("names each POST that still needs a mock by hand, once, with no id and no body", () => {
+  it("names each POST that still needs a mock by hand, once, with the file to add, and no id and no body", () => {
     const log = new CaptureLog(SCOPE);
     log.decide("POST", `${LABS}/auth/token`);
     log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
     log.decide("POST", `${LABS}/quote/${REQUEST_ID}:validate-all`);
-    expect(log.result().notes).toEqual(["Needs a mock by hand: POST /quote/{requestId}:validate-all."]);
+    expect(log.result().notes).toEqual(["Needs a mock by hand: POST /quote/{requestId}:validate-all. Add mocks/quote-validate-all.json. Its data must be the real reply of this capture."]);
+    const other = new CaptureLog(SCOPE);
+    other.decide("POST", `${LABS}/logs/search/adm`);
+    expect(other.result().notes).toEqual(["Needs a mock by hand: POST /logs/search/adm. Add mocks/logs-search-adm.json. Its data must be the real reply of this capture."]);
+  });
+
+  it("blocks each WebSocket except those of the UI, and names the host only", () => {
+    const log = new CaptureLog(SCOPE);
+    for (const url of ["wss://api.labs.schemeserve.com/hub?id=Synthetic", "wss://api.schemeserve.com/hub", "ws://127.0.0.1:5174/x", "not a url"]) expect(log.blocksSocket(url), url).toBe(true);
+    expect(log.blocksSocket("ws://localhost:5174/apps/assist/?token=x")).toBe(false);
+    log.addSocket("wss://api.labs.schemeserve.com/hub?id=Synthetic");
+    log.addSocket("wss://api.labs.schemeserve.com/hub?id=Synthetic");
+    expect(log.result().notes).toEqual(["Blocked: a WebSocket to api.labs.schemeserve.com (2 times)."]);
   });
 
   it("counts the aborted requests by route or host, with no id and no query", () => {

@@ -67,6 +67,25 @@ describe("mainCapture", () => {
     for (const part of ["submission.pdf", "entry.json", "schemeId", "schemeName", "2026-03-04T05:06:07Z", "Needs a mock by hand: POST /quote/{requestId}:validate-all."]) expect(text).toContain(part);
   });
 
+  it("says before the capture how to copy the reply of the check, and after it which file to write", async () => {
+    const { deps, logs } = setup();
+    expect(await mainCapture(deps)).toBe(0);
+    // The reply is gone when the window is closed, so the first text must name it.
+    expect(logs[0]).toMatch(/Network tab.*validate-all/s);
+    const end = logs.at(-1) ?? "";
+    for (const part of ["mocks/quote-validate-all.json", "e2e/corpus/presentation/mocks/quote-validate-all.json", "real reply of this capture", "An Invalid reply changes which calls come next"]) expect(end).toContain(part);
+  });
+
+  it("names the steps after the live run in order, and the limit of the client search mock", async () => {
+    const { deps, logs } = setup();
+    expect(await mainCapture(deps)).toBe(0);
+    const end = logs.at(-1) ?? "";
+    const places = ["pnpm e2e:live case-1\n", "pnpm e2e:baseline case-1 --from <run-folder>", "pnpm e2e:live case-1 --update-recordings --from-runs <folder>", "pnpm e2e:transcript case-1"].map((step) => end.indexOf(`ASSIST_E2E_CORPUS=real ${step}`));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(end).toMatch(/client search.*exact text/);
+  });
+
   it("uses ASSIST_PORT, and refuses a bad port before a browser opens", async () => {
     const good = setup({ env: { ASSIST_PORT: "6001" } });
     expect(await mainCapture(good.deps)).toBe(0);
