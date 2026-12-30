@@ -103,6 +103,18 @@ Move the load, the target, the mappings, the choices, the edits, and the run of 
 
 **Dependencies:** Task 4. **Size:** L.
 
+#### Task 24: Ask before a click leaves work in progress
+
+One small question opens when a click leaves work that the person did not finish. It names the work, and has a button to stay and a button to leave. The panels already report such work with `useUnsent`. The import gets this report too.
+
+- [ ] The question opens for `Start`, the product name, a button of the subject bar, and a change of the scheme or the case.
+- [ ] It opens for an import, an export, a submission, a build, and a form with input. It does not open when there is no input.
+- [ ] `Escape` and the first button keep the person on the page, with the focus where it was.
+- [ ] A run in progress keeps its present rule: the buttons that leave are off.
+- [ ] One part gives the question for every panel, and V2 can use the same answer.
+
+**Dependencies:** Task 3, Task 7. **Size:** M.
+
 #### Task 8: Match the import entry and the mapping review
 
 Match the drop, the summary, and the mapping review to `E07` to `E11`.

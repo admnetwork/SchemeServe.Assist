@@ -49,6 +49,7 @@ The users are the SchemeServe staff who build and check schemes. The first users
 | V1 needs no long-panel design round. The brief `design/PROMPT-long-panels.md` goes to the V2 build. | Nic, 2026-12-30 |
 | The V2 build can start after step 4, because the logic of the build is then ready. | Nic, 2026-12-30 |
 | Finished tasks collect on the branch `feat/slice-19`. They go to `main` when Nic is not in a test. | Nic, 2026-12-30 |
+- A click must not drop work in progress without a question (Nic, 2026-12-30). This rule applies to each panel, in V1 and V2.
 
 ## The loop for each panel
 

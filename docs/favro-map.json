@@ -461,7 +461,7 @@
   "cardId": "a775afd5cc731ec81850439f",
   "column": "Doing",
   "deps": [],
-  "hash": "d3c469b485331ba5",
+  "hash": "4e08478513cb6ff4",
   "path": "docs/specs/doing/slice-19-v1-design-match.md",
   "sequentialId": 10007,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10007"
@@ -2592,9 +2592,9 @@
  },
  "task:slice-19-v1-design-match-plan.md#1": {
   "cardId": "08bbb3143bd7b6de0de4cfdb",
-  "column": "doing",
+  "column": "Done",
   "deps": [],
-  "hash": "5bd1864a35705145",
+  "hash": "b422176f8942fd0d",
   "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
   "sequentialId": 10008,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10008"
@@ -2719,11 +2719,11 @@
  },
  "task:slice-19-v1-design-match-plan.md#2": {
   "cardId": "a0fb80bfdcc599244f660f1a",
-  "column": "doing",
+  "column": "Done",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#1"
   ],
-  "hash": "bbd84b1aed393975",
+  "hash": "2d83bdc812bc3ad2",
   "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
   "sequentialId": 10009,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10009"
@@ -2780,6 +2780,18 @@
   "sequentialId": 10030,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10030"
  },
+ "task:slice-19-v1-design-match-plan.md#24": {
+  "cardId": "2f1b49926a49d44c2c835316",
+  "column": null,
+  "deps": [
+   "task:slice-19-v1-design-match-plan.md#3",
+   "task:slice-19-v1-design-match-plan.md#7"
+  ],
+  "hash": "751103b0326b1d59",
+  "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
+  "sequentialId": 10032,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10032"
+ },
  "task:slice-19-v1-design-match-plan.md#3": {
   "cardId": "f6fb2705dd8f783b4bfd5da0",
   "column": "doing",
@@ -2794,20 +2806,20 @@
  },
  "task:slice-19-v1-design-match-plan.md#4": {
   "cardId": "512b7519c0ec7db00c4da077",
-  "column": "doing",
+  "column": "Done",
   "deps": [],
-  "hash": "00afada2dffac9f2",
+  "hash": "886e49d1dbc1abed",
   "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
   "sequentialId": 10011,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10011"
  },
  "task:slice-19-v1-design-match-plan.md#5": {
   "cardId": "2eb6676de6f52f7bbdb2209a",
-  "column": null,
+  "column": "Done",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#4"
   ],
-  "hash": "058d8d2bdf45745e",
+  "hash": "a4b2fc45e845323c",
   "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
   "sequentialId": 10012,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10012"

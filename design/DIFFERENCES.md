@@ -19,8 +19,8 @@ No row removes a function.
 | Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
-| Problems of the recordings | 10 | 0 | 4 | 14 |
-| Total | 51 | 5 | 6 | 62 |
+| Problems of the recordings | 11 | 0 | 4 | 15 |
+| Total | 52 | 5 | 6 | 63 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -126,6 +126,7 @@ These come from the export and import recordings of 2026-12-30. The build record
 | P12 | Each kind starts its own bar at 0%, so the person cannot see how much of the export is left. | `E02` draws one bar for one kind. | **V2**. It needs a list of all kinds with their counts. | |
 | P13 | The person asked the chat to close the build panel. The chat refused, and the person did not find how to close it. | Not drawn. | **fix**. The reply gives a `Close the build` button, which asks first. | |
 | P14 | Before the summary of a specification, the person could not see how many rules the scheme has. So they could not judge the wait. | Not drawn. | **fix**. Show the count of rules and the expected time beside the button. | |
+| P15 | A click on `Start` or the product name leaves an import with no question. The person can lose choices by accident. | Not drawn. | **fix**. Ask first, on each panel with work in progress. Plan Task 24. | **fix** (Nic, 2026-12-30) |
 
 The artboards already solve these problems of `PROMPT-long-panels.md`, or part of them:
 
