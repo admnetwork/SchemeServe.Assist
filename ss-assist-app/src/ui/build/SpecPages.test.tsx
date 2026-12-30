@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { pdfOf } from "../../../test/pdf-fixture";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { specAct } from "../../../test/spec-build";
@@ -179,6 +180,7 @@ it("stops the read when a new file comes, and ends its job", async () => {
   press(SPEC_PAGES_TEXT.read(3));
   await waitFor(() => expect(read).toEqual([2, 3]));
   drop(new File(["1. Boat\nAsk the name of the boat."], "boat.txt"));
+  leaveWork();
   const view = await holds();
   held.resolve(await good(2));
   await waitFor(() => expect(summariesOf(api)).toMatchObject([{ outcome: "not-confirmed", browserInputKind: "pdf" }]));

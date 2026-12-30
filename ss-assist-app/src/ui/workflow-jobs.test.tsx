@@ -550,6 +550,7 @@ describe("the job of a case request", () => {
     await heading(`Proposal 3: Set case ${CASE_ID} to Lapsed`);
     await ended(api, 1);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    leaveWork();
     await ended(api, 2);
     expect(summariesOf(api).map(({ jobId, outcome }) => [jobId, outcome])).toEqual(actJobs(api).map((id) => [id, "not-confirmed"]));
   });

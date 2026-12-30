@@ -4,6 +4,7 @@ import { strToU8, zipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import { readActurisWorkbook, type ActurisSource } from "../../domain/build/acturis-read";
 import { readWorkbook } from "../../domain/build/xlsx";
@@ -95,6 +96,7 @@ describe("The read view of an Acturis workbook", () => {
     expect(screen.getByText("built with 1 change")).toBeTruthy();
     expect(setItem).not.toHaveBeenCalled();
     drop(bytes, "Property Owners.xlsx");
+    leaveWork();
     await screen.findByText("built with the defaults");
     expect(drops().value).toBe("text");
   }, 30000);
