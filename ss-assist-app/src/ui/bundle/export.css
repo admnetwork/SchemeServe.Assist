@@ -353,9 +353,15 @@
   min-width: 180px;
 }
 
-.export-table .export-table__number {
+/* A number in a cell, also in a table with no .export-table box. */
+.export-table__number {
   text-align: right;
   white-space: nowrap;
+}
+
+/* A head needs a stronger selector than .export-table th. */
+.export-table th.export-table__number {
+  text-align: right;
 }
 
 .export-table__warning {
@@ -676,10 +682,6 @@
 
 .build-steps .compare__note {
   margin: 0;
-}
-
-.build-steps th.export-table__number {
-  text-align: right;
 }
 
 .build-steps .export-table td:last-child {
