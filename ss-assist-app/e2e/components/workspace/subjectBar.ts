@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { SubjectBarActions } from "../../actions/workspace/subjectBar.actions";
+import { escapeRegExp } from "../../helpers/mocks";
 
 /** The subject bar and the scheme search of the workspace (src/ui/SubjectBar.tsx, src/ui/FindScheme.tsx). UI map. */
 export class SubjectBar {
@@ -38,7 +39,7 @@ export class SubjectBar {
   }
 
   openedHeading(name: string): Locator {
-    return this.proposal.getByRole("heading", { name: new RegExp(`^Proposal \\d+: Open ${name}$`) });
+    return this.proposal.getByRole("heading", { name: new RegExp(`^Proposal \\d+: Open ${escapeRegExp(name)}$`) });
   }
 
   get addSubmission(): Locator {
