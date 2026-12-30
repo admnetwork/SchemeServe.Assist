@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "ratingFiles" | "areRatingFilesDownloaded" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "ratingFiles" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -72,7 +72,7 @@ export type ImportRunView = {
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number };
+  ratingFiles?: { files: number; isOfLastRun?: boolean };
   onDownloadRatingFiles?: () => void;
 };
 
@@ -230,7 +230,7 @@ export function useImportChoices({
           onDownload: runner.download,
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
-          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
+          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, isOfLastRun: runner.areRatingFilesOfLastRun }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           onForget: runner.forget,
         }
       : undefined;

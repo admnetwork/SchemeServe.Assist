@@ -1,6 +1,6 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
-import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, type RatingFileEntry } from "../../domain/bundle/rating-csv";
 import { planRatings, type PlannedRating, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
@@ -26,7 +26,9 @@ import { plural } from "../text";
 // Slice 12 Task 10: the step posts the First Premium ratings first (rating-post-step.ts). A rating that is on the target
 // from a post gets no file and no note here. ratingsAtRun gives the plan of the run to both parts.
 
-export type RatingFiles = { name: string; bytes: Uint8Array; files: number };
+// parts holds each file with its line of the list, so that a later run can add its files (mergeRatingFiles).
+export type RatingFiles = { name: string; bytes: Uint8Array; files: number; parts: readonly RatingFilePart[] };
+type RatingFilePart = { entry: RatingFileEntry; bytes: Uint8Array };
 
 export type RatingFilesInput = {
   // The kept ratings of the step, with the unit key and label of the plan.
@@ -96,6 +98,33 @@ export function ratingsAtRun(input: RatingFilesInput): PlannedRating[] | undefin
   });
 }
 
+function ratingFilesFrom(name: string, parts: readonly RatingFilePart[]): RatingFiles {
+  const files = new Map<string, Uint8Array>(parts.map(({ entry, bytes }) => [entry.fileName, bytes]));
+  files.set(RATING_FILES_TEXT.listName, new TextEncoder().encode(ratingFileListCsv(parts.map(({ entry }) => entry))));
+  return { name, bytes: zipBundle(files), files: parts.length, parts };
+}
+
+const isSame = (one: Uint8Array, other: Uint8Array) => one.length === other.length && one.every((byte, at) => byte === other[at]);
+
+// Slice 19 Task 24: the files of the runs before, then the files of this run. A second Confirm then loses no file that the
+// person did not download. A file that the earlier runs gave already goes in one time. Another file for the same rating
+// gets a number in its name, so both stay.
+export function mergeRatingFiles(earlier: RatingFiles | undefined, next: RatingFiles): RatingFiles {
+  if (!earlier) return next;
+  const parts = [...earlier.parts];
+  for (const { entry, bytes } of next.parts) {
+    const base = entry.fileName.replace(/\.csv$/, "");
+    let fileName = entry.fileName;
+    let held = parts.find((part) => part.entry.fileName === fileName);
+    for (let count = 2; held && !isSame(held.bytes, bytes); count += 1) {
+      fileName = `${base}-${count}.csv`;
+      held = parts.find((part) => part.entry.fileName === fileName);
+    }
+    if (!held) parts.push({ entry: { ...entry, fileName }, bytes });
+  }
+  return ratingFilesFrom(next.name, parts);
+}
+
 // The outcome of the rating files, and the zip when at least one rating gets a file.
 export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; files?: RatingFiles } {
   const set = setNamesOf(input.set);
@@ -134,10 +163,11 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     { insurer: input.insurerName, riskGroup },
   );
   const encoder = new TextEncoder();
-  const files = new Map<string, Uint8Array>(list.map((entry, at) => [entry.fileName, encoder.encode(built[at].csv)]));
-  files.set(RATING_FILES_TEXT.listName, encoder.encode(ratingFileListCsv(list)));
   return {
     outcome: { state: "done", message: [RATING_FILES_TEXT.done(built.length, input.environment), ...notes].join("\n") },
-    files: { name: RATING_FILES_TEXT.zipName(input.environment, input.schemeId), bytes: zipBundle(files), files: built.length },
+    files: ratingFilesFrom(
+      RATING_FILES_TEXT.zipName(input.environment, input.schemeId),
+      list.map((entry, at) => ({ entry, bytes: encoder.encode(built[at].csv) })),
+    ),
   };
 }

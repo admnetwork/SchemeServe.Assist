@@ -298,7 +298,12 @@ it("keeps the rating files of the first Confirm when a second Confirm gives more
   made.files = undefined;
   await again();
   press("Download the rating files");
-  expect(Object.keys(unzipSync(new Uint8Array(await new Response(saved.at(-1)!).arrayBuffer()))).sort()).toEqual(["a.csv", "b.csv", "c.csv", "rating-files.csv"]);
+  const zip = await new Promise<ArrayBuffer>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.readAsArrayBuffer(saved.at(-1)!);
+  });
+  expect(Object.keys(unzipSync(new Uint8Array(zip))).sort()).toEqual(["a.csv", "b.csv", "c.csv", "rating-files.csv"]);
   // The person has the files, so the next run starts a new zip.
   made.files = ratingFiles("d.csv");
   await again();

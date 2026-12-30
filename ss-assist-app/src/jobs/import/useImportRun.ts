@@ -16,7 +16,7 @@ import { downloadFile } from "../download";
 import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
-import type { RatingFiles } from "./rating-files-step";
+import { mergeRatingFiles, type RatingFiles } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -42,6 +42,8 @@ export type ImportStart = {
   review: MappingReview;
   target: { insurers: readonly TargetItem[]; lookups: readonly TargetItem[] };
 };
+
+type HeldRatingFiles = { files: RatingFiles; source: string; isDownloaded: boolean; isOfLastRun: boolean };
 
 type Options = {
   session: Session;
@@ -96,10 +98,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
-  // Slice 12 Task 9: the zip of the rating files of the last run. It stays in memory only, never in storage.
-  const [ratingFiles, setRatingFiles] = useState<RatingFiles | undefined>(undefined);
-  // The zip that the person downloaded. A new run makes a new zip.
-  const [downloadedFiles, setDownloadedFiles] = useState<RatingFiles | undefined>(undefined);
+  // Slice 12 Task 9: the zip of the rating files. It stays in memory only, never in storage. Slice 19 Task 24: a run adds
+  // its files to the files of the same import that the person did not download. source is the bundle and the environment.
+  // isOfLastRun is false when the last run gave no file.
+  const [held, setHeld] = useState<HeldRatingFiles | undefined>(undefined);
+  const ratingFiles = held?.files;
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -223,8 +226,9 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           const stored = loadImportMap(storage, manifest.bundleId, plan.environment);
           const current = (savedRef.current ? (stored ?? own) : (own ?? stored)) ?? emptyImportMap(manifest.bundleId, plan.environment);
           const found: MissingItem[] = [];
-          // A run that creates one item again builds no rating file, so it keeps the files of the last run.
-          if (!only) setRatingFiles(undefined);
+          // A run that creates one item again builds no rating file, so it changes nothing here.
+          const source = `${plan.environment}.${manifest.bundleId}`;
+          if (!only) setHeld((now) => (now && now.source === source && !now.isDownloaded ? { ...now, isOfLastRun: false } : undefined));
           const built = importRuns({
             // The run has its own check of the session. It does not depend on the import entry.
             readOnly: session.identity.readOnly,
@@ -253,7 +257,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress });
             },
             onMissing: (item) => found.push(item),
-            onRatingFiles: setRatingFiles,
+            onRatingFiles: (next) => setHeld((now) => ({ files: mergeRatingFiles(now?.files, next), source, isDownloaded: false, isOfLastRun: true })),
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
             // Slice 12 Task 10: the post reads the live ratings only of a scheme of this account.
@@ -325,7 +329,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const downloadRatingFiles = useCallback(() => {
     if (state.status !== "finished" || !ratingFiles) return;
     downloadFile(ratingFiles.name, ratingFiles.bytes);
-    setDownloadedFiles(ratingFiles);
+    setHeld((now) => now && { ...now, isDownloaded: true });
   }, [state, ratingFiles]);
 
   // Start a new import map for the bundle and the environment: the stored map becomes empty. The panel asks for a
@@ -337,7 +341,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     mapRef.current = next;
     setMap(next);
     setMissing([]);
-    setRatingFiles(undefined);
+    setHeld(undefined);
     const ok = saveImportMap(storage, next);
     savedRef.current = ok;
     setSaved(ok);
@@ -351,12 +355,12 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setSaved(true);
     setMapFile(undefined);
     setLater(undefined);
-    setRatingFiles(undefined);
+    setHeld(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, areRatingFilesDownloaded: ratingFiles === downloadedFiles, downloadRatingFiles };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

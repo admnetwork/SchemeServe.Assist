@@ -332,7 +332,7 @@ export function ImportMapPart({ map, saved, running, onDownload, onForget }: { m
 function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
   const { state, map } = run;
   const titleOf = (n: number) => plan.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
-  const warning = state.status === "finished" ? publishWarning({ plan, run: state.run, map, missing: run.missing.map(({ key }) => key), hasRatingFiles: run.ratingFiles !== undefined }) : undefined;
+  const warning = state.status === "finished" ? publishWarning({ plan, run: state.run, map, missing: run.missing.map(({ key }) => key), hasRatingFiles: run.ratingFiles !== undefined && run.ratingFiles.isOfLastRun !== false }) : undefined;
   return (
     <>
       {state.status === "running" && (
