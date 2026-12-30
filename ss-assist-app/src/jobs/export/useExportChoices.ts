@@ -224,8 +224,11 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   };
 
   const download = () => {
-    if (!downloadOff && shown) onDownload(shown, summary);
+    if (downloadOff || !shown) return;
+    onDownload(shown, summary);
   };
+
+  const hasUnsent = chosen !== version || !sameKinds(kinds, FIRST_KINDS) || shape !== undefined || !summary || typedLimits || ratingFiles.length > 0 || ownPicks;
 
   return {
     // The read: idle, reading with its progress, failed with its reason, or ready.
@@ -266,7 +269,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     shape: shown,
     summary,
     // True while this hook holds a choice that goes when the panel closes. The cut of the plan is in useExport.
-    hasUnsent: chosen !== version || !sameKinds(kinds, FIRST_KINDS) || shape !== undefined || !summary || typedLimits || ratingFiles.length > 0 || ownPicks,
+    hasUnsent,
     chooseVersion,
     holdKind,
     takeRatingFiles,

@@ -8,7 +8,7 @@ import { ratingRecord } from "../../domain/bundle/ratings";
 import type { Resolve } from "../../domain/bundle/remap";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
 import { question, setWithPages, validSet } from "../../../test/question-set-builder";
-import { RATING_FILES_TEXT, ratingFilesOf, type RatingFilesInput } from "./rating-files-step";
+import { mergeRatingFiles, settleRatingFiles, RATING_FILES_TEXT, ratingFilesOf, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
 
 // The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files". Each rating is a synthetic read of
@@ -221,5 +221,67 @@ describe("ratingFilesOf", () => {
     const { outcome, files } = ratingFilesOf(input([colon]));
     expect(files).toBeUndefined();
     expect(outcome.message).toContain(RATING_FILES_TEXT.refused("Rating 6106", [RATING_IMPORT_TEXT.colon("Answer", "Town|a:b")]));
+  });
+});
+
+// Slice 19 Task 24: a second Confirm of an import keeps the files of the run before it.
+describe("mergeRatingFiles", () => {
+  const filesOf = (ratings: Parameters<typeof input>[0]) => ratingFilesOf(input(ratings)).files!;
+  const inZip = (files: RatingFiles) => unzipSync(files.bytes);
+  const listOf = (files: RatingFiles) => text(inZip(files)[RATING_FILES_TEXT.listName]).split("\r\n").filter(Boolean);
+
+  it("gives the files of both runs in one zip, with one list", () => {
+    const [first, second] = [filesOf([R1]), filesOf([R2])];
+    const both = mergeRatingFiles(first, second);
+    expect(both.files).toBe(2);
+    expect(both.name).toBe(first.name);
+    const names = both.parts.map(({ entry }) => entry.fileName);
+    expect(Object.keys(inZip(both)).sort()).toEqual([...names, RATING_FILES_TEXT.listName].sort());
+    expect(listOf(both)).toEqual([...listOf(first), listOf(second)[1]]);
+    for (const { entry, bytes } of [...first.parts, ...second.parts]) expect(inZip(both)[entry.fileName]).toEqual(bytes);
+  });
+
+  it("replaces the file of a rating when a later run gives a newer one", () => {
+    const first = filesOf([R1, R2]);
+    const newer = { ...first.parts[0], bytes: new Uint8Array([1, 2]) };
+    const both = mergeRatingFiles(first, { ...first, parts: [newer] });
+    expect(both.files).toBe(2);
+    expect(inZip(both)[newer.entry.fileName]).toEqual(newer.bytes);
+    expect(Object.keys(inZip(both)).sort()).toEqual(Object.keys(inZip(first)).sort());
+  });
+
+  it("keeps two ratings with the same target as two files, also when they differ only in the end date", () => {
+    const later = recordOf({ ...rawRating(6105, 7, 0, "Renewal", [{ conditions: [item("Answer", "Town", 'B "North", East', 0)], actions: [item("SetValue", "Town", "£25", 1)] }]), effectiveToDate: "2026-06-30T00:00:00" });
+    const [one, two] = [filesOf([R2]), filesOf([later])];
+    const name = one.parts[0].entry.fileName;
+    expect(two.parts[0].entry.fileName).toBe(name);
+    const both = mergeRatingFiles(one, two);
+    expect(both.parts.map(({ entry }) => entry.fileName)).toEqual([name, name.replace(".csv", "-2.csv")]);
+    expect(listOf(both)).toHaveLength(3);
+    expect(listOf(both)[2]).toContain("2026-06-30");
+    // Another run keeps the names.
+    expect(mergeRatingFiles(both, two).parts.map(({ entry }) => entry.fileName)).toEqual([name, name.replace(".csv", "-2.csv")]);
+  });
+
+  it("drops the file of a rating that SchemeServe accepted, and marks one with a failed or unknown outcome", () => {
+    const [first, second] = ["rating:6101", "rating:6102"];
+    const held = filesOf([R1, R2]);
+    const none = new Set<string>();
+    const left = settleRatingFiles(held, { accepted: new Set([first]), unsure: new Set([second]) })!;
+    expect(left.parts.map(({ key }) => key)).toEqual([second]);
+    expect(Object.keys(inZip(left))).toEqual([held.parts[1].entry.fileName, RATING_FILES_TEXT.listName]);
+    expect(listOf(left)[1]).toContain(RATING_FILES_TEXT.unsure);
+    expect(listOf(held).join()).not.toContain(RATING_FILES_TEXT.unsure);
+    // A newer file has no mark.
+    expect(listOf(mergeRatingFiles(left, filesOf([R2])))[1]).not.toContain(RATING_FILES_TEXT.unsure);
+    expect(settleRatingFiles(held, { accepted: new Set([first, second]), unsure: none })).toBeUndefined();
+    expect(settleRatingFiles(held, { accepted: none, unsure: none })).toBe(held);
+    expect(settleRatingFiles(undefined, { accepted: none, unsure: none })).toBeUndefined();
+  });
+
+  it("gives one file when a later run gives the same file again", () => {
+    const files = filesOf([R1, R2]);
+    expect(mergeRatingFiles(files, files).files).toBe(2);
+    expect(mergeRatingFiles(undefined, files)).toBe(files);
   });
 });

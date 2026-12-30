@@ -27,7 +27,6 @@ const NOT_SPLIT: PanelList = {
     "src/ui/build/ChoicesView.tsx",
     "src/ui/build/CompareView.tsx",
     "src/ui/build/HandOverStep.tsx",
-    "src/ui/build/LeaveBuild.tsx",
     "src/ui/build/MultiPageStep.tsx",
     "src/ui/build/ReferenceStep.tsx",
     "src/ui/build/SpecBuild.tsx",

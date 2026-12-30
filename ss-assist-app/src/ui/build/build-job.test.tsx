@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, header, json, type FakeFetch } from "../../../test/fake-fetch";
 import { PLAN, planReply, modelFailure, REPLIES, sectionReply, SPEC, specAct } from "../../../test/spec-build";
 import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
@@ -111,6 +112,7 @@ describe("the job of a specification build", () => {
     await makePlan();
     await waitFor(() => expect(calls()).toHaveLength(1));
     drop(SPEC, "next.txt");
+    leaveWork();
     await waitFor(() => expect(summariesOf(api)).toHaveLength(1));
     held.resolve(planReply(PLAN));
     fireEvent.click(await button(SPEC_PLAN_TEXT.make));

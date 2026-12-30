@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { leaveWork } from "../../../test/leave-work";
+import { OFF_TEXT } from "../../jobs/off";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewFile } from "../../../test/file-viewer";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
@@ -163,6 +165,35 @@ describe("EndorsementLoad", () => {
     expect(row("Section 4, DUP01").getByText(ENDORSEMENT_LOAD_TEXT.marks.duplicate)).toBeTruthy();
   });
 
+  it("asks before the other form of a row drops typed text, and not for a form with none", () => {
+    show();
+    const first = row("Section 1, NEW01");
+    const press = (name: string) => fireEvent.click(first.getByRole("button", { name }));
+    const question = () => screen.queryByRole("alertdialog");
+    press("Edit");
+    press("Leave out");
+    expect(question()).toBeNull();
+    fireEvent.change(first.getByLabelText("Reason to leave out"), { target: { value: "Old." } });
+    press("Leave out");
+    expect(question()).toBeNull();
+    press("Edit");
+    expect(question()?.textContent).toContain("You have a reason that you did not use. Remove it?");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(first.getByLabelText<HTMLInputElement>("Reason to leave out").value).toBe("Old.");
+    press("Edit");
+    leaveWork();
+    fireEvent.change(first.getByLabelText("Title"), { target: { value: "Flood exclusion, revised" } });
+    press("Edit");
+    expect(question()).toBeNull();
+    press("Leave out");
+    expect(question()?.textContent).toContain("You have an edit that you did not apply. Remove it?");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(first.getByLabelText<HTMLInputElement>("Title").value).toBe("Flood exclusion, revised");
+    press("Leave out");
+    leaveWork();
+    expect(first.getByLabelText<HTMLInputElement>("Reason to leave out").value).toBe("");
+  });
+
   it("offers only Leave out on an unreadable row", () => {
     show();
     const bad = row("Section 6, BAD06");
@@ -203,6 +234,25 @@ describe("EndorsementLoad Confirm (Task 4)", () => {
     render(<EndorsementLoad schemeName="Synthetic shop" environment="dev" state={state} onLoad={vi.fn()} run={{ state: { status: "idle" }, off: false, onConfirm, ...run }} />);
     return onConfirm;
   }
+
+  it.each([
+    ["Edit", "Title"],
+    ["Leave out", "Reason to leave out"],
+  ])("keeps the Confirm off, with the reason, while the form of %s has typed text that is not applied", (open, field) => {
+    const onConfirm = showRun(ready(CLEAN));
+    const confirm = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Confirm: create/ });
+    const first = row("Section 1, NEW01");
+    fireEvent.click(first.getByRole("button", { name: open }));
+    expect(confirm().disabled).toBe(false);
+    fireEvent.change(first.getByLabelText(field), { target: { value: "Typed and not applied" } });
+    expect(confirm().disabled).toBe(true);
+    const words = (confirm().getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(words.join(" ")).toContain(OFF_TEXT.endorsementTyped);
+    fireEvent.click(confirm());
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+    expect(confirm().disabled).toBe(false);
+  });
 
   it("keeps the Confirm off while a row failed", () => {
     const onConfirm = showRun(ready());

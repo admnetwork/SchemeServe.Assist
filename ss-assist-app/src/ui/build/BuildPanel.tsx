@@ -10,6 +10,7 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { BuildOutcome, BuildStatus, FailedRows, importText, OUTCOME_TEXT } from "./BuildOutcome";
 import { BuiltSetView, FixedPagesView } from "./BuiltSetView";
+import type { BuildChoices } from "../../domain/build/choices";
 import { countChoices } from "./choice-edits";
 import { ChoicesView } from "./ChoicesView";
 import { CompareView, type CurrentBuild } from "./CompareView";
@@ -26,6 +27,9 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
@@ -88,17 +92,20 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // What a control outside the panel must know before it closes the panel.
 // - running: a model call is in progress.
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
-//   import panel.
-export type BuildActivity = { running: boolean; results?: { bundleId?: string } };
+//   import panel. sections counts the sections that Assist built.
+// - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
+// reading: Assist reads the pages of a document now. running is then true too.
+export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
 
 // jobs holds the usage jobs of the builds. It makes the calls to the Worker for a specification.
 // shown is false while the import panel takes the place of this panel.
-type Props = { handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
+// isKept: the import made the whole scheme of the bundle, so the build is no work in progress.
+type Props = { isKept?: (bundleId: string | undefined) => boolean; handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
 
-export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
+export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -129,8 +136,17 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     opened.current = true;
   }, [shown]);
 
-  async function take(files: FileList | null) {
-    const file = files?.[0];
+  // A new file replaces the build. The list of the input is empty after the choice, so the question keeps the files.
+  const leaving = useLeave();
+  function choose(list: FileList | null) {
+    const files = [...(list ?? [])];
+    const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
+    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running, reading: now.reading };
+    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work }), () => void take(files));
+  }
+
+  async function take(files: readonly File[]) {
+    const [file] = files;
     if (!file) return;
     // A drop of more than one file reads the first file only, and says so.
     const mine = ++token.current;
@@ -140,7 +156,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     setRefused(undefined);
     const end = (result: { next: Loaded } | { reason: string }) => {
       setReading(undefined);
-      setFirstOnly((files?.length ?? 0) > 1);
+      setFirstOnly(files.length > 1);
       if ("reason" in result) return setRefused(result.reason);
       setState(result.next);
       setName(undefined);
@@ -189,7 +205,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setOver(false);
-    void take(event.dataTransfer?.files ?? null);
+    choose(event.dataTransfer?.files ?? null);
   }
 
   const source = state.status === "read" ? state.source : undefined;
@@ -200,12 +216,17 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
   const activity = useSpecActivity(spec, actions, usage.handedOver);
   const readsPages = pages.state?.busy === true;
-  useEffect(() => onActivity?.(readsPages ? { ...activity.now, running: true } : activity.now), [onActivity, activity.now, readsPages]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const compared = comparedBuild();
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
+  const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}) }), [activity.now, workbook.now, readsPages]);
+  useEffect(() => onActivity?.(now), [onActivity, now]);
+  // A build that starts or ends closes the question, because the question was about the work of that moment.
+  const { stay } = leaving;
+  useEffect(() => stay(), [now.running, stay]);
   // The build that the compare view reads (Task 17), also while it is not finished.
   function comparedBuild(): CurrentBuild | undefined {
     if (state.status === "read" && result && handOverState) {
@@ -311,7 +332,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
             suggested={name === undefined && schemeName !== ""}
             onName={setName}
             state={handOverState}
-            actions={actions}
+            actions={workbook.actions}
             importButton={importButton}
           />
         </div>
@@ -349,7 +370,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           hidden
           onChange={(event) => {
-            void take(event.target.files);
+            choose(event.target.files);
             event.target.value = "";
           }}
         />
@@ -364,7 +385,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           accept=".txt,.md,.docx,.pdf,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           hidden
           onChange={(event) => {
-            void take(event.target.files);
+            choose(event.target.files);
             event.target.value = "";
           }}
         />
@@ -375,6 +396,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           </p>
         )}
       </div>
+      <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(heading.current)} />
       {/* It stays for each source, and it also compares two files with no source. */}
       <CompareView build={compared} reference={loaded} />
     </article>
@@ -394,9 +416,10 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
   const shown: Shown = { build, set: result?.build.set };
   // The call that suggests questions does not change the build, so it holds back no other work.
   const running = isBuilding(work);
-  const hasResults = build !== undefined && !isSame(downloaded, shown) && build.pages.some((page) => page.sections.some(({ state }) => state === "built" || state === "not-built"));
+  const sections = build?.pages.reduce((sum, page) => sum + page.sections.filter(({ state }) => state === "built" || state === "not-built").length, 0) ?? 0;
+  const hasResults = build !== undefined && !isSame(downloaded, shown) && sections > 0;
   const bundleId = isSame(sent?.shown, shown) ? sent?.bundleId : undefined;
-  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId } } : {}) }), [running, hasResults, bundleId]);
+  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasResults, bundleId, sections]);
   return {
     now,
     actions: {
@@ -409,6 +432,28 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
       onImport: (bundle) => {
         if (build !== undefined) setSent({ shown, bundleId: bundle.manifest.bundleId });
         onHandOver();
+        actions.onImport(bundle);
+      },
+    },
+  };
+}
+
+// The changes of the person to a workbook build. A download has them, so they are then no work in progress (slice 19 Task 24).
+function useWorkbookActivity(choices: BuildChoices, count: number, actions: BuildHandOver): { now: Pick<BuildActivity, "changes">; actions: BuildHandOver } {
+  const [downloaded, setDownloaded] = useState<BuildChoices>();
+  const [sent, setSent] = useState<{ choices: BuildChoices; bundleId: string }>();
+  const bundleId = sent?.choices === choices ? sent.bundleId : undefined;
+  const isOpen = count > 0 && downloaded !== choices;
+  return {
+    now: useMemo(() => (isOpen ? { changes: { bundleId, count } } : {}), [isOpen, bundleId, count]),
+    actions: {
+      ...actions,
+      download: (...given) => {
+        (actions.download ?? downloadFile)(...given);
+        setDownloaded(choices);
+      },
+      onImport: (bundle) => {
+        setSent({ choices, bundleId: bundle.manifest.bundleId });
         actions.onImport(bundle);
       },
     },

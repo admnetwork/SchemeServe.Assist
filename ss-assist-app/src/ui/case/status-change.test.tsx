@@ -15,6 +15,7 @@ import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
 import { StatusResult } from "./StatusResult";
+import { STATUS_CHANGE_TEXT } from "./useStatusChange";
 import { CONSEQUENCES_UI_TEXT } from "./Consequences";
 import { pickProposal } from "../../../test/history";
 
@@ -349,7 +350,8 @@ describe("the status picker", () => {
     await pick("User Saved");
     fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
-    await pick("On Cover", 3);
+    fireEvent.click(picker().getByRole("button", { name: /^On Cover/ }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Set case ${CASE_ID} to On Cover` });
     expect(confirmButton().disabled).toBe(false);
     // History selects Proposal 2 again.
     pickProposal(2);
@@ -913,7 +915,8 @@ describe("the consequences block", () => {
     expect(confirmButton().disabled).toBe(false);
     fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
-    await pick("On Cover", 3);
+    fireEvent.click(picker().getByRole("button", { name: /^On Cover/ }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Set case ${CASE_ID} to On Cover` });
     await consequences();
     expect(api.calls.filter((call) => new URL(call.url, "https://assist.invalid").pathname === "/rules/")).toHaveLength(1);
   });
@@ -983,5 +986,91 @@ describe("the consequences block", () => {
     await block.findByRole("group", { name: "Assist asked, question 1. Answered." });
     const stored = [localStorage, sessionStorage].flatMap((store) => Object.keys(store).map((key) => store.getItem(key) ?? ""));
     expect(stored.join("\n")).not.toContain("Synthetic agent group 7781");
+  });
+});
+
+// Slice 19 Task 24: a status proposal goes with no question, because one click makes it again (Nic, 2026-12-30).
+describe("a click that drops a status proposal", () => {
+  const OTHER_CASE_ID = 620009;
+  const OTHER_RECORD_ID = 790009;
+  const chip = () => within(screen.getByRole("group", { name: "Open case" }));
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  // A second case on the same scheme.
+  const twoCases = () => {
+    const extra: Record<string, FetchHandler> = {
+      [`${BASES.dev}/rules/`]: () => json(200, []),
+      [`${BASES.dev}/cases/caserecords/`]: (url) => {
+        const id = new URL(url).searchParams.get("Cases");
+        const items = id === null || id === String(CASE_ID) ? [listItem(RECORD_ID)] : id === String(OTHER_CASE_ID) ? [{ ...listItem(OTHER_RECORD_ID), caseId: OTHER_CASE_ID }] : [];
+        return json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: items.length, items });
+      },
+      [`${BASES.dev}/cases/caserecords/${OTHER_RECORD_ID}`]: () => json(200, { ...caseRecord({ status: "Quotation", referred: false, records: [] }), caseId: OTHER_CASE_ID, caseRecordId: OTHER_RECORD_ID }),
+    };
+    return server({ extra });
+  };
+
+  function findCase(caseId: number) {
+    press("Open or find");
+    press("Case id");
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(caseId) } });
+    press("Open case");
+  }
+
+  async function canConfirm() {
+    pickProposal(2);
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to On Cover` });
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+  }
+
+  it("does not ask for Start or for another case on the same scheme", async () => {
+    await caseOnScheme(twoCases());
+    await pick("On Cover");
+    findCase(OTHER_CASE_ID);
+    await waitFor(() => expect(chip().getByText(String(OTHER_CASE_ID))).toBeTruthy());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
+    fireEvent.click(picker().getByRole("button", { name: /^On Cover/ }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Set case ${OTHER_CASE_ID} to On Cover` });
+    press("Start");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
+  });
+
+  it("keeps the case and its proposal when Assist cannot read the other case, and says why", async () => {
+    await caseOnScheme(twoCases());
+    await pick("On Cover");
+    findCase(620010);
+    expect((await screen.findAllByText(/case 620010/i)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(chip().getByText(String(CASE_ID))).toBeTruthy());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await canConfirm();
+  });
+
+  const toCase = async () => {
+    fireEvent.click(chip().getByRole("button"));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+  };
+  const option = (name: RegExp) => fireEvent.click(picker().getByRole("button", { name }));
+
+  it("replaces the proposal at once for a pick of another status, and the conversation says so", async () => {
+    await caseOnScheme(server());
+    await pick("On Cover");
+    await toCase();
+    option(/^User Saved/);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await proposalPanel().findByRole("heading", { name: `Proposal 3: Set case ${CASE_ID} to User Saved` })).toBeTruthy();
+    expect(within(screen.getByRole("log")).getByText(STATUS_CHANGE_TEXT.replaces(2))).toBeTruthy();
+  });
+
+  it("shows the waiting proposal, with no question and no new proposal, for a pick of the same status", async () => {
+    await caseOnScheme(server());
+    await pick("On Cover");
+    await toCase();
+    option(/^On Cover/);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to On Cover` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^History, 2 proposals/ })).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
   });
 });

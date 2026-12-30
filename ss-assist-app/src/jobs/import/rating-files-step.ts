@@ -1,6 +1,6 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
-import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, ratingFileName, type RatingFileEntry } from "../../domain/bundle/rating-csv";
 import { planRatings, type PlannedRating, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
@@ -26,7 +26,9 @@ import { plural } from "../text";
 // Slice 12 Task 10: the step posts the First Premium ratings first (rating-post-step.ts). A rating that is on the target
 // from a post gets no file and no note here. ratingsAtRun gives the plan of the run to both parts.
 
-export type RatingFiles = { name: string; bytes: Uint8Array; files: number };
+// parts holds each file with the unit key of its rating and its line of the list, so that a later run can change the files.
+export type RatingFiles = { name: string; bytes: Uint8Array; files: number; parts: readonly RatingFilePart[] };
+type RatingFilePart = { key: string; entry: RatingFileEntry; bytes: Uint8Array };
 
 export type RatingFilesInput = {
   // The kept ratings of the step, with the unit key and label of the plan.
@@ -69,6 +71,7 @@ export const RATING_FILES_TEXT = {
   setUnreadable: "Assist could not read the saved question set of the target scheme, so it built no rating file. This step made no write.",
   noScheme: "The import map has no scheme, so Assist built no rating file. This step made no write.",
   mainRating: "Main rating",
+  unsure: "SchemeServe refused the last post of this rating, or its result is not clear. Check the ratings of the insurer in SchemeServe before you upload this file.",
   listName: "rating-files.csv",
   zipName: (environment: string, schemeId: number) => `rating-files-${environment}-scheme-${schemeId}.zip`,
 } as const;
@@ -96,12 +99,52 @@ export function ratingsAtRun(input: RatingFilesInput): PlannedRating[] | undefin
   });
 }
 
+function ratingFilesFrom(name: string, parts: readonly RatingFilePart[]): RatingFiles {
+  const files = new Map<string, Uint8Array>(parts.map(({ entry, bytes }) => [entry.fileName, bytes]));
+  files.set(RATING_FILES_TEXT.listName, new TextEncoder().encode(ratingFileListCsv(parts.map(({ entry }) => entry))));
+  return { name, bytes: zipBundle(files), files: parts.length, parts };
+}
+
+// What the ratings step learned about the posts, by unit key (slice 19 Task 24).
+// accepted: SchemeServe has the rating from a post. unsure: the post of this run failed, or its result is not clear.
+export type RatingResults = { accepted: ReadonlySet<string>; unsure: ReadonlySet<string> };
+
+// The files of the runs before, after the posts of a run. A file of an accepted rating goes, because an upload would add the
+// rating a second time. A file of an unsure rating stays, and the list of files says what to check.
+export function settleRatingFiles(held: RatingFiles | undefined, { accepted, unsure }: RatingResults): RatingFiles | undefined {
+  if (!held?.parts.some(({ key }) => accepted.has(key) || unsure.has(key))) return held;
+  const parts = held.parts.filter(({ key }) => !accepted.has(key)).map((part) => (unsure.has(part.key) ? { ...part, entry: { ...part.entry, check: RATING_FILES_TEXT.unsure } } : part));
+  return parts.length === 0 ? undefined : ratingFilesFrom(held.name, parts);
+}
+
+// The files of the runs before with the files of this run, so that a second Confirm loses no file that the person did not
+// download. A newer file for a rating replaces the older one. Two ratings with the same target keep two files, and the later
+// one gets a number in its name.
+export function mergeRatingFiles(earlier: RatingFiles | undefined, next: RatingFiles): RatingFiles {
+  if (!earlier) return next;
+  const newer = new Map(next.parts.map((part) => [part.key, part]));
+  const older = new Set(earlier.parts.map(({ key }) => key));
+  const used = new Set(earlier.parts.filter(({ key }) => !newer.has(key)).map(({ entry }) => entry.fileName));
+  const named = (part: RatingFilePart): RatingFilePart => {
+    const name = ratingFileName(part.entry);
+    let fileName = name;
+    for (let count = 2; used.has(fileName); count += 1) fileName = name.replace(/\.csv$/, `-${count}.csv`);
+    used.add(fileName);
+    return { ...part, entry: { ...part.entry, fileName } };
+  };
+  const kept = earlier.parts.map((part) => {
+    const replaces = newer.get(part.key);
+    return replaces ? named(replaces) : part;
+  });
+  return ratingFilesFrom(next.name, [...kept, ...next.parts.filter(({ key }) => !older.has(key)).map(named)]);
+}
+
 // The outcome of the rating files, and the zip when at least one rating gets a file.
 export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; files?: RatingFiles } {
   const set = setNamesOf(input.set);
   const planned = set ? ratingsAtRun(input) : undefined;
   if (!set || !planned) return { outcome: { state: "failed", message: RATING_FILES_TEXT.setUnreadable } };
-  const built: { body: RatingBody; csv: string }[] = [];
+  const built: { key: string; body: RatingBody; csv: string }[] = [];
   const notes: string[] = [];
   const changes: string[] = [];
   for (const { key, label, mapping } of planned) {
@@ -112,7 +155,7 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     else {
       const file = ratingCsv(mapping.body);
       if (file.ok) {
-        built.push({ body: mapping.body, csv: file.csv });
+        built.push({ key, body: mapping.body, csv: file.csv });
         const answerText = answerTextOf(mapping.body);
         if (answerText !== undefined) notes.push(RATING_CSV_TEXT.answerText(label, answerText));
       } else {
@@ -134,10 +177,11 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     { insurer: input.insurerName, riskGroup },
   );
   const encoder = new TextEncoder();
-  const files = new Map<string, Uint8Array>(list.map((entry, at) => [entry.fileName, encoder.encode(built[at].csv)]));
-  files.set(RATING_FILES_TEXT.listName, encoder.encode(ratingFileListCsv(list)));
   return {
     outcome: { state: "done", message: [RATING_FILES_TEXT.done(built.length, input.environment), ...notes].join("\n") },
-    files: { name: RATING_FILES_TEXT.zipName(input.environment, input.schemeId), bytes: zipBundle(files), files: built.length },
+    files: ratingFilesFrom(
+      RATING_FILES_TEXT.zipName(input.environment, input.schemeId),
+      list.map((entry, at) => ({ key: built[at].key, entry, bytes: encoder.encode(built[at].csv) })),
+    ),
   };
 }

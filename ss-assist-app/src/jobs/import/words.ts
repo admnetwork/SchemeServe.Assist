@@ -39,7 +39,6 @@ export const IMPORT_RESULT_TEXT = {
   mapBefore: (environment: string) =>
     `The import map shows here after the first Confirm on ${environment}. It holds the ids and names of the items that a run creates or matches, and the batches that are done.`,
   closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
-  closeRun: "The run summary and the result download go.",
   closeOff: "Close is off while a run is going.",
 } as const;
 
@@ -261,6 +260,7 @@ export const PROPOSAL_RESULT_TEXT = {
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
+  forgetFiles: (count: number) => ` A new import map also drops the ${plural(count, "rating file", "rating files")} that you did not download. This page has the only copy.`,
 } as const;
 
 // The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).

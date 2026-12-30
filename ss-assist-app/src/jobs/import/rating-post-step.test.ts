@@ -19,7 +19,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
-import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
+import { RATING_FILES_TEXT, settleRatingFiles, type RatingFiles, type RatingResults } from "./rating-files-step";
 import { RATING_POST_TEXT } from "./rating-post-step";
 
 // Slice 12 Task 10: the First Premium post of the ratings step. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10.
@@ -191,7 +191,7 @@ function setup({ ratings, live = [], unread = false, map, environment = "dev", e
 
 type Built = ReturnType<typeof setup>;
 
-function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null; files?: RatingFiles[] } = {}) {
+function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null; files?: RatingFiles[]; results?: RatingResults[] } = {}) {
   const state = { map: options.map ?? emptyImportMap(built.manifest.bundleId, built.plan.environment) };
   const runs = importRuns({
     readOnly: false,
@@ -207,6 +207,7 @@ function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?
       state.map = next;
       return true;
     },
+    onRatingResults: (next) => options.results?.push(next),
     onRatingFiles: (next) => {
       core.log.push("files");
       options.files?.push(next);
@@ -220,10 +221,11 @@ function runsOf(built: Built, core: ReturnType<typeof fakeCore>, options: { map?
 
 async function run(built: Built, core: ReturnType<typeof fakeCore>, options: { map?: ImportMap; accountId?: number | null } = {}) {
   const files: RatingFiles[] = [];
-  const { runs, state } = runsOf(built, core, { ...options, files });
+  const results: RatingResults[] = [];
+  const { runs, state } = runsOf(built, core, { ...options, files, results });
   const { result } = await runSteps(built.proposal.change.steps, runs.runs, (step) => step.included);
   const n = built.plan.steps.find(({ kind }) => kind === "ratings")?.n;
-  return { step: result.steps.find((step) => step.n === n), files, map: state.map };
+  return { step: result.steps.find((step) => step.n === n), files, results, map: state.map };
 }
 
 const posts = (core: ReturnType<typeof fakeCore>) => core.calls.filter(({ init }) => init.method === "POST").map(({ init }) => JSON.parse(String(init.body)) as Json);
@@ -522,6 +524,22 @@ describe("the First Premium post of the ratings step", () => {
     ]);
   });
 
+  // Slice 19 Task 24: the page drops the rating file of an accepted rating, so that an upload does not add it a second time.
+  it("names each rating that SchemeServe accepted, and each one with a failed or unknown outcome, also when the step stops", async () => {
+    const keyed = (rating: Built, id: number) => rating.plan.ratings!.find(({ sourceId }) => sourceId === id)!.key;
+    const built = setup({ ratings: [R1, R2, R3] });
+    const [first, third] = [keyed(built, 6101), keyed(built, 6103)];
+    const told = async (onPost: (n: number) => Response | undefined) => {
+      const { results } = await run(setup({ ratings: [R1, R2, R3] }), fakeCore({ onPost }));
+      expect(results).toHaveLength(1);
+      return [[...results[0].accepted], [...results[0].unsure]];
+    };
+    expect(await told(() => undefined)).toEqual([[first, third], []]);
+    expect(await told((n) => (n === 1 ? json(400, { title: "Refused." }) : undefined))).toEqual([[third], []]);
+    expect(await told((n) => (n === 2 ? json(503, {}) : undefined))).toEqual([[first], [third]]);
+    expect(await told((n) => (n === 2 ? json(404, {}) : undefined))).toEqual([[first], [third]]);
+  });
+
   it("posts a refused rating again on a run again, because a 400 wrote nothing", async () => {
     const built = setup({ ratings: [R1] });
     const core = fakeCore({ onPost: (n) => (n === 1 ? json(400, { title: "Refused." }) : undefined) });
@@ -533,6 +551,8 @@ describe("the First Premium post of the ratings step", () => {
     expect(posts(core)).toHaveLength(2);
     expect(postedRatingOf(second.map, 6101)).toBe(9001);
     expect(second.files).toEqual([]);
+    // The page held the file of the first run. The second run gives no file, and the rating is on the target.
+    expect(settleRatingFiles(first.files[0], second.results[0]!)).toBeUndefined();
   });
 
   it.each([

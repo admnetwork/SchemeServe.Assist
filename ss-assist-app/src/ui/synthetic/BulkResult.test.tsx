@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { rawRule } from "../../../test/chat-reads";
 import { smallSet } from "../../../test/outcome-scheme";
@@ -131,6 +132,7 @@ describe("the page during a run", () => {
     // The result stays with its sets, and goes when the person makes new sets.
     choose("Count", "1");
     press("Make");
+    leaveWork();
     await waitFor(() => expect(button("Check 1 set")).toBeTruthy(), { timeout: 15_000 });
     expect(region().queryByText(/1 of 1 valid/)).toBeNull();
   });

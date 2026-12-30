@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { openAct } from "../../../test/act-stream";
 import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
@@ -321,6 +322,7 @@ describe("the data", () => {
     const others = api.calls.filter(({ url }) => !url.endsWith("/api/act")).map(({ url, init }) => [url, String(init.body ?? ""), JSON.stringify([...new Headers(init.headers)].filter(([name]) => name !== "authorization"))]);
     for (const seen of [stored, others, logs.map((log) => log.mock.calls)]) expect(JSON.stringify(seen)).not.toMatch(/Testley|900123|Made Up Bakers/);
     press("Remove the document");
+    leaveWork();
     expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley|900123/);
   });
 
@@ -341,8 +343,60 @@ describe("the data", () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    leaveWork();
     fireEvent.click(await screen.findByRole("button", { name: "Sanitise data" }));
     await panel().findByLabelText("Text of the document");
     expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley/);
+  });
+});
+
+// Slice 19 Task 24.
+describe("the question before the work goes", () => {
+  const title = () => screen.queryByRole("alertdialog") && within(screen.getByRole("alertdialog")).getByRole("heading").textContent;
+  const stay = () => fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+  const exportFile = () => {
+    fireEvent.click(panel().getByRole("checkbox", { name: /^I read the whole copy/ }));
+    press("Download Markdown");
+  };
+
+  it("comes when the person removes a document with a list, and not before a search", async () => {
+    await open(server(() => list(["Person", "Jane Testley"])));
+    paste(TEXT);
+    press("Remove the document");
+    expect(title()).toBeNull();
+    paste(TEXT);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    press("Remove the document");
+    expect(title()).toBe("You have a document in Sanitise data. Remove it?");
+    stay();
+    expect(values().length).toBeGreaterThan(0);
+    press("Remove the document");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
+    expect(panel().getByLabelText("Text of the document")).toBeTruthy();
+  });
+
+  it("does not come after the download of the clean copy, until the person changes something", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await open(server(() => list(["Person", "Jane Testley"], ["Company", "Made Up Bakers"])));
+    paste(TEXT);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    exportFile();
+    // A change after the download is not in the file.
+    press("Keep the original of Jane Testley");
+    press("Remove the document");
+    expect(title()).toBe("You have a document in Sanitise data. Remove it?");
+    stay();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(title()).toBe("You have a document in Sanitise data. Leave it?");
+    stay();
+    press("Replace Jane Testley");
+    // The copy has the signed text again, so the sign-off is back.
+    press("Download Markdown");
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(title()).toBeNull();
+    expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   });
 });

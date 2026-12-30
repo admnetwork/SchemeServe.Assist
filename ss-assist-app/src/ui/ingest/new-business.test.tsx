@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { ownLiveSession } from "../../../test/live-sessions";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
@@ -1078,6 +1079,7 @@ describe("the job id on the SchemeServe calls of a submission", () => {
     const api = await toValid();
     const first = api.calls.length;
     fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    leaveWork();
     fireEvent.click(await proposalPanel().findByLabelText("Answer the required questions by hand"));
     fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [new File([SUBMISSION_TEXT], FILE_NAME)] } });
     await answerAll();
@@ -1089,6 +1091,7 @@ describe("the job id on the SchemeServe calls of a submission", () => {
     expect(secondIds[0]).not.toBe(firstIds[0]);
 
     fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    leaveWork();
     await settle();
     const removed = api.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));

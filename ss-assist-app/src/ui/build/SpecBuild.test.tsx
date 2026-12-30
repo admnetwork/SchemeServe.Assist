@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewFile } from "../../../test/file-viewer";
+import { leaveWork } from "../../../test/leave-work";
 import { referenceSet } from "../../../test/acturis-reference";
 import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -378,6 +379,7 @@ describe("a late reply", () => {
   it("changes nothing after a new file", async () => {
     const { api, resolve, signal } = await inFlight();
     drop("1. Other\nAsk.\n", "other.txt");
+    leaveWork();
     await screen.findByText(/^1 sections?,/);
     expect(signal.aborted).toBe(true);
     await resolve();
@@ -544,6 +546,7 @@ describe("the read", () => {
     await finished();
     fireEvent.change(screen.getByRole("textbox", { name: STEP_TEXT.name }), { target: { value: "My name" } });
     fireEvent.change(screen.getByLabelText(label), { target: { files: [new File([text], name)] } });
+    leaveWork();
     expect((await screen.findByRole("alert")).textContent).toContain(BUILD_TEXT.kept);
     expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name }).value).toBe("My name");

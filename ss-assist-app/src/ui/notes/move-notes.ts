@@ -32,7 +32,6 @@ export const MOVE_NOTES_TEXT = {
   fileUse:
     "SchemeServe can have other notes than Assist sent. The file has all notes as Assist sent them. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   fileClose: "Throw away the file",
-  fileKeep: "Keep the file",
   // The note editor, while the move is not done.
   finishFirst: "A write of this scheme did not move the notes yet. Continue it, leave its notes as they are, or dismiss it. Then save this note.",
   noteSaves: "Assist saves a note now. Wait for the result.",

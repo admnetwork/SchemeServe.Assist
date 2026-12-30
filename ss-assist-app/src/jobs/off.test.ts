@@ -17,6 +17,8 @@ import {
   isUsageOff,
   specificationOff,
   statusOffReason,
+  endorsementConfirmOffReason,
+  OFF_TEXT,
   versionOffReason,
   type OffFacts,
 } from "./off";
@@ -137,4 +139,9 @@ describe("the rules with a reason", () => {
     expect(specificationOff(facts("confirming", "noteSaving", "exportReads"))).toBe("work");
     expect(specificationOff(facts("noteSaving", "exportReads"))).toBe("note");
   });
+});
+
+it("turns the Confirm of an endorsement load off while a form has text that is not used", () => {
+  expect(endorsementConfirmOffReason({ typed: true })).toBe(OFF_TEXT.endorsementTyped);
+  expect(endorsementConfirmOffReason({ typed: false })).toBeUndefined();
 });

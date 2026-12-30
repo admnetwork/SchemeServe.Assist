@@ -9,6 +9,11 @@ import type { RuleChoice } from "../../domain/bundle/rule-match";
 // Each edit of an import proposal (slice 19 Task 7). A function takes the edits and gives the next edits. The hook
 // useImportChoices keeps them, and the plan builds again. Nothing here writes.
 
+// The number of the person's edits: one for each item of a list or a record, and one for each other choice.
+export function countEdits({ questionNamesScheme: _scheme, ...edits }: ImportEdits): number {
+  return Object.values(edits).reduce<number>((sum, value) => sum + (typeof value === "object" ? Object.keys(value).length : value === undefined || value === false ? 0 : 1), 0);
+}
+
 function toggle(list: readonly string[], key: string, on: boolean): string[] {
   return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
 }

@@ -113,12 +113,14 @@ Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 One small question opens when a click leaves work that the person did not finish. It names the work, and has a button to stay and a button to leave. The panels already report such work with `useUnsent`. The import gets this report too.
 
-- [ ] The question opens for `Start`, the product name, and each button of the subject bar.
-- [ ] It also opens for a change of the scheme or the case.
-- [ ] It opens for an import, an export, a submission, a build, and a form with input. It does not open when there is no input.
-- [ ] `Escape` and the first button keep the person on the page, with the focus where it was.
-- [ ] A run in progress keeps its present rule: the buttons that leave are off.
-- [ ] One part gives the question for every panel, and V2 can use the same answer.
+- [x] The question opens for `Start`, the product name, and each button of the subject bar.
+- [x] It also opens for a change of the scheme or the case.
+- [x] It opens for an import, a submission, a build, a read that the person did not download, and a form with typed text. The list below names the cases that do not ask.
+- [x] `Escape` and the first button keep the person on the page, with the focus where it was.
+- [x] A run in progress keeps its present rule: the buttons that leave are off.
+- [x] One part gives the question for every panel, and V2 can use the same answer.
+
+Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
 
 Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes more than a few seconds to do again, or when the person typed it. So these five cases do not ask:
 
@@ -127,6 +129,11 @@ Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes m
 - Changed choices for answer sets.
 - An export with changed choices.
 - A file that the person added and did not use. Typed text still asks.
+
+Two small points stay open for Task 9:
+
+- A second map after a run hides the result. A load of another bundle then drops rating files that the person did not download, and no question opens.
+- After a refused run, the question says that the run summary goes, but there is no summary.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 

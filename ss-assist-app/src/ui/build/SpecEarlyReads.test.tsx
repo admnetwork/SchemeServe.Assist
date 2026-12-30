@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { deferred, json } from "../../../test/fake-fetch";
 import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { SPEC, addQuestion, modelFailure, planReply, questionsReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
@@ -156,6 +157,7 @@ describe("the calls that list questions before the plan", () => {
     await make(api);
     await waitFor(() => expect(titlesOf(api, "build-checklist")).toHaveLength(3));
     load(SPEC);
+    leaveWork();
     await screen.findByText(/^4 sections,/);
     const lists = api.calls.filter(({ init }) => String(init.body).includes('"build-checklist"'));
     expect(lists.map(({ init }) => init.signal!.aborted)).toEqual([true, true, true]);

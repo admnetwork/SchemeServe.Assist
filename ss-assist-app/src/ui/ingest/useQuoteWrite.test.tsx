@@ -6,10 +6,11 @@ import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { setOf } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
+import type { StepState } from "../../domain/proposal";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
 import type { ConfirmProgress, StepFn, useConfirm } from "../../jobs/useConfirm";
 import type { CheckState, QuoteInput } from "./useIngest";
-import { previousRunText, useQuoteWrite } from "./useQuoteWrite";
+import { isQuoteWritten, previousRunText, useQuoteWrite } from "./useQuoteWrite";
 
 // Review O1 of slice 5 Task 14: the proposal is fixed only when the run starts. Synthetic data only.
 
@@ -286,5 +287,28 @@ describe("useQuoteWrite with an outdated check", () => {
     expect(result.current.proposal).not.toBeNull();
     act(() => result.current.confirm());
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+// Slice 19 Task 24: a finished quote is no work in progress.
+describe("isQuoteWritten", () => {
+  const written = (...states: StepState[]) =>
+    isQuoteWritten({ confirmed: true, progress: { kind: "finished", run: { result: { steps: states.map((state, index) => ({ n: index + 1, state })), readBack: [], sideEffects: [] }, loadAgain: false } } });
+
+  it.each<[boolean, StepState[]]>([
+    [true, ["done"]],
+    [true, ["done", "done"]],
+    // The person left the file out.
+    [true, ["done", "not run"]],
+    [true, ["held"]],
+    [true, ["held", "done"]],
+    [false, ["held", "not run"]],
+    [false, ["held", "failed"]],
+    [false, ["done", "failed"]],
+    [false, ["done", "outcome unknown"]],
+    [false, ["failed", "not run"]],
+    [false, ["not run", "not run"]],
+  ])("is %s for the steps %j", (expected, states) => {
+    expect(written(...states)).toBe(expected);
   });
 });

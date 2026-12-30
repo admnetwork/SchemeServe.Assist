@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { ON_LOOKUPS } from "../../../test/lookup-choices";
@@ -128,6 +129,7 @@ it("drops the search for a target scheme when the person leaves the import panel
   press(TARGET_CHOICE_TEXT.find);
   await panel().findByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) }, { timeout: 10000 });
   press(BUILD_TEXT.back);
+  leaveWork();
   await openImport();
   existing();
   expect(panel().getByLabelText(TARGET_CHOICE_TEXT.field)).toBeTruthy();
@@ -143,9 +145,25 @@ it("stops the read of a target scheme when the person leaves the import panel", 
   fireEvent.click(await panel().findByRole("button", { name: TARGET_CHOICE_TEXT.pick("Synth Target", 501) }, { timeout: 10000 }));
   await waitFor(() => expect(api.calls.some(({ url }) => url.endsWith("/schemes/501"))).toBe(true), { timeout: 10000 });
   press(BUILD_TEXT.back);
+  leaveWork();
   const calls = api.calls.length;
   await new Promise((resolve) => setTimeout(resolve, 2500));
   expect(api.calls.slice(calls).map(({ url }) => url)).toEqual([]);
+}, 30000);
+
+it("asks before a click drops the changes to a workbook build, and says that they go", async () => {
+  await openBuild();
+  fireEvent.change(choice(), { target: { value: "drop-down" } });
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  expect(screen.getByRole("alertdialog", { name: "You have a build with 1 change. Leave it?" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+  expect(choice().value).toBe("drop-down");
+  // The build stays open behind the import, so this click drops nothing.
+  await openImport();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  leaveWork();
+  expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
 }, 30000);
 
 it("closes the hidden build when the person leaves the import panel for another view", async () => {

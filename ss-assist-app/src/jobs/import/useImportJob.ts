@@ -88,6 +88,7 @@ export function useImportJob({ session, fetch, confirmer, storage, onSessionEnde
     onChoose: mapper.choose,
     ...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {}),
     onEdits: mapper.keepEdits,
+    areChoicesKept: mapper.isKept,
     earlierLeftOut: mapper.earlierLeftOut,
     onBuilt: (plan: ImportPlan) => say(proposalReply(plan, environment)),
     runner,

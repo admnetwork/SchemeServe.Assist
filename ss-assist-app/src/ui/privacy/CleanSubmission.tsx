@@ -29,8 +29,9 @@ export function CleanSubmission({ submission, session, fetch, onSessionEnded, on
   );
   const { document, run, progress, find, stop } = useFindPersonal({ session, fetch, onSessionEnded, given });
   const line = useRef<HTMLParagraphElement>(null);
-  useUnsent(true, onUnsent);
   const hasRun = run !== null;
+  // The submission stays in the page. Only the list that Assist made goes.
+  useUnsent(true, onUnsent, hasRun ? 1 : 0);
   useEffect(() => {
     onWork(hasRun);
     return () => onWork(false);

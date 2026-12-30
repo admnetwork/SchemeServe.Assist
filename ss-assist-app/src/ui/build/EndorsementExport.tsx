@@ -29,8 +29,8 @@ export function EndorsementExport({ onUnsent, ...options }: EndorsementExportPro
   const titleId = useId();
   const insurerId = useId();
   const { off = false } = options;
-  const { state, choice, busy, file, unnamed, hasUnsent, read, choose, give } = useEndorsementExport(options);
-  useUnsent(hasUnsent, onUnsent);
+  const { state, choice, busy, file, unnamed, hasUnsent, isDownloaded, read, choose, give } = useEndorsementExport(options);
+  useUnsent(hasUnsent, onUnsent, isDownloaded ? 0 : 1);
 
   return (
     <section className="proposal compare export-panel export-panel--second" aria-labelledby={titleId}>

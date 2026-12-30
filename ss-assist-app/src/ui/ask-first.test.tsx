@@ -1,0 +1,321 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
+import { fakeCore } from "../../test/fake-core";
+import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { planFiles } from "../../test/import-plan";
+import { App } from "./App";
+
+// Slice 19 Task 24: a click that drops work in progress asks first, through the whole page. Synthetic data only.
+
+vi.mock("../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../client/retry")>();
+  return { ...actual, READ_PAUSE_MS: 0, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const IMPORT_TITLE = "Import a bundle: no proposal open";
+const FIRST_PAGE = "What must happen?";
+const STAY = "Stay here";
+const SCHEMES = [
+  { schemeId: 55, masterAccountId: 7, name: "Synthetic shop" },
+  { schemeId: 56, masterAccountId: 7, name: "Synthetic cafe" },
+];
+const page = (items: unknown[]) => ({ skip: 0, size: 100, totalItemCount: items.length, items });
+
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const heading = (name: string | RegExp) => screen.queryByRole("heading", { name });
+const question = () => screen.queryByRole("alertdialog");
+const title = () => question() && within(question()!).getByRole("heading").textContent;
+
+// A person who presses a button also gives it the focus.
+function press(name: string | RegExp) {
+  const control = button(name);
+  control.focus();
+  fireEvent.click(control);
+  return control;
+}
+
+async function start() {
+  const core = fakeCore();
+  const set = { ...(JSON.parse(validRaw) as Record<string, unknown>) };
+  const api = fakeFetch((url, init) => {
+    if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 });
+    if (url.startsWith("/")) return json(404, {});
+    const { pathname } = new URL(url);
+    if (pathname === "/users/self") return json(200, { firstname: "Test", surname: "Person" });
+    if (pathname === "/schemes/") return json(200, page(SCHEMES));
+    const scheme = SCHEMES.find(({ schemeId }) => pathname === `/schemes/${schemeId}`);
+    if (scheme) return json(200, scheme);
+    const read = /^\/questionsets\/scheme\/(\d+)\//.exec(pathname);
+    if (read) return json(200, { ...set, schemeId: Number(read[1]) });
+    return core.fake.fetch(url, init);
+  });
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: "AdmSuperUsers" })}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  return api;
+}
+
+async function openImport() {
+  press("Import a bundle");
+  await panel().findByRole("heading", { name: IMPORT_TITLE });
+  const files = [...(await planFiles())].map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" }));
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files } });
+  await panel().findByRole("heading", { name: "Bundle of Synth Home" });
+  press("Map to dev");
+  await panel().findByRole("heading", { name: "Mapping review: Synth Home to dev" });
+}
+
+function chooseTwo() {
+  fireEvent.click(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Create from the source record" }));
+  fireEvent.click(within(panel().getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }));
+}
+
+async function pickScheme(name: string, id: number) {
+  if (button("Open or find").getAttribute("aria-expanded") !== "true") press("Open or find");
+  // With a scheme open, the find panel shows first.
+  const change = screen.queryByRole("button", { name: "Change scheme" });
+  if (change) press("Change scheme");
+  fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  press("Find");
+  await screen.findByRole("button", { name: `Open ${name}, id ${id}` });
+  press(`Open ${name}, id ${id}`);
+}
+
+async function openScheme() {
+  await pickScheme("Synthetic shop", 55);
+  await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic shop" });
+  await waitFor(() => expect(button("Export").disabled).toBe(false));
+}
+
+// A text that the person typed and did not use.
+async function typeSubmission() {
+  press("Add a submission");
+  press("Paste text");
+  fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+}
+const typed = () => screen.queryByDisplayValue("Synthetic words");
+
+async function changeExport() {
+  press("Export");
+  await panel().findByRole("heading", { name: "Export Synthetic shop" });
+  fireEvent.click(panel().getByRole("checkbox", { name: "Rules" }));
+}
+
+describe("an import with choices", () => {
+  it.each([
+    ["Start", () => press("Start"), () => screen.findByRole("heading", { name: FIRST_PAGE })],
+    ["the product name", () => press("SchemeServe Assist"), () => screen.findByRole("heading", { name: FIRST_PAGE })],
+    ["Open or find", () => press("Open or find"), () => screen.findByLabelText("Scheme name or id")],
+    ["Sanitise data", () => press("Sanitise data"), () => panel().findByRole("heading", { name: "Sanitise data" })],
+    ["Usage", () => press("Usage"), () => panel().findByRole("heading", { level: 1, name: "Usage" })],
+  ])("%s asks, stays with each choice, and leaves only on the second button", async (_name, use, shown) => {
+    await start();
+    await openImport();
+    chooseTwo();
+    const control = use();
+    expect(title()).toBe("You have an import with 2 choices. Leave it?");
+    expect(within(question()!).getByText(/This browser keeps your mapping choices/)).toBeTruthy();
+    expect(document.activeElement).toBe(button(STAY));
+    press(STAY);
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(control);
+    expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+    use();
+    press("Yes, leave it");
+    expect(await shown()).toBeTruthy();
+    expect(question()).toBeNull();
+    expect(heading(IMPORT_TITLE)).toBeNull();
+  }, 30000);
+
+  it("keeps the choices in this browser, as the question says", async () => {
+    await start();
+    await openImport();
+    chooseTwo();
+    press("Start");
+    press("Yes, leave it");
+    await screen.findByRole("heading", { name: FIRST_PAGE });
+    await openImport();
+    expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+  }, 30000);
+
+  it("asks about an open build only when the click closes it, and not for the panel that shows", async () => {
+    await start();
+    await openImport();
+    chooseTwo();
+    press("Import a bundle");
+    expect(question()).toBeNull();
+    expect(heading(IMPORT_TITLE)).toBeTruthy();
+  }, 30000);
+
+  it("does not ask when the person made no choice", async () => {
+    await start();
+    await openImport();
+    press("Start");
+    expect(question()).toBeNull();
+    expect(await screen.findByRole("heading", { name: FIRST_PAGE })).toBeTruthy();
+  }, 30000);
+
+  it("asks one time for Close, and gives the focus back", async () => {
+    await start();
+    await openImport();
+    chooseTwo();
+    const close = press("Close this import");
+    expect(title()).toBe("You have an import with 2 choices. Close this import?");
+    press(STAY);
+    expect(document.activeElement).toBe(close);
+    press("Close this import");
+    press("Yes, close this import");
+    expect(question()).toBeNull();
+    expect(heading("Bundle of Synth Home")).toBeNull();
+    expect(document.activeElement).toBe(heading(IMPORT_TITLE));
+  }, 30000);
+});
+
+describe("the question", () => {
+  it("is modal: Escape stays, Tab stays in the box, and the page behind is inert", async () => {
+    await start();
+    await openImport();
+    chooseTwo();
+    const control = press("Start");
+    const box = question()!;
+    expect(box.getAttribute("aria-modal")).toBe("true");
+    expect(document.getElementById(box.getAttribute("aria-labelledby")!)!.textContent).toBe(title());
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toMatch(/The bundle closes/);
+    expect(control.closest("[inert]")).not.toBeNull();
+    const focused = () => document.activeElement?.textContent;
+    const seen = [focused()];
+    for (const shiftKey of [false, false, true]) {
+      fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey });
+      seen.push(focused());
+    }
+    expect(seen).toEqual([STAY, "Yes, leave it", STAY, "Yes, leave it"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(question()).toBeNull();
+    expect(control.closest("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(control);
+    expect(heading(IMPORT_TITLE)).toBeTruthy();
+  }, 30000);
+});
+
+describe("an open scheme", () => {
+  it.each(["Compare versions", "Export", "Make answer sets", "Product specification", "Export tables", "Load endorsements", "Open or find", "Start", "Published", "Sanitise data"])("%s asks before it drops a typed text", async (name) => {
+    await start();
+    await openScheme();
+    await typeSubmission();
+    const control = press(name);
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
+    press(STAY);
+    expect(document.activeElement).toBe(control);
+    expect(typed()).toBeTruthy();
+    press(name);
+    press("Yes, leave it");
+    await waitFor(() => expect(typed()).toBeNull());
+  });
+
+  it("asks for a pick in History, and gives the focus back to History", async () => {
+    await start();
+    await openScheme();
+    await typeSubmission();
+    press("History, 1 proposal");
+    press(/^Proposal 1/);
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
+    press(STAY);
+    expect(document.activeElement).toBe(button("History, 1 proposal"));
+    press("History, 1 proposal");
+    press(/^Proposal 1/);
+    press("Yes, leave it");
+    expect(await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic shop" })).toBeTruthy();
+  });
+
+  // Nic, 2026-12-30: no question for work that a few seconds make again.
+  it("does not ask for changed choices of an export, or for the panel that shows", async () => {
+    await start();
+    await openScheme();
+    await changeExport();
+    press("Export");
+    expect(question()).toBeNull();
+    press("Add a submission");
+    expect(question()).toBeNull();
+    await waitFor(() => expect(heading("Export Synthetic shop")).toBeNull());
+  });
+
+  it("does not ask for a file in Sanitise data before a search", async () => {
+    await start();
+    await openScheme();
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Document file"), { target: { files: [new File(["Synthetic words"], "words.txt", { type: "text/plain" })] } });
+    await panel().findByRole("button", { name: "Remove the document" });
+    press("Export");
+    expect(question()).toBeNull();
+    await panel().findByRole("heading", { name: "Export Synthetic shop" });
+  });
+
+  it("does not ask for Sanitise data while its panel shows, and asks when another panel closes it", async () => {
+    await start();
+    await openScheme();
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Text of the document"), { target: { value: "Synthetic words" } });
+    press("Sanitise data");
+    expect(question()).toBeNull();
+    press("Export");
+    expect(title()).toBe("You have a document in Sanitise data. Leave it?");
+  });
+
+  it("asks about a pasted text when the panel closes", async () => {
+    await start();
+    await openScheme();
+    press("Add a submission");
+    press("Paste text");
+    fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    press("Export");
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
+    press(STAY);
+    expect(panel().getByRole<HTMLTextAreaElement>("textbox").value).toBe("Synthetic words");
+  });
+
+  // The submission stays in the page while another panel shows, so only another scheme drops it.
+  it("asks about a submission only when another scheme opens", async () => {
+    await start();
+    await openScheme();
+    press("Add a submission");
+    press("Paste text");
+    fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    press("Use this text");
+    await panel().findByRole("button", { name: "Remove the submission" });
+    press("Export");
+    expect(question()).toBeNull();
+    await pickScheme("Synthetic cafe", 56);
+    expect(title()).toBe("You have a submission. Leave it?");
+    press(STAY);
+    expect(screen.getByRole("group", { name: "Open scheme" }).textContent).toContain("Synthetic shop");
+    await pickScheme("Synthetic cafe", 56);
+    press("Yes, leave it");
+    expect(await screen.findByRole("heading", { name: /Open Synthetic cafe/ })).toBeTruthy();
+    press("Add a submission");
+    expect(panel().queryByRole("button", { name: "Remove the submission" })).toBeNull();
+  });
+
+  it("does not ask twice for one click when two kinds of work go", async () => {
+    await start();
+    await openScheme();
+    await typeSubmission();
+    press("Use this text");
+    await panel().findByRole("button", { name: "Remove the submission" });
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Text of the document"), { target: { value: "Synthetic words" } });
+    await waitFor(() => expect(button("Start").disabled).toBe(false));
+    press("Start");
+    expect(title()).toBe("You have a document in Sanitise data and a submission. Leave them?");
+    press("Yes, leave them");
+    expect(question()).toBeNull();
+    expect(await act(() => screen.findByRole("heading", { name: FIRST_PAGE }))).toBeTruthy();
+  });
+});

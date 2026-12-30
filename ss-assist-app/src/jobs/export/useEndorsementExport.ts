@@ -185,6 +185,7 @@ export function useEndorsementExport({ session, queue, onSessionEnded, schemeId,
     unnamed: written?.unnamedInsurer ?? [],
     // True while a read runs, or while the person has a choice here. Both go when the panel closes.
     hasUnsent: state.status === "reading" || choice !== "all",
+    isDownloaded: state.status === "ready" && state.done !== undefined,
     read: () => void readFile(),
     choose,
     give,

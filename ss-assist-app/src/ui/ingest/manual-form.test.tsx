@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { ownLiveSession } from "../../../test/live-sessions";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
@@ -579,6 +580,7 @@ describe("the manual form, its scheme, and live", () => {
     await (await checkStatus()).findByText("Invalid: 3 questions");
     fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Company" }));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    leaveWork();
     await proposalPanel().findByText("Drop a submission here, or paste its text");
     expect(contextPanel().getByText("No submission yet.")).toBeTruthy();
     expect(contextPanel().queryByText("synthetic-submission.md")).toBeNull();
@@ -611,6 +613,7 @@ describe("the manual form, its scheme, and live", () => {
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${otherName}, id ${otherId}` }));
+    leaveWork();
     await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${otherName}` });
     await openDrop();
     expect(proposalPanel().getByText("Drop a submission here, or paste its text")).toBeTruthy();

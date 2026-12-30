@@ -64,7 +64,9 @@ it("resets the choices of the panel when it closes, and keeps the read and the c
   fireEvent.click(box("Add summary.md"));
   fireEvent.change(rules(), { target: { value: "7" } });
 
+  // One click makes each choice again, so the page does not ask (Nic, 2026-12-30).
   fireEvent.click(button("Add a submission"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByRole("heading", { name: "Export Synthetic shop" })).toBeNull();
   const calls = api.calls.length;
   fireEvent.click(button("Export"));

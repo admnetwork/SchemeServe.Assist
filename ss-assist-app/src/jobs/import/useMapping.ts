@@ -248,6 +248,9 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
     setScope(undefined);
   }, [scope, storage]);
 
+  // True when browser storage has the choices now. A full or a blocked storage does not have them.
+  const isKept = useCallback(() => scope !== undefined && loadImportChoices(storage, scope.bundleId, scope.environment) !== undefined, [scope, storage]);
+
   // The import closed: drop the review and the stored choices.
   const forget = useCallback(() => {
     forgetKept();
@@ -305,7 +308,7 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
     }
   }, [review, read.status, session, queue, setColumns]);
 
-  return { read, review, choices, keptEdits, earlierLeftOut, map, choose, keepEdits, clear, forget, forgetKept };
+  return { read, review, choices, keptEdits, earlierLeftOut, map, choose, keepEdits, clear, forget, forgetKept, isKept };
 }
 
 export type Mapper = ReturnType<typeof useMapping>;

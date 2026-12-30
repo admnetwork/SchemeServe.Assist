@@ -12,17 +12,14 @@ type KeptFile = { id: number; schemeId: number; file: NotesFile; isDownloaded: b
 
 export function useNotesFiles() {
   const [list, setList] = useState<readonly KeptFile[]>([]);
-  // What the person asked for, such as a sign-out, while a file is not downloaded.
-  const [wanted, setWanted] = useState<{ go: () => void } | null>(null);
   const next = useRef(0);
   const canLose = list.some(({ isDownloaded }) => !isDownloaded);
-  const canLoseNow = useRef(canLose);
-  canLoseNow.current = canLose;
   useUnloadAsk(canLose);
 
   return {
     list,
-    asks: wanted !== null,
+    // True while a file is not downloaded. A sign-out then asks first.
+    canLose,
     add: useCallback((schemeId: number, file: NotesFile) => {
       const id = ++next.current;
       setList((before) => [...before, { id, schemeId, file, isDownloaded: false }]);
@@ -33,36 +30,14 @@ export function useNotesFiles() {
       void downloadFile(found.file.name, found.file.bytes, found.file.type);
       setList((before) => before.map((one) => (one.id === id ? { ...one, isDownloaded: true } : one)));
     },
-    close: (id: number) => {
-      setWanted(null);
-      setList((before) => before.filter((one) => one.id !== id));
-    },
-    leaveTo: useCallback((go: () => void) => (canLoseNow.current ? setWanted({ go }) : go()), []),
-    leave: () => {
-      setWanted(null);
-      wanted?.go();
-    },
-    stay: () => setWanted(null),
+    close: (id: number) => setList((before) => before.filter((one) => one.id !== id)),
   };
 }
 
 export function NotesFilePanel({ files }: { files: ReturnType<typeof useNotesFiles> }) {
-  const { list, asks } = files;
+  const { list } = files;
   return (
     <>
-      {asks && (
-        <div role="group" aria-label={NOTE_TEXT.leaveFile} className="import-close">
-          <p className="compare__note">{NOTE_TEXT.leadFile}</p>
-          <div className="export-row">
-            <button type="button" className="small-button" onClick={files.leave}>
-              {NOTE_TEXT.leaveFile}
-            </button>
-            <button type="button" className="small-button" autoFocus onClick={files.stay}>
-              {MOVE_NOTES_TEXT.fileKeep}
-            </button>
-          </div>
-        </div>
-      )}
       {list.map(({ id, schemeId }, index) => {
         const title = MOVE_NOTES_TEXT.fileTitle(schemeId, index + 1, list.length);
         return (
