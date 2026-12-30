@@ -13,16 +13,20 @@
 //
 // Not ported: the graphify Glob|Grep nudge. opencode plugins cannot inject context
 // before a tool runs; query-graphify's skill description carries that discovery.
+//
+// block-heavy.py also runs here, with python3. OpenCode does not say that a call comes from a sub-agent, so this plugin
+// treats each call as one of the main session. The stage "warn" has no effect here, but the stages "log" and "block" do.
 
 export const HarnessGuardsPlugin = async ({ directory, $ }) => {
-  const GUARDS = ["block-rm.sh", "block-cli.sh"]
+  const GUARDS = ["block-rm.sh", "block-cli.sh", "block-heavy.py"]
 
   // Runs one guard script; returns its deny reason, or null to allow.
-  const run = async (script, command) => {
-    const payload = JSON.stringify({ tool_input: { command } })
+  const run = async (script, command, cwd) => {
+    const payload = JSON.stringify({ cwd, tool_input: { command } })
+    const shell = script.endsWith(".py") ? "python3" : "bash"
     let out = ""
     try {
-      out = await $`printf %s ${payload} | CLAUDE_PROJECT_DIR=${directory} bash ${directory}/.agent/hooks/${script}`
+      out = await $`printf %s ${payload} | CLAUDE_PROJECT_DIR=${directory} ${shell} ${directory}/.agent/hooks/${script}`
         .quiet().nothrow().text()
     } catch {
       return null
@@ -44,7 +48,7 @@ export const HarnessGuardsPlugin = async ({ directory, $ }) => {
       const command = output.args?.command
       if (typeof command !== "string" || command === "") return
       for (const script of GUARDS) {
-        const reason = await run(script, command)
+        const reason = await run(script, command, output.args?.workdir || directory)
         if (reason !== null) {
           throw new Error(`${reason} (${script})`)
         }

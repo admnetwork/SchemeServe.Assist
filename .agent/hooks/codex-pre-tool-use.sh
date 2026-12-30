@@ -68,6 +68,14 @@ if [ -f "$SCRIPT_DIR/block-rm.sh" ]; then
   fi
 fi
 
+if [ -f "$SCRIPT_DIR/block-heavy.py" ] && command -v python3 >/dev/null 2>&1; then
+  heavy_output="$(python3 "$SCRIPT_DIR/block-heavy.py" <"$block_input")"
+  if [ -n "$heavy_output" ]; then
+    printf '%s\n' "$heavy_output"
+    exit 0
+  fi
+fi
+
 [ -f "$REPO_ROOT/graphify-out/graph.json" ] || exit 0
 
 emit_graphify=0
