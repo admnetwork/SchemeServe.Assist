@@ -26,7 +26,7 @@ Meaning of the cells:
 | R2 | Criminal conviction, bankruptcy, insolvency, CCJ, or IVA disclosed | Refer, level 10 | Q13 is Yes | Nothing |
 | R3 | Any property outside England, Wales, or Scotland | Refer, level 10 | None | The country of the property. A rule cannot test a postcode or an address. |
 | R4 | More than 10 properties on one policy | Refer, level 9 | The number of properties is over 10 | Nothing |
-| R5 | Total buildings sum insured over GBP 5,000,000 | Refer, level 10 | The total of P20 for all properties is over 5,000,000 | If C1 is a question of each property: that each amount in the total has buildings cover |
+| R5 | Total buildings sum insured over GBP 5,000,000 | Refer, level 10 | The total of P20 for all properties is over 5,000,000. When C1 is a question of the policy, C1 is also Yes. | When C1 is a question of each property: that each amount in the total has buildings cover |
 | R6 | Any single property buildings sum insured over GBP 1,500,000 | Refer, level 10 | C1 is Yes and P20 is over 1,500,000 | Nothing |
 | R7 | Non-standard construction | Refer, level 10 | P7 is Non-standard | Nothing |
 | R8 | Flat roof over 50% | Refer, level 9 | P8 is over 50 | Nothing |
