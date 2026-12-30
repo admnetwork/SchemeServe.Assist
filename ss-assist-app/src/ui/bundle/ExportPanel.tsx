@@ -729,7 +729,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               {otherBatches > 0 && (
                 <button type="button" className="export-link" aria-expanded={showAllBatches} onClick={() => setShowAllBatches((value) => !value)}>
                   <Chevron open={showAllBatches} size={13} />
-                  {showAllBatches ? `Show only the first ${FIRST_BATCHES} batch files` : `Show the other ${plural(otherBatches, "batch file", "batch files")}`}
+                  {showAllBatches ? `Show only the first ${FIRST_BATCHES} batch files` : otherBatches === 1 ? "Show the other batch file" : `Show the other ${otherBatches} batch files`}
                 </button>
               )}
               {plan.references.total > 0 && <p className="compare__note">{referencesText(plan)}</p>}
