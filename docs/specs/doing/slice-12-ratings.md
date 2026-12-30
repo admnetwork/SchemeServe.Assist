@@ -449,7 +449,7 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 - Always: take before and after values from the record, never from model text. Check each rating before the UI shows it as ready.
 - Always: write with the person's own token, only after the person's sign-off.
 - Ask first: a change to the bundle format version. A new Core request other than R21 and R22.
-- Never: post a rating that the rule of "The post" does not allow. Write a rate with an Administrator token. Write on live. Call SchemeServe from the Worker.
+- Never: post a rating that the rule of "The post" does not allow. Write a rate with an Administrator token. Write to live from local dev. Call SchemeServe from the Worker.
 - Never: call the SchemeServe APIs from an agent session. Nic runs each query.
 
 ## Success criteria
