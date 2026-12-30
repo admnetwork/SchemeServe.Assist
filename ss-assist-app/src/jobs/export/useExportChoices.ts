@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { MIN_BATCH_BYTES } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
@@ -54,6 +54,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const [badLimits, setBadLimits] = useState(false);
   // Slice 10 Task 17: the text of each rating file that the person gave, in memory only, and the picked lookups.
   const [ratingFiles, setRatingFiles] = useState<string[]>([]);
+  // The rating files of the last read. The same array as ratingFiles means that the read used them.
+  const [readFiles, setReadFiles] = useState<string[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   // The count of file choices. Only the text of the last choice goes in ratingFiles.
   const ratingChoice = useRef(0);
@@ -69,10 +71,10 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const downloadOff = limitsOff;
   const shown = plan && (shape ?? plan.recommended);
 
-  // The fields show the limits of each new plan.
+  // The fields show the limits of each new plan. A layout effect, so that no draw shows the old text as a typed limit.
   const planRules = plan?.limits.maxRules;
   const planBytes = plan?.limits.maxBytes;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (planRules === undefined || planBytes === undefined) return;
     setRulesText(String(planRules));
     setMegabytesText(megabytes(planBytes));
@@ -82,7 +84,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   // The picks of each new read. useExport gives the same array for each plan of one read, so a change of the cut or a
   // download does not reset the ticks.
   const planPicked = plan?.picked;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (planPicked !== undefined) setPicked(planPicked);
   }, [planPicked]);
 
@@ -129,7 +131,9 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
 
   // The rating files and the picks go only with the Lookups kind.
   const read = () => {
-    if (!readOff) onRead(chosen, kinds, kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });
+    if (readOff) return;
+    setReadFiles(ratingFiles);
+    onRead(chosen, kinds, kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });
   };
 
   // Each change of the cut stays open while the plan builds. The choice shows at once, and the plan builds once the person
@@ -240,6 +244,11 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     megabytesText,
     // Why the typed limits did not apply.
     limitsProblem: badLimits ? EXPORT_RESULT_TEXT.badLimits : undefined,
+    // True while the read has an input that the plan does not use: a rating file that the person gave after the read.
+    readOpen: plan !== undefined && ratingFiles.length > 0 && ratingFiles !== readFiles,
+    // True while the cut has a problem or an input that the plan does not use: a bad limit, a typed limit that is not
+    // applied, or a change of the picked lookups that is not read. The download gives the plan without them.
+    cutOpen: plan !== undefined && (badLimits || typedLimits || ownPicks),
     // The shape of the next download: the pick of the person, or the recommended shape. Undefined with no plan.
     shape: shown,
     summary,

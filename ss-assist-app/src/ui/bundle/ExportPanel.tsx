@@ -299,8 +299,9 @@ function Card({ title, subtitle, fold, bodyRef, children }: CardProps) {
 }
 
 // The folds of the Read card and the Cut card. Each download folds both. A card with the focus in its body stays open, because
-// the person works in it. A new read, or a failure, opens both.
-function useCardFolds(state: ExportState, done: ExportDone | undefined) {
+// the person works in it. A card that holds a problem, or an input that the bundle does not use, stays open and has no fold.
+// A new read, or a failure, opens both.
+function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen: { read: boolean; cut: boolean }) {
   const [open, setOpen] = useState(done === undefined ? undefined : { read: false, cut: false });
   const lastDone = useRef(done);
   const readBody = useRef<HTMLDivElement>(null);
@@ -309,14 +310,14 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined) {
     if (done === undefined || done === lastDone.current) return;
     lastDone.current = done;
     const hasFocus = (body: HTMLElement | null) => body?.contains(document.activeElement) ?? false;
-    setOpen({ read: hasFocus(readBody.current), cut: hasFocus(cutBody.current) });
-  }, [done]);
+    setOpen({ read: keepOpen.read || hasFocus(readBody.current), cut: keepOpen.cut || hasFocus(cutBody.current) });
+  }, [done, keepOpen.read, keepOpen.cut]);
   const isReady = state.status === "ready";
   useEffect(() => {
     if (!isReady) setOpen(undefined);
   }, [isReady]);
   const foldOf = (card: "read" | "cut", line: string): CardFold | undefined =>
-    open && { open: open[card], line, toggle: () => setOpen((value) => value && { ...value, [card]: !value[card] }) };
+    open && !keepOpen[card] ? { open: open[card], line, toggle: () => setOpen((value) => value && { ...value, [card]: !value[card] }) } : undefined;
   return { readBody, cutBody, foldOf };
 }
 
@@ -332,7 +333,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   const itemsId = useId();
   const historicId = useId();
   const limitsProblemId = useId();
-  const { readBody, cutBody, foldOf } = useCardFolds(state, done);
+  const { readBody, cutBody, foldOf } = useCardFolds(state, done, { read: choices.readOpen, cut: choices.cutOpen });
   // The batch table shows the first batches until the person asks for the rest.
   const [showAllBatches, setShowAllBatches] = useState(false);
   const riskGroupsId = useId();
