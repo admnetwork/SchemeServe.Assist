@@ -223,7 +223,7 @@ Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. T
 - [ ] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
-- [ ] The reasons that block Confirm are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
+- [ ] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** L.
 
