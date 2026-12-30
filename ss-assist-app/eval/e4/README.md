@@ -372,6 +372,29 @@ When the Worker refuses the input of a section, such as a page title that is too
 
 One folder holds one build. To measure a second build, or to replace a plan that code refused, give a new `--out` folder. Each line has a hash of the prompts and the inputs. So the runner refuses a folder of another prompt, such as the folders of runs 1 and 2, which have one call for each page.
 
+## The rules
+
+The rules run matches each unit of the specification with the questions of a finished build (slice 18 Task 6). It makes the calls of the product (`src/ui/build/match-run.ts`) and saves each reply. It is not a score, because no answer key of the rules is approved. `rules-key-draft.md` is a draft of that key for the underwriter.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run. The runner has the guard of E4.
+3. Start the run in a second terminal: `pnpm eval:e4:rules --build <folder> --effort high`.
+
+- `--build` takes the folder of a complete run of E4 with the `tables` specification. That run did not save its question set. So code makes the set again from the saved calls, with no new call, and keeps it in the folder of the rules run.
+- `--effort` takes `max` or `high`. The product sends no effort for this call, and the default of the model is then `max`.
+- `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-rules-<effort>`. For a second run on the same day, give another name. The same name goes on with a run that stopped, and calls only the groups that are not complete.
+- A folder with no "/" is in `inputs/eval-runs/` of the primary checkout, also when the runner starts in a worktree.
+
+The specification has 379 units in 12 groups. A run makes 12 calls, and at most one more for each group with a fault. A call with no sign gets one more try.
+
+The output folder gets three files:
+
+- `e4-rules.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
+- `e4-rules-set.json` holds the question set.
+- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words.
+
+After a change of the code, read the saved replies again with `pnpm eval:e4:rules --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report. When the change gives other units or groups, the replies do not fit, and a new run is necessary.
+
 ## The report
 
 | Field | Contents |

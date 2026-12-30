@@ -168,6 +168,8 @@ The fixture, the scoring rules, and the run steps are in `eval/e4/README.md`. An
 3. Stop each other test run. No evaluation starts while `vitest`, Playwright, or another evaluation runs.
 4. Start the run in a second terminal: `pnpm eval:e4`.
 
+`pnpm eval:e4:rules` runs the match of the rules (slice 18 Task 6) on the question set of a finished run. `eval/e4/README.md`, "The rules", has the steps.
+
 ## Run E7
 
 E7 measures the chat with made-up data (slice 13 Task 18). [Its README](eval/e7/README.md) has the commands, the cases, and the scoring rules.

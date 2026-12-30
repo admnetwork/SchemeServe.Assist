@@ -104,7 +104,7 @@ Notes from the review of Task 5, for the prompt:
 
 How it works:
 
-- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `useRuleMatch.ts` the calls. No view uses the hook yet.
+- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `match-run.ts` the calls. `useRuleMatch.ts` and the evaluation use `match-run.ts`. No view uses the hook yet.
 - A group has at most 40 units and 6000 characters. These two numbers are our choice, and no run measured them.
 - **A unit with more than one rule.** An entry has a list of results, and each result quotes its own words. An empty list says that the unit has no rule. A mark such as "more rules here" was not sufficient, because Task 7 needs both rules of the note of P8. Code cannot divide the text of a PDF safely, because a row can go on in the next line.
 - For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
@@ -120,8 +120,8 @@ Since the merge of slice 11 Task 35, a build can start from a text in plain lang
 
 What the evaluation still needs:
 
-- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. There is no runner that sends the groups of E4 and saves the replies.
-- There is no answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
+- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. `pnpm eval:e4:rules` sends the groups of E4 and saves the replies (`eval/e4/README.md`, "The rules"). Nobody made a run on the real model yet.
+- There is no approved answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
 
 Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
@@ -299,6 +299,8 @@ Draft the key during Phase 2, so that the review by the underwriter does not hol
 - [ ] An underwriter approves the key, with name and date.
 - [ ] The score gives complete, correct, invented, and dropped items, each on its own.
 - [ ] The worst of three runs passes the marks that the underwriter set before the runs.
+
+`ss-assist-app/eval/e4/rules-key-draft.md` is the draft for the underwriter. It has sections 7.1, 7.2, and 8.1, and six notes of section 5.3. It does not have the warnings or the wording of the endorsements. No code reads it yet.
 
 **Dependencies:** Tasks 6, 10, and 13. **Size:** L.
 
