@@ -68,6 +68,12 @@ export const IMPORT_PROPOSAL_TEXT = {
   existing: (name: string, id: number, environment: string, steps: readonly ImportStep[]) =>
     `This import adds to the existing scheme ${name} (id ${id}) on ${environment}. ${existingSetText(steps)} It adds no insurer to the scheme.`,
   continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
+  // The units left out in an earlier session, near the top of the proposal and in the import map section.
+  earlierLeftOut: (count: number) =>
+    count === 1
+      ? "1 unit is left out, from your choice in an earlier session. It stays out until you put it back, also with a new import map."
+      : `${count} units are left out, from your choices in an earlier session. They stay out until you put them back, also with a new import map.`,
+  putBackEarlier: (count: number) => (count === 1 ? "Put back the unit" : `Put back the ${count} units`),
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
@@ -105,9 +111,28 @@ export type ImportProposalProps = {
   mappings?: readonly ReviewedMapping[];
   onChoose?: (key: string, choice: MappingChoice) => void;
   run?: ImportRunView;
+  // The units that the person left out in an earlier session.
+  earlier?: EarlierLeftOutProps;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
 };
+
+export type EarlierLeftOutProps = { count: number; disabled: boolean; onPutBack: () => void };
+
+// The note about the units that the person left out in an earlier session, with one button that puts them all back. The
+// person keeps the choice by doing nothing.
+export function EarlierLeftOut({ count, disabled, onPutBack }: EarlierLeftOutProps) {
+  return (
+    <>
+      <p className="export-panel__flag export-panel__flag--warning">{IMPORT_PROPOSAL_TEXT.earlierLeftOut(count)}</p>
+      <div className="export-row">
+        <button type="button" className="small-button" disabled={disabled} onClick={onPutBack}>
+          {IMPORT_PROPOSAL_TEXT.putBackEarlier(count)}
+        </button>
+      </div>
+    </>
+  );
+}
 
 // The words of each step kind in the Confirm text.
 const WRITE_KIND_TEXT: Readonly<Record<ImportStep["kind"], string>> = {
@@ -596,7 +621,7 @@ function readyText(plan: ImportPlan): string {
   return `${IMPORT_PROPOSAL_TEXT.readyWithRatings} ${IMPORT_PROPOSAL_TEXT.ratingsReady(ratingRouteCounts(plan.ratings))}`;
 }
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, mapApart = false }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, earlier, mapApart = false }: ImportProposalProps) {
   const titleId = useId();
   const confirmNote = useId();
   const liveId = useId();
@@ -611,6 +636,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         {`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`}
       </h2>
       {ready ? <p className="banner banner--all-done">{readyText(plan)}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}
+      {earlier && <EarlierLeftOut {...earlier} />}
 
       {plan.later ? (
         // Task 12: a later batch creates no scheme. It adds to the scheme of the import map.

@@ -6,7 +6,7 @@ import { offeredLookups } from "../../domain/change/lookups";
 import { listAccountInsurers } from "../../client/insurers";
 import { pacedReads, ReadStoppedError } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
-import { fitImportChoices, forgetImportChoices, loadImportChoices, saveImportChoices, type ChoiceStorage } from "../../domain/bundle/import-choices";
+import { fitImportChoices, forgetImportChoices, importChoicesStorageKey, loadImportChoices, saveImportChoices, type ChoiceStorage } from "../../domain/bundle/import-choices";
 import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
 import {
   buildMappings,
@@ -33,6 +33,8 @@ import { failureReason } from "../text";
 // storage by environment and bundle id (import-choices.ts). A map of the same bundle takes them back, without each one
 // that no longer fits. clear drops the review and keeps the stored choices. forget drops both: the import closed.
 // forgetKept removes the stored choices only: the import completed, and the review stays on show.
+// earlierLeftOut gives the units that the person left out in an earlier session, so that the proposal can say so. A unit
+// that the person leaves out in this session is not in it, also after a second map of the same bundle.
 
 export type MappingRead =
   | { status: "idle" }
@@ -69,6 +71,9 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
   const [choices, setChoices] = useState<ReadonlyMap<string, MappingChoice>>(new Map());
   // The edits of the proposal that the panel keeps. Undefined until a map takes kept edits back or the panel keeps one.
   const [keptEdits, setKeptEdits] = useState<ImportEdits | undefined>(undefined);
+  const [earlierLeftOut, setEarlierLeftOut] = useState<readonly string[]>([]);
+  // The units that the person left out in this session, by the storage key of the bundle and the environment.
+  const ownLeftOut = useRef(new Map<string, Set<string>>());
   const [scope, setScope] = useState<KeptScope | undefined>(undefined);
   const latest = useRef(0);
   // The column reads in progress, by map and lookup id.
@@ -163,6 +168,7 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
       const current = () => mounted.current && request === latest.current && session.current() === identity;
       setChoices(new Map());
       setKeptEdits(undefined);
+      setEarlierLeftOut([]);
       setScope(undefined);
       // A column read of an earlier map no longer counts.
       reading.current.clear();
@@ -190,6 +196,8 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
           const fitted = fitImportChoices(stored, outcome.mappings, outcome.target);
           setChoices(fitted.choices);
           setKeptEdits(fitted.edits);
+          const own = ownLeftOut.current.get(importChoicesStorageKey(manifest.bundleId, environment));
+          setEarlierLeftOut(fitted.edits.leftOutUnits.filter((key) => !own?.has(key)));
         }
         setScope({ bundleId: manifest.bundleId, environment });
       }
@@ -210,7 +218,19 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
   }, []);
 
   // Keep the edits of the proposal with the choices.
-  const keepEdits = useCallback((edits: ImportEdits) => setKeptEdits(edits), []);
+  const keepEdits = useCallback(
+    (edits: ImportEdits) => {
+      setKeptEdits(edits);
+      // A unit that the person put back is no longer a choice of an earlier session.
+      setEarlierLeftOut((previous) => previous.filter((key) => edits.leftOutUnits.includes(key)));
+      if (!scope) return;
+      const storageKey = importChoicesStorageKey(scope.bundleId, scope.environment);
+      const own = ownLeftOut.current.get(storageKey) ?? new Set<string>();
+      for (const key of edits.leftOutUnits) if (!earlierLeftOut.includes(key)) own.add(key);
+      ownLeftOut.current.set(storageKey, own);
+    },
+    [scope, earlierLeftOut],
+  );
 
   // Drop the review and any read in progress. The stored choices stay.
   const clear = useCallback(() => {
@@ -218,6 +238,7 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
     setRead((previous) => (previous.status === "idle" ? previous : { status: "idle" }));
     setChoices(new Map());
     setKeptEdits(undefined);
+    setEarlierLeftOut([]);
     setScope(undefined);
   }, []);
 
@@ -284,7 +305,7 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
     }
   }, [review, read.status, session, queue, setColumns]);
 
-  return { read, review, choices, keptEdits, map, choose, keepEdits, clear, forget, forgetKept };
+  return { read, review, choices, keptEdits, earlierLeftOut, map, choose, keepEdits, clear, forget, forgetKept };
 }
 
 export type Mapper = ReturnType<typeof useMapping>;

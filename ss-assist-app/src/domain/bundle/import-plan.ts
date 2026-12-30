@@ -243,6 +243,8 @@ export type ImportPlanInput = {
   // The insurers that Assist read from the target. The person can add one of these to the new scheme.
   targetInsurers: readonly TargetItem[];
   edits: ImportEdits;
+  // The keys of leftOutUnits that the person left out in an earlier session (useMapping.ts). They change the reason only.
+  earlierLeftOut?: readonly string[];
   // True when the user can read every scheme setting: an AdmSuperUser (Task 10a, review R2). Core gives each new
   // setting the access group AdmSuperUsers (SchemesApi/Models/Schemes/SchemeSetting.cs:14), so no other user can read
   // the settings back. A bundle with settings then blocks Confirm, unless the person leaves out the scheme step.
@@ -277,6 +279,8 @@ export const PLAN_TEXT = {
     `The new scheme does not get the insurer ${name}, but ${where}. Put the insurer back, or leave out ${questionSet ? "the question-set step" : "this unit"}.`,
   needs: (label: string) => `Needs ${label}, which is left out.`,
   you: "You left out this unit.",
+  // The choice came from browser storage (import-choices.ts).
+  youEarlier: "You left out this unit in an earlier session.",
   youStep: (n: number) => `You left out step ${n}.`,
   nothing: "No step is included, so the import has nothing to do.",
   otherMap: "The import map is of another bundle or another environment. Load the import map of this bundle on this environment, or press Start a new import map under Import map.",
@@ -389,7 +393,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -709,6 +713,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
 
   const leftSteps = new Set(edits.leftOutSteps);
   const leftUnits = new Set(edits.leftOutUnits);
+  const earlierUnits = new Set(earlierLeftOut);
   // The held risk groups that a unit names by id inside text. Publish creates them from the saved set and gives their
   // ids (Task 11).
   const heldRiskGroupText = (unit: PlanUnit): ReviewedMapping[] =>
@@ -729,7 +734,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         left.set(unit.key, { by: "target", reason: added ? PLAN_TEXT.pageAdded : PLAN_TEXT.existingSet, causes: [] });
         continue;
       }
-      if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: PLAN_TEXT.you, causes: [] });
+      if (leftUnits.has(unit.key)) left.set(unit.key, { by: "you", reason: earlierUnits.has(unit.key) ? PLAN_TEXT.youEarlier : PLAN_TEXT.you, causes: [] });
       else {
         const step = unit.steps.find((index) => leftSteps.has(drafts[index].key));
         if (step !== undefined) left.set(unit.key, { by: "you", reason: PLAN_TEXT.youStep(step + 1), causes: [step + 1] });

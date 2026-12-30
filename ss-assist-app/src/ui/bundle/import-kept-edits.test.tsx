@@ -82,7 +82,7 @@ describe("The units left out in an earlier session", () => {
     expect(left.getAllByText(PLAN_TEXT.youEarlier)).toHaveLength(2);
     expect(left.getAllByText(PLAN_TEXT.you)).toHaveLength(1);
 
-    fireEvent.click(proposal().getByRole("button", { name: "Put back all 2 units" }));
+    fireEvent.click(proposal().getByRole("button", { name: "Put back the 2 units" }));
     expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [NOW] }));
     expect(screen.queryByText(NOTE)).toBeNull();
     expect(screen.queryByText(PLAN_TEXT.youEarlier)).toBeNull();
@@ -92,7 +92,7 @@ describe("The units left out in an earlier session", () => {
     const onEdits = vi.fn();
     renderPanel({ ...NO_EDITS, leftOutUnits: EARLIER }, onEdits, EARLIER);
     expect(mapSection().getByText(NOTE)).toBeTruthy();
-    fireEvent.click(mapSection().getByRole("button", { name: "Put back all 2 units" }));
+    fireEvent.click(mapSection().getByRole("button", { name: "Put back the 2 units" }));
     expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [] }));
     expect(screen.queryByText(NOTE)).toBeNull();
   });
