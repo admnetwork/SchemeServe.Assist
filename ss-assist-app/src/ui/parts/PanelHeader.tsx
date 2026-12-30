@@ -6,6 +6,15 @@ import { createPortal } from "react-dom";
 // panel, the header stays in its place.
 export const PanelBandContext = createContext<HTMLElement | null>(null);
 
+// Gives the focus to the title of a panel and shows the panel from its top. The title is in the band, outside the scroll box,
+// so the focus alone does not scroll the panel.
+export function focusTitle(title: HTMLElement | null | undefined) {
+  if (!title) return;
+  title.focus();
+  const scroll = title.closest(".panel-band")?.parentElement?.querySelector(":scope > .panel__scroll");
+  if (scroll) scroll.scrollTop = 0;
+}
+
 // hidden is for a panel that stays open behind another panel, because the band is outside that panel.
 export function PanelHeader({ hidden = false, children }: { hidden?: boolean; children: ReactNode }) {
   const band = useContext(PanelBandContext);

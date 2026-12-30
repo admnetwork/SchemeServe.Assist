@@ -5,7 +5,7 @@ import type { Session } from "../../client/session";
 import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
 import { downloadFile, type Download } from "../../jobs/download";
 import { EnvTag } from "../EnvTag";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { usageCsv, usageCsvName } from "./usage-csv";
@@ -37,7 +37,7 @@ type UsagePageProps = { session: Session; fetch: FetchLike; onSessionEnded: () =
 export function UsagePage(props: UsagePageProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   // The focus goes to the heading when the page opens, so a keyboard user starts at the top of the page.
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   const { identity } = props.session;
   return (
     <article className="proposal usage">

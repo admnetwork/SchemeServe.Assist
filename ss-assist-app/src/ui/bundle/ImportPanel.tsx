@@ -30,7 +30,7 @@ import { EarlierLeftOut, existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, I
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportRunner } from "./useImportRun";
@@ -685,7 +685,7 @@ export function ImportPanel({
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
-    heading.current?.focus();
+    focusTitle(heading.current);
   }, []);
 
   function take(files: FileList | null) {
@@ -891,7 +891,7 @@ export function ImportPanel({
     if (runGoing) return;
     setClosing(false);
     onClose?.();
-    heading.current?.focus();
+    focusTitle(heading.current);
   };
   // Review R1: only the import map of the loaded bundle on this environment shows. The map of an earlier bundle stays
   // in the runner until the next run or close, and its Start a new import map must not show under another bundle.

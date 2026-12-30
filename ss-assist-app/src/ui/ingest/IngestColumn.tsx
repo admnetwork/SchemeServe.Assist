@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -361,14 +361,14 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   // A button that goes away on a press moves the focus to the title.
   const mapOffId = useId();
   const title = useRef<HTMLHeadingElement>(null);
-  const focusTitle = useRef(false);
+  const toTitle = useRef(false);
   useEffect(() => {
-    if (!focusTitle.current) return;
-    focusTitle.current = false;
-    title.current?.focus();
+    if (!toTitle.current) return;
+    toTitle.current = false;
+    focusTitle(title.current);
   });
   const thenTitle = (action: () => void) => () => {
-    focusTitle.current = true;
+    toTitle.current = true;
     action();
   };
   // A quote that the person confirmed needs no new check.

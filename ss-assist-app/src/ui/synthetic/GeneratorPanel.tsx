@@ -7,7 +7,7 @@ import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
 import { EnvTag } from "../EnvTag";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
 import { statusOptions } from "../rules/RuleTest";
@@ -78,7 +78,7 @@ export type GeneratorPanelProps = {
 export function GeneratorPanel({ name, version, environment, generator, check, onUnsent, presentation }: GeneratorPanelProps) {
   const { state, read } = generator;
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   const isNew = state.status === "none";
   useEffect(() => {
     if (isNew) void read();

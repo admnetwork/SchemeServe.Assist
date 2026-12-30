@@ -90,6 +90,7 @@ import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import { focusTitle } from "./parts/PanelHeader";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
@@ -559,7 +560,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     setLeaving(undefined);
     const from = leaveFrom.current;
     if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
-    headingInView()?.focus();
+    focusTitle(headingInView());
   };
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
   useEffect(() => {
@@ -893,7 +894,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
-    headingInView()?.focus();
+    focusTitle(headingInView());
   });
 
   const { subject } = scheme;
@@ -1968,6 +1969,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
             </SourceReaderProvider>
           )}
           contextRail={contextRail}
+          viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
           proposal={
             <div ref={panel}>
               {notes.editing && (

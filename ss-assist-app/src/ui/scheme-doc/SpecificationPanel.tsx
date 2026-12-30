@@ -8,7 +8,7 @@ import { BUILD_TEXT, buildVersion } from "../../domain/scheme-doc/build-layout";
 import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -160,7 +160,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   };
   const readScheme = () => {
     // The button goes away with its question.
-    if (asks) heading.current?.focus();
+    if (asks) focusTitle(heading.current);
     setAsks(false);
     setPending(undefined);
     setDropped(false);
@@ -170,7 +170,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   };
   const isReading = state.status === "reading";
   useUnsent((!isEmpty && isUnsent(summary.summary, insurerFile?.document ?? build?.document)) || isWriting, onUnsent);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
   useEffect(() => {

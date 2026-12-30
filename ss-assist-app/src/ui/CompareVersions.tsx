@@ -4,7 +4,7 @@ import { changeCount } from "./plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
 import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "./useCompareVersions";
-import { PanelHeader } from "./parts/PanelHeader";
+import { focusTitle, PanelHeader } from "./parts/PanelHeader";
 import { WorkingLine } from "./parts/WorkingLine";
 
 // The compare view of two versions of the question set, in the proposal column. It is not a proposal: it has no
@@ -88,7 +88,7 @@ export function CompareVersions({ name, list, state, picked, onCompare }: Compar
   const byChat = useRef(picked !== undefined);
   const lastPicked = useRef(picked?.n);
   useEffect(() => {
-    if (!byChat.current) heading.current?.focus();
+    if (!byChat.current) focusTitle(heading.current);
   }, []);
   // A compare of the chat sets the controls.
   useEffect(() => {

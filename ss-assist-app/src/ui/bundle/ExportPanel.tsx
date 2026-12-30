@@ -23,7 +23,7 @@ import {
 } from "../../jobs/export/words";
 import { useDebug } from "../debug";
 import { plural } from "../text";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -264,7 +264,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
-    heading.current?.focus();
+    focusTitle(heading.current);
   }, []);
 
   const reading = state.status === "reading" ? state : undefined;

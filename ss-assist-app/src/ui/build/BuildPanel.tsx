@@ -26,7 +26,7 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -125,7 +125,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   useEffect(() => {
     if (!shown) return;
     if (opened.current) importButton.current?.focus();
-    else heading.current?.focus();
+    else focusTitle(heading.current);
     opened.current = true;
   }, [shown]);
 
@@ -158,7 +158,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
         setReading(undefined);
         const onDone = ({ text, unread, pictures }: PagesToRead) => {
           accept(specReadOf("pdf", text, unread, pictures));
-          heading.current?.focus();
+          focusTitle(heading.current);
         };
         return pages.open({ pages: missing, send: drop.send, onDone, onClosed: () => drop.refused("not-confirmed") });
       }
@@ -249,7 +249,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           onGoOn={pages.goOn}
           onCancel={() => {
             pages.close();
-            heading.current?.focus();
+            focusTitle(heading.current);
           }}
         />
       )}

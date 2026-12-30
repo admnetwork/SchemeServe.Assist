@@ -9,7 +9,7 @@ import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEET
 import { downloadFile } from "../../jobs/download";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
-import { PanelHeader } from "../parts/PanelHeader";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -97,7 +97,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   const isReading = state.status === "reading";
   useUnsent(isReading || (document !== undefined && !isDownloaded), onUnsent);
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
   useEffect(() => {
