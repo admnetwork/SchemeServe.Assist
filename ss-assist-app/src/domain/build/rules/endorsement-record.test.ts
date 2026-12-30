@@ -31,7 +31,7 @@ describe("the endorsement records of a specification", () => {
       ["0001", "Exercise Condition", "Dogs must have a walk each day."],
       ["0002", "Fence Condition", "The fence must be 2 metres high."],
     ]);
-    expect(endorsementOf(built[0]!.record.body)).toEqual({ identifier: "0001", title: "Exercise Condition", type: "Conditions", insurerId: 0, body: "<p>Dogs must have a walk each day.</p>" });
+    expect(endorsementOf(built[0]!.record.body)).toEqual({ identifier: "0001", title: "Exercise Condition", type: "Conditions", insurerId: 0, body: "Dogs must have a walk each day." });
     expect(built[0]!.unit.cells[2]).toBe("Over 20 dogs");
     expect(slotProblems("endorsements-1.json", built.map(({ record }) => record))).toEqual([]);
   });
@@ -58,6 +58,7 @@ describe("the endorsement records of a specification", () => {
       ["K-1", "Fence", "See | ask.", "Memorandum"],
       ["K-2", "Lead", "Use a lead.", "Conditions"],
     ]);
+    expect(built.map(({ warnings }) => warnings)).toEqual([[], [ENDORSEMENT_ROW_TEXT.type("Other")]]);
     expect(read(spec("| Endorsement | Title | Wording |", "| K-1 | Fence | Mend it. |")).built[0]).toMatchObject({ identifier: "K-1", title: "Fence" });
   });
 
