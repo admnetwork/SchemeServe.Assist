@@ -4,12 +4,12 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { App } from "../App";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { pressGuard } from "./FindPersonal";
 
 // The review and the clean copy (slice 13 Task 43). Each value is made up. No call goes to a model.
 
-vi.mock("../bundle/download", () => ({ downloadFile: vi.fn(() => () => undefined) }));
+vi.mock("../../jobs/download", () => ({ downloadFile: vi.fn(() => () => undefined) }));
 
 type Items = [string, string][];
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));

@@ -39,7 +39,7 @@ import type { Source, SourceRecord } from "../../domain/proposal";
 import { failureReason } from "../text";
 import type { JobContext } from "../../domain/usage/job-context";
 import { useJobs } from "../../jobs/usage/useJobs";
-import { downloadFile } from "./download";
+import { downloadFile } from "../../jobs/download";
 import { readRatingLookups, type RatingsRead } from "./export-ratings";
 
 // Export a scheme, whole or cut, in the shape that the person picks.

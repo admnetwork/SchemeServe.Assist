@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 
 // The parts that "Give feedback" and "Report a problem" share (slice 13 Task 23): a button in the line below the message box, and
 // a panel with a warning, Download, and Copy. The person sends the file. Assist sends it nowhere.

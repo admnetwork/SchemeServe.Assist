@@ -8,12 +8,12 @@ import { page, q, setOf } from "../../../test/property-owners-set";
 import { actPhaseLine } from "../../domain/act-stream";
 import { App } from "../App";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { pageWork } from "./page-work";
 
 // The presentation of an answer set in the page (slice 13 Task 38). All names, values, and ids are made up.
 
-vi.mock("../bundle/download", () => ({ downloadFile: vi.fn() }));
+vi.mock("../../jobs/download", () => ({ downloadFile: vi.fn() }));
 
 const SCHEME = { schemeId: 40001, name: "Synthetic homes", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, insurers: [], viaAgent: false };
 type Item = { id: string; label: string; values: string[]; row: { table: string; number: number } | null };

@@ -8,7 +8,7 @@ import type { SchemeInsurer } from "../../domain/change/insurers";
 import { endorsementOf, writeEndorsementFile, type Endorsement } from "../../domain/build/endorsements/file";
 import { WorkingLine } from "../parts/WorkingLine";
 import { failureReason, plural } from "../text";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // Export the endorsements of the open scheme as the endorsement file (slice 11 Task 2).

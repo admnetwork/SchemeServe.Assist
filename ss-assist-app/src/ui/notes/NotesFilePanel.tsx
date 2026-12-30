@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { MOVE_NOTES_TEXT } from "./move-notes";
 import { NOTE_TEXT } from "./note-text";
 import type { NotesFile } from "./save-note";

@@ -6,7 +6,7 @@ import { VERSION_TEXT, type Specification } from "../../domain/scheme-doc/docume
 import { XLSX_MIME } from "../../domain/office/xlsx-write";
 import { notShown, xlsxTexts } from "../../domain/scheme-doc/other-insurer-check";
 import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEETS, tablesVersion, tableTexts, tablesXlsx, type SchemeTables, type TableSheet } from "../../domain/scheme-doc/tables";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";

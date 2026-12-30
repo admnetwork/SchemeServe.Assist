@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BUILD_TEXT, buildListFileName, buildListMarkdown, type BuildVersion } from "../../domain/scheme-doc/build-layout";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 
 // The buttons that keep the list of what the build cannot take (slice 13 Task 35). The specification does not have the list.
 export function BuildList({ build }: { build: BuildVersion }) {

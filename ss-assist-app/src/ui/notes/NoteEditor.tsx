@@ -4,7 +4,7 @@ import type { Session } from "../../client/session";
 import { noteOf, noteState, shortItemName, type SchemeItems } from "../../domain/notes/items";
 import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type NoteItem } from "../../domain/notes/note";
 import { noteFit, sameNotes } from "../../domain/notes/table";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { numberText } from "../case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { useGrow } from "../useGrow";

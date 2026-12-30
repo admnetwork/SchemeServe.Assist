@@ -7,7 +7,7 @@ import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
 import { bundleDownloads } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import type { BuiltFileKind } from "../../domain/bundle/types";
-import { downloadFile, type Download } from "../bundle/download";
+import { downloadFile, type Download } from "../../jobs/download";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 

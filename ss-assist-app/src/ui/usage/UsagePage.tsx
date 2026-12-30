@@ -3,7 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { Session } from "../../client/session";
 import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
-import { downloadFile, type Download } from "../bundle/download";
+import { downloadFile, type Download } from "../../jobs/download";
 import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";

@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import type { SpecBuild } from "../../domain/build/spec-build";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
 import { readReferenceBundle } from "../../domain/build/reference-bundle";
 import { rowAccount, type ActurisSource, type FailedUnit, type QuestionUnit, type SheetAccount } from "../../domain/build/units";

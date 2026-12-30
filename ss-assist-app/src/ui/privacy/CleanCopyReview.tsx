@@ -4,7 +4,7 @@ import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/pr
 import { findKeptWords, findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
 import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { CLEAN_TEXT } from "../ingest/clean-rule";
 import { plural } from "../text";
 import "./clean-copy.css";

@@ -12,7 +12,7 @@ import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
 import { useJobs } from "../../jobs/usage/useJobs";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
-import { downloadFile } from "./download";
+import { downloadFile } from "../../jobs/download";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import type { RatingFiles } from "./rating-files-step";
