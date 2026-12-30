@@ -8,6 +8,8 @@ import { useTheme, type Theme } from "./theme";
 type TopBarProps = {
   identity?: SessionIdentity;
   userName?: string;
+  // The name of the signed-in account. Until it arrives, or when its read fails, the bar shows the account id.
+  accountName?: string;
   // The number of proposals in this session.
   proposalCount?: number;
   // The proposals of this session, for the History list. With none, or with no onSelectProposal, History is disabled.
@@ -155,6 +157,7 @@ function History({ count, items, current, onSelect }: HistoryProps) {
 export function TopBar({
   identity,
   userName,
+  accountName,
   proposalCount = 0,
   proposals = [],
   currentProposal,
@@ -199,7 +202,12 @@ export function TopBar({
           <ThemeControl />
           {timeLeft !== undefined && <span className="top-bar__muted top-bar__session">{timeLeft}</span>}
           <span className="top-bar__account">
-            <code className="mono">acct {identity.accountId}</code>
+            {accountName !== undefined && (
+              <span className="top-bar__account-name" title={accountName} data-clarity-mask="true">
+                {accountName}
+              </span>
+            )}
+            {(accountName === undefined || debug) && <code className="mono">acct {identity.accountId}</code>}
           </span>
           {userName !== undefined && (
             <span className="top-bar__user" data-clarity-mask="true">

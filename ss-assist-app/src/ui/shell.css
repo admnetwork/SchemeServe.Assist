@@ -115,7 +115,27 @@ button.top-bar__product:focus-visible {
   white-space: nowrap;
 }
 
+.top-bar__account {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.top-bar__end > .top-bar__account {
+  flex-shrink: 1;
+}
+
+.top-bar__account-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bar-text);
+}
+
 .top-bar__account code {
+  white-space: nowrap;
   font-size: 12px;
   color: var(--bar-text);
 }

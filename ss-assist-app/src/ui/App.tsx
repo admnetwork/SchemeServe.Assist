@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getAgent } from "../client/agents";
 import { createApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import {
@@ -154,6 +155,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
   const [chat] = useState(pageHasChat);
   const [view, setView] = useState<View>({ kind: "checking" });
   const [user, setUser] = useState<User>({ status: "loading" });
+  const [accountName, setAccountName] = useState<string | undefined>(undefined);
   // The proposals in the loop of this session, for History. A sign-out or an ended session empties it,
   // so that the first render of the next session does not show the proposals of the earlier session.
   const [history, setHistory] = useState<SessionHistory | undefined>(undefined);
@@ -239,6 +241,24 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
     };
   }, [session, fetch, sessionEnded]);
 
+  // The name of the account for the top bar. In Core an account is an agent, so GET /agents/{id} gives it.
+  // With no name the bar keeps the account id, so a failed read shows no error. The read of the user record above
+  // handles the end of a session.
+  useEffect(() => {
+    setAccountName(undefined);
+    if (!session) return;
+    let active = true;
+    getAgent(createApiClient(session, { fetch }), session.identity.accountId).then(
+      (result) => {
+        if (active && result.ok && result.data.name.trim() !== "") setAccountName(result.data.name.trim());
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [session, fetch]);
+
   // An open note with a text that is not saved asks first. The end of a session does not ask.
   const leaveNote = useRef<((go: () => void) => void) | null>(null);
   const askSignOut = (current: Session) => (leaveNote.current ? leaveNote.current(() => signOut(current)) : signOut(current));
@@ -267,6 +287,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               home={home}
               identity={identity}
               userName={user.status === "ready" ? user.name : undefined}
+              accountName={accountName}
               proposalCount={history?.items.length ?? 0}
               proposals={history?.items}
               currentProposal={history?.current}
