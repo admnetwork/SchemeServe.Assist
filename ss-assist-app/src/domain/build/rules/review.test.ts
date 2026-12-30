@@ -11,9 +11,10 @@ import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
 import { ruleItems } from "./record";
+import type { CheckedResult } from "./result";
 import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
-import { suggestionsFor } from "./review-signs";
+import { formulaOptions, suggestionsFor } from "./review-signs";
 
 // The state of the review of the rules (slice 18 Task 8a). All values are synthetic.
 
@@ -237,9 +238,9 @@ describe("a choice of the person", () => {
   const TEXT = listSpec("Refer no vet", "Decline no fence");
   const VET = refer("Refer no vet", "VetYN");
   const REPLIES = { "- Refer": [VET], "- Decline": [decline("Decline no fence", "FenceYN")] };
-  const changed = (next: GivenResult[], first = (review: Opened) => leaveOut(review, "Refer no vet")) => {
+  const changed = (next: GivenResult[]) => {
     const review = open(TEXT, { ...REPLIES, "- Refer": [{ ...VET, untested: "An agreement" }] });
-    first(review);
+    leaveOut(review, "Refer no vet");
     leaveOut(review, "Decline no fence");
     review.again([review.unitId("- Refer")], { ...REPLIES, "- Refer": next });
     return review;
@@ -263,14 +264,6 @@ describe("a choice of the person", () => {
     expect(review.item("Refer no vet").open).toEqual(["changed"]);
   });
 
-  it("does not go away silently when its result goes away", () => {
-    const review = changed([], (one) => accept(one, "Refer no vet"));
-    expect(review.item("Refer no vet", "unit")).toMatchObject({ state: "decision", open: ["gone"] });
-    accept(review, "Refer no vet");
-    expect(review.item("Refer no vet", "unit").state).toBe("left-out");
-    expect(changed([]).find("Refer no vet", "unit")).toBeUndefined();
-  });
-
   it("asks again when a change of the set gives the accepted result a fault, and comes back with the set", () => {
     const review = open(TEXT, REPLIES);
     accept(review, "Refer no vet");
@@ -282,7 +275,7 @@ describe("a choice of the person", () => {
   });
 
   it("asks again when the kept side of a pair changes, about both sides", () => {
-    const review = open(listSpec("Refer no vet", "Decline no vet"), { "- Refer": [VET], "- Decline": [decline("Decline no vet", "VetYN")] });
+    const review = open(listSpec("Refer no vet", "Decline no vet"), { "- Refer": [VET], "- Decline": [decline("Decline no vet", "VetYN", { untested: "An agreement" })] });
     review.act({ do: "pair", pairId: review.now().pairs[0]!.id, keep: review.item("Decline no vet").id });
     review.again([review.unitId("- Decline")], { "- Decline": [decline("Decline no vet", "FenceYN")] });
     expect(review.now().pairs).toEqual([]);
@@ -290,7 +283,7 @@ describe("a choice of the person", () => {
   });
 
   it("does not hide the source that joins the item later", () => {
-    const review = open(TEXT, REPLIES);
+    const review = open(TEXT, { ...REPLIES, "- Decline": [refer("Decline no fence", "FenceYN", { untested: "An agreement" })] });
     leaveOut(review, "Refer no vet");
     review.again([review.unitId("- Decline")], { "- Decline": [refer("Decline no fence", "VetYN")] });
     expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed"], sources: [{}, {}] }]);
@@ -384,15 +377,20 @@ describe("the signs", () => {
 
   it("read the other tests of a trigger, and a trigger that hides", () => {
     const hidden = (trigger: Parameters<typeof reviewSet>[0], ...more: ReturnType<typeof test>[]) => open(listSpec("Refer fees"), { "- Refer": [refer("Refer fees", "", { anyOf: [[test("Fee", "more-than", "5"), ...more]] })] }, { set: reviewSet(trigger) }).item("fees").hidden.length;
-    const over10 = show("Fee", rule("Dogs", "GREATER_THAN", "Integer", "10"));
+    const over10 = show("Fee", rule("Dogs", "GREATER_THAN", "Decimal", "10"));
     expect([hidden(over10, test("Dogs", "at-least", "10")), hidden(over10, test("Dogs", "at-least", "11")), hidden(over10, test("Dogs", "is", "12"))]).toEqual([1, 0, 0]);
     const hides = { ...show("Fee", rule("Region", "EQUAL", "String", "East")), action: "Hide" as const };
     expect([hidden(hides), hidden(hides, test("Region", "is", "North")), hidden(hides, test("Region", "is", "East"))]).toEqual([1, 0, 1]);
+    // "10.0" and "10" are one number.
+    expect(hidden({ ...show("Fee", rule("Dogs", "EQUAL", "Decimal", "10.0")), action: "Hide" as const }, test("Dogs", "is", "10"))).toBe(1);
   });
 
   it("mark an option that reads as a formula or a date", () => {
     const review = open(listSpec("Refer sizes"), { "- Refer": [refer("Refer sizes", "", { anyOf: [[test("Size", "is", "1-5", "Grade II*", "Semi-detached")]] })] });
     expect(review.item("sizes").formulas).toEqual(["1-5", "Grade II*"]);
+    const marked = (...values: string[]) => formulaOptions({ rules: values.map((testValue) => [{ measure: "answer", question: "Size", column: null, operator: "Equal_To", testValue }]) } as unknown as CheckedResult);
+    expect(marked("5+", "1/2", "1 May", "Mar 2024", "10")).toEqual(["5+", "1/2", "1 May", "Mar 2024"]);
+    expect(marked("1 Mayfair", "Market 4", "Shop / Office", "-3.5", "checked", "")).toEqual([]);
   });
 });
 
@@ -410,10 +408,10 @@ describe("the order", () => {
   });
 
   it("puts a changed result first after a new call", () => {
-    const review = open(KENNEL_SPEC);
+    const review = open(KENNEL_SPEC, { "- A kennel": [{ ...EAST, untested: "An agreement" }] });
     const first = promoted(new Set(), review.now().items);
     accept(review, "A kennel in the East");
-    review.again([review.unitId("- A kennel")], { "- A kennel": [{ ...EAST, reason: "East" }] });
+    review.again([review.unitId("- A kennel")], { "- A kennel": [EAST] });
     expect(inOrder(review.now().items, promoted(first, review.now().items))[0]!.open).toEqual(["changed"]);
   });
 });
@@ -474,6 +472,12 @@ describe("the counts", () => {
       expect(blocks.map(({ itemId }) => itemId)).toEqual(items.filter(({ open: decisions }) => decisions.length > 0).map(({ id }) => id));
       expect(accepted.rules.length + accepted.endorsements.length).toBe(items.filter(({ state }) => state === "built").length);
       expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+      // Each item that is out has a choice of the person: its own, or a pair whose kept side is not out.
+      const isOut = (id: string) => items.find((item) => item.id === id)!.state === "left-out";
+      for (const { id, choice } of items.filter(({ state }) => state === "left-out")) {
+        const isLost = review.now().pairs.some(({ itemIds, chosen }) => itemIds.includes(id) && chosen !== null && chosen !== "both" && chosen !== id && !isOut(chosen));
+        expect(choice.isLeftOut === true || choice.isAccepted === true || isLost).toBe(true);
+      }
     };
     check();
     // Code alone leaves out nothing.
