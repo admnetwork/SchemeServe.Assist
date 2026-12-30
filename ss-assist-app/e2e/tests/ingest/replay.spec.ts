@@ -62,13 +62,14 @@ test("When the person drops the submission of the entry, Then the model gets the
   // The misses so far: the read-page calls run before the extract-facts request.
   const missesBefore = plan.check === "signature" ? await recorder.misses() : [];
 
+  // An entry with missing recordings or no baseline stops here, before pnpm e2e:transcript can write a wrong snapshot.
+  if (plan.check === "fail") throw new Error(plan.message);
   // pnpm e2e:transcript writes the snapshot, so a stale read-page recording must stop the test before it.
   const refusal = snapshotRefusal(entry.id, testInfo.config.updateSnapshots, missesBefore);
   if (refusal !== undefined) throw new Error(refusal);
 
   expect(run.transcript, transcriptMessage(entry.id, missesBefore)).toMatchSnapshot([entry.id, "transcript.txt"]);
 
-  if (plan.check === "fail") throw new Error(plan.message);
   if (plan.check === "transcript") {
     testInfo.annotations.push({ type: "no recordings", description: plan.note });
     // The calls of this run end before the next test selects its recordings, so no late miss reaches it (review N2).
