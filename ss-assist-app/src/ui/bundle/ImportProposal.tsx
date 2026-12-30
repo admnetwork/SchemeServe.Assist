@@ -13,11 +13,13 @@ import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { stepChosen, withInsurerAdded, withInsurerBack, withoutInsurer, withStep, withTemplateType, withUnitsBack, withUnitsLeftOut } from "../../jobs/import/edits";
 import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportChoices";
-import { importMapText, missingText, needText, progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
+import { importMapOriginText, importMapText, missingText, needText, progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { candidateText } from "./MappingReview";
+import { Card } from "./Card";
 import { EndorsementMatches } from "./EndorsementMatches";
 import { RatingsReview } from "./RatingsReview";
+import { useStepFold } from "./useStepFold";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
 // Code builds the proposal from the bundle and the reviewed mappings (buildImportPlan). The person renames the scheme,
@@ -294,7 +296,9 @@ export function ImportMapPart({ map, saved, running, onDownload, onForget }: { m
   const [forgetting, setForgetting] = useState(false);
   return (
     <>
+      <p className="compare__note">{importMapOriginText(map)}</p>
       <p className="compare__note">{importMapText(map, saved)}</p>
+      {saved && <p className="compare__note">{PROPOSAL_RESULT_TEXT.mapStays}</p>}
       {!saved && <p className="error">{IMPORT_PROPOSAL_TEXT.notSaved}</p>}
       <div className="export-row">
         <button type="button" className="small-button" onClick={onDownload}>
@@ -505,7 +509,6 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
 }
 
 export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, earlier, mapApart = false }: ImportProposalProps) {
-  const titleId = useId();
   const confirmNote = useId();
   const liveId = useId();
   // The Confirm buttons of the import do not use ConfirmBox, so each one shows the live text itself.
@@ -513,11 +516,16 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const ready = issues.length === 0 && plan.ready;
   const included = plan.steps.filter(({ included: on }) => on).length;
   const blockedText = issues.map(({ title }) => title).join(". ");
+  // The result of a run is in this card, so the card cannot fold while it shows.
+  const isRunShown = run !== undefined && run.state.status !== "idle";
+  const fold = useStepFold({
+    isDone: false,
+    canFold: true,
+    line: `${plural(plan.steps.length, "step", "steps")}, ${included} included.${ready ? " Ready." : ""}`,
+    problem: ready ? undefined : `Blocked: ${blockedText}.`,
+  });
   return (
-    <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
-        {`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`}
-      </h2>
+    <Card title={`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`} fold={isRunShown ? undefined : fold}>
       {ready ? <p className="banner banner--all-done">{readyText(plan)}</p> : <p className="error">{`Blocked: ${blockedText}.`}</p>}
       {earlier && <EarlierLeftOut {...earlier} />}
 
@@ -598,6 +606,6 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         {run ? (ready ? IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps) : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps)}`) : ready ? IMPORT_PROPOSAL_TEXT.noWrite : `Confirm is off until the proposal is ready. ${IMPORT_PROPOSAL_TEXT.noWrite}`}
       </p>
       {run && <RunResult plan={plan} run={run} environment={environment} mapApart={mapApart} />}
-    </section>
+    </Card>
   );
 }

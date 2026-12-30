@@ -126,7 +126,7 @@ describe("An import of only ratings into an existing scheme", () => {
     expect(scheme.getByText("Matched")).toBeTruthy();
     expect(scheme.queryByText("Create")).toBeNull();
     expect(scheme.queryByText(/creates a new scheme/)).toBeNull();
-    expect(scheme.getByText(`dev ${TARGET_SCHEME_ID}`)).toBeTruthy();
+    expect(scheme.getByText(String(TARGET_SCHEME_ID))).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Set by SchemeServe on create" })).toBeNull();
   });
 
