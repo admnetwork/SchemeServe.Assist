@@ -61,6 +61,29 @@ describe("setBehaviour", () => {
   });
 });
 
+describe("a date or number question that holds an old option list", () => {
+  const options = [
+    { key: "-", value: "-" },
+    { key: "18-29", value: "18-29" },
+  ];
+
+  // Core checks the format of these types and never reads their options (VD:313-328).
+  it.each(["DatePicker", "ExpiryDate", "InceptionDate", "Client.DOB", "Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"] as const)(
+    "gives no options for %s, as a question and as a column",
+    (type) => {
+      const set = setOf([page("Page1", [q("Own", type, { options }), q("T", "MultiPage", { columns: [col("C", type, { options })] })])]);
+      const all = setBehaviour(set, "FirstPremium").pages.flatMap((item) => item.questions);
+      expect(byName(all, "Own").options).toEqual({ kind: "none" });
+      expect(byName(all, "T_C").options).toEqual({ kind: "none" });
+    },
+  );
+
+  it.each(["DropDown", "Radio"] as const)("keeps the options of a %s", (type) => {
+    const all = setBehaviour(setOf([page("Page1", [q("Own", type, { options })])]), "FirstPremium").pages.flatMap((item) => item.questions);
+    expect(byName(all, "Own").options).toEqual({ kind: "list", values: ["-", "18-29"] });
+  });
+});
+
 describe("lookupOptions", () => {
   it("takes the options from the first column, once each, in row order", () => {
     const rows = [

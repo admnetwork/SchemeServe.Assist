@@ -351,3 +351,11 @@ describe("manualRows, a column that the quote type does not show (VD:123-136)", 
     expect(names(manualRows(set, [], draft(), quoteType, { now: NOW }))).toEqual(["T_K_Row#0"]);
   });
 });
+
+describe("manualRows, a date or number question that holds an old option list", () => {
+  it("gives the date control and the number control, not the list", () => {
+    const options = [{ key: "1850-1919", value: "1850-1919" }];
+    const set = setOf([page("Page1", [q("Born", "DatePicker", { required: true, options }), q("Built", "Number", { required: true, options })])]);
+    expect(manualRows(set, [], draft(), "FirstPremium", { now: NOW }).map((row) => row.parts.map((part) => part.control))).toEqual([[{ kind: "date" }], [{ kind: "number" }]]);
+  });
+});
