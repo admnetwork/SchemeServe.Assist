@@ -348,7 +348,7 @@ What Task 13 decided:
 - The match and the review must use the set with no warnings. Only the hand over uses `withWarnings.set` of `useRulesReview`.
 - A warning that a question can have is now `built` in the review. `accepted.warnings` has the warnings with their kind of answer.
 - One warning gives one question for each table and one for the policy. "Claims declared" gives two.
-- The words of the warning give the first kind of answer. A warning that asks for facts, or that asks to confirm a list of things with no verb, gives a text box. Each other warning gives a tick. The rule is our own. The action `answer` changes it.
+- The words of the warning give the first kind of answer. A warning that asks for facts, or that names things with no statement about them, gives a text box. Each other warning gives a tick. The rule is our own. The action `answer` changes it.
 - A TableControl permits no tick box, so a warning there always gets a text box.
 - For a list, "is-not" is a trigger for each other answer. For a number, "is-not" and "at-most" also test that the answer is not empty.
 - Not built, each with a plain reason: a count of rows, a total, "is-not" on a tick box, and a number that equals 0.
