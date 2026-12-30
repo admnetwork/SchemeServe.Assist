@@ -54,6 +54,8 @@ Match the cards, buttons, badges, source rows, spacing, colors, and icons to `Ma
 - [ ] A panel has no own copy of a shared part that this task changed.
 - [ ] Nic looks at three panels in the UI.
 
+**State, 2026-12-30:** built, reviewed, and on `feat/slice-19`. The boxes stay open until the pictures in dark are checked and Nic looks at the panels.
+
 **Dependencies:** Task 1, Task 2. **Size:** M.
 
 #### Task 4: Set the limits of the modules
