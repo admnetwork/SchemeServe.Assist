@@ -57,7 +57,7 @@ An event holds ids, counts, sizes, durations, and names from closed lists. It ne
 A job id is a GUID that the browser makes. It is the `CorrelationId` of each usage record of the job.
 The browser also sends it on the SchemeServe calls of the job, in the header `x-ss-correlationid`. So Core's own records of these calls have the same id.
 
-- A workflow opens and ends its jobs through `useJobs` in `src/ui/usage/useJobs.ts`.
+- A workflow opens and ends its jobs through `useJobs` in `src/jobs/usage/useJobs.ts`.
 - `SEND_CORRELATION_ID` in `src/client/api.ts` stops the header on the SchemeServe calls. The usage records then keep their job.
 - A report call must send no job id. Core uses the correlation id as the id of the report.
 

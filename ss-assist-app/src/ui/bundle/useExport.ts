@@ -38,7 +38,7 @@ import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem,
 import type { Source, SourceRecord } from "../../domain/proposal";
 import { failureReason } from "../text";
 import type { JobContext } from "../../domain/usage/job-context";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { downloadFile } from "./download";
 import { readRatingLookups, type RatingsRead } from "./export-ratings";
 

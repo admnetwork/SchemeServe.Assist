@@ -7,7 +7,7 @@ import { jobIdOf, jobIdsOf, summariesOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { JOB_HEADER, parseJobContext } from "../../domain/usage/job-context";
-import { createJobs, USAGE_ROUTE } from "../usage/job";
+import { createJobs, USAGE_ROUTE } from "../../jobs/usage/job";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";

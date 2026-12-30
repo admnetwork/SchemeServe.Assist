@@ -22,7 +22,7 @@ import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages }
 import { SpecPages } from "./SpecPages";
 import { pagesToRead, useSpecPages, type PagesToRead } from "./spec-pages";
 import { readSpecification, specKind, specReadOf, type SpecReadRefusal } from "./spec-read";
-import type { Jobs } from "../usage/job";
+import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";

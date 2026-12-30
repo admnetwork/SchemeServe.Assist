@@ -17,7 +17,7 @@ import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
-import { openJob, type Jobs } from "../usage/job";
+import { openJob, type Jobs } from "../../jobs/usage/job";
 import { CLEAN_TEXT } from "./clean-rule";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";

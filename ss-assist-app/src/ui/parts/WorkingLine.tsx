@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { atWorkText, isSilent, phaseText, waitText, type ModelProgress, type StopKind } from "./model-progress";
+import { atWorkText, isSilent, phaseText, waitText, type ModelProgress, type StopKind } from "../../jobs/usage/model-progress";
 
 // The line that shows that Assist waits on work in progress, such as a request, a model call, a read, or a check. It
 // has a glyph that moves, the status text with a shimmer, and the time since the line first showed (or since

@@ -4,7 +4,7 @@ import type { Session } from "../../client/session";
 import { loggedFetch } from "../../client/session-log";
 import { ACT_ACCEPT, ACT_ROUTE, ActNoAnswer, fetchAct } from "../../domain/act-stream";
 import type { StepResult } from "../../domain/proposal";
-import { createModelProgress, type ModelProgress } from "../parts/model-progress";
+import { createModelProgress, type ModelProgress } from "./model-progress";
 import { USAGE_NUMBER_MAX, type JobOutcome, type JobSummaryBody, type Workflow } from "../../domain/usage/event";
 import { formatJobContext, JOB_HEADER, parseJobContext, USAGE_EVENT_HEADER, type BrowserInput, type JobContext } from "../../domain/usage/job-context";
 
@@ -39,7 +39,7 @@ export const NO_ANSWER_TEXT = "The server of Assist gave no answer, so Assist st
 
 // A send that asks for the streamed form of each act call, and gives the reply that the Worker put in its envelope. So each
 // caller, the session log, and the count of events see the status and the body of the act route. progress follows the call.
-// A dead connection gives the reply of a model with no sign, so a build makes the call one more time (../build/again-if-silent.ts).
+// A dead connection gives the reply of a model with no sign, so a build makes the call one more time (src/ui/build/again-if-silent.ts).
 function withActStream(send: FetchLike, progress: ModelProgress): FetchLike {
   return async (url, init) => {
     if (url !== ACT_ROUTE) return send(url, init);

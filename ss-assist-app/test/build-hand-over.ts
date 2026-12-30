@@ -2,7 +2,7 @@ import type { FetchLike } from "../src/client/auth";
 import type { Session } from "../src/client/session";
 import { buildIds } from "../src/domain/build/built-bundle";
 import type { BuildHandOver } from "../src/ui/build/BuildPanel";
-import { createJobs } from "../src/ui/usage/job";
+import { createJobs } from "../src/jobs/usage/job";
 
 // The usage jobs of a build panel whose test does not look at them. A session that ended gives no summary, so send gets
 // the calls of the build only (slice 14 Task 13).

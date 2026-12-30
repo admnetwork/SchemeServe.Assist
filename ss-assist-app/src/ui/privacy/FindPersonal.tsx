@@ -6,7 +6,7 @@ import { documentParts, findPersonal, imageCount, isListWhole, isShortList, line
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";

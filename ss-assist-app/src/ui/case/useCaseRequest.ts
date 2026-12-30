@@ -13,7 +13,7 @@ import type { CaseRequestModelContext } from "../../domain/case/case-request-con
 import type { Method } from "../../domain/proposal";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
-import type { Jobs } from "../usage/job";
+import type { Jobs } from "../../jobs/usage/job";
 import { ACT_ROUTE, type Loop } from "../useLoop";
 import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, modelReasonReply, refusedReply } from "./case-request-text";
 

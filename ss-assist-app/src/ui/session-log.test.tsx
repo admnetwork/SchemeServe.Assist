@@ -10,7 +10,7 @@ import { sessionLog } from "../client/session-log";
 import type { ChatEvent } from "../domain/chat/stream";
 import { LoopWorkspace } from "./LoopWorkspace";
 import { useConfirm, type StepFn } from "./useConfirm";
-import { createJobs } from "./usage/job";
+import { createJobs } from "../jobs/usage/job";
 import { sendAudio } from "./voice/send-audio";
 
 // The session log of the steps, the chat, and the microphone (slice 13 Task 21). All names and values are made up.

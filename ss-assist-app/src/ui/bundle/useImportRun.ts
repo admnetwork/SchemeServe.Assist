@@ -10,7 +10,7 @@ import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";

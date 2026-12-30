@@ -9,7 +9,7 @@ import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
-import type { ModelProgress } from "./parts/model-progress";
+import type { ModelProgress } from "../jobs/usage/model-progress";
 import { StepDiff, Value } from "./StepDiff";
 import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";

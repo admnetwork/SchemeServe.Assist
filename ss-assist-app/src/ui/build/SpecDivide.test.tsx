@@ -9,7 +9,7 @@ import { actPhaseLine } from "../../domain/act-stream";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { specSections } from "../../domain/build/spec-sections";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";

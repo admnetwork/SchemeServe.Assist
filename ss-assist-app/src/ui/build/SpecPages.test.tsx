@@ -7,7 +7,7 @@ import { specAct } from "../../../test/spec-build";
 import { summariesOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildIds } from "../../domain/build/built-bundle";
-import { createJobs, USAGE_ROUTE } from "../usage/job";
+import { createJobs, USAGE_ROUTE } from "../../jobs/usage/job";
 import { BUILD_TEXT, BuildPanel, type BuildActivity } from "./BuildPanel";
 import { SPEC_PAGES_TEXT } from "./SpecPages";
 import { PICTURE_TEXT } from "./SpecPictures";

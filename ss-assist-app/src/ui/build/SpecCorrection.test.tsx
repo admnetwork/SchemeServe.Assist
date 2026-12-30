@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { openAct } from "../../../test/act-stream";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";

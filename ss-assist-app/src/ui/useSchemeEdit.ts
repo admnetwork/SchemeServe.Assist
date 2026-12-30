@@ -25,8 +25,8 @@ import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-
 import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
 import { changeName } from "./planned-changes";
 import { pagesNotNamed, pageTitleOf } from "../domain/chat/named-page";
-import { changeMade } from "./usage/job";
-import { useJobs } from "./usage/useJobs";
+import { changeMade } from "../jobs/usage/job";
+import { useJobs } from "../jobs/usage/useJobs";
 import type { WriteRecorder } from "./useWriteResume";
 import { checkSavedUnchanged, WRITE_RESUME_TEXT } from "./write-resume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";

@@ -11,7 +11,7 @@ import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, pl
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";

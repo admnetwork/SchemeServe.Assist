@@ -11,7 +11,7 @@ import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-va
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
 import { actPhaseLine } from "../domain/act-stream";
-import { PHASE_TEXT } from "./parts/model-progress";
+import { PHASE_TEXT } from "../jobs/usage/model-progress";
 import { App } from "./App";
 import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";

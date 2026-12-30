@@ -7,7 +7,7 @@ import { smallSet } from "../../../test/outcome-scheme";
 import { page, q, setOf } from "../../../test/property-owners-set";
 import { actPhaseLine } from "../../domain/act-stream";
 import { App } from "../App";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { downloadFile } from "../bundle/download";
 import { pageWork } from "./page-work";
 

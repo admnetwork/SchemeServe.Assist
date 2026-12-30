@@ -3,7 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { JobContext } from "../../domain/usage/job-context";
 import { afterOverlap, insertSpoken, isLittleSpeech, movePlace } from "../../domain/voice/spoken-text";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { recordingBrowser, startTalk, type AccessProblem, type RecordedPart, type RecordingBrowser, type Talk } from "./recording";
 import { sendAudio, type SendProblem } from "./send-audio";
 

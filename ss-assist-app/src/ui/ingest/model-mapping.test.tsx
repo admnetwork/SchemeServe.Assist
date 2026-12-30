@@ -10,7 +10,7 @@ import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/samp
 import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";

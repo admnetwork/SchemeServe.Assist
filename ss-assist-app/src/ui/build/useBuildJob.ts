@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
-import type { Jobs } from "../usage/job";
+import type { Jobs } from "../../jobs/usage/job";
 import { specKind } from "./spec-read";
 
 // The usage job of a specification build (slice 14 Task 13). It opens at the drop of the file, so that the conversion of

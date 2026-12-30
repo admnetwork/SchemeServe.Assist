@@ -9,7 +9,7 @@ import { ImportPanel } from "./bundle/ImportPanel";
 import type { ExportPlan } from "./bundle/useExport";
 import { Conversation } from "./Conversation";
 import { MappingRunDetails, RUN_TEXT } from "./ingest/MappingRunView";
-import { PHASE_TEXT, type ModelProgress } from "./parts/model-progress";
+import { PHASE_TEXT, type ModelProgress } from "../jobs/usage/model-progress";
 import { Search } from "./privacy/FindPersonal";
 import { SUGGEST_TEXT } from "./build/SpecSuggestions";
 import { CaseAnswers } from "./case/CaseAnswers";

@@ -1,7 +1,7 @@
 import type { ModelPhase } from "../../domain/act-stream";
 
 // What the model does in the act calls that are open now, for the working line (slice 11 Task 38). Each Jobs has one
-// (usage/job.ts), and jobs.send fills it. It holds counts and times only, and nothing of a request or a reply.
+// (job.ts), and jobs.send fills it. It holds counts and times only, and nothing of a request or a reply.
 //
 // It is a store, and not React state, so a signal renders the text of the working line only, and only when that text changes.
 

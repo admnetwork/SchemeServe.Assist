@@ -132,7 +132,7 @@ import { WriteResume } from "./WriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 import { notesWait, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
-import { useJobs } from "./usage/useJobs";
+import { useJobs } from "../jobs/usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { FindPersonal } from "./privacy/FindPersonal";
 import { SpecificationPanel } from "./scheme-doc/SpecificationPanel";

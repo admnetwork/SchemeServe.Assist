@@ -3,7 +3,7 @@ import type { EnvironmentName } from "../client/environments";
 import { ChatReplyView } from "./chat/ChatReplyView";
 import { useFollow } from "./chat/useFollow";
 import { Greeting } from "./EmptyPanels";
-import type { ModelProgress } from "./parts/model-progress";
+import type { ModelProgress } from "../jobs/usage/model-progress";
 import { MethodBadge } from "./parts/MethodBadge";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { Message } from "./useLoop";
