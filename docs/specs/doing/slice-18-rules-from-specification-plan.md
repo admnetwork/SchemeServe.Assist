@@ -150,6 +150,10 @@ Notes for Task 8:
 - One item can be in more than one pair. So keep the choice for each pair and not for each item.
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
+- P17 and R12 are two items with the pair `maybe-same`, because only R12 has the condition that shows the question. Code does not join them. Another row can match the wider rule, and a hidden question can match a low limit. So a join could lose a rule.
+- For such a pair, show both rules in words. The one with the condition is usually the correct one, but the person decides.
+- The suffix of a source id, such as `:2`, depends on the order of the results of the unit. A new match call can change that order. So a choice of the person must not move to another result silently. Compare the result too, and ask again when it is different.
+- `compareUnits` ignores the list `wrong` of a unit. Take that state from `matchedUnits`.
 - One item can join sources with different exceptions, such as "unless agreed" and no exception. Show the text of each source, and let the person divide the item.
 - `units` has each unit with its items. A count of items is not a count of units, because one unit can have more items, and one item more units.
 - When the build has no question for the country, R3 and DCL4 have `untested` and no condition. Each one needs a decision, but no pair links them. After the person adds the question, call the match again for these units, and compare again.
