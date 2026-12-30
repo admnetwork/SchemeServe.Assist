@@ -19,8 +19,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+// A narrow or a dark board can have the same steps as a wide one. One test is then enough.
+const IDS = Object.keys(BOARDS).filter((id, index, ids) => ids.findIndex((other) => BOARDS[other].steps === BOARDS[id].steps) === index);
+
 describe("The states of the design pictures", () => {
-  it.each(Object.keys(BOARDS))("opens %s", { timeout: 30_000 }, async (id) => {
+  it.each(IDS)("opens %s", { timeout: 30_000 }, async (id) => {
     const root = document.body.appendChild(document.createElement("div"));
     const shown = await showBoard(root, id);
     close = shown.close;

@@ -21,6 +21,7 @@ Read `handoff/assist-main-screen/B02-components.dc.html` first. It lists the com
 `canvas.json` holds the artboard list and the panel behaviour in words.
 
 To view a page, serve the handoff folder with a local web server and open a `.dc.html` file.
+To compare an artboard with the V1 panel, run `pnpm designs E03` from `ss-assist-app/`. The picture goes to `designs-out/`. With no argument, the command lists the boards.
 
 | File | Shows |
 |---|---|

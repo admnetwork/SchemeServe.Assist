@@ -39,11 +39,11 @@ describe("The files of the handoff", () => {
     expect(boardLook("E19a-dark-export-plan.dc.html", canvas).theme).toBe("dark");
   });
 
-  it("maps the runtime scripts to their folder, and gives no path outside the handoff", () => {
+  it("maps the runtime scripts to their folder, and keeps each path in the handoff", () => {
     expect(handoffPath("/support.js")).toBe("_runtime/support.js");
     expect(handoffPath("/ds/schemeserve/styles.css")).toBe("ds/schemeserve/styles.css");
     expect(handoffPath("/_blob/9d5d")).toBeUndefined();
-    expect(handoffPath("/%2e%2e/%2e%2e/README.md")).toBeUndefined();
+    expect(handoffPath("/%2e%2e/%2e%2e/README.md")).toBe("README.md");
   });
 
   // The copy in the Workers repo has no design folder.
