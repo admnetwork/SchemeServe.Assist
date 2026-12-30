@@ -283,6 +283,8 @@ Notes for Task 13:
 - A warning with entries about two tables needs one question for each table. Code refuses one entry that reads two tables.
 - A question with a wrong condition always shows. So check `recordsOf` before you add a warning, and do not add one that is "not-built".
 - Add the warnings after the corrections of slice 11. The correction call does not get these conditions, because its reply cannot repeat them.
+- `spec-correct.ts` ignores `and` in three places: `permittedConditions`, `lostAnswers`, and `workingConditions`. A correction after the warnings could change or lose a condition with no notice. So remove the warnings before a correction, and add them again after it.
+- One question can have 100 triggers of a warning at most (`MAX_TRIGGERS`). With more, the condition is not built.
 - The compare now gives a pair for two rules with different conditions of one trigger. It never joins them.
 
 **Dependencies:** none. **Size:** M.
