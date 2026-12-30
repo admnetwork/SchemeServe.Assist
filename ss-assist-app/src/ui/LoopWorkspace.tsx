@@ -38,7 +38,7 @@ import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
+import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
 import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import type { OpenCase } from "./case/useOpenCase";
@@ -53,7 +53,7 @@ import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
-import { dropQuestion, leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
 import { useLeave } from "../jobs/useLeave";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
@@ -522,7 +522,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const importWork = useRef<ImportWork>();
   const reportImport = useCallback((work: ImportWork | undefined) => void (importWork.current = work), []);
   function workNow(): InProgress {
-    const { submission, exports, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
+    const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
     const isOpen = ({ has, count }: Unsent) => has && count !== 0;
     const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
     const { results, changes } = activity;
@@ -535,7 +535,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     return {
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
       build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
-      exports: exports.has ? (exports.count ?? 1) : 0,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
       endorsementRun: endorsementRun(),
@@ -548,7 +547,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       specification: isOpen(specification),
       tables: isOpen(tables),
       proposal: waits?.number,
-      status: statusOpen() ?? statusHeld.current?.number,
       note: noteState === "busy" ? "saving" : noteState === "ask" && noteEditor?.hasText() ? "text" : undefined,
       notesFile: notesFiles.canLose || noteEditor?.hasFile() === true,
       message: loop.draft.trim() !== "",
@@ -600,7 +598,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   }
   // The question holds the name of the control, not a function. So the answer uses the state of the page at the answer, not
   // at the question.
-  const statusHeld = useRef<{ number: number }>();
+  const statusHeld = useRef<object>();
   const latestWork = useRef(workNow);
   latestWork.current = workNow;
   const leaveToNow = useRef(leaveTo);
@@ -728,13 +726,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     if (opened) await rules.open(opened);
   }
   // Opens a case that the person asked for. Only the read shows the scheme of the case, so the question comes after the read and
-  // before the case replaces the open one. A status proposal of the open case waits in statusHeld during the read.
+  // before the case replaces the open one. A failed read keeps an open case that has a status proposal. statusHeld says so during the read.
   async function openCaseAsking(caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> {
-    const number = statusOpen() ?? statusHeld.current?.number;
-    const held = number === undefined ? undefined : { number };
+    const held = statusOpen() === undefined && statusHeld.current === undefined ? undefined : {};
     statusHeld.current = held;
     const agrees = (otherScheme: OtherScheme | null) =>
-      new Promise<boolean>((resolve) => leaving.ask(leaveQuestion("scheme", otherScheme ? latestWork.current() : { status: number }), () => resolve(true), () => resolve(false)));
+      new Promise<boolean>((resolve) => leaving.ask(otherScheme ? leaveQuestion("scheme", latestWork.current()) : undefined, () => resolve(true), () => resolve(false)));
     try {
       return await cases.open(caseId, { agrees, keepOnFailure: held !== undefined, ...options }, client);
     } finally {
@@ -750,7 +747,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   async function openCaseById(
     caseId: number,
     options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean } = {},
-  ): Promise<OpenCase | { failed: string } | undefined> {
+  ): Promise<OpenCase | { failed: string } | { stayed: true } | undefined> {
     loop.showCase();
     const open = options.byChat ? cases.open : openCaseAsking;
     const result = await open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
@@ -759,7 +756,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       const isBack = cases.stateNow().kind === "open";
       if (isBack) loop.showCase();
       if (isBack || loop.showFind()) focusHeading.current = true;
-      return undefined;
+      return { stayed: true };
     }
     if (result.kind === "failed") {
       if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
@@ -800,16 +797,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, job && caseJobs.clientOf(job));
     return id;
   }
-  const pickStatusNow = useRef(pickStatus);
-  pickStatusNow.current = pickStatus;
-  // A pick by the person replaces the status proposal that waits, so it asks first. The same status changes nothing. A pick of
-  // the chat does not ask.
-  function askPick(target: TargetStatus, on: { pick: () => void; same: (number: number, id: string) => void; stay?: (number: number) => void }) {
+  // A pick by the person replaces the status proposal that waits, and the conversation says so. The same status changes nothing:
+  // same then gets that proposal. The result is the id of the new proposal.
+  function pickByPerson(target: TargetStatus, same: (number: number, id: string) => void, via?: Parameters<typeof statusChange.pick>[1]): string | undefined {
     const number = statusOpen();
-    const id = statusChange.openProposal();
-    if (number === undefined || id === undefined) return on.pick();
-    if (statusChange.targetOf(id) === target) return on.same(number, id);
-    leaving.ask(dropQuestion("replace", { status: number }), on.pick, () => on.stay?.(number));
+    const waits = statusChange.openProposal();
+    if (number !== undefined && waits !== undefined && statusChange.targetOf(waits) === target) {
+      same(number, waits);
+      return waits;
+    }
+    const id = pickStatus(target, via);
+    if (id !== undefined && number !== undefined) loop.say("assist", STATUS_CHANGE_TEXT.replaces(number), id);
+    return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
   // Each kind sets the same controls as the person would, so each control stays editable after it.
@@ -860,6 +859,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         const open = cases.openCase;
         const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true, client: caseJobs.clientOf(job) });
         if (opened && "failed" in opened) return stop(`${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, "failed");
+        if (opened && "stayed" in opened) return stop(CASE_REQUEST_TEXT.stayed(caseId));
         const openCase = opened ?? open;
         // Another open replaced this one, or the open stopped.
         if (!openCase || openCase.caseId !== caseId) {
@@ -867,15 +867,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         }
         const refusal = statusRefusal(session, request.status, openCase);
         if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
-        const kept = await new Promise<string | undefined>((resolve) =>
-          askPick(request.status, {
-            pick: () => resolve(undefined),
-            same: (number) => resolve(CASE_REQUEST_TEXT.sameStatus(number, caseId, request.status)),
-            stay: (number) => resolve(CASE_REQUEST_TEXT.keptProposal(number)),
-          }),
-        );
-        if (kept !== undefined) return stop(kept);
-        const id = pickStatusNow.current(request.status, {
+        const same = (number: number) => stop(CASE_REQUEST_TEXT.sameStatus(number, caseId, request.status));
+        const id = pickByPerson(request.status, same, {
           openCase,
           method,
           job,
@@ -1217,7 +1210,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       signal.addEventListener("abort", cancel);
       const result = await openCaseById(caseId, { quiet: true, client, byChat: true });
       signal.removeEventListener("abort", cancel);
-      if (result === undefined || "failed" in result) return result;
+      if (result === undefined || "stayed" in result) return undefined;
+      if ("failed" in result) return result;
       chatOpened.current = scheme.openCount();
       // The open of its scheme shows a proposal, so the case takes the view again.
       loop.showCase();
@@ -1581,7 +1575,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           <StatusPicker
             record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
             accessGroup={session.identity.accessGroup}
-            onPick={(target) => askPick(target, { pick: () => void pickStatusNow.current(target), same: (_number, id) => loop.select(id) })}
+            onPick={(target) => pickByPerson(target, (_number, id) => loop.select(id))}
             offReason={statusOffReason(offFacts)}
           />
         }

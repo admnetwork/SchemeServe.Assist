@@ -290,7 +290,8 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
 
 // The import map with its download and "Start a new import map". The caller gives the heading. Slice 2a Task 18: the
 // import panel shows it in a section of its own, and the proposal then does not show it again (mapApart).
-export function ImportMapPart({ map, saved, running, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; onDownload: () => void; onForget?: () => void }) {
+// waitingFiles: the rating files that a new import map drops and that the person did not download.
+export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; waitingFiles?: number; onDownload: () => void; onForget?: () => void }) {
   const [forgetting, setForgetting] = useState(false);
   return (
     <>
@@ -324,7 +325,7 @@ export function ImportMapPart({ map, saved, running, onDownload, onForget }: { m
             </button>
           ))}
       </div>
-      {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
+      {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}{waitingFiles ? IMPORT_PROPOSAL_TEXT.forgetFiles(waitingFiles) : ""}</p>}
     </>
   );
 }
@@ -406,7 +407,7 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
           </button>
         </div>
       )}
-      {state.status === "finished" && run.ratingFiles && run.onDownloadRatingFiles && (
+      {state.status !== "running" && run.ratingFiles && run.onDownloadRatingFiles && (
         <>
           <p className="compare__note">{IMPORT_PROPOSAL_TEXT.ratingFilesNote(run.ratingFiles.files, environment)}</p>
           <div className="export-row">
@@ -419,7 +420,7 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
       {!mapApart && map && map.entries.length > 0 && (
         <>
           <h3 className="export-card__label">Import map</h3>
-          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
+          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
         </>
       )}
     </>

@@ -213,7 +213,11 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
     seed,
     ...(fixed.ok && fixed.fixed ? { fixed: fixed.fixed } : {}),
   };
-  useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, new Map(start?.agentAnswers)), onUnsent);
+  // Only the typed answers need a question before a leave. The other choices take a few seconds.
+  const startAgent = new Map(start?.agentAnswers);
+  const typedOf = (fixed: SetRequest["fixed"], agent: ReadonlyMap<string, string>) => choicesOf({ fixed }, agent);
+  const hasTyped = !fixed.ok || typedOf(fixed.fixed, agent) !== typedOf(start?.fixed, startAgent);
+  useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, startAgent), onUnsent, hasTyped ? 1 : 0);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -260,6 +260,7 @@ export const PROPOSAL_RESULT_TEXT = {
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
+  forgetFiles: (count: number) => ` A new import map also drops the ${plural(count, "rating file", "rating files")} that you did not download. This page has the only copy.`,
 } as const;
 
 // The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).

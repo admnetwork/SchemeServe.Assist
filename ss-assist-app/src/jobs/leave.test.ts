@@ -126,6 +126,7 @@ describe("the words of a load and of a form", () => {
   it("asks before a load about choices that browser storage refused", () => {
     expect(loadImportQuestion({ choices: 3, notKept: [], kept: false })).toMatchObject({ title: "You have an import with 3 choices. Load a bundle?", lines: ["This browser did not keep your choices, so they go."] });
     expect(loadImportQuestion({ choices: 3, notKept: [], kept: false, run: "complete" })).toBeUndefined();
+    expect(loadImportQuestion({ choices: 1, notKept: ["your choice of the target scheme"], kept: false })).toBeUndefined();
   });
 
   it("names what the open form of an endorsement holds", () => {

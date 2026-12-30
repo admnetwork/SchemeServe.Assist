@@ -25,7 +25,8 @@ export const CASE_REQUEST_TEXT = {
   noProposal: "I built no proposal.",
   // Slice 19 Task 24: a status proposal waits for the person.
   sameStatus: (number: number, caseId: number, status: string) => `Proposal ${number} sets case ${caseId} to ${status} already. It waits for your Confirm. Nothing changed.`,
-  keptProposal: (number: number) => `I kept proposal ${number}. Nothing changed.`,
+  // The person answered "Stay here", so the case did not replace the open work.
+  stayed: (caseId: number) => `You stayed, so I did not open case ${caseId}. I built no proposal. Nothing changed.`,
   modelReason: "I did not run the request. Nothing changed. The model gave this reason, in its own words:",
   noModelReason: "I did not run the request. Nothing changed. The model gave no reason that Assist can show.",
   search:

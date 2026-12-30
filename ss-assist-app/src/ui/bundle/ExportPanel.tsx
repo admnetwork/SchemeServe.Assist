@@ -325,7 +325,7 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
   const { state, plan, done, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
-  useUnsent(choices.hasUnsent, onUnsent, choices.unsentCount);
+  useUnsent(choices.hasUnsent, onUnsent);
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();

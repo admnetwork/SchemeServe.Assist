@@ -26,6 +26,8 @@ import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 export const STATUS_CHANGE_TEXT = {
   noStatus: "Assist cannot read the status of the record, so it cannot judge the change.",
   noStatusReason: "The record that the case open read holds no status text.",
+  // The conversation line after a pick that replaces a proposal.
+  replaces: (number: number) => `The new status replaces proposal ${number}, which you did not confirm. Nothing changed in SchemeServe.`,
   replaced: "A later pick replaced this proposal. Pick the status again in the case view.",
   readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
 } as const;

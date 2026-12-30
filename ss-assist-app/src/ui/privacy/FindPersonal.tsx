@@ -71,9 +71,11 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   const [pasted, setPasted] = useState("");
   // True after the download of the clean copy, until the person changes a decision.
   const [isDownloaded, setIsDownloaded] = useState(false);
-  useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent, isDownloaded ? 0 : 1);
   const leaving = useLeave();
   const hasList = run !== null && (run.status === "working" || run.parts.some(({ state }) => state === "answered"));
+  // Before a search, a file is quick to add again. A text of the person is not.
+  const hasText = pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
+  useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent, (hasText || hasList) && !isDownloaded ? 1 : 0);
   const askRemove = () => leaving.ask(dropQuestion("remove", { personal: hasList && !isDownloaded }), remove);
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);

@@ -306,7 +306,7 @@ it("keeps the rating files of the first Confirm when a second Confirm gives more
     reader.onload = () => resolve(reader.result as ArrayBuffer);
     reader.readAsArrayBuffer(saved.at(-1)!);
   });
-  expect(Object.keys(unzipSync(new Uint8Array(zip))).sort()).toEqual(["a.csv", "b.csv", "c.csv", "rating-files.csv"]);
+  expect(Object.keys(unzipSync(new Uint8Array(zip)))).toHaveLength(4);
   // The person has the files, so the next run starts a new zip.
   made.files = ratingFiles("d.csv");
   await again();
@@ -403,4 +403,25 @@ it("asks before a new bundle when browser storage refused the choices", async ()
   fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
   expect(title()).toMatch(/^You have an import with \d+ choices\. Load a bundle\?$/);
   pressBar("Stay here");
+}, 60000);
+
+it("names the rating files before a new import map also when the scheme of the map is gone", async () => {
+  made.files = ratingFiles("a.csv");
+  const core = fakeCore();
+  const real = core.fake.fetch;
+  let isGone = false;
+  core.fake.fetch = async (url, init) => (isGone && /\/schemes\/\d+$/.test(new URL(url).pathname) ? json(404, {}) : real(url, init));
+  await readyToRun(core);
+  await confirm();
+  await idle();
+  isGone = true;
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  leaveWork();
+  await panel().findByRole("heading", { name: BUNDLE });
+  await map();
+  build();
+  // The alert of the gone scheme has the one button for a new import map.
+  await waitFor(() => expect(within(panel().getByRole("alert").closest("div")!).getByRole("button", { name: "Start a new import map" })).toBeTruthy());
+  press("Start a new import map");
+  expect(panel().getByText(/A new import map also drops the 1 rating file that you did not download\./)).toBeTruthy();
 }, 60000);

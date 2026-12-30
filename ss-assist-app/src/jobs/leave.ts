@@ -1,6 +1,7 @@
 import { plural } from "./text";
 
-// The question before a click drops work in progress (slice 19 Task 24). A UI gives the work that it holds now and what the
+// The question before a click drops work in progress (slice 19 Task 24). Assist asks only when the work takes more than a few
+// seconds to do again, or when the person typed it (Nic, 2026-12-30). A UI gives the work that it holds now and what the
 // click closes. This module says if the click loses something, and gives the words. A UI shows them in its own box.
 // The words hold counts and proposal numbers only, never a name or a value of a client.
 
@@ -21,6 +22,8 @@ export type ImportWork = Readonly<{
   run?: "complete" | "open";
   // The rating files of the last run that the person did not download. Only this page has them.
   ratingFiles?: number;
+  // What the proposal in view shows and the person did not download: the result of the run, and the count of rating files.
+  shown?: Readonly<{ result: boolean; ratingFiles: number }>;
 }>;
 
 // What the page holds that the person did not finish. An entry is absent when there is no such work.
@@ -30,18 +33,16 @@ export type InProgress = Readonly<{
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
   build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
-  // The changed choices of the export panel.
-  exports?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
   endorsementLoad?: number;
   // The write of a loaded file runs now, or its result shows.
   endorsementRun?: "running" | "ended";
-  // The form for answer sets has choices that the person did not use.
+  // The form for answer sets has answers that the person typed and did not use.
   answerForm?: boolean;
   answerSets?: number;
-  // A pasted text, or a file that the page reads.
+  // A text that the person typed or pasted, and did not use.
   submissionInput?: boolean;
   cleanCopy?: boolean;
   submission?: SubmissionWork;
@@ -50,8 +51,6 @@ export type InProgress = Readonly<{
   tables?: boolean;
   // The number of the proposal that waits for Confirm.
   proposal?: number;
-  // The number of the status proposal that waits for Confirm. It goes when its case goes.
-  status?: number;
   note?: "text" | "saving";
   notesFile?: boolean;
   // The text of the message box.
@@ -133,21 +132,19 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.import && work.import.run !== "complete" && (work.import.choices > 0 || work.import.run === "open") && importItem(work.import) },
     { from: "panel", item: (work.import?.ratingFiles ?? 0) > 0 && ratingFilesItem(work.import!.ratingFiles!) },
     { from: "view", item: work.build && buildItem(work.build) },
-    { from: "panel", item: work.exports !== undefined && work.exports > 0 && { name: `an export with ${plural(work.exports, "changed choice", "changed choices")}`, line: "The choices go back to their first values." } },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
     // A sign-out names the write itself.
     { from: "panel", item: work.endorsementRun === "running" && !(exit === "page" && work.write) && { name: "an endorsement load that runs now", line: "The load goes on, but you do not see its result." } },
     { from: "panel", item: work.endorsementRun === "ended" && { name: "the result of an endorsement load", line: "The result goes. SchemeServe keeps each endorsement that the load created. To see them, load the same file again." } },
-    { from: "panel", item: work.answerForm && { name: "changed choices for answer sets", line: "The choices that you did not use go." } },
-    { from: "panel", item: work.submissionInput && { name: "a text or a file that you did not submit", line: "The text or the file goes." } },
+    { from: "panel", item: work.answerForm && { name: "typed answers that you did not use", line: "The answers that you typed go.", many: true } },
+    { from: "panel", item: work.submissionInput && { name: "a text that you did not submit", line: "The text goes." } },
     { from: "panel", item: work.cleanCopy && { name: "a clean copy that is not finished", line: "The list of personal data and your changes to it go." } },
     { from: "panel", item: work.personal && { name: "a document in Sanitise data", line: "The document, the list of its personal data, and your changes go." } },
     { from: "panel", item: work.specification && { name: "a product specification that you did not download", line: "The read or the document goes. To get it back, read the scheme again." } },
     { from: "panel", item: work.tables && { name: "export tables that you did not download", line: "The read or the tables go. To get them back, read the scheme again." } },
     { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go.", many: work.answerSets > 1 } },
     { from: "version", item: work.proposal !== undefined && proposalItem(work.proposal, exit) },
-    { from: "scheme", item: work.status !== undefined && proposalItem(work.status, exit) },
     { from: "scheme", item: submission && !(submission.form && submission.answers === 0) && submissionItem(submission) },
     {
       from: "page",
@@ -204,12 +201,16 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
   ]);
 }
 
-// A load of a bundle over a result or rating files. The mapping choices alone need no question, because browser storage keeps
-// them. The load does not know the new bundle yet, so the words name both cases.
-export function loadImportQuestion({ run, ratingFiles = 0 }: ImportWork): LeaveQuestion | undefined {
+// A load of a bundle over a result or rating files that show and that the person did not download, or over choices that browser
+// storage refused. The load does not know the new bundle yet, so the words name both cases.
+export function loadImportQuestion({ run, choices, notKept, shown, kept }: NonNullable<InProgress["import"]>): LeaveQuestion | undefined {
+  const files = shown?.ratingFiles ? ratingFilesItem(shown.ratingFiles) : undefined;
+  // The choices of notKept never go to browser storage, and they take a few seconds.
+  const refused = kept || run === "complete" ? 0 : choices - notKept.length;
   const items: Item[] = [
-    ...(run ? [{ name: run === "complete" ? "the result of an import" : "the result of an import that is not complete", line: "The result closes. To keep it, download the result first." }] : []),
-    ...(ratingFiles > 0 ? [{ name: ratingFilesItem(ratingFiles).name, line: `${ratingFilesItem(ratingFiles).line} A later batch of the same bundle keeps the files. Another bundle does not.` }] : []),
+    ...(refused > 0 ? [{ name: importName({ choices: refused, notKept }), line: "This browser did not keep your choices, so they go." }] : []),
+    ...(shown?.result ? [{ name: run === "complete" ? "the result of an import" : "the result of an import that is not complete", line: "The result closes. To keep it, download the result first." }] : []),
+    ...(files ? [{ name: files.name, line: `${files.line} A later batch of the same bundle keeps the files. Another bundle does not.` }] : []),
   ];
   if (items.length === 0) return undefined;
   return { title: `You have ${listOf(items.map(({ name }) => name))}. Load a bundle?`, lines: items.map(({ line }) => line), stay: STAY, leave: "Yes, load a bundle" };

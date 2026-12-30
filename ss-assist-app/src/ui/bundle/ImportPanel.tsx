@@ -328,9 +328,11 @@ export type ImportPanelProps = ImportChoicesInput & {
   onLoadMap?: (file: File) => void;
   // Told the work of the person in this panel, so that the page asks before a click drops it (slice 19 Task 24).
   onWork?: (work: ImportWork | undefined) => void;
+  // False when browser storage does not have the choices.
+  areChoicesKept?: () => boolean;
 };
 
-export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...input }: ImportPanelProps) {
+export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areChoicesKept, ...input }: ImportPanelProps) {
   const { environment, state, mapping, runner, target } = input;
   const job = useImportChoices(input);
   const { checked, manifest: whole, plan, edits, setEdits, review, targetScheme, fixedId, earlier, runGoing, schemeGone } = job;
@@ -345,7 +347,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
   const leaving = useLeave();
   const { stay } = leaving;
   useEffect(() => stay(), [state, runGoing, stay]);
-  const closeButton = useRef<HTMLButtonElement>(null);
+  // The control that has the focus again after "Stay here".
+  const asker = useRef<HTMLElement | null>(null);
   const { work } = job;
   useLayoutEffect(() => onWork?.(work));
   useLayoutEffect(() => () => onWork?.(undefined), [onWork]);
@@ -363,7 +366,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
     if (state.status === "checking") return;
     // The list of the input is empty after the choice, so the question keeps the files.
     const list = files ? Array.from(files) : [];
-    leaving.ask(runGoing ? undefined : loadImportQuestion(work), () => onLoad(list));
+    asker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    leaving.ask(runGoing ? undefined : loadImportQuestion({ ...work, kept: areChoicesKept?.() ?? true }), () => onLoad(list));
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -444,12 +448,12 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
         {job.canClose && (
           <div className="export-row">
             <button
-              ref={closeButton}
               type="button"
               className="small-button"
               disabled={runGoing}
               {...(runGoing ? { "aria-describedby": closeNoteId } : {})}
-              onClick={() => {
+              onClick={(event) => {
+                asker.current = event.currentTarget;
                 if (!runGoing) leaving.ask(closeImportQuestion(work, IMPORT_TEXT.closeLead), close);
               }}
             >
@@ -463,7 +467,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
           </div>
         )}
       </PanelHeader>
-      <LeaveBox leaving={leaving} opener={closeButton} onNoOpener={() => focusTitle(heading.current)} />
+      <LeaveBox leaving={leaving} opener={asker} onNoOpener={() => focusTitle(heading.current)} />
       <nav aria-label={IMPORT_TEXT.sections}>
         <ul className="import-sections">
           {sections.map((key) => (
@@ -561,7 +565,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
                 {IMPORT_TEXT.startNewMap}
               </button>
             ))}
-          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}</p>}
+          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}{work.ratingFiles ? IMPORT_PROPOSAL_TEXT.forgetFiles(work.ratingFiles) : ""}</p>}
         </div>
       )}
       {job.laterFailed && (
@@ -635,7 +639,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
           {IMPORT_TEXT.mapPlace}
         </h2>
         {job.shownMap && runner ? (
-          <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
+          <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
         ) : (
           <p className="compare__note">{IMPORT_TEXT.mapBefore(environment)}</p>
         )}

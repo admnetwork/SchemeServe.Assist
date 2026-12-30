@@ -99,9 +99,6 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   }, [planPicked]);
 
   const typedLimits = planRules !== undefined && planBytes !== undefined && (rulesText !== String(planRules) || megabytesText !== megabytes(planBytes));
-  const choicesKey = JSON.stringify([chosen, kinds, shape, summary, rulesText, megabytesText, ratingFiles.length, picked]);
-  // The choices of the last download. The files have them, so a leave loses nothing (slice 19 Task 24).
-  const [givenKey, setGivenKey] = useState<string>();
   const ownPicks = picked.length !== (planPicked?.length ?? 0) || picked.some((id) => !planPicked?.includes(id));
 
   const chooseVersion = (next: QuestionSetVersion) => {
@@ -228,11 +225,10 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
 
   const download = () => {
     if (downloadOff || !shown) return;
-    setGivenKey(choicesKey);
     onDownload(shown, summary);
   };
 
-  const changed = [chosen !== version, !sameKinds(kinds, FIRST_KINDS), shape !== undefined, !summary, typedLimits, ratingFiles.length > 0, ownPicks].filter(Boolean).length;
+  const hasUnsent = chosen !== version || !sameKinds(kinds, FIRST_KINDS) || shape !== undefined || !summary || typedLimits || ratingFiles.length > 0 || ownPicks;
 
   return {
     // The read: idle, reading with its progress, failed with its reason, or ready.
@@ -273,9 +269,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     shape: shown,
     summary,
     // True while this hook holds a choice that goes when the panel closes. The cut of the plan is in useExport.
-    hasUnsent: changed > 0,
-    // The number of those choices, or 0 after a download with the same choices.
-    unsentCount: ready?.done !== undefined && givenKey === choicesKey ? 0 : changed,
+    hasUnsent,
     chooseVersion,
     holdKind,
     takeRatingFiles,
