@@ -3,11 +3,13 @@ import type { ImportMap } from "../../domain/bundle/import-map";
 import { and, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
 import type { BrokenCause, MappingReview, MappingState, ReviewedMapping } from "../../domain/bundle/mapping";
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
+import { RISK_GROUP_TEXT } from "../../domain/bundle/risk-group-map";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText, type CutItem, type IdKind, type Manifest, type UnitKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
+import { isNotesLookupName } from "../../domain/notes/table";
 import type { Source } from "../../domain/proposal";
 import { plural } from "../text";
 import type { ConfirmRun } from "../useConfirm";
@@ -104,10 +106,16 @@ export function countsList({ units }: Manifest): string[] {
   return [...[...counts].map(([kind, count]) => plural(count, ...UNIT_TEXT[kind])), `${plural(units.length, "unit", "units")} in all`];
 }
 
-// What the folded line of a loaded bundle says.
-export function bundleLine(manifest: Manifest, isWhole: boolean): string {
+// What the folded line of a loaded bundle says. It describes only the batch files that are loaded. `settingsOut` counts the
+// scheme settings that the person leaves out.
+export function bundleLine(manifest: Manifest, files: { has(file: string): boolean }, settingsOut = 0): string {
   const from = manifest.origin ? `Built from ${manifest.origin.file}` : `From ${manifest.source.environment}`;
-  return `${from}: ${plural(manifest.units.length, "unit", "units")} in ${plural(manifest.batches.length, "batch file", "batch files")}. ${isWhole ? "Every check passed." : "Every check of the loaded files passed."}`;
+  const loaded = manifest.batches.filter(({ file }) => files.has(file)).length;
+  const units = manifest.units.filter(({ batch }) => files.has(batch)).length;
+  const all = plural(manifest.batches.length, "batch file", "batch files");
+  const isWhole = loaded === manifest.batches.length;
+  const settings = settingsOut > 0 ? ` ${plural(settingsOut, "scheme setting stays", "scheme settings stay")} out.` : "";
+  return `${from}: ${plural(units, "unit", "units")} in ${isWhole ? all : `${loaded} of ${all}`}. ${isWhole ? "Every check passed." : "Every check of the loaded files passed."}${settings}`;
 }
 
 export function splitText(group: SplitLookup): string {
@@ -175,27 +183,55 @@ const BROKEN_CAUSE_TEXT: Readonly<Record<BrokenCause, string>> = {
   "other-insurer": "only under another insurer on the source",
 };
 
-export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger" };
+// `isCaution` marks a note that the folded line of the review counts, because the person can need it before Confirm.
+export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true };
+
+// Why an item has no target, in a few words. Each text is true for its reason (the reasons of mapping.ts, risk-group-map.ts,
+// and endorsement-update.ts). Undefined when the row is open and its full text says more.
+function unresolvedText({ idKind, sourceId, name, held, choice, candidates, problems, reason }: ReviewedMapping, environment: EnvironmentName): string | undefined {
+  if (problems.length > 0) return "a field has a problem";
+  if (choice || candidates.length > 0) return undefined;
+  switch (idKind) {
+    case "insurer":
+      return name === "" ? "no name in the bundle" : `no match on ${environment}`;
+    case "lookup":
+      if (!held && isNotesLookupName(name)) return "notes of the source scheme, not imported";
+      return name === "" ? "not in the bundle" : `no match on ${environment}`;
+    case "condition-type":
+    case "action-type":
+      return typeof sourceId === "number" && sourceId >= 1 ? `no such type on ${environment}` : "no id in the bundle";
+    case "endorsement":
+      return held ? "more than one match on the target scheme" : "not in the bundle";
+    case "risk-group":
+      return reason === RISK_GROUP_TEXT.none ? "the target scheme has no risk group" : "not in the bundle";
+    case "template":
+      return "not in the bundle";
+    default:
+      return undefined;
+  }
+}
 
 // The short note in the line of an item. The full text is behind the line. `inMap` has the keys of the import map.
 export function mappingNote(mapping: ReviewedMapping, environment: EnvironmentName, inMap?: ReadonlySet<string>): MappingNote | undefined {
-  const { state, idKind, candidates, choice, create } = mapping;
+  const { state, create } = mapping;
   if (state === "unresolved") {
-    if (mapping.problems.length > 0) return { text: "a field has a problem", tone: "danger" };
-    if (choice || candidates.length > 0) return undefined;
-    if (idKind === "insurer" || idKind === "lookup") return { text: `no match on ${environment}`, tone: "danger" };
-    if (idKind === "condition-type" || idKind === "action-type") return { text: `no such type on ${environment}`, tone: "danger" };
-    return { text: "not in the bundle", tone: "danger" };
+    const text = unresolvedText(mapping, environment);
+    return text === undefined ? undefined : { text, tone: "danger" };
   }
   if (state === "broken") return mapping.broken && { text: BROKEN_CAUSE_TEXT[mapping.broken], tone: "quiet" };
   if (state === "matched") {
     if (mapping.ownId) return { text: "your id", tone: "quiet" };
+    if (mapping.retarget) return { text: "your choice, not the match by name", tone: "warning", isCaution: true };
     if (mapping.chosen) return { text: "your choice", tone: "quiet" };
-    return isReusedLookup(mapping, inMap) ? { text: "reused, rows not compared", tone: "quiet" } : undefined;
+    if (mapping.renamed) return { text: "renamed by SchemeServe, same id", tone: "quiet", isCaution: true };
+    if (mapping.nameNotChecked) return { text: "same id, name not checked", tone: "quiet", isCaution: true };
+    return isReusedLookup(mapping, inMap) ? { text: "reused, rows not compared", tone: "quiet", isCaution: true } : undefined;
   }
   if (state === "create") {
-    if (create?.kind === "empty-lookup") return { text: "empty, with no rows", tone: "warning" };
-    if (mapping.sameName && mapping.sameName.length > 0) return { text: "a second insurer with this name", tone: "warning" };
+    if (create?.kind === "empty-lookup") return { text: "empty, with no rows", tone: "warning", isCaution: true };
+    if (mapping.sameName && mapping.sameName.length > 0) return { text: "a second insurer with this name", tone: "warning", isCaution: true };
+    if (create?.kind === "insurer" && create.fields.name !== mapping.name) return { text: `with the name ${create.fields.name}`, tone: "quiet" };
+    if (create?.kind === "held-template") return { text: `uses template ${create.name || String(create.sourceId)} of the bundle`, tone: "quiet" };
     if (create?.kind === "lookup" && mapping.rowCount !== undefined) return { text: plural(mapping.rowCount, "row", "rows"), tone: "quiet" };
   }
   return undefined;
@@ -206,16 +242,36 @@ export function isReusedLookup(mapping: ReviewedMapping, inMap?: ReadonlySet<str
   return mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && !inMap?.has(mapping.key);
 }
 
-// The short note of a line that many items share.
-export function foldNote(rows: readonly ReviewedMapping[], environment: EnvironmentName, inMap?: ReadonlySet<string>): MappingNote | undefined {
-  const notes = new Map<string, { note: MappingNote; count: number }>();
-  for (const row of rows) {
-    const note = row.state === "unresolved" || row.state === "choice" ? undefined : mappingNote(row, environment, inMap);
-    if (note && !(row.state === "create" && note.tone === "quiet")) notes.set(note.text, { note, count: (notes.get(note.text)?.count ?? 0) + 1 });
-  }
-  if (notes.size === 0) return rows.every(({ state }) => state === "matched") ? { text: `all on ${environment}`, tone: "quiet" } : undefined;
-  const found = [...notes.values()];
-  return { text: found.map(({ note, count }) => `${count} ${note.text}`).join(", "), tone: found.some(({ note }) => note.tone === "warning") ? "warning" : "quiet" };
+// The notes of many items, each with its count.
+function countNotes(notes: readonly MappingNote[]): string[] {
+  const counts = new Map<string, number>();
+  for (const { text } of notes) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return [...counts].map(([text, count]) => `${count} ${text}`);
+}
+
+// The short note of a line that many items share. `lineState` is the state that the line has in its name. An item that a
+// choice took to another state is counted apart, so that the line does not say only its own state.
+export function foldNote(rows: readonly ReviewedMapping[], lineState: MappingState, environment: EnvironmentName, inMap?: ReadonlySet<string>): MappingNote | undefined {
+  const settled = rows.filter(({ state }) => state !== "unresolved" && state !== "choice");
+  const isMatched = rows.every(({ state }) => state === "matched");
+  if (isMatched && rows.every(({ nameNotChecked, chosen }) => nameNotChecked && !chosen)) return { text: "same id, names not checked", tone: "quiet" };
+  const moved = (["matched", "create", "broken"] as const).flatMap((state) => {
+    const count = state === lineState ? 0 : settled.filter((row) => row.state === state).length;
+    return count > 0 ? [stateCountText(state, count)] : [];
+  });
+  const notes = settled.flatMap((row) => {
+    const note = mappingNote(row, environment, inMap);
+    return note && !(row.state === "create" && note.tone === "quiet") ? [note] : [];
+  });
+  const texts = [...moved, ...countNotes(notes)];
+  if (texts.length === 0) return isMatched ? { text: `all on ${environment}`, tone: "quiet" } : undefined;
+  return { text: texts.join(", "), tone: notes.some(({ tone }) => tone === "warning") ? "warning" : "quiet" };
+}
+
+// What applies while the person has the list open and has not picked an item.
+export function untilPickText({ byName }: Pick<ReviewedMapping, "byName">): string | undefined {
+  if (byName === "matched") return "The match by name applies until you pick an item.";
+  return byName === "create" ? "No name matches, so the import creates it from the bundle until you pick an item." : undefined;
 }
 
 // The open items of the review by kind, beside "Build the proposal". Undefined when none is open.
@@ -228,10 +284,12 @@ export function openKindsText({ mappings, counts }: MappingReview): string | und
   return choices ? `${unresolved}, and ${choices}.` : `${unresolved}.`;
 }
 
-// What the folded line of the mapping review says about the items that are not open.
-export function reviewLine({ mappings, counts }: MappingReview): string {
+// What the folded line of the mapping review says about the items that are not open: the states, and each note that the
+// person can need before Confirm.
+export function reviewLine({ mappings, counts }: MappingReview, environment: EnvironmentName, inMap?: ReadonlySet<string>): string {
   const states = (["matched", "create", "broken"] as const).filter((state) => counts[state] > 0).map((state) => stateCountText(state, counts[state]));
-  return `${plural(mappings.length, "mapping", "mappings")}${states.length > 0 ? `: ${and(states)}` : ""}.`;
+  const cautions = countNotes(mappings.flatMap((mapping) => mappingNote(mapping, environment, inMap) ?? []).filter(({ isCaution }) => isCaution));
+  return `${plural(mappings.length, "mapping", "mappings")}${states.length > 0 ? `: ${and(states)}` : ""}.${cautions.length > 0 ? ` ${cautions.join(". ")}.` : ""}`;
 }
 
 // Nic, 2026-12-04: the note under "Build the proposal" named only the mappings, while the button was off because a batch
@@ -272,9 +330,16 @@ export const TARGET_RESULT_TEXT = {
     `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
 } as const;
 
+// What the folded line of the proposal says.
+export function proposalLine({ steps, leftOut }: { steps: readonly Pick<ImportStep, "included">[]; leftOut: readonly unknown[] }, isReady: boolean): string {
+  const included = steps.filter((step) => step.included).length;
+  return `${plural(steps.length, "step", "steps")}, ${included} included.${leftOut.length > 0 ? ` ${plural(leftOut.length, "unit", "units")} left out.` : ""}${isReady ? " Ready." : ""}`;
+}
+
 // What the folded line of the target says (slice 19 Task 8).
-export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> | undefined): string {
-  return target ? `The existing scheme ${target.name} (id ${target.schemeId}).` : "A new scheme.";
+export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined): string {
+  if (!target) return "A new scheme.";
+  return `The existing scheme ${target.name} (id ${target.schemeId}).${target.published === null ? " It has no published question set." : ""}`;
 }
 
 // The match of a rule of the bundle with the rules of the target scheme (slice 10 Task 7).
@@ -289,6 +354,8 @@ export const RULE_RESULT_TEXT = {
     rules.length === 0 ? "No rule of this insurer is on the target scheme." : `Target rules of this insurer near it, with their priority: ${rules.map(({ id, priority }) => `rule ${id} (${priority})`).join(", ")}.`,
   source: (priority: number) => `Source priority ${priority}.`,
   skipped: "Skipped.",
+  // What a line of many rules holds. An added rule can have the same content as a target rule (RULE_MATCH_TEXT.duplicate).
+  chosen: (add: number, skip: number, second: number) => `${add} to add, ${skip} skipped${second > 0 ? `, ${second} ${second === 1 ? "adds" : "add"} a second rule with the same content` : ""}`,
 } as const;
 
 // What Confirm does with an endorsement that the target scheme has already (slice 10 Task 9).

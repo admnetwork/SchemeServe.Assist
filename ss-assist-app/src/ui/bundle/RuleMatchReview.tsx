@@ -51,12 +51,17 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
   const failed = reads?.failed ?? [];
   const isBad = (row: RuleMatchRow) => row.choice === "add" && !row.priorityValid;
   const bad = match.rows.filter(isBad).length;
-  const added = match.rows.filter(({ choice }) => choice === "add").length;
-  const fold = useStepFold({
-    isDone: false,
-    canFold: true,
-    line: `${plural(added, "rule", "rules")} to add, ${match.rows.length - added} skipped.`,
-    problem: bad > 0 ? `${plural(bad, "priority", "priorities")} not correct` : failed.length > 0 ? `${plural(failed.length, "rule", "rules")} not read` : undefined,
+  const chosenText = (rows: readonly RuleMatchRow[]) => {
+    const add = rows.filter(({ choice }) => choice === "add");
+    return RULE_REVIEW_TEXT.chosen(add.length, rows.length - add.length, add.filter(({ duplicateOf }) => duplicateOf !== undefined).length);
+  };
+  const problems = [
+    ...(bad > 0 ? [`${plural(bad, "priority", "priorities")} not correct`] : []),
+    ...(failed.length > 0 ? [`${plural(failed.length, "target rule", "target rules")} not read`] : []),
+  ];
+  const { fold } = useStepFold({
+    line: `${plural(match.rows.length, "rule", "rules")}: ${chosenText(match.rows)}.${similar.length > 0 ? ` ${plural(similar.length, "rule is", "rules are")} similar to a target rule.` : ""}${reading > 0 ? ` ${RULE_REVIEW_TEXT.reading(reading)}` : ""}`,
+    problem: problems.length > 0 ? problems.join(", ") : undefined,
   });
 
   function choose(row: RuleMatchRow, choice: RuleChoice) {
@@ -100,7 +105,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
             />
             <span className="map-row__text">{RULE_REVIEW_TEXT.source(row.sourcePriority)}</span>
             <span className="map-row__text">{RULE_REVIEW_TEXT.near(row.near)}</span>
-            {row.duplicateOf !== undefined && <p className="map-row__text">{RULE_MATCH_TEXT.duplicate(row.priority, row.duplicateOf)}</p>}
+            {row.duplicateOf !== undefined && <p className="map-row__text map-row__text--warning">{RULE_MATCH_TEXT.duplicate(row.priority, row.duplicateOf)}</p>}
             {!row.priorityValid && (
               <p className="error" role="alert">
                 {RULE_MATCH_TEXT.badPriority([row.label])}
@@ -125,7 +130,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
         label={title}
         title={title}
         state={kind === "equal" ? "matched" : "create"}
-        note={{ text: `${rows.filter(({ choice }) => choice === "add").length} to add, ${rows.filter(({ choice }) => choice === "skip").length} skipped`, tone: "quiet" }}
+        note={{ text: chosenText(rows), tone: rows.some(({ choice, duplicateOf }) => choice === "add" && duplicateOf !== undefined) ? "warning" : "quiet" }}
         openCount={rows.filter(isBad).length}
         isOpen={open[kind] === true}
         wasOpen={open[kind] !== undefined}

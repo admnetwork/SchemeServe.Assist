@@ -28,5 +28,5 @@ export function pickTarget(name: string, label: string, value: string, scope: Sc
 
 // The target id in the head of a row, and not an id in a choice of the row. Undefined when the row has no target.
 export function targetIdOf(row: Element | null): string | undefined {
-  return row?.querySelector(".map-row__target-id .mono")?.textContent ?? undefined;
+  return row?.querySelector(".map-row__target-id > .mono:last-child")?.textContent ?? undefined;
 }

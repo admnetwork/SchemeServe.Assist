@@ -1,9 +1,9 @@
-import { memo, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { heldCreateText, INSURER_FIELDS, type InsurerFields, type MappingChoice, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { EnvironmentName } from "../../domain/environments";
 import { isOpen, itemName, rowLabel, sameMapping } from "../../jobs/import/review-groups";
-import { isReusedLookup, MAPPING_RESULT_TEXT, mappingNote, reusedLookupText, usesText } from "../../jobs/import/words";
+import { isReusedLookup, MAPPING_RESULT_TEXT, mappingNote, reusedLookupText, untilPickText, usesText } from "../../jobs/import/words";
 import { EnvChoiceTag } from "../EnvTag";
 import { Chevron } from "../icons";
 import { plural } from "../text";
@@ -62,8 +62,9 @@ function Uses({ mapping }: { mapping: ReviewedMapping }) {
 function InsurerForm({ mapping, fields, startsClosed, onChoose }: { mapping: ReviewedMapping; fields: InsurerFields; startsClosed: boolean; onChoose: OnChoose }) {
   const baseId = useId();
   const [closed, setClosed] = useState(startsClosed);
-  // A field with a problem never hides.
+  // A field with a problem never hides, and the fields stay open after the person corrects it.
   const hasProblem = mapping.problems.length > 0;
+  if (hasProblem && closed) setClosed(false);
   const open = hasProblem || !closed;
   return (
     <div className="map-form">
@@ -173,22 +174,22 @@ function valueOf({ choice, byName, referenceOnly }: ReviewedMapping, options: re
 }
 
 // The choices of an insurer, a lookup, a type, or a risk group.
-function Choices({ mapping, environment, list, onChoose }: { mapping: ReviewedMapping; environment: EnvironmentName; list: PickList | undefined; onChoose: OnChoose }) {
+function Choices({ mapping, environment, list, onChoose, onUndo }: { mapping: ReviewedMapping; environment: EnvironmentName; list: PickList | undefined; onChoose: OnChoose; onUndo: () => void }) {
   // The person asked for the list, and has not picked an item yet.
   const [picking, setPicking] = useState(false);
-  // A lookup that waits for its columns, or that does not fit, has only the picked item as its candidate. The choices stay
-  // those of the match by name.
-  const candidates = useRef(mapping.candidates);
-  if (mapping.choice?.kind !== "use" || mapping.state === "matched") candidates.current = mapping.candidates;
+  // The items that the match by name offers, without a lookup that has other columns. A picked lookup that waits for its
+  // columns, or that does not fit, has only itself as its candidate, so the list of before the pick stays.
+  const fits = useRef<readonly TargetItem[]>([]);
+  if (mapping.choice?.kind !== "use" || mapping.state === "matched") fits.current = mapping.candidates.filter(({ id }) => !mapping.otherColumns?.includes(id));
   // The fields of a new insurer, so that they come back after a look at the list.
   const fields = useRef<InsurerFields | undefined>(undefined);
   if (mapping.create?.kind === "insurer") fields.current = mapping.create.fields;
-  const fits = candidates.current.filter(({ id }) => mapping.choice?.kind === "use" || !mapping.otherColumns?.includes(id));
-  const options = optionsOf(mapping, fits, environment, (list?.items.length ?? 0) > 0);
+  const options = optionsOf(mapping, fits.current, environment, (list?.items.length ?? 0) > 0);
   if (options.length === 0) return null;
   const onlyList = options.length === 1 && options[0].value === "pick";
   const value = picking || onlyList ? "pick" : valueOf(mapping, options);
   const label = rowLabel(mapping);
+  const untilPick = picking && !mapping.choice ? untilPickText(mapping) : undefined;
 
   function choose(option: Option) {
     setPicking(option.value === "pick");
@@ -223,9 +224,8 @@ function Choices({ mapping, environment, list, onChoose }: { mapping: ReviewedMa
           <button
             type="button"
             className="small-button"
-            onClick={(event) => {
-              // Undo goes away, so the focus goes to the first choice of the item.
-              event.currentTarget.closest(".map-row__choices")?.querySelector<HTMLElement>("input, select")?.focus();
+            onClick={() => {
+              onUndo();
               fields.current = undefined;
               setPicking(false);
               onChoose(mapping.key, undefined);
@@ -235,6 +235,7 @@ function Choices({ mapping, environment, list, onChoose }: { mapping: ReviewedMa
           </button>
         )}
       </div>
+      {untilPick && <p className="map-row__text">{untilPick}</p>}
       {value === "pick" && list && (
         <SearchPicker
           label={`${mapping.idKind === "insurer" ? "Insurer" : "Lookup"} on ${environment} for ${mapping.name || label}`}
@@ -254,7 +255,7 @@ function Choices({ mapping, environment, list, onChoose }: { mapping: ReviewedMa
 }
 
 // Slice 10 Task 11: the pick of a template in place of a template id that the bundle does not hold.
-function TemplatePicker({ mapping, items, environment, onChoose }: { mapping: ReviewedMapping; items: readonly TemplatePickItem[]; environment: EnvironmentName; onChoose: OnChoose }) {
+function TemplatePicker({ mapping, items, environment, onChoose, onUndo }: { mapping: ReviewedMapping; items: readonly TemplatePickItem[]; environment: EnvironmentName; onChoose: OnChoose; onUndo: () => void }) {
   if (items.length === 0) return <p className="map-row__text">{TEMPLATE_PICK_TEXT.none}</p>;
   return (
     <>
@@ -272,8 +273,8 @@ function TemplatePicker({ mapping, items, environment, onChoose }: { mapping: Re
           <button
             type="button"
             className="small-button"
-            onClick={(event) => {
-              event.currentTarget.closest(".map-row__choices")?.querySelector<HTMLElement>("input, select")?.focus();
+            onClick={() => {
+              onUndo();
               onChoose(mapping.key, undefined);
             }}
           >
@@ -304,12 +305,27 @@ function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templ
   const bodyId = useId();
   const needsPerson = isOpen(mapping);
   const [shown, setShown] = useState(needsPerson);
-  const [startsClosed] = useState(mapping.choice?.kind === "create");
+  // The fields of a new insurer start closed only for a choice of an earlier session. When the person comes back to a
+  // create, the fields show, because they can hold earlier edits.
+  const [startsClosed, setStartsClosed] = useState(mapping.choice?.kind === "create");
+  if (startsClosed && mapping.choice?.kind !== "create") setStartsClosed(false);
   // An open item always shows its choices. After the choice they stay, so that the focus stays in the row.
   if (needsPerson && !shown) setShown(true);
   // The body stays on the page after its first show, so it keeps its state.
   const [wasShown, setWasShown] = useState(shown);
   if (shown && !wasShown) setWasShown(true);
+
+  // Undo goes away with the choice. The focus goes to the first control of the row, or to the row when it has none.
+  const item = useRef<HTMLLIElement>(null);
+  const undone = useRef(false);
+  const onUndo = () => {
+    undone.current = true;
+  };
+  useEffect(() => {
+    if (!undone.current) return;
+    undone.current = false;
+    (item.current?.querySelector<HTMLElement>(".map-row__body input, .map-row__body select") ?? item.current)?.focus();
+  });
 
   const { idKind, target, state, count } = mapping;
   const label = rowLabel(mapping);
@@ -325,7 +341,7 @@ function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templ
   const hasBody = hasChoices || texts.length > 0 || mapping.uses.length > 0;
   const word = hasChoices ? "Change" : "More";
   return (
-    <li className={`map-row map-row--${state}`} aria-label={label} data-map-key={mapping.key} tabIndex={-1}>
+    <li ref={item} className={`map-row map-row--${state}`} aria-label={label} data-map-key={mapping.key} tabIndex={-1}>
       <div className="map-row__head">
         <StateMark state={state} />
         <span className="map-row__name">{count !== undefined ? label : name || label}</span>
@@ -339,7 +355,7 @@ function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templ
         {count !== undefined && <span className="map-row__source">{plural(count, "source id", "source ids")}</span>}
         {(target || state === "create" || state === "unresolved") && <Arrow />}
         {target && (
-          <span className="map-row__id">
+          <span className="map-row__id map-row__target-id">
             <EnvChoiceTag environment={environment} />
             <span className="mono">{target.id}</span>
           </span>
@@ -366,10 +382,10 @@ function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templ
                   {text}
                 </p>
               ))}
-              <Choices mapping={mapping} environment={environment} list={list} onChoose={onChoose} />
+              <Choices mapping={mapping} environment={environment} list={list} onChoose={onChoose} onUndo={onUndo} />
               {mapping.create?.kind === "insurer" && <InsurerForm mapping={mapping} fields={mapping.create.fields} startsClosed={startsClosed} onChoose={onChoose} />}
               {isTemplatePick && !mapping.choice && mappedTemplate !== undefined && <p className="map-row__text">{TEMPLATE_PICK_TEXT.inMap(mappedTemplate)}</p>}
-              {isTemplatePick && templates && (mapping.choice || mappedTemplate === undefined) && <TemplatePicker mapping={mapping} items={templates} environment={environment} onChoose={onChoose} />}
+              {isTemplatePick && templates && (mapping.choice || mappedTemplate === undefined) && <TemplatePicker mapping={mapping} items={templates} environment={environment} onChoose={onChoose} onUndo={onUndo} />}
               {isCategory && <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />}
               <Uses mapping={mapping} />
             </>

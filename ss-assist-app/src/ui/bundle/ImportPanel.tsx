@@ -412,27 +412,45 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
   const needsBatches = job.notLoaded.length > 0 && !job.onlyLoaded;
   const isBuilt = plan !== undefined;
   const openText = job.shown && openKindsText(job.shown);
-  const bundleFold = useStepFold({
-    isDone: isReviewShown,
+  const { fold: bundleFold, close: closeBundle } = useStepFold({
+    canFold: isReviewShown,
+    startsFolded: isReviewShown,
     isHeld: needsBatches || (job.settings.count > 0 && !job.settings.chosen),
-    line: whole ? bundleLine(whole, isWhole) : "",
+    line: whole && checked ? bundleLine(whole, checked.files, job.settings.chosen ? job.settings.count : 0) : "",
   });
-  const targetFold = useStepFold({ isDone: isBuilt, canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
-  const reviewFold = useStepFold({ isDone: isBuilt && openText === undefined, canFold: isBuilt, line: job.shown ? reviewLine(job.shown) : "", problem: openText });
+  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
+  const { fold: reviewFold, close: closeReview } = useStepFold({
+    canFold: isBuilt,
+    line: job.shown ? reviewLine(job.shown, environment, job.importMapKeys) : "",
+    problem: openText,
+  });
   // The zone stays open while it can hold the answer: a problem, a batch file that is not loaded, or a map that did not load.
   const mapNote = runner?.mapFile;
-  const dropFold = useStepFold({ isDone: whole !== undefined, isHeld: needsBatches || mapNote?.ok === false, line: "" });
+  const { fold: dropFold, close: closeDrop } = useStepFold({ canFold: whole !== undefined, startsFolded: whole !== undefined, isHeld: needsBatches || mapNote?.ok === false, line: "" });
 
-  // The next step gets the focus when the step with the focus folds.
+  // The next step gets the focus. A step that ends while the person works in it stays open.
+  const bundleBox = useRef<HTMLDivElement>(null);
   const reviewBox = useRef<HTMLDivElement>(null);
   const proposalBox = useRef<HTMLDivElement>(null);
+  const dropBox = useRef<HTMLDivElement>(null);
   const goesToReview = useRef(false);
   const goesToProposal = useRef(false);
+  const wasWhole = useRef(whole);
   useEffect(() => {
-    if (!isReviewShown || !goesToReview.current) return;
+    if (wasWhole.current === whole) return;
+    wasWhole.current = whole;
+    if (!whole) return;
+    closeDrop();
+    // A person who went on to another control while Assist checks the files keeps the focus there.
+    const { activeElement } = document;
+    if (!activeElement || activeElement === document.body || activeElement === heading.current || dropBox.current?.contains(activeElement)) bundleBox.current?.querySelector("h2")?.focus();
+  }, [whole, closeDrop]);
+  useEffect(() => {
+    if (!isReviewShown) return;
+    if (goesToReview.current) reviewBox.current?.querySelector("h2")?.focus();
     goesToReview.current = false;
-    reviewBox.current?.querySelector("h2")?.focus();
-  }, [isReviewShown]);
+    if (!bundleBox.current?.contains(document.activeElement)) closeBundle();
+  }, [isReviewShown, closeBundle]);
   useEffect(() => {
     if (!isBuilt || !goesToProposal.current) return;
     goesToProposal.current = false;
@@ -501,7 +519,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
         <WorkingLine text={IMPORT_TEXT.checking} className="compare__note" />
       )}
       {shows.bundle && whole && checked && (
-        <div id={sectionId("bundle")} className="import-section">
+        <div id={sectionId("bundle")} ref={bundleBox} className="import-section">
           <BundleSummary
             manifest={whole}
             environment={environment}
@@ -558,6 +576,9 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
               ? { buildOff: job.buildOff }
               : {
                   onBuild: () => {
+                    // The press ends the target and the review. A review with an open item stays open.
+                    closeTarget();
+                    if (openText === undefined) closeReview();
                     // A press with a proposal on the page has the proposal as its next step too.
                     if (isBuilt) proposalBox.current?.querySelector("h2")?.focus();
                     else goesToProposal.current = true;
@@ -676,6 +697,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
       )}
       <div
         id={sectionId("drop")}
+        ref={dropBox}
         tabIndex={-1}
         role="group"
         aria-label="Bundle drop"

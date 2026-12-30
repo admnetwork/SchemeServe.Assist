@@ -4,7 +4,7 @@ import { buildMappings, reviewMappings, type Mapping, type MappingTarget } from 
 import { REASON_TEXT } from "../../domain/bundle/scheme";
 import type { Manifest, ReasonCode, Reference } from "../../domain/bundle/types";
 import { notesLookupName } from "../../domain/notes/table";
-import { bundleLine, mappingNote, targetLine } from "./words";
+import { bundleLine, mappingNote, proposalLine, targetLine } from "./words";
 
 // The short note of a row says only what is true for its reason (the review of slice 19 Task 8, R3). Synthetic data only.
 
@@ -56,7 +56,30 @@ describe("The short note of a row", () => {
   });
 });
 
+// A choice of an earlier session starts folded, so its row must say what it gives.
+describe("The note of a kept create", () => {
+  const base: Mapping = { key: "k", idKind: "insurer", sourceId: 1, name: "Synth & Re", state: "unresolved", candidates: [], held: true, uses: [] };
+  const fields = { name: "Synth Re", prefix: "S", policyRefPrefix: "SP", fullname: "Synth Re Limited", regulator: null, tradeDeclaration: null };
+
+  it("gives the changed name of a new insurer", () => {
+    const row = { ...base, state: "create" as const, byName: "unresolved" as const, problems: [], create: { kind: "insurer" as const, fields } };
+    expect(mappingNote(row, "dev")?.text).toBe("with the name Synth Re");
+    expect(mappingNote({ ...row, name: "Synth Re" }, "dev")).toBeUndefined();
+  });
+
+  it("gives the template of the bundle that takes the place of the id", () => {
+    const create = { kind: "held-template" as const, key: "t", sourceId: 7, name: "Synth wording" };
+    expect(mappingNote({ ...base, idKind: "template", state: "create", byName: "unresolved", problems: [], create }, "dev")?.text).toBe("uses template Synth wording of the bundle");
+  });
+});
+
 describe("The folded line of a step", () => {
+  it("counts the units that a proposal leaves out", () => {
+    const steps = [{ included: true }, { included: false }];
+    expect(proposalLine({ steps, leftOut: [1, 2] }, true)).toBe("2 steps, 1 included. 2 units left out. Ready.");
+    expect(proposalLine({ steps, leftOut: [] }, false)).toBe("2 steps, 1 included.");
+  });
+
   it("names the scheme settings that stay out", () => {
     const files = { has: () => true };
     expect(bundleLine(MANIFEST, files, 2)).toMatch(/ 2 scheme settings stay out\.$/);

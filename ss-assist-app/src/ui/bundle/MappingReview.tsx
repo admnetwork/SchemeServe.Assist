@@ -7,7 +7,7 @@ import { foldNote, MAPPING_STATE_TEXT, openKindsText, stateCountText } from "../
 import { plural } from "../text";
 import { Card, OpenText, type CardFold } from "./Card";
 import { MappingRow, type OnChoose, type PickList } from "./MappingRow";
-import { SharedLine } from "./ReviewLine";
+import { SharedLine, StatePill } from "./ReviewLine";
 
 // The mapping review, slice 7 Task 7. Artboards E10 (the review) and E11 (the states of an insurer row). Slice 19 Task 8
 // matched it to the artboards. Items that need nothing are small: one line, or one line for a whole kind. Each count goes
@@ -59,6 +59,12 @@ function CreatedEndorsements({ rows }: { rows: readonly ReviewedMapping[] }) {
       ))}
     </ul>
   );
+}
+
+// The state of the line, and each other state that a choice gave to one of its items.
+function pillsOf({ rows, state }: ReviewFold) {
+  const states = [state, ...COUNTED.filter((other) => other !== state && rows.some((row) => row.state === other))];
+  return states.map((item) => <StatePill key={item} state={item} />);
 }
 
 function foldName({ idKind, state, label }: ReviewFold): string {
@@ -167,7 +173,8 @@ export function MappingReview(props: MappingReviewProps) {
                     label={`${line.label}, ${MAPPING_STATE_TEXT[line.state]}`}
                     title={line.title}
                     state={line.state}
-                    note={foldNote(line.rows, environment, importMapKeys)}
+                    note={foldNote(line.rows, line.state, environment, importMapKeys)}
+                    end={pillsOf(line)}
                     openCount={line.open}
                     isOpen={open.has(line.key)}
                     wasOpen={wasOpen.has(line.key)}

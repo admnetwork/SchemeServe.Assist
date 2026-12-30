@@ -31,9 +31,7 @@ const itemOf = (name: string): PickItem => ({ value: name, label: name });
 export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut }: QuestionMapReviewProps) {
   const items = useMemo(() => published.map(itemOf), [published]);
   const open = rows.filter(({ target }) => target === undefined).length;
-  const fold = useStepFold({
-    isDone: false,
-    canFold: true,
+  const { fold } = useStepFold({
     line: plural(rows.length, "question name", "question names"),
     problem: open > 0 ? `${plural(open, "question", "questions")} not mapped` : undefined,
   });

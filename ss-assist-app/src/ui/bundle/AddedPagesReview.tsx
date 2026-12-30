@@ -20,9 +20,7 @@ export type AddedPagesReviewProps = {
 
 export function AddedPagesReview({ schemeId, clashes, onRename, onLeaveOut }: AddedPagesReviewProps) {
   const open = clashes.filter(({ newName, problem }) => newName === undefined || problem !== undefined).length;
-  const fold = useStepFold({
-    isDone: false,
-    canFold: true,
+  const { fold } = useStepFold({
     line: plural(clashes.length, "question name", "question names"),
     problem: open > 0 ? `${plural(open, "name needs", "names need")} a change` : undefined,
   });

@@ -106,6 +106,10 @@ export type Mapping = {
   reason?: string;
   // Why the reference is broken on the source too. Only for the state broken.
   broken?: BrokenCause;
+  // For a type matched by the same id: Assist does not know the type table of the target, so it did not check the name.
+  nameNotChecked?: true;
+  // For a type matched by the same id: SchemeServe renamed it (type-table.ts).
+  renamed?: true;
   // The source record of an insurer of the source scheme, for a create.
   insurer?: BundleInsurer;
   // The columns and row count of a reference-only lookup.
@@ -671,6 +675,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
           ...base,
           state: "matched",
           target: { id, name: base.name },
+          nameNotChecked: true,
           reason: `Matched by the same id. Assist does not know the type table of ${env}, so it could not check the name on ${env}. The type ids are the same on every environment (Nic, 2026-11-29).`,
         };
       }
@@ -682,6 +687,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
           ...base,
           state: "matched",
           target: { id, name: row.name },
+          renamed: true,
           reason: `On ${env}, ${what} ${id} has the name "${row.name}". The bundle names it "${base.name}". SchemeServe renamed this type. It has the same id and the same parameters, so Assist uses it with no confirmation.`,
         };
       }

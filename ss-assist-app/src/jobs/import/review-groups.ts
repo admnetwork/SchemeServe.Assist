@@ -28,7 +28,7 @@ const KIND_LABEL: Readonly<Record<IdKind, string>> = {
   parameter: "Parameter",
 };
 
-// The group of the broken state has the items of that state, of any kind, and the other groups leave them out.
+// The group of the broken state has the items that the names left in that state, of any kind. The other groups leave them out.
 type GroupRule = { title: string; kinds: readonly IdKind[]; note?: string; broken?: true };
 
 const GROUPS: readonly GroupRule[] = [
@@ -93,19 +93,20 @@ function foldOf(key: string, rows: readonly ReviewedMapping[]): ReviewFold {
   };
 }
 
-// The groups in the order of the page. An item goes to its line by its state before any choice, so a choice never moves
-// the line under the hands of the person. `apart` has the keys of the items that already had a choice when the review
+// The groups in the order of the page. An item goes to its group and its line by its state before any choice, so a choice
+// never moves the line under the hands of the person. A broken lookup keeps its place after a pick. A type that SchemeServe
+// renamed has a line of its own, because its two names differ. `apart` has the keys of the items that already had a choice when the review
 // opened. Each of these has a line of its own.
 export function reviewGroups({ mappings }: Pick<MappingReview, "mappings">, apart: ReadonlySet<string> = new Set()): ReviewGroup[] {
   const groups: ReviewGroup[] = [];
   for (const { title, kinds, note, broken } of GROUPS) {
-    const items = mappings.filter((mapping) => kinds.includes(mapping.idKind) && (mapping.state === "broken") === (broken === true));
+    const items = mappings.filter((mapping) => kinds.includes(mapping.idKind) && (quietState(mapping) === "broken") === (broken === true));
     if (items.length === 0) continue;
     const quiet = new Map<string, ReviewedMapping[]>();
     const quietKeys = new Set<string>();
     const foldKey = (mapping: ReviewedMapping) => `fold:${broken ? "broken:" : ""}${mapping.count !== undefined ? "set" : mapping.idKind}:${quietState(mapping)}`;
     for (const mapping of items) {
-      if (apart.has(mapping.key) || quietState(mapping) === "choice" || quietState(mapping) === "unresolved") continue;
+      if (apart.has(mapping.key) || mapping.renamed || quietState(mapping) === "choice" || quietState(mapping) === "unresolved") continue;
       const key = foldKey(mapping);
       const rows = quiet.get(key);
       if (rows) rows.push(mapping);

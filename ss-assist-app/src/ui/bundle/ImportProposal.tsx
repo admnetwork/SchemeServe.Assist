@@ -13,7 +13,7 @@ import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { stepChosen, withInsurerAdded, withInsurerBack, withoutInsurer, withStep, withTemplateType, withUnitsBack, withUnitsLeftOut } from "../../jobs/import/edits";
 import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportChoices";
-import { importMapOriginText, importMapText, missingText, needText, progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
+import { importMapOriginText, importMapText, missingText, needText, progressText, proposalLine, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { candidateText } from "./MappingReview";
 import { Card } from "./Card";
@@ -518,10 +518,8 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const blockedText = issues.map(({ title }) => title).join(". ");
   // The result of a run is in this card, so the card cannot fold while it shows.
   const isRunShown = run !== undefined && run.state.status !== "idle";
-  const fold = useStepFold({
-    isDone: false,
-    canFold: true,
-    line: `${plural(plan.steps.length, "step", "steps")}, ${included} included.${ready ? " Ready." : ""}`,
+  const { fold } = useStepFold({
+    line: proposalLine(plan, ready),
     problem: ready ? undefined : `Blocked: ${blockedText}.`,
   });
   return (
