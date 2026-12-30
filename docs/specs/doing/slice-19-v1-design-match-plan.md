@@ -40,9 +40,9 @@ Compare the two recordings of 2026-12-30, the pictures of Task 1, and the artboa
 
 - [x] Each difference names the panel, the artboard, and what differs.
 - [x] The list includes the problems of the recordings that no artboard solves.
-- [ ] Nic marks each row: fix, keep, or V2.
+- [x] Nic marks each row: fix, keep, or V2.
 
-Status: the list is ready. Nic's marks are open.
+Status: done on 2026-12-30. Nic agreed with each proposal.
 
 **Dependencies:** Task 1. **Size:** S.
 
@@ -74,10 +74,12 @@ Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the version, the kinds, the cut, the picks, the limits, and the shape.
 
-- [ ] A test reads, cuts, and downloads a bundle with the hook only.
-- [ ] The existing export tests pass with the same checks.
-- [ ] The export is no longer on the list of panels that are not split.
-- [ ] The endorsement export goes to `src/jobs/export/` too.
+- [x] A test reads, cuts, and downloads a bundle with the hook only.
+- [x] The existing export tests pass with the same checks.
+- [x] The export is no longer on the list of panels that are not split.
+- [x] The endorsement export goes to `src/jobs/export/` too.
+
+Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 **Dependencies:** Task 4. **Size:** M.
 

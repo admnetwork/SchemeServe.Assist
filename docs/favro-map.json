@@ -2782,7 +2782,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#3": {
   "cardId": "f6fb2705dd8f783b4bfd5da0",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#1",
    "task:slice-19-v1-design-match-plan.md#2"
