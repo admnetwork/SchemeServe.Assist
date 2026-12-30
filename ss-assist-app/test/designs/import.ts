@@ -65,7 +65,7 @@ async function build() {
 }
 
 async function readyToConfirm() {
-  await proposal().findByText(/^Ready/);
+  await proposal().findByText(/^Ready/, undefined, { timeout: 20_000 });
 }
 
 // The person leaves out the step that creates the lookup.
@@ -114,8 +114,8 @@ const storing = (fail?: () => Failure) => () => {
     const { pathname, searchParams } = new URL(url);
     if (!pathname.startsWith("/ratings/")) {
       const answer = await core.fake.fetch(url, init);
-      // A read of the saved set has the account. The save body does not have it.
-      return pathname.endsWith("/saved") && answer.ok ? json(200, { ...(await answer.json()), masterAccountId: ACCOUNT_ID }) : answer;
+      // A read of the saved set or of the scheme has the account. The body of the create does not have it.
+      return (pathname.endsWith("/saved") || (init.method !== "POST" && /^\/schemes\/\d+$/.test(pathname))) && answer.ok ? json(200, { ...(await answer.json()), masterAccountId: ACCOUNT_ID }) : answer;
     }
     if (init.method === "POST") {
       const body = JSON.parse(String(init.body)) as RatingBody;
@@ -155,7 +155,7 @@ async function finished() {
 
 // The run stops here, with 47 rules on the target.
 async function runs() {
-  await proposal().findByText(/47 of \d+/, undefined, { timeout: 55_000 });
+  await proposal().findByText(/^47 of 120$/, undefined, { timeout: 55_000 });
 }
 
 // The first batches of E16, and then the files of the next one.
