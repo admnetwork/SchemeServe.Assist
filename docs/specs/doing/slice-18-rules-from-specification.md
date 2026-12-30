@@ -105,7 +105,8 @@ The model gives each unit a kind: referral, decline, warning, endorsement, endor
 
 ### Match
 
-The model gives one result for each unit, from the questions of the build: the conditions, the reason, and the authority level or the endorsement.
+The model gives one entry for each unit, with one result for each rule in it. A result has the conditions, the reason, and the authority level or the endorsement, from the questions of the build.
+A unit can hold more than one rule, such as a referral over one limit and a decline over a higher one.
 The model never gives an id, a type number, or an insurer id. Code gives those.
 
 | Specification | SchemeServe |
@@ -174,7 +175,9 @@ All paths start at `ss-assist-app/src/`.
 | `domain/build/rules/record.ts` | New. The rule record and the endorsement record of the bundle. |
 | `domain/build/spec-conditions.ts` | Change. "Less than", and more than one condition. |
 | `domain/build/built-bundle.ts` | Change. Rules and endorsements in the bundle. |
+| `domain/build/rules/match.ts`, `match-reply.ts`, `shown-when.ts` | New. The groups of units, the input and the reply of the match call, and the results of each unit. |
 | `worker/prompts/build-rules.ts` | New. The prompt of the match call. |
+| `ui/build/useRuleMatch.ts` | New. The match calls, with stop and "Run again". |
 | `ui/build/RulesReview.tsx` | New. The review list. |
 
 These parts stay as they are: `createRule` in `client/rules.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`. `domain/rules/words.ts` only gets words for `Table Column Total`.

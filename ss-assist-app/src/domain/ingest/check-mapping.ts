@@ -1,4 +1,4 @@
-import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
@@ -151,14 +151,11 @@ export type CheckedMapping = {
 // its data lookup.
 const CHOICE_TYPES: readonly ControlType[] = ["DropDown", "Radio", "FileLookup"];
 
-// IsNumeric, except Total, which Core computes (QuestionControlTypes.cs:297-311). VD:310-311 adds a number check.
-const NUMBER_TYPES: readonly ControlType[] = ["Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"];
-
 // True when the control type is a number type that the body sends as a plain number (Task 9r, the review note of a gate
 // Yes with no amount question).
 export function isNumberControl(controlType: string | null): boolean {
   const type = parseControlType(controlType);
-  return type !== null && NUMBER_TYPES.includes(type);
+  return type !== null && NUMBER_QUESTION_TYPES.includes(type);
 }
 
 // The note of a tick reading that code cannot prove (Task 9v).
@@ -357,7 +354,7 @@ function formIssue(factId: string, target: Target, part: string | null, name: st
   if (part === null && type !== null && DATE_QUESTION_TYPES.includes(type) && !isIsoDate(value)) {
     return { kind: "bad-form", form: "date", factId, blocking: true, name, value };
   }
-  if (part === null && type !== null && NUMBER_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
+  if (part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
     return { kind: "bad-form", form: "number", factId, blocking: true, name, value };
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
@@ -420,7 +417,7 @@ function proofKind(target: Target): ProofKind | null {
   if (target.part !== null || type === null) return "text";
   if (CHOICE_TYPES.includes(type) || YES_NO_TYPES.includes(type)) return null;
   if (type === "Percentage") return "percent";
-  if (NUMBER_TYPES.includes(type)) return "number";
+  if (NUMBER_QUESTION_TYPES.includes(type)) return "number";
   // The app reads Client.DOB as a date too (set-behaviour.ts, review O1).
   return DATE_TYPES.includes(type) ? "date" : "text";
 }
@@ -514,7 +511,7 @@ function checkMapped(
   let unproven: string | null = null;
   let unsure: UnsureYesNo | null = null;
   const numberType = parseControlType(target.scoped.controlType);
-  if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
+  if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_QUESTION_TYPES.includes(numberType)) {
     // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
     // proves it only together with a disposition that takes the part (second review R1 of Task 9k). Any other such
     // number blocks.
@@ -524,7 +521,7 @@ function checkMapped(
     // The whole less an "of which" part (Task 9k). Only a number question takes it. The value and the conversion come
     // from code.
     const type = parseControlType(target.scoped.controlType);
-    if (target.part !== null || type === null || !NUMBER_TYPES.includes(type)) return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
+    if (target.part !== null || type === null || !NUMBER_QUESTION_TYPES.includes(type)) return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     parts = [[null, remainder.value]];
     filled = { ...disposition, value: remainder.value, conversion: remainder.conversion };
   } else if (target.part !== null || suffixes.length === 0) {
@@ -633,7 +630,7 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   if (typeof target === "string") return unresolved;
   const name = partName(target, target.part);
   const type = parseControlType(target.scoped.controlType);
-  if (derivation !== undefined && target.part === null && type !== null && NUMBER_TYPES.includes(type)) {
+  if (derivation !== undefined && target.part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type)) {
     return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation };
   }
   const choice = matchChoice(fact, target, name, fact.value, context);
@@ -1326,7 +1323,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const resolved = resolver.resolve(destination);
     if (!resolved.ok || !("target" in resolved)) return false;
     const type = parseControlType(resolved.target.scoped.controlType);
-    return resolved.target.part === null && type !== null && NUMBER_TYPES.includes(type);
+    return resolved.target.part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type);
   };
   const behaviour = new Map(setBehaviour(set, quoteType).pages.flatMap((page) => page.questions.map((question) => [fold(question.name), question] as const)));
   // True when the destination is a whole question whose options are exactly Yes and No, as the set gives them (Task 9m).
