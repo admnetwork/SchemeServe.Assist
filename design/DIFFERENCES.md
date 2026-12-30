@@ -16,11 +16,11 @@ No row removes a function.
 
 | Section | fix | keep | V2 | Rows |
 |---|---|---|---|---|
-| Frame and shared parts | 14 | 3 | 1 | 18 |
+| Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
-| Problems of the recordings | 8 | 0 | 4 | 12 |
-| Total | 48 | 6 | 6 | 60 |
+| Problems of the recordings | 10 | 0 | 4 | 14 |
+| Total | 51 | 5 | 6 | 62 |
 
 ### The 8 rows that need your decision
 
@@ -60,7 +60,7 @@ No row removes a function.
 | F13 | `E03` | Buttons with icons, and a mark on the open job. The scheme shows an icon and the word "Scheme". | Up to 12 buttons in two lines. Only `Open or find` has an icon, and no button shows the open job. | **fix**. Change the look only. Every button stays. See P11. | |
 | F14 | `E19a`, `E19b` | The dark pages use the same shapes, with a lighter purple. | The dark pages have the differences of F3, F5, F6, and F11. | **fix** | |
 | F15 | `Main` | The top bar has the logo and the account name. | No logo and no account name. V1 adds `Debug` and the theme switch. | **fix**. Add the logo. Keep the two controls. Task 3 must check if V1 has the account name. | |
-| F16 | `Main`, `E03` | The message box has an attach button and one line of help. | The message box has Fast and Deep, and the choice for personal data. It has no attach button. | **keep**. The chat of slice 13 needs these controls. | |
+| F16 | `Main`, `E03` | The message box has an attach button and one line of help. | The message box has Fast and Deep, and the choice for personal data. It has no attach button. | **fix**. Nic called this box very poorly laid out (2026-12-30). Use the layout of the artboard, and keep each control of slice 13. | |
 | F17 | `E01` to `E06` | The tag says "LIVE, read only". | The tag says "LIVE" in a session that can write. | **keep**. Assist can write to live since 2026-12-23. | |
 | F18 | `Main` | The handle between two columns is a thin line near the top. | The handle is larger, with a border, in the middle. | **keep**. Slice 2a Task 14 set this handle. | |
 
@@ -112,7 +112,7 @@ These come from the export and import recordings of 2026-12-30. The build record
 |---|---|---|---|---|
 | P1 | The person missed the open choices, because the count does not lead to them. | The counts of `E10` are links to a group. | **fix**. The count goes to the next open choice, and then to the one after it. | |
 | P2 | A block gave only "Leave out the units". The person left out rules that they wanted. | `E12` has a link to the mapping, but no choice beside the block. | **fix**. Show the choices of the item beside the block. Put "Leave out" last. | |
-| P3 | The run shows one line of text. The person cannot see what is complete. | `E14` shows the steps after the run only. | **fix**. Show all steps with their state and count during the run. | |
+| P3 | The run shows one line of text. The person cannot see what is complete. | `E14` shows the steps after the run only. | **fix**. Show all steps with their state and count during the run. Add a percentage of the full run. | |
 | P4 | A long list of target items has no search. | `E11` has a search for insurers only. | **fix**. Add a search to each long list. This replaces the older decision on `E11`. | |
 | P5 | "Broken on the source" was not clear. It covers an item that is gone, and an item that the account may not read. | Not drawn. | **fix**. Use different words for the two cases. | |
 | P6 | No tick means every insurer. The person ticked every box to be sure. | `E03` uses the same rule. | **fix**. Add "All insurers" as a choice of its own. | |
@@ -122,6 +122,8 @@ These come from the export and import recordings of 2026-12-30. The build record
 | P10 | Context does not help with the choice. A lookup with no name does not show the questions that use it. | Not drawn. | **V2**. The new Context panel answers this. | |
 | P11 | The bar has too many buttons. The person called it very busy. | The artboards draw 4 buttons. | **V2**. Group the buttons by job. F13 improves the look in V1. | |
 | P12 | Each kind starts its own bar at 0%, so the person cannot see how much of the export is left. | `E02` draws one bar for one kind. | **V2**. It needs a list of all kinds with their counts. | |
+| P13 | The person asked the chat to close the build panel. The chat refused, and the person did not find how to close it. | Not drawn. | **fix**. The reply gives a `Close the build` button, which asks first. | |
+| P14 | Before the summary of a specification, the person could not see how many rules the scheme has. So they could not judge the wait. | Not drawn. | **fix**. Show the count of rules and the expected time beside the button. | |
 
 The artboards already solve these problems of `PROMPT-long-panels.md`, or part of them:
 
