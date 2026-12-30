@@ -22,10 +22,12 @@ export function parseCaptureArgs(args) {
 
 function startText({ environment, port, mocksDir }) {
   return `Capture on ${environment}. A browser window opens. pnpm dev must run on port ${port}.
-1. Sign in to ${environment}.
+1. Sign in to ${environment}. Then open the developer tools (F12) at the Network tab.
 2. Select "Open or find". Search for the scheme by its full name, and open it. The replay searches for the same text.
 3. Select "Add a submission", and add the PDF. Do not change the read mode.
-4. Wait until the review is open. Then close the browser window, or press Ctrl+C here.
+4. Wait until the review is open.
+5. If the Network tab shows a validate-all request, copy its reply. The capture does not save it.
+6. Close the browser window, or press Ctrl+C here.
 The capture blocks each write, so Confirm cannot work. The mocks go to ${mocksDir}.`;
 }
 
@@ -34,7 +36,13 @@ function endText({ entryId, entryDir, clock }) {
 - submission.pdf: the PDF that you used.
 - entry.json: { "id": "${entryId}", "name": "<text>", "layouts": ["<layout kind>"], "schemeId": <number>, "schemeName": "<the full scheme name>", "quoteType": "FirstPremium", "startMode": "model", "liveRuns": 3, "clock": "${clock}" }
 The clock is the start time of this capture.
-Then run: ASSIST_E2E_CORPUS=real pnpm e2e:live ${entryId}`;
+- mocks/quote-validate-all.json, if a note above names it. Copy the shape of e2e/corpus/presentation/mocks/quote-validate-all.json. The data must be the real reply of this capture, which you copied from the Network tab. Do not use the Valid reply of presentation. An Invalid reply changes which calls come next.
+The mock of a client search matches its exact text. If a later run reads another client name, that call has no mock and the run is incomplete.
+Then do these steps in order, from ss-assist-app/:
+1. ASSIST_E2E_CORPUS=real pnpm e2e:live ${entryId}
+2. Review the runs, and select one as the baseline: ASSIST_E2E_CORPUS=real pnpm e2e:baseline ${entryId} --from <run-folder>
+3. Copy its recordings: ASSIST_E2E_CORPUS=real pnpm e2e:live ${entryId} --update-recordings --from-runs <folder>
+4. Write transcript.txt, and review it: ASSIST_E2E_CORPUS=real pnpm e2e:transcript ${entryId}`;
 }
 
 function saveMocks(entryDir, mocksDir, mocks) {

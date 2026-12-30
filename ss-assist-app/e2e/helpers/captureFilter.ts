@@ -125,7 +125,18 @@ function fileStem(url: string): string {
   return name.replace(/^GET /, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+// The file that the person adds for a POST. "POST /quote/{requestId}:validate-all" gives "quote-validate-all.json", the name
+// that the synthetic corpus uses.
+function handFile(route: string): string {
+  const stem = route.replace(/^POST /, "").replace(/\{\w+\}/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `mocks/${stem}.json`;
+}
+
 type Saved = { file: MockFile; stem: string; route: string; differs: boolean };
+
+function times(count: number): string {
+  return count === 1 ? "1 time" : `${count} times`;
+}
 
 /** What one capture saw: the mocks to write, and the notes for the person. */
 export class CaptureLog {
@@ -133,6 +144,7 @@ export class CaptureLog {
   readonly #notSaved = new Set<string>();
   readonly #byHand = new Set<string>();
   readonly #blocked = new Map<string, number>();
+  readonly #sockets = new Map<string, number>();
 
   constructor(readonly scope: CaptureScope) {}
 
@@ -149,6 +161,16 @@ export class CaptureLog {
       this.#byHand.add(routeName(method, address));
     }
     return decision;
+  }
+
+  // Only the UI may open a WebSocket: Vite uses one in local dev. Assist opens no WebSocket to SchemeServe.
+  blocksSocket(address: string): boolean {
+    return !URL.canParse(address) || new URL(address).origin !== this.scope.uiOrigin.replace(/^http/, "ws");
+  }
+
+  addSocket(address: string): void {
+    const host = URL.canParse(address) ? new URL(address).host : "an unknown host";
+    this.#sockets.set(host, (this.#sockets.get(host) ?? 0) + 1);
   }
 
   // Adds the reply of a GET. It checks the URL again, so a reply that must not be saved cannot get in.
@@ -184,10 +206,11 @@ export class CaptureLog {
     return {
       mocks,
       notes: [
-        ...[...this.#byHand].map((route) => `Needs a mock by hand: ${route}.`),
+        ...[...this.#byHand].map((route) => `Needs a mock by hand: ${route}. Add ${handFile(route)}. Its data must be the real reply of this capture.`),
         ...[...this.#notSaved].map((text) => `Not saved: ${text}.`),
         ...[...differs].map((route) => `${route} gave different replies to the same request. The mock holds the first good reply.`),
-        ...[...this.#blocked].map(([text, count]) => `Blocked: ${text.replace("%", count === 1 ? "1 time" : `${count} times`)}.`),
+        ...[...this.#blocked].map(([text, count]) => `Blocked: ${text.replace("%", times(count))}.`),
+        ...[...this.#sockets].map(([host, count]) => `Blocked: a WebSocket to ${host} (${times(count)}).`),
       ],
     };
   }
