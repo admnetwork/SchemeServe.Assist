@@ -8,13 +8,13 @@ timestamp: 2026-12-30T00:00:00Z
 
 # R27: The rating post refuses content that SchemeServe already holds
 
-Status: stub. Not raised yet. The refusal of an empty value is proved on dev (2026-12-30).
+Status: stub. Not raised yet. A test on dev proved the refusal of an empty value (2026-12-30).
 
 ## Problem
 
 `GET /ratings/{id}` returns a live rating of a labs scheme. `POST /ratings` refuses the same content for the copy of the scheme on dev. So the API cannot write a rating that it can read.
 
-The live rating got into SchemeServe by another way, such as the upload of a rating file in the admin site. That upload is not in the Core repository, so its checks are different code.
+The admin site takes the same content. On 2026-12-30, Nic uploaded the rating file of this rating to scheme 91523 on dev, and the monolith accepted it. The file has every table, with the empty items and the `Value` conditions. The code of that upload is not in the Core repository.
 
 There are two causes:
 
@@ -48,7 +48,7 @@ Core at commit `e08358c00`. `RA` is `SchemeServe.RatingsApi`.
 ## What nobody proved
 
 - The refusal of the condition name `Value` comes from the source and from the names that Assist knows. No post with this name was sent.
-- The code of the admin upload was not read. Nobody proved that it accepts each of these items, or that it keeps an empty value as empty.
+- Nobody read the code of the admin upload, or proved that it keeps an empty value as empty.
 
 ## Requested change
 
