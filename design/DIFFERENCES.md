@@ -132,7 +132,7 @@ The artboards already solve these problems of `PROMPT-long-panels.md`, or part o
 - The main button does not stand out: rows F2 and I6. P9 has the rest.
 - The indentation, colours, and icons do not agree: rows F1 to F7.
 
-One problem needs no row. The late reaction to a tick in the export has a fix in the code since 2026-12-30.
+One problem needs no row yet. A tick in the export reacted late. A fix of 2026-12-30 removed the slow redraw, but it does not explain the full delay of the recording. The next recording must show if the delay is still there.
 
 ## Values for the match
 
