@@ -160,7 +160,55 @@ describe("a run", () => {
   });
 });
 
+describe("a row that is not complete", () => {
+  // R8 has a good rule and a rule with a fault. Its second call fails.
+  const both = () => {
+    const own = harness();
+    const { fetch } = own.io;
+    own.io.fetch = (url, init) => (String(init.body ?? "").includes('"earlier"') ? Promise.resolve(new Response(JSON.stringify({ error: "failed", message: "The model call failed." }), { status: 502 })) : fetch(url, init));
+    return own;
+  };
+  const twoRules = [roof("FlatRoof"), roof("Roof")];
+
+  it("does not count as a row with a result, and has its name in the table", async () => {
+    const at = RESULTS.findIndex(([start]) => start === "| R8 |");
+    const old = RESULTS[at]!;
+    RESULTS[at] = ["| R8 |", () => twoRules];
+    try {
+      const { report, printed, start } = both();
+      await start();
+      const [table] = report().tables;
+      expect(table!.rows.find(({ label }) => label === "R8")).toMatchObject({ state: "failed", kinds: ["refer"] });
+      expect(table!.withResult).toBe(3);
+      expect(printed.join("\n")).toContain("Referral rules: 3 of 22 rows have a result");
+      expect(printed.join("\n")).toContain("  failed: R8\n");
+    } finally {
+      RESULTS[at] = old;
+    }
+  });
+
+  it("shows an endorsement with no trigger", async () => {
+    const { report, start, printed } = harness();
+    await start();
+    expect(report().tables[3]!.rows.find(({ label }) => label === "0010")!.why).toEqual(["The model gave an endorsement and no trigger."]);
+    expect(printed.join("\n")).toContain("0010: The model gave an endorsement and no trigger.");
+  });
+});
+
 describe("a run that stopped", () => {
+  it("does not call a run complete when a group is too large, and does not ask for the same run again", async () => {
+    const { io, printed, report, start } = harness();
+    const { fetch } = io;
+    io.fetch = (url, init) => (String(init.body ?? "").includes("| R8 |") ? Promise.resolve(new Response(JSON.stringify({ error: "too_large_for_model", message: "Too large." }), { status: 413 })) : fetch(url, init));
+    await start();
+    expect(report().isComplete).toBe(false);
+    await start();
+    const text = printed.join("\n");
+    expect(text).not.toContain("The folder has a complete run.");
+    expect(text).not.toContain("Start the same command again");
+    expect(text.match(/A group is too large for one call, so the same run fails again\./g)).toHaveLength(2);
+  });
+
   it("names the failed group, and calls only that group in the next run", async () => {
     const { calls, down, printed, report, lines, start } = harness();
     down.add("| R8 |");
