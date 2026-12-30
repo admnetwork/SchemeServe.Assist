@@ -66,13 +66,19 @@ describe("webServerOf", () => {
   it("runs wrangler.toml with --local and blanks each inherited Cloudflare value and the token for pnpm e2e", () => {
     const inherited = { PATH: "/usr/bin", CLOUDFLARE_API_TOKEN: "inherited", CLOUDFLARE_ACCOUNT_ID: "x", ASSIST_E2E_LIVE_TOKEN: TOKEN };
     const server = webServerOf(inherited, { port: 8791, token: undefined, worker: false });
-    expect(server.command).toBe("../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port 8791 --infer-origin-from-routes=false");
+    expect(server.command).toBe("../node_modules/.bin/wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port 8791 --inspector-port 8793 --infer-origin-from-routes=false");
     const child = childEnv(inherited, server);
     expect(cloudflareValues(child)).toEqual({ CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" });
     expect(child.ASSIST_E2E_LIVE_TOKEN).toBe("");
     expect(JSON.stringify(child)).not.toContain(TOKEN);
     expect(JSON.stringify(child)).not.toContain("inherited");
     expect(server.env).toMatchObject({ PATH: "/usr/bin", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" });
+  });
+
+  it("gives two runs with different ports different debugger ports, so that they can start at the same time", () => {
+    const command = (port: number): string => webServerOf({}, { port, token: undefined, worker: false }).command;
+    expect(command(8791)).toContain(" --port 8791 --inspector-port 8793 ");
+    expect(command(8891)).toContain(" --port 8891 --inspector-port 8893 ");
   });
 
   it("keeps --local and wrangler.toml in replay mode, with the vars of the recorder", () => {
@@ -90,7 +96,7 @@ describe("webServerOf", () => {
       CLOUDFLARE_API_BASE_URL: "",
     });
     expect(server.command).toBe(
-      "../node_modules/.bin/wrangler dev --config wrangler.live.toml --ip 127.0.0.1 --port 8791 --infer-origin-from-routes=false --var E2E_AI_MODE:record --var E2E_RECORDER_URL:http://127.0.0.1:8792",
+      "../node_modules/.bin/wrangler dev --config wrangler.live.toml --ip 127.0.0.1 --port 8791 --inspector-port 8793 --infer-origin-from-routes=false --var E2E_AI_MODE:record --var E2E_RECORDER_URL:http://127.0.0.1:8792",
     );
     expect(server.command).not.toContain(TOKEN);
     expect(server.env).toMatchObject({ CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, XDG_CONFIG_HOME: XDG });
