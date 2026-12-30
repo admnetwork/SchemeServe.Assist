@@ -572,10 +572,10 @@
 .build-steps select {
   box-sizing: border-box;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 26px 0 8px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--surface-input);
+  background-color: var(--surface-input);
   color: var(--text-strong);
   font-family: var(--font-sans);
   font-size: 13px;

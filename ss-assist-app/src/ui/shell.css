@@ -457,7 +457,8 @@ button.top-bar__product:focus-visible {
   cursor: pointer;
 }
 
-.icon-button:hover:not(:disabled, [aria-disabled="true"]) {
+/* The microphone that listens keeps its red color. */
+.icon-button:hover:not(:disabled, [aria-disabled="true"], .microphone__button--on) {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
@@ -669,10 +670,14 @@ button.top-bar__product:focus-visible {
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--surface-input);
+  background-color: var(--surface-input);
   color: var(--text-strong);
   font-family: var(--font-sans);
   font-size: 14px;
+}
+
+select.input {
+  padding-right: 26px;
 }
 
 .input.mono {

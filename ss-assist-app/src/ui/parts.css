@@ -934,7 +934,8 @@ button.session-chip:focus-visible {
   font-size: 13px;
 }
 
-/* The chevron of a select is two gradients. */
+/* The chevron of a select is two gradients. A class on a select sets background-color, not background, and keeps the 26px at
+   the right. */
 :where(select) {
   appearance: none;
   max-width: 100%;
@@ -948,6 +949,11 @@ button.session-chip:focus-visible {
 @media (forced-colors: active) {
   :where(input[type="checkbox"], input[type="radio"], select) {
     appearance: auto;
+  }
+
+  /* The browser draws its own mark. The shape would cover it. */
+  :where(input[type="checkbox"], input[type="radio"]):checked::before {
+    display: none;
   }
 }
 
@@ -1037,6 +1043,8 @@ button.session-chip:focus-visible {
   color: var(--text);
 }
 
+/* Above the press area of the row, so a mouse can select the text. */
+.source-row__line--press > .source-row__meta > *,
 .source-row__path {
   position: relative;
   z-index: 1;
