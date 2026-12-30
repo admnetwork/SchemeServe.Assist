@@ -1,0 +1,343 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { withoutSummaries } from "../../../test/usage-jobs";
+import { openCookieSession } from "../../client/cookie-session";
+import { checkBundle } from "../../domain/bundle/check";
+import type { Manifest } from "../../domain/bundle/types";
+import { useExport, type ExportPlan, type ExportState } from "./useExport";
+import { useExportChoices, type ExportChoices, type ExportChoicesOptions } from "./useExportChoices";
+import { BAD_LIMITS_TEXT } from "./words";
+
+// Slice 19 Task 5: a full export with the hooks of the job only, and no view. Synthetic data only.
+
+// The pause of the read queue has its own tests (useExport.test.tsx).
+vi.mock("../../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/retry")>();
+  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+});
+
+afterEach(cleanup);
+
+const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.schemeserve.com" };
+const LIVE = "https://api.schemeserve.com";
+const SCHEME_ID = 55;
+
+type Json = Record<string, unknown>;
+
+function liveSession() {
+  const opened = openCookieSession(PAGE);
+  if (!opened.ok) throw new Error("no session");
+  return opened.session;
+}
+
+function page(items: unknown[]) {
+  return { skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items };
+}
+
+function insurer(insurerId: number, name: string) {
+  return { insurerId, name, prefix: "SYN", policyRefPrefix: "SYNP", fullname: name, regulator: null, tradeDeclaration: null, masterAccountId: 7, logoPath: null };
+}
+
+function rawRule(ruleId: number, insurerId: number, endorsement: string): Json {
+  return {
+    schemeId: SCHEME_ID,
+    insurerId,
+    enabled: true,
+    priority: ruleId,
+    caseRecordType: "All",
+    caseRecordStatus: "Quotation",
+    ruleId,
+    masterAccountId: 7,
+    conditions: [
+      {
+        conditionTypeId: 4,
+        operator: "In_File",
+        testValue: "3302",
+        conditionId: ruleId + 1000,
+        conditionTypeName: "Get Answer",
+        parameters: [{ name: "QuestionName", value: "ShopType", parameterValueId: ruleId + 2000 }],
+      },
+    ],
+    actions: [
+      { actionTypeId: 3, actionId: ruleId + 4000, actionTypeName: "Include Endorsement", parameters: [{ name: "EndorsementValue", value: endorsement, parameterValueId: ruleId + 5000 }] },
+    ],
+  };
+}
+
+const RULES = [rawRule(4001, 5, "END5"), rawRule(4002, 0, "END5"), rawRule(4003, 6, "END6")];
+
+function endorsement(endorsementLibId: number, insurerId: number, identifier: string): Json {
+  return { schemeId: SCHEME_ID, insurerId, title: `Title ${identifier}`, body: "Synthetic body", type: "Conditions", identifier, endorsementLibId, orderByField: 0, masterAccountId: 7 };
+}
+
+function fakeApi() {
+  const table: Record<string, FetchHandler> = {
+    [`/schemes/${SCHEME_ID}`]: () => json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5, 6] }),
+    [`/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID }),
+    "/insurers/": () => json(200, page([insurer(5, "Synth Insurer"), insurer(6, "Other Insurer")])),
+    "/datalookups/": () =>
+      json(
+        200,
+        page([
+          { dataLookupId: 3302, displayName: "Postcodes" },
+          { dataLookupId: 3311, displayName: "Synth Picked" },
+        ]),
+      ),
+    "/documenttemplates/": () => json(200, page([])),
+    "/ratings/": () => json(200, page([])),
+    "/rules/": () => json(200, RULES),
+    "/endorsements/": () => json(200, page([endorsement(2201, 5, "END5"), endorsement(2202, 6, "END6")])),
+  };
+  for (const raw of RULES) table[`/rules/${String(raw.ruleId)}`] = () => json(200, raw);
+  for (const [id, displayName] of [[3302, "Postcodes"], [3311, "Synth Picked"]] as const) {
+    table[`/datalookups/${id}`] = () =>
+      json(200, { dataLookupId: id, displayName, organiseDirectory: null, columns: [{ position: 0, name: "Code", dataType: "NVarChar" }], rows: [{ rowNumber: 1, items: ["ZZ1"] }], rowCount: 1 });
+  }
+  return fakeFetch((url, init) => {
+    const handler = url.startsWith(LIVE) ? table[new URL(url).pathname] : undefined;
+    return handler ? handler(url, init) : json(404, { error: "not_found" });
+  });
+}
+
+function plan(change: Partial<ExportPlan> = {}): ExportPlan {
+  return {
+    version: "saved",
+    kinds: ["question-set", "ratings"],
+    choices: [{ sourceId: 12, name: "Contents" }],
+    chosen: [],
+    insurerChoices: [],
+    chosenInsurers: [],
+    exclusions: [],
+    historic: [],
+    historicCut: { leftOut: [], kept: [] },
+    references: { total: 0, held: 0 },
+    units: 1,
+    batches: 1,
+    batchList: [],
+    limits: { maxRules: 500, maxBytes: 1024 * 1024 },
+    bytes: 500,
+    unmoved: 0,
+    recommended: "zip",
+    sources: [],
+    accountLookups: [],
+    picked: [],
+    lookupNotes: [],
+    ratings: 0,
+    ratingNotes: [],
+    ...change,
+  };
+}
+
+const ready = (change: Partial<ExportPlan> = {}, building = false): ExportState => ({ status: "ready", plan: plan(change), building });
+
+function show(first: Partial<ExportChoicesOptions> = {}) {
+  const calls = { onRead: vi.fn(), onChoose: vi.fn(), onDownload: vi.fn() };
+  const base: ExportChoicesOptions = { version: "saved", state: { status: "idle" }, off: false, ...calls };
+  const { result, rerender, unmount } = renderHook((options: Partial<ExportChoicesOptions>) => useExportChoices({ ...base, ...options }), { initialProps: first });
+  return { ...calls, result, rerender, unmount };
+}
+
+describe("an export with the hooks only", () => {
+  it("reads, cuts, and downloads a bundle", async () => {
+    const api = fakeApi();
+    const session = liveSession();
+    const onSessionEnded = vi.fn();
+    const files = new Map<string, Uint8Array>();
+    const download = (name: string, bytes: Uint8Array) => void files.set(name, bytes);
+    const { result } = renderHook(() => {
+      const exporter = useExport({ session, fetch: api.fetch, onSessionEnded, download });
+      return useExportChoices({ version: "saved", off: false, ...exporter.ofScheme(SCHEME_ID) });
+    });
+    const planReady = () => waitFor(() => expect(result.current.ready?.building).toBe(false), { timeout: 5000 });
+
+    act(() => result.current.chooseVersion("published"));
+    act(() => result.current.holdKind("rules", true));
+    expect(result.current.kinds).toEqual(["question-set", "rules", "endorsements", "lookups", "ratings"]);
+    act(() => result.current.read());
+    expect(result.current.busy).toBe(true);
+    await planReady();
+    // 4 units of the question set, 3 rules, 2 endorsements, and 1 lookup.
+    expect(result.current.ready?.plan.units).toBe(10);
+
+    act(() => result.current.holdPick(3311, true));
+    act(() => result.current.read());
+    await planReady();
+    expect(result.current.ready?.plan.units).toBe(11);
+    expect(result.current.picked).toEqual([3311]);
+
+    act(() => result.current.holdInsurer(5, true));
+    expect(result.current.ready).toMatchObject({ building: true, plan: { chosenInsurers: [5] } });
+    act(() => result.current.holdItem({ kind: "lookup", sourceId: 3302 }, false));
+    await planReady();
+    // Rule 4003, endorsement END6, and lookup 3302 go out.
+    expect(result.current.ready?.plan.units).toBe(8);
+
+    act(() => result.current.typeRules("1"));
+    act(() => result.current.applyLimits());
+    await planReady();
+    expect(result.current.ready?.plan.limits.maxRules).toBe(1);
+
+    act(() => result.current.chooseShape("files"));
+    act(() => result.current.chooseSummary(false));
+    act(() => result.current.download());
+    await waitFor(() => expect(result.current.ready?.done?.files).toEqual([...files.keys()]));
+
+    expect([...files.keys()]).toEqual(expect.arrayContaining(["manifest.json", "rules-1.json", "rules-2.json"]));
+    expect(files.has("summary.md")).toBe(false);
+    const manifest = JSON.parse(new TextDecoder().decode(files.get("manifest.json"))) as Manifest;
+    expect(manifest.source.questionSetVersion).toBe("published");
+    expect(manifest.cut.insurers).toEqual([{ sourceId: 5, name: "Synth Insurer" }]);
+    expect(manifest.units.filter(({ kind }) => kind === "rule" || kind === "lookup").map(({ sourceId }) => sourceId).sort()).toEqual([3311, 4001, 4002]);
+    expect((await checkBundle(files)).problems).toEqual([]);
+    expect(withoutSummaries(api.calls).filter(({ init }) => (init.method ?? "GET") !== "GET")).toEqual([]);
+  });
+});
+
+describe("the choices of an export", () => {
+  it("chooses Endorsements and Lookups with Rules, and lets the person clear each", () => {
+    const { result } = show();
+    act(() => result.current.holdKind("rules", true));
+    act(() => result.current.holdKind("lookups", false));
+    expect(result.current.kinds).toEqual(["question-set", "rules", "endorsements", "ratings"]);
+  });
+
+  it("reads nothing with no kind, or while another run is in progress", () => {
+    const { result, onRead, rerender } = show();
+    rerender({ off: true });
+    act(() => result.current.read());
+    act(() => result.current.holdKind("rules", true));
+    act(() => result.current.chooseVersion("published"));
+    expect(result.current).toMatchObject({ readOff: true, version: "saved", kinds: ["question-set", "ratings"] });
+    rerender({ off: false });
+    act(() => result.current.holdKind("question-set", false));
+    act(() => result.current.holdKind("ratings", false));
+    act(() => result.current.read());
+    expect(result.current.readOff).toBe(true);
+    expect(onRead).not.toHaveBeenCalled();
+  });
+
+  it("drops the rating files with Lookups, also a file that is still in the read", async () => {
+    const { result, onRead } = show();
+    act(() => result.current.holdKind("lookups", true));
+    await act(async () => result.current.takeRatingFiles([new File(["synth one"], "one.csv")]));
+    await waitFor(() => expect(result.current.ratingFileCount).toBe(1));
+    let give: (text: string) => void = () => {};
+    const slow = { text: () => new Promise<string>((resolve) => (give = resolve)) } as File;
+    act(() => result.current.takeRatingFiles([slow]));
+    act(() => result.current.holdKind("lookups", false));
+    await act(async () => give("synth late"));
+    expect(result.current.ratingFileCount).toBe(0);
+    act(() => result.current.read());
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "ratings"], { ratingFiles: [], picked: [] });
+  });
+
+  it("shows no plan when the version or the kinds differ from the read", () => {
+    const { result } = show({ state: ready() });
+    expect(result.current.ready).toBeDefined();
+    act(() => result.current.chooseVersion("published"));
+    expect(result.current.ready).toBeUndefined();
+    expect(result.current.shape).toBeUndefined();
+  });
+
+  it("follows the recommended shape until the person picks one", () => {
+    const { result, rerender } = show({ state: ready() });
+    expect(result.current.shape).toBe("zip");
+    rerender({ state: ready({ recommended: "files" }) });
+    expect(result.current.shape).toBe("files");
+    act(() => result.current.chooseShape("zip"));
+    expect(result.current.shape).toBe("zip");
+  });
+
+  it.each([
+    ["", "1"],
+    ["0", "1"],
+    ["1.5", "1"],
+    ["10", ""],
+    ["10", "0.0009"],
+  ])("refuses the limits %j and %j, and keeps the plan", (rules, size) => {
+    const { result, onChoose } = show({ state: ready() });
+    act(() => result.current.typeRules(rules));
+    act(() => result.current.typeMegabytes(size));
+    act(() => result.current.applyLimits());
+    expect(result.current.limitsProblem).toBe(BAD_LIMITS_TEXT);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing of the limits and gives no file while the plan builds", () => {
+    const { result, onChoose, onDownload } = show({ state: ready({}, true) });
+    act(() => result.current.typeRules("10"));
+    act(() => result.current.applyLimits());
+    act(() => result.current.download());
+    expect(result.current.rulesText).toBe("500");
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it("gives the same function to hold an item on each render, and it uses the last plan", () => {
+    const lookup = (sourceId: number, excluded: boolean) => ({ kind: "lookup" as const, sourceId, name: "", excluded });
+    const { result, rerender, onChoose } = show({ state: ready({ exclusions: [lookup(1, false), lookup(2, false)] }) });
+    const first = result.current.holdItem;
+    rerender({ state: ready({ exclusions: [lookup(1, true), lookup(2, false)] }) });
+    expect(result.current.holdItem).toBe(first);
+    act(() => first({ kind: "lookup", sourceId: 2 }, false));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ excluded: [{ kind: "lookup", sourceId: 1 }, { kind: "lookup", sourceId: 2 }] }));
+  });
+});
+
+describe("the lifetime of the choices", () => {
+  it("resets the choices when the hook unmounts, and keeps the read and the cut", async () => {
+    const api = fakeApi();
+    const session = liveSession();
+    const onSessionEnded = vi.fn();
+    const download = vi.fn();
+    let shown: ExportChoices | undefined;
+    function Panel(options: ExportChoicesOptions) {
+      shown = useExportChoices(options);
+      return null;
+    }
+    function Workspace({ open }: { open: boolean }) {
+      const exporter = useExport({ session, fetch: api.fetch, onSessionEnded, download });
+      return open ? <Panel version="published" off={false} {...exporter.ofScheme(SCHEME_ID)} /> : null;
+    }
+    const { rerender } = render(<Workspace open />);
+    act(() => shown!.read());
+    await waitFor(() => expect(shown!.ready?.building).toBe(false));
+    act(() => shown!.holdRiskGroup("Contents", true));
+    await waitFor(() => expect(shown!.ready?.building).toBe(false));
+    act(() => shown!.chooseShape("files"));
+    act(() => shown!.chooseSummary(false));
+    act(() => shown!.typeRules("7"));
+    expect(shown).toMatchObject({ shape: "files", summary: false, rulesText: "7", hasUnsent: true });
+
+    rerender(<Workspace open={false} />);
+    rerender(<Workspace open />);
+    expect(shown).toMatchObject({ shape: "zip", summary: true, rulesText: "500", hasUnsent: false, ready: { plan: { chosen: ["Contents"] } } });
+  });
+
+  it("takes the picks of each new read, and keeps a tick for a new plan of the same read", () => {
+    const picked = [3311];
+    const { result, rerender } = show({ state: ready({ picked }) });
+    act(() => result.current.holdPick(3312, true));
+    rerender({ state: ready({ picked, chosen: ["Contents"] }) });
+    expect(result.current.picked).toEqual([3311, 3312]);
+    rerender({ state: ready({ picked: [3313] }) });
+    expect(result.current.picked).toEqual([3313]);
+  });
+
+  it.each<[string, (choices: ExportChoices) => void]>([
+    ["the version", (choices) => choices.chooseVersion("published")],
+    ["a kind", (choices) => choices.holdKind("templates", true)],
+    ["the shape", (choices) => choices.chooseShape("zip")],
+    ["the summary", (choices) => choices.chooseSummary(false)],
+    ["a typed limit", (choices) => choices.typeMegabytes("2")],
+    ["a pick", (choices) => choices.holdPick(3311, true)],
+  ])("reports %s as a choice that it alone has", (_name, choose) => {
+    const { result } = show({ state: ready() });
+    expect(result.current.hasUnsent).toBe(false);
+    act(() => choose(result.current));
+    expect(result.current.hasUnsent).toBe(true);
+  });
+});
