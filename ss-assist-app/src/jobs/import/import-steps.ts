@@ -50,7 +50,7 @@ import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 import { failureText, notSent } from "../step-failure";
-import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
+import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput, type RatingResults } from "./rating-files-step";
 import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
@@ -227,6 +227,8 @@ export type ImportRunInput = {
   // Slice 12 Task 9: called with the zip of the rating files when the ratings step builds at least one file. The caller
   // keeps it in memory for the download.
   onRatingFiles?: (files: RatingFiles) => void;
+  // Slice 19 Task 24: called after the posts of the ratings step, also when they stop, and before onRatingFiles.
+  onRatingResults?: (results: RatingResults) => void;
   // Slice 12 Task 10: the MasterAccountId claim of the session. The post reads the live ratings only of a scheme of this
   // account. Undefined fails closed: the step posts no rating.
   accountId?: number;
@@ -1610,6 +1612,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       progress: (done, total) => progress(step, done, total),
     });
     const check = posts.rows.length === 0 ? {} : { readBack: posts.rows, check: posts.rows.every(({ matches }) => matches) ? ("matches" as const) : ("differs" as const) };
+    input.onRatingResults?.(posts.results);
     // Task 10d: one line for each rating.
     if (posts.stopped) return { state: posts.state, message: posts.lines.join("\n"), ...check };
     const built = ratingFilesOf({ ...filesInput, posted: posts.posted });

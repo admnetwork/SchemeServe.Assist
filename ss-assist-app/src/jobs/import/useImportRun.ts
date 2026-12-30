@@ -16,7 +16,7 @@ import { downloadFile } from "../download";
 import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
-import { mergeRatingFiles, type RatingFiles } from "./rating-files-step";
+import { mergeRatingFiles, settleRatingFiles, type RatingFiles } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -103,6 +103,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   // isOfLastRun is false when the last run gave no file.
   const [held, setHeld] = useState<HeldRatingFiles | undefined>(undefined);
   const ratingFiles = held?.files;
+  // The run whose result the person downloaded.
+  const [savedRun, setSavedRun] = useState<ConfirmRun | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -258,6 +260,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
             },
             onMissing: (item) => found.push(item),
             onRatingFiles: (next) => setHeld((now) => ({ files: mergeRatingFiles(now?.files, next), source, isDownloaded: false, isOfLastRun: true })),
+            onRatingResults: (results) =>
+              setHeld((now) => {
+                const files = settleRatingFiles(now?.files, results);
+                return now && files && { ...now, files };
+              }),
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
             // Slice 12 Task 10: the post reads the live ratings only of a scheme of this account.
@@ -324,10 +331,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     if (state.status !== "finished" || !plan) return;
     const text = importResultMarkdown(plan, state.run, map);
     downloadFile(`import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, new TextEncoder().encode(text), "text/markdown");
+    setSavedRun(state.run);
   }, [state, map]);
 
   const downloadRatingFiles = useCallback(() => {
-    if (state.status !== "finished" || !ratingFiles) return;
+    if (state.status === "running" || !ratingFiles) return;
     downloadFile(ratingFiles.name, ratingFiles.bytes);
     setHeld((now) => now && { ...now, isDownloaded: true });
   }, [state, ratingFiles]);
@@ -360,7 +368,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

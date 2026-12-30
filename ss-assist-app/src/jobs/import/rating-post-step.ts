@@ -8,6 +8,7 @@ import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { SourceId } from "../../domain/bundle/types";
 import { parseRatingRead, sameRatingContent, type RatingBody } from "../../domain/change/rating-names";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
+import type { RatingResults } from "./rating-files-step";
 import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target-read";
 
 // The First Premium post of the ratings step, slice 12 Task 10. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 10.
@@ -127,9 +128,10 @@ export type RatingPostInput = {
 
 // The result of the posts. A stop gives no files. Else `posted` holds the unit key of each rating that is on the target
 // from a post of this run or of an earlier run, so that it gets no file.
+// results is for the files that the page holds from the runs before (settleRatingFiles).
 export type RatingPostResult =
-  | { stopped: false; state: StepState; posted: ReadonlySet<string>; lines: string[]; rows: ReadBackRow[] }
-  | { stopped: true; state: StepState; lines: string[]; rows: ReadBackRow[] };
+  | { stopped: false; state: StepState; posted: ReadonlySet<string>; lines: string[]; rows: ReadBackRow[]; results: RatingResults }
+  | { stopped: true; state: StepState; lines: string[]; rows: ReadBackRow[]; results: RatingResults };
 
 type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[] };
 
@@ -170,10 +172,13 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
   const posted = new Map<string, { label: string; id: number; sourceId: SourceId; body: RatingBody | undefined }>();
   const candidates: Candidate[] = [];
   let written = 0;
+  // The ratings whose post failed or has no clear result, and the posted ratings that are not live.
+  const unsure = new Set<string>();
+  const results = (): RatingResults => ({ accepted: new Set([...posted.keys()].filter((key) => !unsure.has(key))), unsure });
   const stop = (state: StepState, line: string): RatingPostResult => {
     // A stop before any write of this run is "not run" only when no rating was written.
     const final = state === "not run" && written > 0 ? "failed" : state;
-    return { stopped: true, state: final, lines: [...lines, line, RATING_POST_TEXT.stopped], rows };
+    return { stopped: true, state: final, lines: [...lines, line, RATING_POST_TEXT.stopped], rows, results: results() };
   };
   const known = new Map<number, LiveRating>();
   // Task 10g: the source ratings whose map id is not live, with that id. A new id for the rating replaces it.
@@ -275,6 +280,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     try {
       sent = await input.write(() => createRating(input.writes, body));
     } catch {
+      unsure.add(rating.key);
       return stop("outcome unknown", RATING_POST_TEXT.unknown(label));
     }
     if (!sent.ok) {
@@ -284,6 +290,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
         continue;
       }
       if (NOT_SENT_FAILURES.has(sent.kind)) return stop("not run", RATING_POST_TEXT.notSent(label));
+      unsure.add(rating.key);
       if (sent.kind === "http" && sent.status !== undefined && sent.status >= 400 && sent.status < 500) return stop("failed", RATING_POST_TEXT.refused(label));
       return stop("outcome unknown", RATING_POST_TEXT.unknown(label));
     }
@@ -324,6 +331,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
         const match =
           again?.ok && body ? groupOf(again.list, body).find((other) => other.body !== undefined && sameRatingContent(other.body, body) && freeFor(other.id, sourceId)) : undefined;
         if (!match) {
+          unsure.add(key);
           state = "failed";
           lines.push(RATING_POST_TEXT.notLive(label, id));
           continue;
@@ -338,5 +346,5 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       }
     }
   }
-  return { stopped: false, state, posted: new Set(posted.keys()), lines, rows };
+  return { stopped: false, state, posted: new Set(posted.keys()), lines, rows, results: results() };
 }
