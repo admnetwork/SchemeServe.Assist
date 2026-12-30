@@ -43,6 +43,8 @@ Core at commit `e08358c00`. `RA` is `SchemeServe.RatingsApi`.
 | File and line | What it shows |
 |---|---|
 | `RA/Models/Rating.cs:182`, `:184` | `Name` and `Value` of an item have `[Required]`. This attribute refuses an empty text and a text of spaces. |
+| Commit `b9b035051`, 2025-01-14, "[RatingsApi] Fixes for Ratings POST" | This commit added `[Required]` to `Name` and `Value`. Before it, the model had no such rule. |
+| `RA/BLL/RatingsService.cs`, `Create` | Core validates the rating, then writes it to the database itself. It does not call the monolith. |
 | `RA/Models/DraftRatings.cs:181-183` | The model of a draft rating does not have `[Required]` on the same fields. |
 | `RA/BLL/RatingsService.cs:128-130` | A condition name must be in the enum `ConditionNames`. If not, the post gives "is not a valid Output Condition". |
 | `RA/Models/RateTableRowItem.cs:18` | The stored item has a plain text value, with no rule against an empty text. |
