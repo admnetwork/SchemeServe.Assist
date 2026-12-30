@@ -806,7 +806,7 @@ describe("buildSchemeBundle and templates", () => {
     const extra = { ratings: "read" as const, lookups: new Map([[3310, ["picked" as const]]]), unresolved: [] };
     const lookups = new Map([3301, 3302, 3310].map((id) => [id, lookup(id, `Synth ${id}`)] as const));
     let unlisted = 0;
-    for (const cut of [{}, { insurers: [5] }, { kinds: ["lookups", "endorsements", "templates"] as BundleKind[] }]) {
+    for (const cut of [{}, { insurers: [5] }, { kinds: ["lookups", "endorsements", "templates"] as SchemeBundleInput["kinds"] }]) {
       const input = withTemplates({ lookups, lookupSources: extra, ...cut });
       const { choices } = await build(input);
       expect(new Set(choices.map(({ kind }) => kind))).toEqual(new Set(["lookup", "endorsement", "template"]));
