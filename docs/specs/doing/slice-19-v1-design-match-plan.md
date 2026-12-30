@@ -99,9 +99,11 @@ Match the export panel to `E01` to `E06`, with the marks of Task 2.
 
 Move the load, the target, the mappings, the choices, the edits, and the run of `ImportPanel.tsx` to `src/jobs/import/`.
 
-- [ ] A test takes a bundle from load to result with the hook only.
-- [ ] The choices and the edits stay as before when the person closes and opens the panel.
-- [ ] The existing import tests pass with the same checks.
+- [x] A test takes a bundle from load to result with the hook only.
+- [x] The choices and the edits stay as before when the person closes and opens the panel.
+- [x] The existing import tests pass with the same checks.
+
+Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 **Dependencies:** Task 4. **Size:** L.
 
