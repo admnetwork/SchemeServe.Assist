@@ -160,6 +160,24 @@ describe("a run", () => {
   });
 });
 
+describe("a rule inside a wider rule", () => {
+  it("is not an item, and the text names it beside the wider rule", async () => {
+    const own = RESULTS.length;
+    const sprinkle = (start: string, anyOf: GivenResult["anyOf"], authorityLevel: number | null): [string, () => GivenResult[]] => [start, () => [given(start.slice(2, -2), { anyOf, reason: start, authorityLevel })]];
+    const wide = test("TerrorismYN", "is", "No");
+    RESULTS.push(sprinkle("| R17 |", [[wide]], 10), sprinkle("| R9 |", [[wide, test("FlatRoof", "more-than", "5")]], null));
+    try {
+      const { report, printed, start } = harness();
+      await start();
+      const item = report().items.find(({ sources }) => sources.some(({ label }) => label === "R17"))!;
+      expect(item).toMatchObject({ covers: [{ label: "R9" }], sources: [{ label: "R17" }] });
+      expect(printed.join("\n")).toContain("Rules inside a wider rule: 1\n  R17 covers R9");
+    } finally {
+      RESULTS.length = own;
+    }
+  });
+});
+
 describe("a row that is not complete", () => {
   // R8 has a good rule and a rule with a fault. Its second call fails.
   const both = () => {

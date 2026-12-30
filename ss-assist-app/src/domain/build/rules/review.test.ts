@@ -215,6 +215,42 @@ describe("an item with two sources", () => {
   });
 });
 
+describe("a rule inside a wider rule", () => {
+  const TEXT = listSpec("Refer A", "Refer B in a case");
+  const REPLIES = { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B in a case", "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "Yes")]], authorityLevel: null })] };
+
+  it("is a source of the wider item that decides nothing, and its unit counts with it", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.now().items).toMatchObject([{ state: "built", can: { divide: false }, sources: [{ decides: true, isCovered: false }, { decides: false, isCovered: true, unit: { text: "- Refer B in a case" } }] }]);
+    expect(review.now().counts).toMatchObject({ built: 2, total: 2, noRule: 0 });
+    expect(review.now().accepted.rules).toHaveLength(1);
+  });
+
+  it("comes back when the person leaves out the wider rule, and goes under it again after a set back", () => {
+    const review = open(TEXT, REPLIES);
+    leaveOut(review, "Refer A");
+    expect(review.now().items).toMatchObject([{ state: "left-out", sources: [{}] }, { state: "decision", open: ["level"] }]);
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(review.now().items).toHaveLength(1);
+    // A choice of the person for the narrower rule keeps it apart.
+    leaveOut(review, "Refer A");
+    leaveOut(review, "Refer B");
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(states(review)).toEqual(["built", "left-out"]);
+  });
+
+  it("comes back when the wider rule loses a pair, or gets an insurer", () => {
+    const review = open(listSpec("Refer A", "Refer B in a case", "Decline C"), { ...REPLIES, "- Decline C": [decline("Decline C", "VetYN")] });
+    const pair = review.now().pairs.find(({ itemIds }) => itemIds.includes(review.item("Refer A").id))!;
+    review.act({ do: "pair", pairId: pair.id, keep: review.item("Decline C").id });
+    expect(review.item("Refer A").state).toBe("left-out");
+    expect(review.item("Refer B").state).toBe("decision");
+    const other = open(TEXT, REPLIES);
+    other.act({ do: "insurer", id: other.item("Refer A").id, insurerId: 5 });
+    expect(other.now().items.map(({ rule: own }) => own?.insurerId)).toEqual([5, 0]);
+  });
+});
+
 describe("the insurer", () => {
   it("is any insurer until the person changes it, for each source of the item", () => {
     const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "VetYN")] });
@@ -570,12 +606,16 @@ describe("the counts", () => {
     decline(name, "VetYN", { untested }),
     refer(name, "FenceYN", { untested }),
   ]);
+  // Rules inside each other.
+  const inside = (name: string): GivenResult[] => [["VetYN"], ["FenceYN"], ["VetYN", "FenceYN"], ["VetYN", "CatYN"], ["VetYN", "FenceYN", "CatYN"]].flatMap((questions) =>
+    [refer, decline].map((make) => make(name, "VetYN", { anyOf: [questions.map((one) => test(one, "is", "Yes"))], authorityLevel: null })),
+  );
   const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
 
-  it.each([...seeds("all", 30), ...seeds("close", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
+  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
-    const isClose = kind === "close";
-    const [results, names, text] = isClose ? [close, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [pool, starts, TEXT];
+    const isClose = kind !== "all";
+    const [results, names, text] = isClose ? [kind === "close" ? close : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [pool, starts, TEXT];
     const replies = (): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, !isClose && next() < 0.1 ? null : Array.from({ length: isClose ? 1 : Math.floor(next() * 4) }, () => pick(results(`${name} rule`)))]));
     const review = open(text, replies());
     const total = review.now().units.length;
@@ -614,6 +654,9 @@ describe("the counts", () => {
     const checkChoices = (step: string) => {
       for (const item of review.now().items) {
         const keys = keysOf(item);
+        // A covered rule is never out with the wider one, and the person made no choice against it.
+        const covered = item.sources.filter(({ isCovered }) => isCovered);
+        expect(item.state === "left-out" ? covered : covered.filter(({ key }) => why(key).size > 0), `covered after ${step}`).toEqual([]);
         if (item.state === "built") {
           expect(keys.filter((key) => why(key).size > 0), `left out, and built after ${step}`).toEqual([]);
           expect(keys.filter((key) => asked.has(key)), `"changed" closed after ${step}`).toEqual([]);

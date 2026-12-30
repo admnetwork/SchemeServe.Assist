@@ -41,6 +41,10 @@ describe("the fixed part", () => {
     ["asks for the rules that are in neither list of a unit that comes back", /in neither list/],
     ["asks for one condition for two answers of an is-not", /one condition with both answers/],
     ["asks for untested when no question gives a fact", /"untested"/],
+    ["asks for the option with the words of the rule, and for no other option", /an option has the words of the rule[^.]*\. [^.]*Do not add the other options/],
+    ["asks for the condition of a cover when the section is about that cover", /about one cover[^]*add the condition that this cover is selected[^]*name it in "untested"/],
+    ["asks for no condition when a trigger depends only on a decision", /names only a decision[^.]*empty "anyOf"/],
+    ["keeps the condition of a declared answer that somebody then accepts", /also names a fact that a question gives[^.]*test that fact/],
   ])("%s", (_name, words) => {
     expect(fixed).toMatch(words);
   });
