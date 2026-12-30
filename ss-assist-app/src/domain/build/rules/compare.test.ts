@@ -349,7 +349,7 @@ describe("a rule that is fully inside a wider rule", () => {
   });
 
   it("stays an item when a pair asks about it", () => {
-    expect(covers([["R12 | Over 30", refer([[DAYS_30]])], ["P17 | Empty over 30", refer([[EMPTY, DAYS_30]])]], { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "EQUAL_TO", "String", "Yes"))) })).toHaveLength(2);
+    expect(covers([["R12 | Over 30", refer([[DAYS_30]])], ["P17 | Empty over 30", refer([[EMPTY, DAYS_30]])]], { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"))) })).toHaveLength(2);
   });
 
   it("stays an item for another insurer, and when the caller says so", () => {
