@@ -131,15 +131,28 @@ Measure effort `high` against `max` for the match call, with the quality and the
 
 `compare.ts` finds units that disagree and units that are the same.
 
-- [ ] R3 and DCL4 need a decision.
-- [ ] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
-- [ ] Two referrals never have the same reason.
+- [x] R3 and DCL4 need a decision.
+- [x] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
+- [x] Two referrals never have the same reason.
 
 Notes from Task 6:
 
 - Compare the results, and not the units, because a unit can have more than one. `matchedUnits` gives them, each with its quote.
 - A result can use a hidden question and not have the condition that shows it. `shownWhen` has the data. Task 8 shows a sign for it, so keep the unit of each result.
 - The table of the endorsements and section 8.1 can both give the same trigger. These are also two sources of one item.
+
+Notes for Task 8:
+
+- Call `compareUnits` with the result of `matchedUnits` and the same set. The header of `compare.ts` says what is the same, what disagrees, and what code does not find.
+- Give its `items` to `ruleItems` as they are. Do not give it the single results, because the two sources of an item then give two rules.
+- `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
+- Show a pair as one decision. Code never leaves out one side of it.
+- One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
+- When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
+- One item can join sources with different exceptions, such as "unless agreed" and no exception. Show the text of each source, and let the person divide the item.
+- `units` has each unit with its items. A count of items is not a count of units, because one unit can have more items, and one item more units.
+- When the build has no question for the country, R3 and DCL4 have `untested` and no condition. Each one needs a decision, but no pair links them. After the person adds the question, call the match again for these units, and compare again.
 
 **Dependencies:** Task 5. **Size:** M.
 
