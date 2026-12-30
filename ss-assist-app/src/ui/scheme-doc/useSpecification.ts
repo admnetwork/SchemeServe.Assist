@@ -5,6 +5,7 @@ import { pacedReads, type ReadPace, type ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { DOCX_MIME } from "../../domain/office/docx";
+import { markdownDocument, type FileDocument } from "../../domain/office/file-document";
 import { buildDocx, buildFileName, buildMarkdown, type BuildVersion } from "../../domain/scheme-doc/build-layout";
 import { specification, specificationDocx, specificationFileName, specificationMarkdown, type Specification } from "../../domain/scheme-doc/document";
 import { docxTexts, markdownTexts, notShown, type OtherInsurerSearch } from "../../domain/scheme-doc/other-insurer-check";
@@ -170,8 +171,10 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
   const cancel = useCallback(() => stop({ status: "cancelled" }), [stop]);
 
   const document = state.status === "ready" ? state.document : undefined;
-  const save = useCallback(
-    async (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
+  // Makes the file, and gives it to one action: the download or the viewer. The checks are the same for the two. The action gives
+  // the line about the file.
+  const make = useCallback(
+    async (use: (name: string, bytes: Uint8Array, markdown: string | undefined) => FileState, extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
       if (document === undefined || making.current || (insurer !== undefined && insurer.waits.length > 0)) return;
       making.current = true;
       const whole = insurer !== undefined ? insurer.document : summary === undefined ? document : withSummary(document, summary);
@@ -194,9 +197,7 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
           const names = notShown(insurer.search, insurer.kept, [name, ...(markdown === undefined ? docxTexts(bytes) : markdownTexts(markdown))]);
           if (names.length > 0) return setFile({ kind: "failed", text: SPEC_ERROR.notShown(names.join(", ")) });
         }
-        downloadFile(name, bytes, markdown === undefined ? DOCX_MIME : "text/markdown");
-        setFile({ kind: "done", name });
-        setDownloaded({ summary, version: insurer?.document ?? build?.document });
+        setFile(use(name, bytes, markdown));
       } catch (error) {
         console.error("Assist product specification:", error);
         setFile({ kind: "failed", text: extension === "docx" ? SPEC_ERROR.docx(error instanceof Error ? error.message : "") : SPEC_ERROR.markdown });
@@ -204,8 +205,36 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
     },
     [document],
   );
+  const save = useCallback(
+    (extension: "md" | "docx", summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) =>
+      make(
+        (name, bytes, markdown) => {
+          downloadFile(name, bytes, markdown === undefined ? DOCX_MIME : "text/markdown");
+          setDownloaded({ summary, version: insurer?.document ?? build?.document });
+          return { kind: "done", name };
+        },
+        extension,
+        summary,
+        insurer,
+        build,
+      ),
+    [make],
+  );
+  // Gives the Markdown file for the viewer, or undefined when a check stops it. The document still waits for its download.
+  const view = useCallback(
+    async (summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
+      let made: FileDocument | undefined;
+      const use = (name: string, _bytes: Uint8Array, markdown: string | undefined): FileState => {
+        if (markdown !== undefined) made = markdownDocument(name, markdown, "specification");
+        return NO_FILE;
+      };
+      await make(use, "md", summary, insurer, build);
+      return made;
+    },
+    [make],
+  );
 
   // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.
   const isUnsent = (summary?: SchemeSummary, version?: Specification) => state.status === "reading" || (state.status === "ready" && (downloaded === undefined || downloaded.summary !== summary || downloaded.version !== version));
-  return { state, file, read, cancel, save, clearFile, isUnsent };
+  return { state, file, read, cancel, save, view, clearFile, isUnsent };
 }

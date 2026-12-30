@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
+import type { Submission } from "../../domain/ingest/submission";
+import { markdownDocument } from "../../domain/office/file-document";
 import { Banner } from "../parts/Banner";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
@@ -349,6 +352,17 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
+// The Markdown file of the person, also while the model reads it (slice 19 Task 25). "Sanitise data" has its own View.
+function SubmissionView({ submission }: { submission: Submission | null }) {
+  if (submission?.kind !== "markdown") return null;
+  const { name, text } = submission;
+  return (
+    <div className="export-row">
+      <ViewButton label={`${FILE_VIEWER_TEXT.view} ${name}`} file={() => markdownDocument(name, text, "submission")} />
+    </div>
+  );
+}
+
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
@@ -457,6 +471,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         />
       ) : (
         <>
+          {state.kind !== "cleaning" && "submission" in state && <SubmissionView submission={state.submission} />}
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "cleaning" && clean}
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}

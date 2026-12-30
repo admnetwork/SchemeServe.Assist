@@ -82,7 +82,7 @@ describe("before the press", () => {
     fireEvent.change(input, { target: { files: [file("quote.json", "{}")] } });
     expect((await panel().findByRole("alert")).textContent).toMatch(/cannot read this kind of file/);
     fireEvent.change(input, { target: { files: [file("proposal.md", TEXT)] } });
-    expect(await panel().findByText(/proposal\.md/)).toBeTruthy();
+    expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
     expect(await viewFile("View proposal.md")).toEqual({ name: "proposal.md", text: TEXT });
     expect(api.calls.filter(({ init }) => init.method === "POST")).toHaveLength(0);
   });

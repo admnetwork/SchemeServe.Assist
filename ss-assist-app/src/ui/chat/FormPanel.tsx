@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { bytesOf, markdownDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 
 // The parts that "Give feedback" and "Report a problem" share (slice 13 Task 23): a button in the line below the message box, and
 // a panel with a warning, Download, and Copy. The person sends the file. Assist sends it nowhere.
@@ -43,9 +45,19 @@ export function FormPanel({ id, title, input, takesFocus, warning, fileName, tex
     };
   }, [input]);
 
-  function download() {
+  // The report has its time. So while nothing else changed since View, Download gives the report that the person saw.
+  const viewed = useRef<{ at: Date; file: FileDocument } | undefined>(undefined);
+  const fileAt = (at: Date) => markdownDocument(fileName(at), text(at), "report");
+  function view() {
     const at = new Date();
-    downloadFile(fileName(at), new TextEncoder().encode(text(at)), "text/markdown");
+    viewed.current = { at, file: fileAt(at) };
+    return viewed.current.file;
+  }
+
+  function download() {
+    const seen = viewed.current;
+    const file = seen !== undefined && text(seen.at) === seen.file.content ? seen.file : fileAt(new Date());
+    downloadFile(file.name, bytesOf(file), file.type);
     setStatus(TEXT.downloaded);
   }
 
@@ -72,6 +84,7 @@ export function FormPanel({ id, title, input, takesFocus, warning, fileName, tex
         <button type="button" className="small-button" onClick={download}>
           Download
         </button>
+        <ViewButton label={FILE_VIEWER_TEXT.view} file={view} />
         <button type="button" className="small-button" onClick={() => void copy()}>
           Copy
         </button>

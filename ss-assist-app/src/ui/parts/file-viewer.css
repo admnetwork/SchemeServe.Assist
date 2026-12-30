@@ -241,3 +241,7 @@
     padding: 16px 16px 24px;
   }
 }
+
+.file-viewer__body .import-facts + .small-button {
+  margin-top: 12px;
+}

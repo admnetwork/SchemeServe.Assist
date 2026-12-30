@@ -9,6 +9,7 @@ import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -48,6 +49,7 @@ export const SPEC_TEXT = {
   making: "Assist makes the file.",
   markdown: "Download Markdown",
   docx: "Download DOCX",
+  view: "View Markdown",
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
   // Before a new read, when the summary has edits or runs.
@@ -95,7 +97,7 @@ export type SpecificationPanelProps = {
 };
 
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
-  const { state, file, read, cancel, save, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const { state, file, read, cancel, save, view, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusBack = useFocusBack(root);
@@ -111,6 +113,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const insurerFile = useInsurerFile(version, summary.summary);
   const fileNow = useRef(insurerFile?.document);
   fileNow.current = insurerFile?.document;
+  const insurerInput = insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document };
   const shown = build?.document ?? (version.isInsurer ? insurerFile?.shown : internal);
   const waits = (insurerFile?.waits.length ?? 0) > 0;
   const isEmpty = build?.questions === 0;
@@ -293,11 +296,18 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                   // A button that is off loses the focus. So this one stays on while Assist makes the file, and a press then does nothing.
                   aria-disabled={file.kind === "making" || undefined}
                   aria-describedby={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
-                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document }, build)}
+                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerInput, build)}
                 >
                   {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
                 </button>
               ))}
+              {/* It has the same checks as the downloads. */}
+              <ViewButton
+                label={SPEC_TEXT.view}
+                file={() => view(summary.summary, insurerInput, build)}
+                disabled={isWriting || waits || isEmpty}
+                describedBy={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
+              />
             </div>
             {dropped && <p role="status" className="spec__warning">{INSURER_TEXT.dropped}</p>}
             {isWriting && (

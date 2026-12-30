@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
+import { bytesOf, markdownDocument } from "../../domain/office/file-document";
 import { plainOf } from "../../domain/office/markdown";
 import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
@@ -7,6 +8,7 @@ import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { isProven, type ProofState } from "../../domain/synthetic/proof";
 import { downloadFile } from "../../jobs/download";
 import type { UnitFailureKind } from "../ingest/mapping-run";
+import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { SectionState } from "./presentation-run";
@@ -139,10 +141,12 @@ function Result({ document, test }: { document: PresentationDocument; test: Inge
   const failed = proofs.flatMap(({ answers }) => answers.filter(({ state }) => state !== "held"));
   const extras = [...new Set(proofs.flatMap((proof) => proof.extras.map(({ text }) => text)))];
   const isWhole = proofs.every(isProven);
-  const save = (extension: "md" | "docx") =>
-    extension === "md"
-      ? downloadFile(documentFileName(document, extension), new TextEncoder().encode(documentMarkdown(document)), "text/markdown")
-      : downloadFile(documentFileName(document, extension), documentDocx(document), DOCX_MIME);
+  const markdown = () => markdownDocument(documentFileName(document, "md"), documentMarkdown(document), "presentation");
+  const save = (extension: "md" | "docx") => {
+    if (extension === "docx") return downloadFile(documentFileName(document, extension), documentDocx(document), DOCX_MIME);
+    const made = markdown();
+    return downloadFile(made.name, bytesOf(made), made.type);
+  };
   return (
     <>
       {isWhole ? (
@@ -181,6 +185,7 @@ function Result({ document, test }: { document: PresentationDocument; test: Inge
         <button type="button" className="small-button" onClick={() => save("md")}>
           Download Markdown
         </button>
+        <ViewButton label="View Markdown" file={markdown} />
         <button type="button" className="small-button" onClick={() => save("docx")}>
           Download DOCX
         </button>

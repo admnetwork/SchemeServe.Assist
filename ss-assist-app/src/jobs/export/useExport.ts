@@ -198,7 +198,8 @@ export type ExportPlan = {
 export type ExportExtras = { ratingFiles?: readonly string[]; picked?: readonly number[] };
 
 // The files that the last download gave.
-export type ExportDone = { shape: BundleShape; files: string[]; summary: boolean };
+// summaryText is the text of summary.md, when the download had it.
+export type ExportDone = { shape: BundleShape; files: string[]; summary: boolean; summaryText?: string };
 
 // The count of one kind of read: the rules, then the lookups.
 export type ReadCount = { done: number; total: number };
@@ -769,12 +770,14 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const { manifest, files } = last.built;
       const given: string[] = [];
       const job = openJob.current;
+      let text: { summaryText?: string };
       downloading.current = true;
       try {
+        text = summary ? { summaryText: bundleSummary(manifest) } : {};
         const downloads = bundleDownloads(files, manifest, {
           shape,
           zipName: zipName(last.environment, id, last.version),
-          ...(summary ? { summary: bundleSummary(manifest) } : {}),
+          ...(text.summaryText === undefined ? {} : { summary: text.summaryText }),
         });
         for await (const item of downloads) {
           download(item.name, item.bytes, item.type);
@@ -791,7 +794,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         downloading.current = false;
       }
       if (!mounted.current || lastRead.current !== last) return;
-      setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary } });
+      setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary, ...text } });
     },
     [state, jobs, download],
   );

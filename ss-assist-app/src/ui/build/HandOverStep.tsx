@@ -4,10 +4,12 @@ import { HAND_OVER_TEXT, type HandOver, type HandOverBuild } from "../../domain/
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { referenceSettings, type OpenEffect, type SettingItem } from "../../domain/build/reference-settings";
 import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
-import { bundleDownloads } from "../../domain/bundle/shape";
+import { bundleDownloads, SUMMARY_FILE } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import type { BuiltFileKind } from "../../domain/bundle/types";
+import { markdownDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile, type Download } from "../../jobs/download";
+import { ViewButton } from "../parts/FileViewer";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 
@@ -23,6 +25,7 @@ export const STEP_TEXT = {
   import: "Import as a new scheme",
   importNote: "The import panel opens with the bundle. There you map it, review it, and press Confirm. Assist writes nothing before that Confirm.",
   download: "Download bundle",
+  viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
@@ -128,6 +131,15 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
       }
       return zipName;
     });
+  // The same bundle as the download, so the same summary.md.
+  const viewSummary = async () => {
+    let file: FileDocument | undefined;
+    await make(async ({ manifest }) => {
+      file = markdownDocument(SUMMARY_FILE, bundleSummary(manifest), "build-summary");
+      return undefined;
+    });
+    return file;
+  };
   const onImport = () =>
     make(async (bundle) => {
       // The actions of the last render, because the click can be older than the view that shows now.
@@ -201,6 +213,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         <button type="button" className="small-button" disabled={!canGo} aria-describedby={`${id}-reasons ${id}-download`} onClick={() => void onDownload()}>
           {STEP_TEXT.download}
         </button>
+        <ViewButton label={STEP_TEXT.viewSummary} file={viewSummary} disabled={!canGo} describedBy={`${id}-reasons`} />
         <span role="status" className="mapping-row__source">
           {isWorking ? STEP_TEXT.working : work.status === "saved" ? STEP_TEXT.downloaded(work.name) : work.status === "changed" ? STEP_TEXT.changed : ""}
         </span>

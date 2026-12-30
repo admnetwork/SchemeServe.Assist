@@ -6,6 +6,7 @@ import { ReadStoppedError, type ReadQueue } from "../../client/retry";
 import { StaleSessionError, type Session } from "../../client/session";
 import { endorsementOf, writeEndorsementFile, type Endorsement } from "../../domain/build/endorsements/file";
 import type { SchemeInsurer } from "../../domain/change/insurers";
+import { bytesOf, markdownDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../download";
 import { failureReason, plural } from "../text";
 
@@ -154,8 +155,9 @@ export function useEndorsementExport({ session, queue, onSessionEnded, schemeId,
     const chosen = choice === "all" ? endorsements : endorsements.filter((item) => item.insurerId === choice || item.insurerId === 0);
     // An insurer with no name gives no name in the file, so the file reports it as an insurer with no name.
     const names = new Map(insurers.filter((insurer) => insurer.name.trim() !== "").map((insurer) => [insurer.insurerId, insurer.name]));
-    return { count: chosen.length, ...writeEndorsementFile(chosen, names, { schemeName, environment }) };
-  }, [state, choice, schemeName, environment]);
+    const { text, unnamedInsurer } = writeEndorsementFile(chosen, names, { schemeName, environment });
+    return { count: chosen.length, unnamedInsurer, file: markdownDocument(endorsementFileName(environment, schemeId), text, "endorsement-export") };
+  }, [state, choice, schemeName, environment, schemeId]);
 
   // A new choice drops the note of the last download, because the note names the file of the last choice.
   const choose = (next: InsurerChoice) => {
@@ -166,9 +168,9 @@ export function useEndorsementExport({ session, queue, onSessionEnded, schemeId,
 
   const give = () => {
     if (off || state.status !== "ready" || written === undefined) return;
-    const name = endorsementFileName(environment, schemeId);
-    download(name, new TextEncoder().encode(written.text), "text/markdown");
-    setState({ ...state, done: ENDORSEMENT_RESULT_TEXT.done(name, written.count) });
+    const { file, count } = written;
+    download(file.name, bytesOf(file), file.type);
+    setState({ ...state, done: ENDORSEMENT_RESULT_TEXT.done(file.name, count) });
   };
 
   return {
@@ -177,6 +179,8 @@ export function useEndorsementExport({ session, queue, onSessionEnded, schemeId,
     // The insurer whose endorsements go in the file.
     choice,
     busy,
+    // The file of the choice, the same as the download. Undefined until a read is complete.
+    file: written?.file,
     // The endorsements of the file whose insurer has no name.
     unnamed: written?.unnamedInsurer ?? [],
     // True while a read runs, or while the person has a choice here. Both go when the panel closes.

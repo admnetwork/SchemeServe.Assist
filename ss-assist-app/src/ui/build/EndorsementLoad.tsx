@@ -5,9 +5,11 @@ import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
+import { markdownDocument } from "../../domain/office/file-document";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -38,7 +40,7 @@ export type EndorsementLoadState =
   | { status: "idle" }
   | { status: "reading"; fileName: string }
   | { status: "failed"; reason: string }
-  | { status: "ready"; loadId: number; fileName: string; read: ReadEndorsementFile; target: LoadTarget; sources: Source[] };
+  | { status: "ready"; loadId: number; fileName: string; text: string; read: ReadEndorsementFile; target: LoadTarget; sources: Source[] };
 
 export const ENDORSEMENT_LOAD_TEXT = {
   lead: "Drop an endorsement file. Assist reads the file, the endorsement library, and the insurers of this scheme, then shows each section of the file.",
@@ -515,6 +517,11 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run }:
       <p className="compare__lead">{ENDORSEMENT_LOAD_TEXT.lead}</p>
       {!run && <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>}
       {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} />}
+      {state.status === "ready" && (
+        <div className="export-row">
+          <ViewButton label={`${FILE_VIEWER_TEXT.view} ${state.fileName}`} file={() => markdownDocument(state.fileName, state.text, "endorsement-load")} />
+        </div>
+      )}
       {state.status === "reading" && <p className="export-panel__pending">{ENDORSEMENT_LOAD_TEXT.reading(state.fileName)}</p>}
       {state.status === "failed" && (
         <p className="error" role="alert">

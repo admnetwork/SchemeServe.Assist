@@ -105,6 +105,7 @@ export const BUILD_TEXT = {
   listNote: "The specification does not have this list. Copy it or download it now, because you need it after the import.",
   copy: "Copy this list",
   download: "Download this list",
+  view: "View this list",
   copied: "Assist copied the list.",
   refused: "The browser did not copy the list. Download it.",
   downloaded: (name: string) => `Assist made the file ${name}. Look in your downloads.`,

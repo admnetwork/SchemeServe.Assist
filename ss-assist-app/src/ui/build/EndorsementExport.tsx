@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { ENDORSEMENT_RESULT_TEXT, useEndorsementExport, type EndorsementExportOptions } from "../../jobs/export/useEndorsementExport";
+import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 
@@ -16,6 +17,7 @@ export const ENDORSEMENT_EXPORT_TEXT = {
   all: "All insurers",
   insurerNote: 'One insurer gives the endorsements of that insurer and the endorsements for "Any insurer".',
   download: "Download endorsements",
+  view: "View endorsements",
 } as const;
 
 export type EndorsementExportProps = EndorsementExportOptions & {
@@ -27,7 +29,7 @@ export function EndorsementExport({ onUnsent, ...options }: EndorsementExportPro
   const titleId = useId();
   const insurerId = useId();
   const { off = false } = options;
-  const { state, choice, busy, unnamed, hasUnsent, read, choose, give } = useEndorsementExport(options);
+  const { state, choice, busy, file, unnamed, hasUnsent, read, choose, give } = useEndorsementExport(options);
   useUnsent(hasUnsent, onUnsent);
 
   return (
@@ -77,6 +79,7 @@ export function EndorsementExport({ onUnsent, ...options }: EndorsementExportPro
             <button type="button" className="small-button" disabled={off} aria-disabled={off} onClick={give}>
               {ENDORSEMENT_EXPORT_TEXT.download}
             </button>
+            <ViewButton label={ENDORSEMENT_EXPORT_TEXT.view} file={() => file} disabled={off} />
           </div>
           {state.done !== undefined && <p role="status" className="banner banner--all-done">{state.done}</p>}
         </>

@@ -2,11 +2,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
+import { isMarkdownName, markdownDocument } from "../../domain/office/file-document";
 import { documentParts, findPersonal, imageCount, isListWhole, isShortList, lineRanges, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -170,6 +172,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
             Remove the document
           </button>
         )}
+        {isMarkdownName(document.name) && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${document.name}`} file={() => markdownDocument(document.name, document.text, "personal-document")} />}
       </div>
       {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} stop="keeps" startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
