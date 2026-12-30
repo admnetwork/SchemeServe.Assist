@@ -152,13 +152,23 @@ Status: done. Commits `797968fa` (RED), `a1b653ca`, `e7422c63`, review round `a6
 
 #### Task 30: Replay tier: signature and stale recording
 
+Status: done on `feat/slice-5-e2e-replay`, not merged. Nic approved run 1 of 2026-12-30 as the new baseline of `presentation`. `entry.json` names its known problem: the quote check drops three facts of claim 2.
+
+Result of the live runs of 2026-12-30 (4 runs):
+- The recordings were stale only because `main` streams each model call. The old replies in the streamed form gave the old baseline, so no code change altered the result of this entry.
+- Runs 1, 2, and 4 were complete and gave 3 different signatures. The body was equal in all of them.
+- In run 2, the quote check dropped the Turnover fact, and Turnover became a required question. Runs 1 and 4 kept it.
+- Run 3 was incomplete. The record binding held each reply until its end, and the adapter stops a call that is silent for 120 s. The binding now gives each chunk at once.
+
+Deviations: a cut stream counts as a failed call. The live report compares each later run with the first run, also when the recordings are stale. The replay test fails on a recording that no call used. `pnpm e2e:transcript` writes nothing while a recording of a page read is stale. Review: approved after the fixes.
+
 **Description:** Add `pnpm e2e:live <entry-id> --update-recordings`. It copies the recordings of the first run whose signature matches the baseline into the entry's `recordings/`. It copies nothing when no run matches. `replay.spec.ts` runs each entry with the replay binding and asserts the transcript, then the signature, then that every SchemeServe call matched a mock. The `presentation` entry gets its recordings from the run that Nic approved in Task 29.
 
 **Acceptance criteria:**
-- [ ] `pnpm e2e` passes on `presentation` offline, in seconds, and gives the same result in 5 runs in a row.
-- [ ] A change to one rule of the extract-facts prompt fails the replay test with "stale recording" and names the system prompt (spec success criterion 3).
-- [ ] A change in `src/domain/ingest/pdf-layout.ts` that alters the transcript fails the transcript assertion first (spec success criterion 2).
-- [ ] `--update-recordings` with no matching run changes no file.
+- [x] `pnpm e2e` passes on `presentation` offline, in seconds, and gives the same result in 5 runs in a row.
+- [x] A change to one rule of the extract-facts prompt fails the replay test with "stale recording" and names the system prompt (spec success criterion 3).
+- [x] A change in `src/domain/ingest/pdf-layout.ts` that alters the transcript fails the transcript assertion first (spec success criterion 2).
+- [x] `--update-recordings` with no matching run changes no file.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic makes a small prompt change on a branch and sees the stale recording report.
 Notes from the Task 28 review: the model adapter turns each error into a fixed message, so the replay test reads the stale report from the recorder's `GET /misses`, in an `afterEach`. Call `POST /reset` in a `beforeEach`, so that 5 runs in a row, or two entries that share a key, do not get "asked for reply 2". Give the recorder one entry's recordings folder for each test, or keep the replies of each folder apart (review O3).
@@ -176,6 +186,8 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 ### Phase 3: Corpus
 
 #### Task 31: Capture, and the two real entries
+
+Status: the tool part is done on `feat/slice-5-e2e-capture`, not merged. Open: the capture and the live runs of both cases, the baselines, the report on the four problems, and `docs/model-results.md`. Each command on a real entry needs `ASSIST_E2E_CORPUS=real`.
 
 **Description:** Add `pnpm e2e:capture <entry-id> --env <dev|labs|beta>`. It opens a headed browser on the UI that `pnpm dev` serves. Nic signs in and runs the ingestion. The capture saves each SchemeServe GET reply to `inputs/e2e-corpus/<entry-id>/mocks/` in the Mono shape, aborts each write request, and writes no token, no cookie, and no header. It refuses `live`. The corpus loader reads `inputs/e2e-corpus/` when `ASSIST_E2E_CORPUS` includes `real`. Nic captures case 16837811 and case 16846058. The agent then runs the live tier on each (decision 5 of the spec), and Nic approves each baseline.
 
