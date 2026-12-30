@@ -35,7 +35,10 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - Two results of the same action when the answers of one contain the answers of the other, with no other limit.
 // - Two rules that each have a different condition on a controlling question, or that both keep one and differ in another one. An example is a
 //   tick box with "is-not" and a trigger with two conditions, when one rule has one of them and the other rule has both. They stay two items
-//   with no pair, so no rule is lost.
+//   with no pair, so no rule is lost. Code also finds no conflict between two such rules. Task 12 adds triggers with two conditions, so look at
+//   this again there.
+// - A conflict that exists only because a hidden table has no rows, such as a count of at most 2 beside the answer that hides the table.
+// - An excluded number that is outside the limit, such as "over 5 and is-not 3" beside "over 5". They stay two items.
 // - Two limits when only one of the rules has the condition on the controlling question.
 // - A result with a fault. It has no checked form.
 

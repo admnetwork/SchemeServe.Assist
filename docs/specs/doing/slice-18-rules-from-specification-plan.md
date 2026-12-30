@@ -150,7 +150,7 @@ Notes for Task 8:
 - One item can be in more than one pair. So keep the choice for each pair and not for each item.
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
-- P17 and R12 are two items with the pair `maybe-same`, because only R12 has the condition that shows the question. Code does not join them. Another row can match the wider rule, and a hidden question can match a low limit. So a join could lose a rule.
+- When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
 - For such a pair, show both rules in words. The one with the condition is usually the correct one, but the person decides.
 - The suffix of a source id, such as `:2`, depends on the order of the results of the unit. A new match call can change that order. So a choice of the person must not move to another result silently. Compare the result too, and ask again when it is different.
 - `compareUnits` ignores the list `wrong` of a unit. Take that state from `matchedUnits`.
