@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { showBoard } from "../../test/designs/page";
 import { LoopStrip } from "./Proposal";
-import { PanelHeader } from "./parts/PanelHeader";
+import { focusTitle, PanelHeader } from "./parts/PanelHeader";
 import { TopBar } from "./TopBar";
 import { Workspace } from "./Workspace";
 
@@ -125,12 +125,83 @@ describe("F7: the sources of Context", () => {
   });
 });
 
+describe("F7: the facts of a source", () => {
+  it("opens with a press on the id, but not when the press selects the text", BOARD_TIME, async () => {
+    await board("E03");
+    const row = within(region("Context")).getByText("Question set, saved").closest("li")!;
+    const id = within(row).getByText("4821");
+    const isOpen = () => within(row).getByRole("button", { name: /^(Show|Hide) Question set, saved$/ }).getAttribute("aria-expanded");
+    fireEvent.click(id);
+    expect(isOpen()).toBe("true");
+    window.getSelection()!.selectAllChildren(id);
+    fireEvent.click(id);
+    expect(isOpen()).toBe("true");
+    window.getSelection()!.removeAllRanges();
+  });
+});
+
 describe("F8: Context below 1000 pixels", () => {
+  it("comes after the band and before the panel in the order of Tab", BOARD_TIME, async () => {
+    await board("E18b", 960);
+    fireEvent.click(screen.getByRole("button", { name: /^Open context panel: / }));
+    const isBefore = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const places = [document.querySelector(".panel-band")!, document.querySelector(".context-rail")!, region("Context"), document.querySelector(".panel__scroll")!];
+    for (const [index, place] of places.slice(1).entries()) expect(isBefore(places[index]!, place)).toBe(true);
+  });
+
   it.each(["E18a", "E18b"])("folds to the rail in %s", BOARD_TIME, async (id) => {
     await board(id, 960);
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Open context panel: / }));
     expect(region("Context")).toBeTruthy();
+  });
+});
+
+describe("the start of a panel", () => {
+  const scroll = () => document.querySelector<HTMLElement>(".panel__scroll")!;
+
+  function view(key: string, title = "Synthetic title") {
+    return (
+      <Workspace
+        width={1440}
+        storage={null}
+        conversation={<p>Talk</p>}
+        composer={<textarea />}
+        messageCount={0}
+        viewKey={key}
+        proposal={
+          <PanelHeader>
+            <h1 tabIndex={-1}>{title}</h1>
+          </PanelHeader>
+        }
+      />
+    );
+  }
+
+  it("shows the top of a new view, and of another proposal, and keeps the place inside one view", () => {
+    const { rerender } = render(view("proposal:a"));
+    scroll().scrollTop = 300;
+    rerender(view("proposal:a", "Another state of it"));
+    expect(scroll().scrollTop).toBe(300);
+    rerender(view("proposal:b"));
+    expect(scroll().scrollTop).toBe(0);
+  });
+
+  it("shows the top of the panel when its title gets the focus", () => {
+    render(view("export"));
+    scroll().scrollTop = 300;
+    const title = screen.getByRole("heading", { name: "Synthetic title" });
+    focusTitle(title);
+    expect(document.activeElement).toBe(title);
+    expect(scroll().scrollTop).toBe(0);
+  });
+
+  it.each(["Start", "Add a submission", "Compare versions"])("shows the top after a press on %s", BOARD_TIME, async (name) => {
+    await board("E03");
+    scroll().scrollTop = 300;
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /^Export / })).toBeNull());
+    expect(scroll().scrollTop).toBe(0);
   });
 });
 
