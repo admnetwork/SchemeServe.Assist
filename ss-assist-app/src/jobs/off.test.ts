@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import {
+  bulkCheckOffReason,
+  getQuoteOffReason,
+  isBuildHeld,
+  isCompareOff,
+  isEndorsementExportOff,
+  isEndorsementLoadOff,
+  isFindOff,
+  isImportOff,
+  isResumeOff,
+  isRulesOff,
+  isScoreTestOff,
+  isShowCaseOff,
+  isStartOff,
+  isSubmissionOff,
+  isUsageOff,
+  specificationOff,
+  statusOffReason,
+  versionOffReason,
+  type OffFacts,
+} from "./off";
+
+// Each rule for "off" against a table of facts. The tables come from the expressions that LoopWorkspace.tsx had before
+// slice 19 Task 4.
+
+const IDLE: OffFacts = {
+  readOnly: false,
+  editBusy: false,
+  confirming: false,
+  importRunning: false,
+  endorsementsWriting: false,
+  viewRunning: false,
+  schemeOpening: false,
+  buildOpen: false,
+  buildRunning: false,
+  buildHasResults: false,
+  composerBusy: false,
+  submissionRuns: false,
+  submissionOpen: false,
+  exportReads: false,
+  resuming: false,
+  noteSaving: false,
+  bulkChecking: false,
+};
+type Fact = keyof OffFacts;
+const FACTS = Object.keys(IDLE) as Fact[];
+const facts = (...on: Fact[]): OffFacts => ({ ...IDLE, ...Object.fromEntries(on.map((fact) => [fact, true])) });
+
+// The facts that turn an action off when no other fact is true.
+const IMPORT: Fact[] = ["editBusy", "confirming", "importRunning", "endorsementsWriting", "viewRunning"];
+const COMPARE: Fact[] = ["editBusy", "confirming", "schemeOpening", "viewRunning"];
+const either = (...lists: Fact[][]) => [...new Set(lists.flat())];
+
+const RULES: [string, (facts: OffFacts) => boolean, Fact[]][] = [
+  ["import and build", isImportOff, IMPORT],
+  ["usage and personal data", isUsageOff, IMPORT],
+  ["show the case", isShowCaseOff, ["confirming", "viewRunning"]],
+  ["compare, export, and the panels of a scheme", isCompareOff, COMPARE],
+  ["the rules card", isRulesOff, ["confirming"]],
+  ["start", isStartOff, either(IMPORT, ["composerBusy", "submissionRuns", "exportReads"])],
+  ["load endorsements", isEndorsementLoadOff, either(COMPARE, IMPORT, ["exportReads"])],
+  ["export endorsements", isEndorsementExportOff, either(COMPARE, ["exportReads"])],
+  ["the submission card", isSubmissionOff, ["editBusy", "confirming", "viewRunning"]],
+  ["open or find", isFindOff, ["bulkChecking"]],
+  ["the test of the ingestion", isScoreTestOff, either(COMPARE, ["resuming"])],
+  ["continue a write", isResumeOff, ["readOnly", "noteSaving"]],
+  // An open build alone holds nothing.
+  ["the controls that close a build", isBuildHeld, []],
+];
+
+describe("the rules with no reason", () => {
+  it.each(RULES)("%s: each fact alone", (_name, isOff, on) => {
+    expect(isOff(IDLE)).toBe(false);
+    expect(FACTS.filter((fact) => isOff(facts(fact))).sort()).toEqual([...on].sort());
+  });
+});
+
+describe("an open build", () => {
+  it("is held while it makes a call", () => {
+    expect(isBuildHeld(facts("buildOpen", "buildRunning"))).toBe(true);
+    expect(isBuildHeld(facts("buildRunning", "buildHasResults"))).toBe(false);
+  });
+
+  it.each(IMPORT)("is held by %s only when it has results", (fact) => {
+    expect(isBuildHeld(facts("buildOpen", "buildHasResults", fact))).toBe(true);
+    expect(isBuildHeld(facts("buildOpen", fact))).toBe(false);
+    expect(isBuildHeld(facts("buildHasResults", fact))).toBe(false);
+  });
+
+  it("is not held by its results alone", () => {
+    expect(isBuildHeld(facts("buildOpen", "buildHasResults"))).toBe(false);
+  });
+
+  it("turns off each control that closes it, and no other action", () => {
+    const held = facts("buildOpen", "buildRunning");
+    expect(RULES.filter(([, isOff]) => isOff(held)).map(([name]) => name)).toEqual([
+      "usage and personal data",
+      "show the case",
+      "start",
+      "open or find",
+      "the controls that close a build",
+    ]);
+  });
+});
+
+describe("the rules with a reason", () => {
+  const BUSY = "Assist is busy with other work. Wait for it to finish.";
+  const FORM = "A submission or a form is open. Remove it before you start a new quote.";
+  const CHECK = "The check waits until the other work of the page ends.";
+  const VERSION = "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.";
+  const STATUS = "Assist is applying a change. Wait for it to finish.";
+  const all = (list: Fact[], reason: string) => Object.fromEntries(list.map((fact) => [fact, reason]));
+
+  const REASONS: [string, (facts: OffFacts) => string | undefined, Partial<Record<Fact, string>>][] = [
+    ["get a quote", getQuoteOffReason, { ...all(COMPARE, BUSY), submissionOpen: FORM }],
+    ["check the answer sets", bulkCheckOffReason, all([...IMPORT, "resuming"], CHECK)],
+    ["change the version", versionOffReason, { bulkChecking: VERSION }],
+    ["set a status", statusOffReason, { confirming: STATUS }],
+    ["the product specification and the tables", specificationOff, { ...all(either(COMPARE, IMPORT, ["resuming"]), "work"), noteSaving: "note", exportReads: "export" }],
+  ];
+
+  it.each(REASONS)("%s: the reason of each fact alone", (_name, reasonOf, expected) => {
+    expect(reasonOf(IDLE)).toBeUndefined();
+    const found = FACTS.flatMap((fact) => {
+      const reason = reasonOf(facts(fact));
+      return reason === undefined ? [] : [[fact, reason]];
+    });
+    expect(Object.fromEntries(found)).toEqual(expected);
+  });
+
+  it("names the open form before other work", () => {
+    expect(getQuoteOffReason(facts("submissionOpen", "confirming"))).toBe(FORM);
+  });
+
+  it("gives other work first, then a note, then the export", () => {
+    expect(specificationOff(facts("confirming", "noteSaving", "exportReads"))).toBe("work");
+    expect(specificationOff(facts("noteSaving", "exportReads"))).toBe("note");
+  });
+});
