@@ -17,8 +17,9 @@ export type LoadedFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
 // - bad-zip: the zip could not be opened.
 // - unreadable: the browser could not read a file.
 // - rating-files: the files of the ratings that an import gave, and no manifest (slice 19 Task 8, P18).
+// - rating-files-with-others: the list of the rating files beside a zip or JSON files, which can be a bundle.
 // - too-large: the JSON files of the zip are larger than the limit when unzipped.
-export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable" | "too-large" | "rating-files";
+export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable" | "too-large" | "rating-files" | "rating-files-with-others";
 
 // The list that is in each zip of rating files. rating-files-step.ts makes the zip.
 export const RATING_LIST_FILE = "rating-files.csv";
@@ -82,8 +83,8 @@ function unzipJson(bytes: Uint8Array, maxBytes: number): BundleRead {
 // It keeps one copy of the bytes of each JSON file. The bytes of a zip go after the unzip.
 export async function readBundleFiles(list: readonly LoadedFile[], { maxZipBytes = ZIP_READ_MAX_BYTES }: ReadOptions = {}): Promise<BundleRead> {
   if (list.length === 0) return { ok: false, refusal: "none" };
-  if (list.some(({ name }) => name === RATING_LIST_FILE) && !list.some(({ name }) => name === MANIFEST_FILE)) return { ok: false, refusal: "rating-files" };
   const kinds = list.map((file) => extension(file.name));
+  if (list.some(({ name }) => name === RATING_LIST_FILE)) return { ok: false, refusal: kinds.includes("zip") || kinds.includes("json") ? "rating-files-with-others" : "rating-files" };
   if (kinds.some((kind) => kind !== "zip" && kind !== "json" && kind !== "md")) return { ok: false, refusal: "kind" };
   if (kinds.includes("zip")) {
     if (list.length > 1) return { ok: false, refusal: "zip-with-others" };

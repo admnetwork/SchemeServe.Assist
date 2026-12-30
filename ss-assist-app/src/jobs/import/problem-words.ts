@@ -14,6 +14,7 @@ export const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
   "bad-zip": "Assist could not open the zip. Download the bundle again.",
   unreadable: "The browser could not read a file. Try again.",
   "rating-files": "These are rating files, not a scheme bundle. Upload each one in the admin site of the environment, and not here. rating-files.csv lists each file and its place.",
+  "rating-files-with-others": "rating-files.csv is the list of the rating files, and it is not part of a scheme bundle. Load the zip of the bundle alone. Upload each rating file in the admin site of the environment.",
   "too-large": "This zip is too large. Load the JSON files of the export.",
 };
 

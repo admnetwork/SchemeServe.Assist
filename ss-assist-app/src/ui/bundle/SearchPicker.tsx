@@ -58,7 +58,7 @@ export function SearchPicker({ label, name, items, suggested, value, placeholder
         <option value="">{placeholder}</option>
         {suggested && suggested.items.length > 0 ? (
           <>
-            <optgroup label={suggested.title}>{suggested.items.map((item) => option({ ...item }))}</optgroup>
+            <optgroup label={suggested.title}>{suggested.items.map(option)}</optgroup>
             <optgroup label={suggested.allTitle}>{options}</optgroup>
           </>
         ) : (
