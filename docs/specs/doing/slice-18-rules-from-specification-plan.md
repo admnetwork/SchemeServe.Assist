@@ -209,7 +209,7 @@ How it works:
 - A text has the mark unless the heading of its column says that it is complete, such as "Full wording". An unfinished text, such as "TBC", keeps the mark.
 - Each record is for any insurer. Its type is `Memorandum` when the row gives no type, because the Endorsements tab of the admin screen shows only that type.
 - Code refuses two rows with the same identifier, because it cannot choose. It also refuses a row with more cells than its header.
-- A trigger table can repeat the identifier of an endorsement in another table. Its rows go to `unread`.
+- A trigger table can repeat the identifier of an endorsement in another table. A row goes to `unread` only when it has no wording and no other title.
 - A row with text and no title can go on from the row above it. Code refuses it, and gives the row above a warning and the mark.
 
 Notes for Task 8:
