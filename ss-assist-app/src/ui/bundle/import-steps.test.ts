@@ -15,7 +15,7 @@ import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importResultMarkdown } from "./import-result";
 import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type ImportProgress, type MissingItem } from "./import-steps";
 import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";

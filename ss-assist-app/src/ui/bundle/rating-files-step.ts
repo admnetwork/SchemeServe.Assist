@@ -6,7 +6,7 @@ import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
 import { zipBundle } from "../../domain/bundle/zip";
-import type { StepOutcome } from "../useConfirm";
+import type { StepOutcome } from "../../jobs/useConfirm";
 import { plural } from "../text";
 
 // The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:

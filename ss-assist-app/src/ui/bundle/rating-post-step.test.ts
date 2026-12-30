@@ -17,7 +17,7 @@ import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importRuns } from "./import-steps";
 import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
 import { RATING_POST_TEXT } from "./rating-post-step";

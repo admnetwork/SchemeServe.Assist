@@ -6,8 +6,8 @@ import type { EndorsementToCreate, TargetInsurer } from "../../domain/build/endo
 import { normaliseHtml } from "../../domain/build/endorsements/markdown";
 import { ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 import type { Proposal, ReadBackRow, Source } from "../../domain/proposal";
-import type { StepFn, StepOutcome } from "../useConfirm";
-import { failureText, notSent } from "../step-failure";
+import type { StepFn, StepOutcome } from "../../jobs/useConfirm";
+import { failureText, notSent } from "../../jobs/step-failure";
 import { plural } from "../text";
 
 // The write and the read-back of an endorsement load, slice 11 Task 4. Spec: docs/specs/doing/

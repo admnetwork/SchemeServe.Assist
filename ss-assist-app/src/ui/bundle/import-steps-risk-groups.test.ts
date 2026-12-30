@@ -10,7 +10,7 @@ import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from ".
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 6: a rule that names a risk group by id, into an existing scheme. The risk group maps by exact name, or

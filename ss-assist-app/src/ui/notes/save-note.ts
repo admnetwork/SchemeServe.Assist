@@ -8,7 +8,7 @@ import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
 import type { NotesRead } from "../../domain/scheme-doc/types";
-import { failureText, type StepFailureKind } from "../step-failure";
+import { failureText, type StepFailureKind } from "../../jobs/step-failure";
 
 // The read and the save of the notes of a scheme (slice 13 Task 27). Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "How a note is saved". The note editor calls saveNote after its own

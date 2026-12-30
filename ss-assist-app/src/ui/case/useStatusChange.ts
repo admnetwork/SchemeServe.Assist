@@ -10,7 +10,7 @@ import { validateProposal } from "../../domain/validate-proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { JobContext } from "../../domain/usage/job-context";
 import { changeMade, type Jobs } from "../../jobs/usage/job";
-import type { ConfirmRun, StepFn } from "../useConfirm";
+import type { ConfirmRun, StepFn } from "../../jobs/useConfirm";
 import type { FromChat, Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";

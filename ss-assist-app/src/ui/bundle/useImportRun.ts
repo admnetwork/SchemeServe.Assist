@@ -11,12 +11,12 @@ import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
 import { useJobs } from "../../jobs/usage/useJobs";
-import type { ConfirmRun, useConfirm } from "../useConfirm";
+import type { ConfirmRun, useConfirm } from "../../jobs/useConfirm";
 import { downloadFile } from "../../jobs/download";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import type { RatingFiles } from "./rating-files-step";
-import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
+import { browserLocks, withRunLock, type LockManagerLike } from "../../jobs/run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
 // the bundle and the environment from browser storage, builds the step functions (import-steps.ts), and runs them with

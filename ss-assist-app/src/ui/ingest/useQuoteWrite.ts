@@ -23,7 +23,7 @@ import {
 } from "../../domain/quote/quote-proposal";
 import { useClientSearch } from "../case/useClientSearch";
 import { failureReason } from "../text";
-import type { StepFn, useConfirm } from "../useConfirm";
+import type { StepFn, useConfirm } from "../../jobs/useConfirm";
 import type { Loop } from "../useLoop";
 import { attachStep, submissionFile } from "./attach-step";
 import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";

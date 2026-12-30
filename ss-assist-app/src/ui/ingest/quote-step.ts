@@ -8,7 +8,7 @@ import { ADJUSTMENT_TEXT, compareClient, compareQuote, QUOTE_TEXT, RENEWAL_TEXT,
 import type { QuoteAnswer } from "../../domain/quote/quote-answers";
 import type { ProposedClientField, ProposedClientResult } from "../../domain/quote/proposed-client";
 import type { StatusRunDetail } from "../case/status-step";
-import type { StepOutcome } from "../useConfirm";
+import type { StepOutcome } from "../../jobs/useConfirm";
 
 // The step of a new business quote. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The loop", Write.
 // Plan Task 14. The step runner in useConfirm calls it after the person's Confirm, and only then.

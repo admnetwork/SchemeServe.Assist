@@ -1,7 +1,7 @@
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import type { StepState } from "../../domain/proposal";
-import type { ConfirmRun } from "../useConfirm";
+import type { ConfirmRun } from "../../jobs/useConfirm";
 import { plural } from "../text";
 
 // The result of an import run as a markdown file, slice 7 Task 10 (review R2). The person can keep it with the import

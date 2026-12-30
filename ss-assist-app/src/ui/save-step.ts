@@ -11,7 +11,7 @@ import type { RiskGroupRecord } from "../domain/change/insurers";
 import type { ReadBackRow } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
-import type { RunNotes, StepOutcome } from "./useConfirm";
+import type { RunNotes, StepOutcome } from "../jobs/useConfirm";
 import { schemeHidden } from "./useOpenScheme";
 
 // The steps of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.

@@ -8,8 +8,8 @@ import type { LoadReview, TargetInsurer } from "../../domain/build/endorsements/
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { WRITE_PAUSE_MS } from "../bundle/useImportRun";
-import { browserLocks, withRunLock, type LockManagerLike } from "../bundle/run-lock";
-import type { useConfirm } from "../useConfirm";
+import { browserLocks, withRunLock, type LockManagerLike } from "../../jobs/run-lock";
+import type { useConfirm } from "../../jobs/useConfirm";
 import type { EndorsementLoadRunState } from "./EndorsementLoad";
 import { endorsementLoadProposal, endorsementLoadRun } from "./endorsement-steps";
 

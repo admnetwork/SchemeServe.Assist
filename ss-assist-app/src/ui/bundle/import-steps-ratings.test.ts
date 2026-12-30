@@ -12,7 +12,7 @@ import { ratingRecord } from "../../domain/bundle/ratings";
 import { riskGroupItems } from "../../domain/bundle/risk-group-map";
 import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
 import { question, setWithPages, validSet } from "../../../test/question-set-builder";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importRuns } from "./import-steps";
 import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
 

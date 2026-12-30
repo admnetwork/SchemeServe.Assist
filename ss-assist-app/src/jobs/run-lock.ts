@@ -1,4 +1,4 @@
-import type { MapStorage } from "../../domain/bundle/import-map";
+import type { MapStorage } from "../domain/bundle/import-map";
 
 // One run of one import at a time across the tabs of the browser, slice 7 Task 10 (re-review 4). Two tabs that run
 // one bundle on one environment would both create the same items, because each tab has its own copy of the import map.

@@ -1,7 +1,7 @@
 import type { ApiClient } from "../../client/api";
 import type { RecordResult, RecordWrite } from "../../domain/change/write-steps";
 import { applyNoteMoves, type NoteMove } from "../../domain/notes/move";
-import type { StepOutcome } from "../useConfirm";
+import type { StepOutcome } from "../../jobs/useConfirm";
 import { changeNotes, SAVE_NOTE_TEXT, type NotesFile } from "./save-note";
 
 // The step that moves the notes after a change of system ids (slice 13 Task 29). It runs after the save of the question set.

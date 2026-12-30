@@ -6,8 +6,8 @@ import { planUnitKey, type ImportPlan } from "../../domain/bundle/import-plan";
 import type { SaveBodyResult, SetBlock } from "../../domain/bundle/import-set";
 import type { Resolve } from "../../domain/bundle/remap";
 import type { BundleRecord } from "../../domain/bundle/types";
-import type { StepOutcome } from "../useConfirm";
-import { failureText } from "../step-failure";
+import type { StepOutcome } from "../../jobs/useConfirm";
+import { failureText } from "../../jobs/step-failure";
 
 // The steps that add pages to an existing scheme, slice 10 Task 18. Plan: docs/specs/doing/slice-10-copy-gaps-plan.md,
 // Task 18. Spec: docs/specs/doing/slice-10-copy-gaps.md, "Add pages to an existing scheme".

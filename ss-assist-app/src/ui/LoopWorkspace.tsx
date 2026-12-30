@@ -124,7 +124,7 @@ import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
 import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
-import { useConfirm } from "./useConfirm";
+import { useConfirm } from "../jobs/useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";

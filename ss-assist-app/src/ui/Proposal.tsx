@@ -30,7 +30,7 @@ import {
   saveText,
   stepOrderText,
 } from "./SchemeEditParts";
-import type { ConfirmProgress } from "./useConfirm";
+import type { ConfirmProgress } from "../jobs/useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
 

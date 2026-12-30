@@ -1,8 +1,8 @@
 import { NOT_SENT_FAILURES, type ApiFailureKind } from "../client/api";
 import type { SaveIssue } from "../client/write-issues";
 
-// The failure text and the not-sent rule that the step runners share: the import (bundle/import-steps.ts), the
-// endorsement update (bundle/endorsement-update-step.ts), and the endorsement load (build/endorsement-steps.ts).
+// The failure text and the not-sent rule that the step runners share: the import (import/import-steps.ts), the
+// endorsement update (import/endorsement-update-step.ts), and the endorsement load (src/ui/build/endorsement-steps.ts).
 // Each runner keeps its own messages and adds this text to them.
 
 // The kinds of failure that a step runner names. "invalid" is a 400 with the messages of Core (write-issues.ts).

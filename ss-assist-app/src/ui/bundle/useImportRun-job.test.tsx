@@ -9,7 +9,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import type { Session } from "../../client/session";
 import { importProposal } from "../../domain/bundle/import-plan";
 import { USAGE_ROUTE } from "../../jobs/usage/job";
-import { runSteps, useConfirm } from "../useConfirm";
+import { runSteps, useConfirm } from "../../jobs/useConfirm";
 import { STEP_TEXT } from "./import-steps";
 import { RUN_TEXT, useImportRun, type ImportStart } from "./useImportRun";
 

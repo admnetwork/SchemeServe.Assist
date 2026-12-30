@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deferred, fakeStorage } from "../../../test/fake-fetch";
+import { deferred, fakeStorage } from "../../test/fake-fetch";
 import { RUN_STALE_MS, withRunLock, type LockManagerLike } from "./run-lock";
 
 // Slice 7 Task 10, re-review 4: two tabs cannot run one import at once.

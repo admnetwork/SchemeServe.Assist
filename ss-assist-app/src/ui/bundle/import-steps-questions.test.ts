@@ -8,7 +8,7 @@ import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits } from "../
 import { emptyImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 5: the rules step of an import into an existing scheme writes the mapped question name in the

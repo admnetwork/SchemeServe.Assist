@@ -7,7 +7,7 @@ import type { OpenScheme } from "../../domain/chat/tool";
 import type { SetCheck } from "../../domain/synthetic/bulk-check";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
 import { failureReason } from "../text";
-import type { useConfirm } from "../useConfirm";
+import type { useConfirm } from "../../jobs/useConfirm";
 import type { GeneratorState } from "./useGenerator";
 
 // The bulk check (slice 13 Task 40). One press by the person sends each made-up answer set to the validation check of Core,

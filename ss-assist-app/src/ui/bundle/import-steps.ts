@@ -48,8 +48,8 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
 import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
-import type { StepFn, StepOutcome } from "../useConfirm";
-import { failureText, notSent } from "../step-failure";
+import type { StepFn, StepOutcome } from "../../jobs/useConfirm";
+import { failureText, notSent } from "../../jobs/step-failure";
 import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
 import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 

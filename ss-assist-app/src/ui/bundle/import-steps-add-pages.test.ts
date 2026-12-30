@@ -9,7 +9,7 @@ import { ADD_PAGES_TEXT, addedPageKey, publishedPageKey, savedPageRenames } from
 import { importProposal, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
-import { runSteps } from "../useConfirm";
+import { runSteps } from "../../jobs/useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 18: the steps that add pages to an existing scheme, with a fake Core on dev. The target scheme 1501 has
