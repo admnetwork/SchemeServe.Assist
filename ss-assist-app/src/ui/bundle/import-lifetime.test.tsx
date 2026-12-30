@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { fakeCore } from "../../../test/fake-core";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { MANIFEST, planFiles } from "../../../test/import-plan";
+import { importChoicesStorageKey } from "../../domain/bundle/import-choices";
+import { importMapStorageKey } from "../../domain/bundle/import-map";
+import { App } from "../App";
+
+// Slice 19 Task 7: how long each part of an import lives. These tests passed before the split and after it.
+// Synthetic data only.
+
+vi.mock("../../client/retry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../client/retry")>();
+  return { ...actual, READ_PAUSE_MS: 0, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const TITLE = "Import a bundle: no proposal open";
+const BUNDLE = "Bundle of Synth Home";
+const REVIEW = "Mapping review: Synth Home to dev";
+const CHOICES = importChoicesStorageKey(MANIFEST.bundleId, "dev");
+const MAP = importMapStorageKey(MANIFEST.bundleId, "dev");
+
+const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
+const press = (name: string | RegExp) => fireEvent.click(panel().getByRole("button", { name }));
+const heading = (name: string | RegExp) => panel().queryByRole("heading", { name });
+const box = (name: string | RegExp) => panel().getByRole<HTMLInputElement>("checkbox", { name });
+const radio = (name: string) => panel().getByRole<HTMLInputElement>("radio", { name });
+const schemeName = () => panel().getByLabelText<HTMLInputElement>("Name of the new scheme");
+const earlier = () => panel().queryAllByText(/from your choice in an earlier session/).length;
+
+// A new page of the same browser, on the same fake SchemeServe.
+async function openPage(core: ReturnType<typeof fakeCore>) {
+  const api = fakeFetch((url, init) => {
+    if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 });
+    if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
+    if (url.startsWith("/")) return json(404, {});
+    return core.fake.fetch(url, init);
+  });
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: "AdmSuperUsers" })}`, hostname: "acme.dev.schemeserve.com" }} />);
+  await screen.findByText("Test Person");
+  fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
+  await panel().findByRole("heading", { name: TITLE });
+  return api;
+}
+
+async function load(without: readonly string[] = []) {
+  const files = [...(await planFiles())].filter(([name]) => !without.includes(name));
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: files.map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" })) } });
+  await panel().findByRole("heading", { name: BUNDLE });
+}
+
+async function map() {
+  press("Map to dev");
+  await panel().findByRole("heading", { name: REVIEW });
+}
+
+function choose() {
+  fireEvent.click(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Create from the source record" }));
+  fireEvent.click(within(panel().getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }));
+}
+
+const build = () => press("Build the proposal");
+const leaveOutBlocked = () => fireEvent.click(panel().getAllByRole("button", { name: /^Leave out the .+ that needs? it$/ })[0]!);
+
+async function confirm() {
+  // A later batch is ready only after Assist reads the insurers of the scheme.
+  await panel().findByText(/^Ready\./);
+  press(/^Confirm \d+ steps on dev$/);
+  await panel().findByRole("list", { name: "Result" }, { timeout: 15000 });
+}
+
+async function leaveAndReturn() {
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: TITLE })).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
+  await panel().findByRole("heading", { name: TITLE });
+}
+
+it("drops the bundle, the review, and the proposal when the panel closes, and takes the choices and the edits back from browser storage", async () => {
+  const core = fakeCore();
+  await openPage(core);
+  await load();
+  await map();
+  choose();
+  build();
+  leaveOutBlocked();
+  fireEvent.change(schemeName(), { target: { value: "Synth Kept" } });
+  expect(earlier()).toBe(0);
+
+  await leaveAndReturn();
+  expect(heading(BUNDLE)).toBeNull();
+  await load();
+  expect(heading(REVIEW)).toBeNull();
+  await map();
+  expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+  expect(heading(/^Import proposal/)).toBeNull();
+  build();
+  expect(schemeName().value).toBe("Synth Kept");
+  expect(panel().getByRole("list", { name: "Units left out" })).toBeTruthy();
+  // The same page: the person left the unit out in this session.
+  expect(earlier()).toBe(0);
+
+  // A new page: the unit is now from an earlier session.
+  cleanup();
+  await openPage(core);
+  await load();
+  await map();
+  build();
+  expect(schemeName().value).toBe("Synth Kept");
+  expect(earlier()).toBe(2);
+  expect(core.posts).toEqual([]);
+}, 30000);
+
+it("drops the proposal on a new map, and keeps the edits", async () => {
+  await openPage(fakeCore());
+  await load();
+  await map();
+  build();
+  fireEvent.change(schemeName(), { target: { value: "Synth Kept" } });
+  press("Map to dev");
+  await waitFor(() => expect(heading(/^Import proposal/)).toBeNull());
+  await panel().findByRole("heading", { name: REVIEW });
+  expect(heading(/^Import proposal/)).toBeNull();
+  build();
+  expect(schemeName().value).toBe("Synth Kept");
+}, 30000);
+
+it("resets the target and the choice of the loaded batches on each load, and when the panel closes", async () => {
+  await openPage(fakeCore());
+  const without = ["rules-2.json"];
+  const choosePanel = () => {
+    fireEvent.click(radio("An existing scheme"));
+    fireEvent.click(box("Import only these batches"));
+    expect([radio("An existing scheme").checked, box("Import only these batches").checked]).toEqual([true, true]);
+  };
+  const expectFirst = () => expect([radio("A new scheme").checked, box("Import only these batches").checked]).toEqual([true, false]);
+  await load(without);
+  choosePanel();
+  // The heading of the last bundle goes while Assist checks the files, so the wait of load() is for the new bundle.
+  await load(without);
+  await waitFor(expectFirst);
+  choosePanel();
+  await leaveAndReturn();
+  await load(without);
+  expectFirst();
+}, 30000);
+
+it("keeps the result while the panel is open, continues from the import map after it closes, and drops the kept choices at the end", async () => {
+  let stop = true;
+  const core = fakeCore((method, path) => (stop && method === "POST" && path === "/endorsements/" ? json(500, {}) : undefined));
+  await openPage(core);
+  await load();
+  await map();
+  choose();
+  // With each unit in the import, the second run completes it.
+  fireEvent.change(panel().getByRole("combobox", { name: "Insurer on dev for Insurer 12" }), { target: { value: "1007" } });
+  build();
+  await confirm();
+  const made = core.posts.map(({ path }) => path);
+  expect(made).toContain("/schemes/");
+  expect(localStorage.getItem(MAP)).not.toBeNull();
+  expect(localStorage.getItem(CHOICES)).not.toBeNull();
+  // An edit after the run does not drop the result.
+  fireEvent.click(box(/^Publish the saved question set/));
+  expect(panel().getByRole("list", { name: "Result" })).toBeTruthy();
+  fireEvent.click(box(/^Publish the saved question set/));
+
+  await leaveAndReturn();
+  await load();
+  expect(within(panel().getByRole("region", { name: "Import map" })).getByRole("button", { name: "Download the import map" })).toBeTruthy();
+  await map();
+  build();
+  expect(panel().queryByRole("list", { name: "Result" })).toBeNull();
+  expect(panel().getByText(/^An import map of an earlier run of this bundle is in this browser/)).toBeTruthy();
+  stop = false;
+  await confirm();
+  await waitFor(() => expect(localStorage.getItem(CHOICES)).toBeNull());
+  expect(core.posts.filter(({ path }) => path === "/schemes/")).toHaveLength(1);
+  expect(localStorage.getItem(MAP)).not.toBeNull();
+  expect(heading(REVIEW)).toBeTruthy();
+}, 60000);
