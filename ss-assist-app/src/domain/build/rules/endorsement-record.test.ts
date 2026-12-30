@@ -31,7 +31,7 @@ describe("the endorsement records of a specification", () => {
       ["0001", "Exercise Condition", "Dogs must have a walk each day."],
       ["0002", "Fence Condition", "The fence must be 2 metres high."],
     ]);
-    expect(endorsementOf(built[0]!.record.body)).toEqual({ identifier: "0001", title: "Exercise Condition", type: "Conditions", insurerId: 0, body: "Dogs must have a walk each day." });
+    expect(endorsementOf(built[0]!.record.body)).toEqual({ identifier: "0001", title: "Exercise Condition", type: "Memorandum", insurerId: 0, body: "Dogs must have a walk each day." });
     expect(built[0]!.unit.cells[2]).toBe("Over 20 dogs");
     expect(slotProblems("endorsements-1.json", built.map(({ record }) => record))).toEqual([]);
   });
@@ -53,10 +53,10 @@ describe("the endorsement records of a specification", () => {
   });
 
   it("reads other headings, and takes the type from the row when it gives one", () => {
-    const { built } = read(spec("| Code | Endorsement | Type | Endorsement wording |", "| K-1 | **Fence** | Memorandum | See \\| ask. |", "| K-2 | Lead | Other | Use a lead. |"));
+    const { built } = read(spec("| Code | Endorsement | Type | Endorsement wording |", "| K-1 | **Fence** | conditions | See \\| ask. |", "| K-2 | Lead | Other | Use a lead. |"));
     expect(built.map(({ identifier, title, text, record }) => [identifier, title, text, endorsementOf(record.body)?.type])).toEqual([
-      ["K-1", "Fence", "See | ask.", "Memorandum"],
-      ["K-2", "Lead", "Use a lead.", "Conditions"],
+      ["K-1", "Fence", "See | ask.", "Conditions"],
+      ["K-2", "Lead", "Use a lead.", "Memorandum"],
     ]);
     expect(built.map(({ warnings }) => warnings)).toEqual([[], [ENDORSEMENT_ROW_TEXT.type("Other")]]);
     expect(read(spec("| Endorsement | Title | Wording |", "| K-1 | Fence | Mend it. |")).built[0]).toMatchObject({ identifier: "K-1", title: "Fence" });
@@ -135,5 +135,98 @@ describe("a row that cannot be an endorsement", () => {
     expect(reasonsOf(row("K1", "Fence", "Mend <script>x</script> it."))).toEqual([["The wording holds HTML that Assist does not save: the element script."]]);
     expect(rowsOf(row("K1", "Fence", "Up to <amount> only.")).built[0]!.warnings).toHaveLength(1);
     expect(rowsOf(row("K1")).built[0]!.warnings).toEqual([]);
+  });
+});
+
+describe("the columns and the rows of a table", () => {
+  const TABLE = "| Endorsement ID | Title | Full wording |";
+  const FIRST = "| 01 | Fence | Mend the fence. |";
+  const ids = (list: readonly { identifier: string }[]) => list.map(({ identifier }) => identifier);
+  const textsOf = (list: readonly { text: string }[]) => list.map(({ text }) => text);
+  const summary = (text: string) => {
+    const { built, refused, unread } = read(text);
+    return [ids(built), ids(refused), unread.map((unit) => unit.text)];
+  };
+
+  it("refuses a row with more cells than its header, but not for an empty cell", () => {
+    const { built, refused } = read(spec(TABLE, "| 01 | Fence | Cover is A | B but never C. |", "| 02 | Lead | Use a lead. | |"));
+    expect(ids(built)).toEqual(["02"]);
+    expect(refused.map(({ reasons }) => reasons)).toEqual([[ENDORSEMENT_ROW_TEXT.moreCells]]);
+  });
+
+  it("puts a header that comes again in unread", () => {
+    const last = "| 02 | Lead | Use a lead. |";
+    expect(summary(spec(TABLE, FIRST, TABLE, last))).toEqual([["01", "02"], [], [TABLE]]);
+    expect(summary(spec(TABLE, FIRST, TABLE, "| --- | --- | --- |", last))).toEqual([["01", "02"], [], [TABLE]]);
+  });
+
+  it("reads the rows under another header with that header", () => {
+    const { built, unread } = read(spec(TABLE, FIRST, "| Code | Endorsement wording | Endorsement title |", "| --- | --- | --- |", "| 02 | Use a lead. | Lead |"));
+    expect(built.map(({ identifier, title, text, needsWording }) => [identifier, title, text, needsWording])).toEqual([["01", "Fence", "Mend the fence.", false], ["02", "Lead", "Use a lead.", true]]);
+    expect(unread).toHaveLength(1);
+  });
+
+  it("takes the column that names the identifier of the endorsement, and refuses a choice between two others", () => {
+    expect(summary(spec("| No | Endorsement ID | Title | Wording |", "| 1 | E-1 | Fence | Mend it. |"))[0]).toEqual(["E-1"]);
+    expect(summary(spec("| Ref | Endorsement code | Endorsement title | Wording |", "| 1 | E-1 | Fence | Mend it. |"))[0]).toEqual(["E-1"]);
+    expect(read(spec("| No | Code | Title | Wording |", "| 1 | E-1 | Fence | Mend it. |")).refused[0]!.reasons).toEqual([ENDORSEMENT_ROW_TEXT.twoIdentifiers(["No", "Code"])]);
+  });
+
+  it("loses no row whose header or section title names an endorsement", () => {
+    const inSection = (title: string, header: string, row: string) => summary(`# Kennel scheme\n\n## 9. ${title}\n\n${table(header, row)}`);
+    expect(inSection("Appendix C", "| Endorsement ID | Title | Details |", FIRST)).toEqual([["01"], [], []]);
+    expect(inSection("Appendix C", "| ID | Endorsement | Wording |", FIRST)).toEqual([[], [], [FIRST]]);
+    expect(inSection("Appendix C", "| Endorsement ID | Title | Notes |", FIRST)).toEqual([[], [], [FIRST]]);
+    expect(inSection("Optional endorsements", "| Code | Title | Wording |", FIRST)).toEqual([[], [], [FIRST]]);
+  });
+
+  it("puts the rows of a trigger table in unread when the endorsement is in another table", () => {
+    const withTriggers = (header: string, row: string) => summary(`${spec(TABLE, FIRST)}\n### 8.1 Endorsement trigger rules\n\n${table(header, row)}`);
+    for (const [header, row] of [
+      ["| Endorsement ID | Title | Trigger |", "| 01 | Fence | No fence |"],
+      ["| Endorsement ID | Trigger | Description |", "| 01 | No fence | The fence is not there. |"],
+      ["| Endorsement ID | Title | Trigger | Description |", "| 01 | Fence | No fence | The fence is not there. |"],
+    ] as const) expect(withTriggers(header, row)).toEqual([["01"], [], [row]]);
+  });
+
+  it("accepts the usual headings", () => {
+    for (const heading of ["Details", "Endorsement description", "Endorsement summary", "Short wording", "Full wording (draft)"]) {
+      expect(read(spec(`| Endorsement ID | Title | ${heading} |`, FIRST)).built.map(({ needsWording }) => needsWording)).toEqual([true]);
+    }
+    for (const heading of ["Endt No", "Ref no", "Endorsement reference number", "#"]) expect(summary(spec(`| ${heading} | Title | Wording |`, FIRST))[0]).toEqual(["01"]);
+  });
+
+  it("says which column it did not find", () => {
+    const reasonOf = (header: string, row: string) => read(spec(header, row)).refused.map(({ reasons }) => reasons);
+    expect(reasonOf("| Endorsement ID | Title | Trigger |", FIRST)).toEqual([[ENDORSEMENT_ROW_TEXT.noColumn("wording")]]);
+    expect(reasonOf("| Title | Wording |", "| Fence | Mend it. |")).toEqual([[ENDORSEMENT_ROW_TEXT.noColumn("identifier")]]);
+    expect(reasonOf("| Endorsement ID | Wording |", "| 01 | Mend it. |")).toEqual([[ENDORSEMENT_ROW_TEXT.noColumn("title")]]);
+  });
+
+  it("warns when the next row can be a part of the wording", () => {
+    for (const next of ["| | | Also mend the gate. |", "| 01 | | Also mend the gate. |"]) {
+      const { built, refused } = read(spec(TABLE, FIRST, next, "| 02 | Lead | Use a lead. |"));
+      expect(built.map(({ warnings, needsWording }) => [warnings, needsWording])).toEqual([[[ENDORSEMENT_ROW_TEXT.moreText], true], [[], false]]);
+      expect(textsOf(refused)).toEqual(["Also mend the gate."]);
+    }
+  });
+
+  it("cleans an identifier, so that a hidden character does not hide a duplicate", () => {
+    expect(ids(read(spec(TABLE, "| K\\_1 | A | Mend it. |", "| `K-2`<br> | B | Mend it. |", "| <b>K-3</b> | C | Mend it. |")).built)).toEqual(["K_1", "K-2", "K-3"]);
+    expect(ids(read(spec(TABLE, "| K1 | A | Mend it. |", "| K\u200b1 | B | Mend it. |")).refused)).toEqual(["K1", "K1"]);
+  });
+
+  it("refuses a text that prints nothing", () => {
+    const cells = ["&nbsp;", "<br>", "<p></p>", "<!-- draft wording -->"];
+    expect(read(spec(TABLE, ...cells.map((cell, index) => `| 0${index} | Fence | ${cell} |`))).refused.map(({ reasons }) => reasons)).toEqual(cells.map(() => [ENDORSEMENT_ROW_TEXT.noText]));
+  });
+
+  it("keeps the mark on a text that points to another text", () => {
+    expect(read(spec(TABLE, "| 1 | A | TBD. |", "| 2 | B | See wording attached. |")).built.map(({ needsWording }) => needsWording)).toEqual([true, true]);
+  });
+
+  it("warns about the text of a second wording column", () => {
+    const { built } = read(spec("| Endorsement ID | Title | Description | Wording |", "| 1 | Fence | About fences. | Mend it. |", "| 2 | Lead | | Use it. |"));
+    expect(built.map(({ text, warnings }) => [text, warnings])).toEqual([["Mend it.", [ENDORSEMENT_ROW_TEXT.otherText("Wording", ["Description"])]], ["Use it.", []]]);
   });
 });
