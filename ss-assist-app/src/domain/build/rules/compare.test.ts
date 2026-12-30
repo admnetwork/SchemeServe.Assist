@@ -248,8 +248,8 @@ describe("a condition on a question that controls another one", () => {
     expect(compare(rows, { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "REGEX", "String", "^(Yes|Y)$"))) })).toMatchObject(asks);
   });
 
-  it("is a different rule when no trigger has it", () => {
-    expect(compare(rows)).toMatchObject({ names: ["P17", "R12"], open: [], links: [] });
+  it("only makes the rule narrower when no trigger has it", () => {
+    expect(compare(rows)).toMatchObject({ names: ["P17"], open: [], links: [], items: [{ covers: [{ reference: "R12" }] }] });
   });
 
   it("does not hide a conflict", () => {

@@ -18,6 +18,13 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - Different levels, or an exception in "untested", do not make two items. The person decides about them in the one item.
 // - A result with no condition is never the same as another one, because code has nothing to compare.
 //
+// Inside a wider rule: each case that matches the narrower result also matches one wider result with the same action, endorsement, and
+// insurer. The narrower rule then adds nothing, so it is no item. The wider item shows it in covers. It stays an item when:
+// - one of the two has an "untested" text, because the conditions are then not the whole rule
+// - it has an authority level that is not the one level of the wider item
+// - it has another limit of a number than the wider rule, or a pair, because the person then has a question
+// - it is a warning, because the person who types the answers reads its text.
+//
 // Pairs that the person decides about. Code never leaves out one of the two:
 // - conflict: one refers and the other declines for the same answer, also when each one has a different condition on a controlling question.
 //   A decline with a stricter limit than the referral is not a conflict, such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
@@ -32,7 +39,7 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 //   untested text already needs a decision. When the person adds the question and the match runs again, the compare can find the conflict.
 // - A conflict between two different questions, or between two rules that each test a question that the other one does not, when it is not a
 //   controlling question. A case can match both rules, but code cannot know that they are about the same risk.
-// - Two results of the same action when the answers of one contain the answers of the other, with no other limit.
+// - A result whose rules are each inside a rule of another item. Only one wider item can cover it.
 // - Two rules that each have a different condition on a controlling question, when they also differ in another condition.
 // - A conflict that exists only because a hidden table has no rows, such as a count of at most 2 beside the answer that hides the table.
 // - An excluded number that is outside the limit, such as "over 5 and is-not 3" beside "over 5". They stay two items.
@@ -48,15 +55,17 @@ export type ItemSource = { id: string; unitId: string; result: CheckedResult; re
 // - result, reference: those of the first source that gives an authority level, or else of the first source.
 // - levels: the different authority levels of the sources. More than one needs a decision.
 // - untested: the different texts of the sources about what no condition tests. Each one needs a decision.
+// - covers: the sources of the narrower rules that are inside this one. They have no rule of their own.
 // - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
-export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
+export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
 export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string] };
 
 // units has each unit one time, also a unit with no result, so that the counts of the review add up.
 export type Comparison = { items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
 
 // set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number> };
+// notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
@@ -248,6 +257,7 @@ export function itemOf(sources: ItemSource[], insurerId: number): ComparedItem {
     reference: main.reference,
     insurerId,
     sources,
+    covers: [],
     levels,
     untested,
     isCompared: main.result.rules.length > 0,
@@ -272,8 +282,37 @@ export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
 // A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
 export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote">[] };
 
+// True when each case that matches the narrow rule also matches the wide one, and the two have the same limit for each number.
+const isInsideRule = (narrow: Parts, wide: Parts) =>
+  [...wide].every(([subject, { answers }]) => {
+    const own = narrow.get(subject)?.answers;
+    return own !== undefined && (isRange(answers) ? isSame(own, answers) : isInside(own, answers));
+  });
+
+function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
+  if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
+  if (narrow.untested.length > 0 || wide.untested.length > 0) return false;
+  const hasSameLevel = narrow.levels.length === 0 || (narrow.levels.length === 1 && wide.levels.length === 1 && narrow.levels[0] === wide.levels[0]);
+  return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
+}
+
+// The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
+function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
+  const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
+  const wider = new Map<string, string>();
+  for (const group of groups) {
+    if (inPair.has(group.item.id) || hasOne(group, notCovered)) continue;
+    // An item that is inside another one covers nothing. So two items that are inside each other do not both go away.
+    const home = groups.find((other) => other !== group && !wider.has(other.item.id) && !hasOne(other, notWide) && isCovered(group, other));
+    if (home !== undefined) wider.set(group.item.id, home.item.id);
+  }
+  // The wider item can itself be inside one that comes later.
+  const last = (id: string): string => (wider.has(id) ? last(wider.get(id)!) : id);
+  return new Map([...wider.keys()].map((id) => [id, last(id)]));
+}
+
 // The items are in the order of their first source.
-export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: CompareOptions): Comparison {
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ...apart }: CompareOptions): Comparison {
   const reader = readerOf(set);
   const reads = sourcesOf(units).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
   const byKey = new Map<string, Read[]>();
@@ -322,6 +361,8 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: 
     }),
   );
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
-  const items = groups.map(({ item }) => ({ ...item, needsDecision: item.needsDecision || inPair.has(item.id) }));
-  return { items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources }) => sources.some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
+  const wider = widerItems(groups, inPair, apart);
+  const coversOf = (id: string) => groups.flatMap(({ item }) => (wider.get(item.id) === id ? item.sources : []));
+  const items = groups.flatMap(({ item }) => (wider.has(item.id) ? [] : [{ ...item, covers: coversOf(item.id), needsDecision: item.needsDecision || inPair.has(item.id) }]));
+  return { items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
 }

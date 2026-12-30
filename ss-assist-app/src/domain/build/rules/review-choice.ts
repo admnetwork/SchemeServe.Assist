@@ -82,7 +82,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       break;
     case "insurer": {
       const item = byId(action.id);
-      if (item?.can.insurer && Number.isInteger(action.insurerId) && action.insurerId >= 0) edit(item.sources, (old) => ({ ...without(old, "insurerId"), ...(action.insurerId === 0 ? {} : { insurerId: action.insurerId }) }));
+      if (item?.can.insurer && Number.isInteger(action.insurerId) && action.insurerId >= 0) edit(deciding(item), (old) => ({ ...without(old, "insurerId"), ...(action.insurerId === 0 ? {} : { insurerId: action.insurerId }) }));
       break;
     }
     case "set-back": {
@@ -110,7 +110,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     }
     case "divide": {
       const item = byId(action.id);
-      if (item?.can.divide) edit(item.sources, (old) => ({ ...old, isAlone: true }));
+      if (item?.can.divide) edit(deciding(item), (old) => ({ ...old, isAlone: true }));
       break;
     }
     case "join": {

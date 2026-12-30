@@ -195,7 +195,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         setBack: own.some(({ choice: one }) => Object.keys(one).some((name) => name !== "isAlone" && name !== "isInPair")) || pairs.hasChoice(id),
         level: canLevel,
         insurer: isRule,
-        divide: isRule && sources.length > 1,
+        divide: isRule && own.length > 1,
         join: parts.length > 0,
         question: (isRule && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },

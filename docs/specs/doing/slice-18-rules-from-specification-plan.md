@@ -148,6 +148,7 @@ Notes for Task 8a:
 - `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
 - Show a pair as one decision. Code never leaves out one side of it.
 - One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- `covers` of an item has the sources of the narrower rules that are fully inside its rule. They give no rule. The review shows each one as a source that decides nothing (`isCovered`). It comes back as its own item when the person leaves out the wider rule. It also comes back when that rule loses a pair or gets an insurer.
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
 - When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
@@ -224,6 +225,7 @@ Notes from Task 8a:
 - `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
+- Show a source with `isCovered` as a narrower rule that the item includes. It has no choice of its own.
 - A rule that was built and becomes a fault after a change of the set must be clear in the view. It is not built, and it does not block the hand over when the person made no choice for it.
 - Show `notBuilt - noRule` and `noRule` as two numbers.
 - For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
