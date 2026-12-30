@@ -183,7 +183,7 @@ How it works:
 - When the person leaves out the side of a pair that they kept, the other side needs a decision again.
 - When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Set back" does not.
 - A later accept ends an earlier choice for a pair that left the item out. When the pair comes back, Assist asks again.
-- An accept of a fault, a warning, or a refused row closes `changed` only. The item stays not built.
+- An accept of a fault, a refused row, or a warning that a question cannot have closes `changed` only. The item stays not built.
 - A choice belongs to a source and the content of its result. The old choice applies again when the old result comes back.
 - `askAgain` in `useRuleMatch.ts` puts the units in a new group. The call names the new question, and a new result takes the place of the one with `untested`.
 - A trigger needs a decision when its endorsement has no record, or when the person left out that record.
@@ -198,7 +198,7 @@ Notes for Task 9:
 
 Notes for Task 13:
 
-- A pair of two warnings, such as one trigger with two texts, is not in `pairs`, because Assist builds no warning yet.
+- A pair of two warnings, such as one trigger with two texts, was not in `pairs`. Since Task 13 it is, because Assist builds both.
 
 **Dependencies:** Tasks 6, 7, and 10. **Size:** L.
 
@@ -338,9 +338,27 @@ Notes for Task 13:
 
 Each warning becomes a required question with its trigger, on the page or in the table of the answer that starts it.
 
-- [ ] All six warnings of the test specification are built.
-- [ ] The question is a text box for details and a tick for a confirmation. The person can change it.
-- [ ] The compare of slice 11 does not call these questions invented.
+- [x] All six warnings of the test specification are built.
+- [x] The question is a text box for details and a tick for a confirmation. The person can change it.
+- [x] The compare of slice 11 does not call these questions invented.
+
+What Task 13 decided:
+
+- `withWarnings` in `rules/warning-questions.ts` puts the questions on the finished set each time, as `withAccepted` does for the suggestions. They are never a part of `SpecBuild`. So the compare and the correction of slice 11 do not see them.
+- The match and the review must use the set with no warnings. Only the hand over uses `withWarnings.set` of `useRulesReview`.
+- A warning that a question can have is now `built` in the review. `accepted.warnings` has the warnings with their kind of answer.
+- One warning gives one question for each table and one for the policy. "Claims declared" gives two.
+- The words of the warning give the first kind of answer. A warning that asks for facts, or that asks to confirm a list of things with no verb, gives a text box. Each other warning gives a tick. The rule is our own. The action `answer` changes it.
+- A TableControl permits no tick box, so a warning there always gets a text box.
+- For a list, "is-not" is a trigger for each other answer. For a number, "is-not" and "at-most" also test that the answer is not empty.
+- Not built, each with a plain reason: a count of rows, a total, "is-not" on a tick box, and a number that equals 0.
+- Not built, with a plain reason: a warning whose answers are all on a page that can hide. SchemeServe would still ask for the question on the hidden page.
+- When one entry of a warning cannot be built, the whole warning is not built.
+
+Notes for Task 9 and the view:
+
+- Give `review.withWarnings.set` to the hand over, not `result.build.set`. Show `withWarnings.notAdded` when it is not empty.
+- The view shows `item.question`: the kind of answer, the places in `added`, and `reason` for a warning that is not built. `can.answer` permits `setAnswer`.
 
 **Dependencies:** Tasks 6, 8b, and 12. **Size:** M.
 
