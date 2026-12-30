@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { RATING_STRIP_TEXT } from "./rating-strip";
-import { isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, stripApplies, type RatingPlanInput } from "./rating-plan";
+import { RATING_CSV_TEXT } from "./rating-csv";
+import { fileReasonsOf, isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, stripApplies, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -456,6 +457,27 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRoute(blocked[0]).route).toBe("blocked");
     expect(ratingRoute(pending[0]).route).toBe("pending");
     expect(ratingRouteCounts([...blocked, ...pending])).toEqual({ post: 0, files: 0, notMoved: 0, blocked: 1, pending: 1 });
+  });
+
+  // 2026-12-30: the proposal showed a rating as pending, and the run then refused its file. The check of the file does not
+  // depend on the target, so the proposal gives its reasons.
+  it("gives the route not moved, with the reason, to a pending rating that the import does not post and that a rating file cannot hold", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const plan = planRatings(
+      input([withItems(1, 9501, "Renewal", [ranged], []), withItems(2, 9501, "Adjustment", [years], [])], { resolve: newGroup, pending: () => "Risk group Buildings", targetNames: undefined }),
+    );
+    const reason = RATING_CSV_TEXT.range(1, 1, 1, "3", 1, 5);
+    expect(plan[0].mapping).toEqual({ state: "pending", waitsFor: ["Risk group Buildings", RATING_PLAN_TEXT.names], fileReasons: [reason] });
+    expect(ratingRoute(plan[0])).toEqual({ route: "not moved", reasons: [RATING_POST_RULE_TEXT.recordType("Renewal"), reason] });
+    expect(ratingRoute(plan[1])).toEqual({ route: "pending" });
+    expect(ratingRouteCounts(plan)).toEqual({ post: 0, files: 0, notMoved: 1, blocked: 0, pending: 1 });
+  });
+
+  it("keeps the route post for a pending First Premium rating that a rating file cannot hold", () => {
+    const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
+    const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [ranged], [])], { resolve: newGroup, pending: () => "Risk group Buildings" }));
+    expect(ratingRoute(planned)).toEqual({ route: "post" });
+    expect(fileReasonsOf(planned.mapping)).toEqual([RATING_CSV_TEXT.range(1, 1, 1, "3", 1, 5)]);
   });
 
   it("gives a post reason that does not say that the rating goes in the rating files", () => {

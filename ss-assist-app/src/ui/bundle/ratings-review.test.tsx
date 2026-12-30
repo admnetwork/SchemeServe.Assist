@@ -256,6 +256,32 @@ describe("The ratings step in the import proposal", () => {
     expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toContain('the ratings that show "not moved" or "blocked"');
   });
 
+  it("shows a pending rating that neither the post nor a file can move as not moved, with the reasons, and counts it once", () => {
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    const waitsFor = ["Risk group Buildings"];
+    renderWith([
+      makeRating(6101, { recordType: "Renewal", mapping: { state: "pending", waitsFor, fileReasons: ["Range reason."] }, post: { post: false, reason: renewal } }),
+      makeRating(6102, { recordType: "Renewal", mapping: { state: "pending", waitsFor }, post: { post: false, reason: renewal } }),
+    ]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMovedState)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMoved)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.noFile(["Range reason."]))).toBeTruthy();
+    expect(row.queryByText(/goes in the rating files/)).toBeNull();
+    expect(rowOf("Rating 6102").getByText("pending")).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(2, 0, 1, 1, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 0, 1))).toBeTruthy();
+  });
+
+  it("says that a rating of the post has no rating file to fall back on, and does not say that it cannot move", () => {
+    renderWith([makeRating(6101, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], fileReasons: ["Range reason."] } }), makeRating(6102)]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.postOnly(["Range reason."]))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.notMoved)).toBeNull();
+    expect(rowOf("Rating 6102").queryByText(/only the post can move/)).toBeNull();
+  });
+
   // Slice 12 Task 10e: the value text of a range condition holds the range, so a rating file can hold the rating.
   it("shows a rating whose ranges equal their value text as a rating that goes in the rating files, and counts it", () => {
     const matched: RatingBody = {

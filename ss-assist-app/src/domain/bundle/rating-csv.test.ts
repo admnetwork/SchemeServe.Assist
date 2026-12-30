@@ -222,6 +222,34 @@ describe("ratingCsv", () => {
     expect(ratingCsv(ranged("1-5-9", 1, 5)).ok).toBe(false);
   });
 
+  // 2026-12-30: an import to dev had answer texts with a dash. SchemeServe stored the first number and 0 as their range.
+  it.each<[string, number]>([
+    ["1 - 2 metres", 1],
+    ["5 - 15 miles", 5],
+    ["15 - 25 miles", 15],
+    ["-5 - 10 degrees", -5],
+  ])("writes the answer text %s with the range %s to 0 as it is", (value, min) => {
+    expect(csvOf(ranged(value, min, 0)).split("\r\n")[1]).toBe(`"${value}","1.5"`);
+  });
+
+  it.each<[string, number, number]>([
+    // Both parts are numbers, so the range must have both.
+    ["1-2", 1, 0],
+    ["1 - 2", 1, 0],
+    ["1 - 2,000", 1, 0],
+    ["1-2-3", 1, 0],
+    // No text after the dash.
+    ["1 -", 1, 0],
+    // The first number is not the minimum, or the maximum is not 0.
+    ["2 - 3 metres", 1, 0],
+    ["1 - 2 metres", 1, 2],
+    // No number before the dash, or no dash.
+    ["Up to 1 - 2 metres", 1, 0],
+    ["1 metre", 1, 0],
+  ])("refuses the value %s with the range %s to %s", (value, min, max) => {
+    expect(ratingCsv(ranged(value, min, max))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, value, min, max)] });
+  });
+
   it("gives the range reason of the first such condition only", () => {
     const second = row([item("Answer", "Years", "7", 0, { rangeMin: 6, rangeMax: 9 })], [item("SetRate", "Basic_19501", "2", 1)]);
     const third = row([item("Answer", "Years", "8", 0, { rangeMin: 7, rangeMax: 9 })], [item("SetRate", "Basic_19501", "3", 1)]);
