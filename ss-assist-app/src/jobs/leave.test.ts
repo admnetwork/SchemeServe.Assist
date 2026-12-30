@@ -23,6 +23,8 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["build", { build: { sections: 3, changes: 0 } }, "view", "a build with 3 sections"],
   ["build", { build: { sections: 0, changes: 0, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
+  ["rules", { rules: { decisions: 2 } }, "view", "a review of the rules with 2 decisions"],
+  ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
@@ -94,6 +96,11 @@ describe("the words", () => {
     expect(line).toMatch(/finish its import, or download its bundle/);
     expect(line).toMatch(/only when no problem blocks/);
     expect(leaveQuestion("view", { build: { sections: 0, changes: 1 } })!.title).toBe("You have a build with 1 change. Leave it?");
+  });
+
+  it("say that no file keeps the review of the rules, and that a new file drops it", () => {
+    expect(leaveQuestion("view", { rules: { decisions: 1 } })!.lines[0]).toMatch(/the bundle of the build does not have them/);
+    expect(dropQuestion("replace", { rules: { decisions: 1 } })!.title).toBe("You have a review of the rules with 1 decision. Replace it?");
   });
 
   it("name what a close and a removal do", () => {

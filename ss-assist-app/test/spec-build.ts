@@ -54,11 +54,13 @@ type Answer = Response | Promise<Response>;
 // A fake of the act route. The defaults give PLAN and REPLIES, a correction that changes nothing, no question in a text, and no suggestion.
 const NO_CORRECTION = { questions: [], remove: [], operations: [], conditions: [], reasons: [] };
 const NO_SUGGESTION = { suggestions: [], notes: [] };
-type Answers = { divide?: (body: ActBody) => Answer; plan?: (body: ActBody) => Answer; section?: (body: ActBody) => Answer; correct?: (body: ActBody) => Answer; list?: (body: ActBody) => Answer; suggest?: (body: ActBody) => Answer };
-export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION), suggest = () => sectionReply(NO_SUGGESTION), divide = () => startsReply(null), list = () => questionsReply([]) }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct" | "build-suggest" | "build-sections" | "build-checklist") => ActBody[] } {
+type Answers = { divide?: (body: ActBody) => Answer; plan?: (body: ActBody) => Answer; section?: (body: ActBody) => Answer; correct?: (body: ActBody) => Answer; list?: (body: ActBody) => Answer; suggest?: (body: ActBody) => Answer; rules?: (body: ActBody) => Answer };
+// No unit of the text has a rule.
+const noRules = (body: ActBody) => sectionReply({ units: (body.units as { id: string }[]).map(({ id }) => ({ unitId: id, results: [] })) });
+export function specAct({ plan = () => planReply(PLAN), section = (body) => sectionReply(REPLIES[body.section.title]), correct = () => sectionReply(NO_CORRECTION), suggest = () => sectionReply(NO_SUGGESTION), divide = () => startsReply(null), list = () => questionsReply([]), rules = noRules }: Answers = {}): FakeFetch & { bodies: (task: "build-plan" | "build-page" | "build-correct" | "build-suggest" | "build-sections" | "build-checklist" | "build-rules") => ActBody[] } {
   const api = fakeFetch((_url, init) => {
     const body = JSON.parse(String(init.body)) as ActBody;
-    return body.task === "build-sections" ? divide(body) : body.task === "build-checklist" ? list(body) : body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : body.task === "build-suggest" ? suggest(body) : section(body);
+    return body.task === "build-rules" ? rules(body) : body.task === "build-sections" ? divide(body) : body.task === "build-checklist" ? list(body) : body.task === "build-plan" ? plan(body) : body.task === "build-correct" ? correct(body) : body.task === "build-suggest" ? suggest(body) : section(body);
   });
   return { ...api, bodies: (task) => api.calls.map(({ init }) => JSON.parse(String(init.body)) as ActBody).filter((body) => body.task === task) };
 }
