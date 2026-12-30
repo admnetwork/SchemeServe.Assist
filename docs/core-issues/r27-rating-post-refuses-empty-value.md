@@ -16,6 +16,8 @@ Status: stub. Not raised yet. A test on dev proved the refusal of an empty value
 
 The admin site takes the same content. On 2026-12-30, Nic uploaded the rating file of this rating to scheme 91523 on dev, and the monolith accepted it. The file has every table, with the empty items and the `Value` conditions. The code of that upload is not in the Core repository.
 
+Assist then read the three uploaded ratings of scheme 91523 with `GET /ratings/{id}`, and a script compared them with the labs ratings. All 5,452 items agree, apart from the new ids of the scheme, the insurer, and the risk groups. Each empty value is still empty. So SchemeServe can hold this content, and only the post refuses it.
+
 There are two causes:
 
 1. **An empty value.** The model marks `Value` as required. The post gave a 400 and wrote nothing. The message "The Value field is required." came 7 times. Assist left one table with an empty item out of the post.
@@ -48,7 +50,7 @@ Core at commit `e08358c00`. `RA` is `SchemeServe.RatingsApi`.
 ## What nobody proved
 
 - The refusal of the condition name `Value` comes from the source and from the names that Assist knows. No post with this name was sent.
-- Nobody read the code of the admin upload, or proved that it keeps an empty value as empty.
+- Nobody read the code of the admin upload.
 
 ## Requested change
 
