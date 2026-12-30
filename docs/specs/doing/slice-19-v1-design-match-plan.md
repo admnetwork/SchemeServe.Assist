@@ -157,12 +157,14 @@ Nic asked for this on 2026-12-30. The experiment had it (`public/doc.js` and `Do
 
 Make one shared viewer. It opens a Markdown file that Assist made or read. It has two tabs, `Formatted` and `Source`. Use the safe renderer of the chat. Do not add a dependency.
 
-- [ ] `View summary` on the finished export opens `summary.md`. The download does not change.
-- [ ] Each Markdown file that Assist makes has `View` beside its download. Task 9 adds the import result.
-- [ ] A Markdown file that the person loads also has `View`.
-- [ ] Raw HTML, an image, and a link show as plain text. The viewer makes no request.
-- [ ] `Source` shows the exact text of the download. A long text shows its first part, and the viewer says so.
-- [ ] The viewer stores nothing. It has the Clarity mask. `Escape` closes it, and the focus goes back to its button.
+- [x] `View summary` on the finished export opens `summary.md`. The download does not change.
+- [x] Each Markdown file that Assist makes has `View` beside its download. Task 9 adds the import result.
+- [x] A Markdown file that the person loads also has `View`.
+- [x] Raw HTML, an image, and a link show as plain text. The viewer makes no request.
+- [x] `Source` shows the exact text of the download. A long text shows its first part, and the viewer says so.
+- [x] The viewer stores nothing. It has the Clarity mask. `Escape` closes it, and the focus goes back to its button.
+
+**State, 2026-12-30:** built on `feat/s19-markdown-view`, with tests for each box. The import result has no `View` until Task 9. In a table cell of a file, `<br>` shows as a line end, because the build specification of Assist uses it. All other HTML shows as plain text.
 
 **Dependencies:** Task 6. **Size:** M.
 
