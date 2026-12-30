@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { attachCapture, launchArgs, waitForEnd, type CaptureContext } from "./capture";
+import { CaptureLog } from "./captureFilter";
+
+// The browser side of pnpm e2e:capture (slice 5 Task 31), with a fake browser context. Every value is made up.
+
+const LABS = "https://api.labs.schemeserve.com";
+const SCOPE = { environment: "labs", uiOrigin: "http://localhost:5174" } as const;
+
+type Reply = { status: number; text: () => Promise<string> };
+type Handler = Parameters<CaptureContext["route"]>[1];
+
+function fakeContext(): { context: CaptureContext; send: (method: string, url: string, response: () => Promise<Reply | null>) => Promise<string[]> } {
+  let handler: Handler | undefined;
+  return {
+    context: {
+      route: async (_pattern, given) => {
+        handler = given;
+      },
+    },
+    send: async (method, url, response) => {
+      const done: string[] = [];
+      if (handler === undefined) throw new Error("No route handler.");
+      await handler({
+        request: () => ({ method: () => method, url: () => url, response: async () => ((given) => (given === null ? null : { status: () => given.status, text: given.text }))(await response()) }),
+        continue: async () => void done.push("continue"),
+        abort: async () => void done.push("abort"),
+      });
+      return done;
+    },
+  };
+}
+
+const json = (value: unknown, status = 200) => async (): Promise<Reply> => ({ status, text: async () => JSON.stringify(value) });
+
+describe("attachCapture", () => {
+  it("lets a GET through and saves its reply, and aborts a write before it leaves", async () => {
+    const { context, send } = fakeContext();
+    const log = new CaptureLog(SCOPE);
+    const capture = await attachCapture(context, log);
+    expect(await send("GET", `${LABS}/schemes/910055`, json({ schemeId: 910055 }))).toEqual(["continue"]);
+    expect(await send("POST", `${LABS}/quote/`, json({}))).toEqual(["abort"]);
+    expect(await send("GET", "https://api.schemeserve.com/schemes/1", json({}))).toEqual(["abort"]);
+    await capture.settled(1000);
+    expect(log.result().mocks.map((mock) => mock.file.openapi.route)).toEqual(["/schemes/910055"]);
+  });
+
+  it("never reads the reply of sign-in, of the user record, or of a check", async () => {
+    const { context, send } = fakeContext();
+    const log = new CaptureLog(SCOPE);
+    const capture = await attachCapture(context, log);
+    let reads = 0;
+    const counted = async (): Promise<Reply> => {
+      reads += 1;
+      return { status: 200, text: async () => "{}" };
+    };
+    expect(await send("POST", `${LABS}/auth/token`, counted)).toEqual(["continue"]);
+    expect(await send("GET", `${LABS}/users/self`, counted)).toEqual(["continue"]);
+    expect(await send("POST", `${LABS}/quote/3f6c1e2a-0000-4000-8000-000000000001:validate-all`, counted)).toEqual(["continue"]);
+    await capture.settled(1000);
+    expect(reads).toBe(0);
+    expect(log.result().mocks).toEqual([]);
+  });
+
+  it("names a reply that failed or that did not end, and does not wait for it past the limit", async () => {
+    const { context, send } = fakeContext();
+    const log = new CaptureLog(SCOPE);
+    const capture = await attachCapture(context, log);
+    await send("GET", `${LABS}/schemes/910055`, async () => null);
+    await send("GET", `${LABS}/rules/5`, async () => ({ status: 200, text: () => Promise.reject(new Error("closed at https://x.invalid/?search=Synthetic")) }));
+    await send("GET", `${LABS}/insurers/5`, () => new Promise(() => {}));
+    await capture.settled(20);
+    const { mocks, notes } = log.result();
+    expect(mocks).toEqual([]);
+    expect(notes.sort()).toEqual([
+      "Not saved: GET /insurers/{id} (Assist could not read the reply).",
+      "Not saved: GET /rules/{id} (Assist could not read the reply).",
+      "Not saved: GET /schemes/{id} (Assist could not read the reply).",
+    ]);
+  });
+});
+
+describe("launchArgs", () => {
+  it("resolves the API host of the chosen environment and localhost only", () => {
+    expect(launchArgs("labs")).toEqual(["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE api.labs.schemeserve.com"]);
+    expect(launchArgs("dev").join(" ")).not.toContain("labs");
+  });
+});
+
+describe("waitForEnd", () => {
+  it("ends when the last page closes, not when a second tab closes", async () => {
+    type Page = { on: (event: "close", listener: () => void) => void; close: () => void };
+    const pages: Page[] = [];
+    const newPage = (): Page => {
+      let listener = (): void => {};
+      const page: Page = { on: (_event, given) => void (listener = given), close: () => (pages.splice(pages.indexOf(page), 1), listener()) };
+      pages.push(page);
+      return page;
+    };
+    let onPage: (page: Page) => void = () => {};
+    const first = newPage();
+    let ended = false;
+    const end = waitForEnd({ pages: () => pages, on: (event: "page" | "close", listener: (page: never) => void) => void (event === "page" && (onPage = listener as (page: Page) => void)) }).then(() => (ended = true));
+    const second = newPage();
+    onPage(second);
+    second.close();
+    await Promise.resolve();
+    expect(ended).toBe(false);
+    first.close();
+    await end;
+    expect(ended).toBe(true);
+  });
+});

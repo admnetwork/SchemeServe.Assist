@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
 import config from "./playwright.config";
-import { defaultAiEnvOf, HARNESS_SPECS, LIVE_SPEC, projectsOf, takeLiveToken, webServerOf } from "./helpers/configParts";
+import { defaultAiEnvOf, HARNESS_SPECS, LIVE_SPEC, outputsOf, projectsOf, takeLiveToken, webServerOf } from "./helpers/configParts";
 import { recorderUrlOf } from "./global-setup";
 import type { CorpusEntry } from "./helpers/corpusEntry";
 
@@ -17,7 +17,7 @@ const ACCOUNT = "synthetic-account";
 const XDG = "/pkg/.wrangler/xdg";
 
 function entry(id: string, recordings: string | null = null): CorpusEntry {
-  return { id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [], clock: "2026-01-15T09:00:00Z", recordings, baseline: null };
+  return { corpus: "synthetic", id, dir: `/corpus/${id}`, name: id, schemeId: 1, schemeName: "Synthetic", submissionPath: `/corpus/${id}/submission.pdf`, mocks: [], clock: "2026-01-15T09:00:00Z", recordings, baseline: null };
 }
 
 const ENTRIES = [entry("alpha"), entry("presentation")];
@@ -185,5 +185,50 @@ describe("the config of pnpm e2e", () => {
     for (const project of config.projects ?? []) {
       expect(matches(project.testMatch, "/e2e/tests/ingest/live.spec.ts") && !matches(project.testIgnore, "/e2e/tests/ingest/live.spec.ts"), project.name).toBe(false);
     }
+  });
+});
+
+// The real corpus (slice 5 Task 31). A snapshot, a report, or a trace of a real entry holds case data, so it stays in
+// inputs/ of the primary checkout.
+describe("a run with a real entry", () => {
+  const REAL: CorpusEntry = { ...entry("case-1"), corpus: "real", dir: "/repo/inputs/e2e-corpus/case-1" };
+  const never = (): string => {
+    throw new Error("read inputs/");
+  };
+
+  it("reads and writes transcript.txt in the folder of the entry, for both corpora", () => {
+    const projects = projectsOf([entry("alpha"), REAL], {}, {});
+    expect(projects.find((project) => project.name === "chromium-alpha")?.snapshotPathTemplate).toBe("/corpus/{arg}{ext}");
+    expect(projects.find((project) => project.name === "chromium-case-1")?.snapshotPathTemplate).toBe("/repo/inputs/e2e-corpus/{arg}{ext}");
+    const presentation = (config.projects ?? []).find((project) => project.name === "chromium-presentation");
+    expect(presentation?.snapshotPathTemplate).toBe(join(fileURLToPath(new URL("./corpus", import.meta.url)), "{arg}{ext}"));
+  });
+
+  it("turns the trace, the video, and the screenshot off for each project of a real entry", () => {
+    const off = { trace: "off", video: "off", screenshot: "off" };
+    const projects = projectsOf([entry("alpha"), REAL], {}, {});
+    expect(projects.find((project) => project.name === "chromium-case-1")?.use).toMatchObject(off);
+    expect(projects.find((project) => project.name === "chromium-alpha")?.use).not.toHaveProperty("trace");
+    expect(projectsOf([REAL], {}, {}).find((project) => project.name === "chromium-harness")?.use).toMatchObject(off);
+    expect(projectsOf([REAL], LIVE_ENV, {}).find((project) => project.name === "chromium-case-1")?.use).toMatchObject(off);
+  });
+
+  it("sends the test results and the report to inputs/ only when the run includes a real entry", () => {
+    expect(outputsOf([entry("alpha")], {}, never)).toEqual({ outputDir: "./test-results", reportDir: "playwright-report" });
+    expect(outputsOf([entry("alpha"), REAL], {}, () => "/repo/inputs")).toEqual({ outputDir: "/repo/inputs/e2e-output/test-results", reportDir: "/repo/inputs/e2e-output/playwright-report" });
+    expect(config.outputDir).toBe("./test-results");
+  });
+
+  it("refuses a value of the env that sends the report of a real entry to another place", () => {
+    for (const name of ["PLAYWRIGHT_HTML_OUTPUT_DIR", "PLAYWRIGHT_HTML_REPORT", "PW_TEST_REPORTER"]) {
+      expect(() => outputsOf([REAL], { [name]: "/tmp/x" }, () => "/repo/inputs"), name).toThrow(new RegExp(name));
+      expect(() => outputsOf([entry("alpha")], { [name]: "/tmp/x" }, never), name).not.toThrow();
+    }
+  });
+
+  it("keeps the log file of wrangler off the disk for a real entry", () => {
+    const options = { port: 8791, token: undefined, worker: false };
+    expect(webServerOf({}, { ...options, real: true }).env.WRANGLER_WRITE_LOGS).toBe("false");
+    expect(webServerOf({}, options).env).not.toHaveProperty("WRANGLER_WRITE_LOGS");
   });
 });

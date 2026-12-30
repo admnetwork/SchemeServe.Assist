@@ -265,3 +265,54 @@ describe("writeBaseline and mainBaseline", () => {
     expect(logs.join("\n")).toContain(join(corpusDir, "presentation", "baseline.json"));
   });
 });
+
+// A real entry (slice 5 Task 31). ASSIST_E2E_CORPUS=real turns the real corpus on. All output stays in inputs/.
+describe("a real entry", () => {
+  function withReal(overrides: Partial<LiveDeps> = {}) {
+    const given = deps(overrides);
+    const inputs = join(given.deps.gitCommonDir(), "..", "inputs");
+    const realDir = join(inputs, "e2e-corpus");
+    mkdirSync(join(realDir, "case-1"), { recursive: true });
+    writeFileSync(join(realDir, "case-1", "entry.json"), JSON.stringify({ id: "case-1", liveRuns: 1 }));
+    return { ...given, inputs, realDir, live: { ...given.deps, args: ["case-1"], env: { ...given.deps.env, ASSIST_E2E_CORPUS: "real", ...overrides.env } } };
+  }
+
+  it("runs the live tier of the entry, and keeps ASSIST_E2E_CORPUS in the env of Playwright", async () => {
+    const { live, calls } = withReal();
+    expect(await mainLive(live)).toBe(0);
+    expect(calls[1]?.args).toContain("chromium-case-1");
+    expect(calls[1]?.env).toMatchObject({ ASSIST_E2E_CORPUS: "real", ASSIST_E2E_LIVE_RUNS: "1" });
+  });
+
+  it("does not find the entry with no ASSIST_E2E_CORPUS, and names the setting", async () => {
+    const { live, calls, errors } = withReal();
+    expect(await mainLive({ ...live, env: {} })).toBe(1);
+    expect(errors.join("\n")).toMatch(/No corpus entry case-1.*ASSIST_E2E_CORPUS=real/s);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a runs folder outside inputs/", async () => {
+    const { live, calls, errors } = withReal({ env: { ASSIST_E2E_RUNS_DIR: join(folder(), "runs") } });
+    expect(await mainLive(live)).toBe(1);
+    expect(errors.join("\n")).toMatch(/case-1.*ASSIST_E2E_RUNS_DIR.*inputs/s);
+    expect(calls).toEqual([]);
+  });
+
+  it("writes the baseline and the recordings to the folder of the entry in inputs/", async () => {
+    const { live, inputs, realDir, logs } = withReal();
+    const runDir = join(inputs, "e2e-runs", "2026-12-02", "case-1", "run-1");
+    mkdirSync(join(runDir, "recordings"), { recursive: true });
+    writeFileSync(join(runDir, "run.json"), JSON.stringify({ version: 1, entry: "case-1", run: 1, complete: true, reason: null, calls: { attempts: 1, recorded: 1, failed: 0, stray: 0 } }));
+    writeFileSync(join(runDir, "signature.json"), JSON.stringify(SIGNATURE));
+    writeFileSync(join(runDir, "recordings", "a-1.json"), JSON.stringify({ version: 1, key: { hash: "1" }, reply: "r" }));
+    const errors: string[] = [];
+    const io = { corpusDir: live.corpusDir, gitCommonDir: live.gitCommonDir, log: (text: string) => logs.push(text), error: (text: string) => errors.push(text) };
+    expect(mainBaseline({ ...io, env: { ASSIST_E2E_CORPUS: "real" }, args: ["case-1", "--from", runDir] })).toBe(0);
+    expect(existsSync(join(realDir, "case-1", "baseline.json"))).toBe(true);
+    expect(mainBaseline({ ...io, env: {}, args: ["case-1", "--from", runDir] })).toBe(1);
+    expect(errors.join("\n")).toMatch(/ASSIST_E2E_CORPUS=real/);
+    expect(await mainLive({ ...live, args: ["case-1", "--update-recordings", "--from-runs", join(runDir, "..")] })).toBe(0);
+    expect(readdirSync(join(realDir, "case-1", "recordings"))).toEqual(["a-1.json"]);
+    expect(readdirSync(live.corpusDir)).toEqual(["presentation"]);
+  });
+});
