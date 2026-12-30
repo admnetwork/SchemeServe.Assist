@@ -65,8 +65,10 @@ describe("The files of the handoff", () => {
     const canvas = JSON.parse(readFileSync(`${HANDOFF}canvas.json`, "utf8"));
     const ids = Object.keys(BOARDS);
     expect(ids).toEqual(expect.arrayContaining(["Main", "E01", "E03", "E06", "E10", "E12", "E13"]));
-    expect(ids.filter((id) => boardFile(id, files) === undefined)).toEqual([]);
-    expect(ids.filter((id) => !(boardLook(boardFile(id, files), canvas).width > 0))).toEqual([]);
+    // A state with no artboard of its own names the artboard beside it.
+    const fileOf = (id) => boardFile(BOARDS[id].like ?? id, files);
+    expect(ids.filter((id) => fileOf(id) === undefined)).toEqual([]);
+    expect(ids.filter((id) => !(boardLook(fileOf(id), canvas).width > 0))).toEqual([]);
   });
 });
 
