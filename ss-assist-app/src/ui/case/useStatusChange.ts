@@ -201,6 +201,9 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
     return id !== null && blockReason(id) === undefined ? id : undefined;
   }, [blockReason]);
 
+  // The status of a proposal of this hook.
+  const targetOf = useCallback((id: string): TargetStatus | undefined => picks.current.get(id)?.target, []);
+
   // The one step function of the proposal. The runner calls it after Confirm only.
   const stepRuns = useCallback(
     (id: string): StepFn[] | undefined => {
@@ -257,5 +260,5 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
     [jobs, loop, readCaseAgain],
   );
 
-  return { pick, isStatusProposal, checkInput, blockReason, openProposal, stepRuns, afterRun, details };
+  return { pick, isStatusProposal, checkInput, blockReason, openProposal, targetOf, stepRuns, afterRun, details };
 }

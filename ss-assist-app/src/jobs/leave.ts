@@ -28,8 +28,8 @@ export type InProgress = Readonly<{
   // kept is true when browser storage has the choices.
   import?: ImportWork & Readonly<{ kept: boolean }>;
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
-  // of the build, or the read of its source, runs now.
-  build?: Readonly<{ sections: number; changes: number; running?: boolean }>;
+  // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
+  build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
   // The changed choices of the export panel.
   exports?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
@@ -108,7 +108,8 @@ const proposalItem = (number: number, exit: Exit): Item => ({
   line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
 });
 
-function buildItem({ sections, changes, running }: NonNullable<InProgress["build"]>): Item | undefined {
+function buildItem({ sections, changes, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
+  if (sections + changes === 0 && reading) return { name: "a document that Assist reads now", line: "The read stops, and the pages that Assist read go." };
   if (sections + changes === 0) return running ? { name: "a build that runs now", line: "The build stops, and its plan and its sections go." } : undefined;
   if (sections === 0) {
     return { name: `a build with ${plural(changes, "change", "changes")}`, line: "The build and your changes go. To keep the build, finish its import, or download its bundle." };
@@ -180,7 +181,10 @@ export function leaveQuestion(exit: Exit, work: InProgress): LeaveQuestion | und
 // work that the click drops.
 export function dropQuestion(verb: "replace" | "remove", work: InProgress): LeaveQuestion | undefined {
   const items = lostItems("scheme", work);
-  if (items.length === 0) return undefined;
+  return items.length === 0 ? undefined : dropOf(verb, items);
+}
+
+function dropOf(verb: "replace" | "remove", items: readonly Item[]): LeaveQuestion {
   const them = themOf(items);
   return {
     title: `You have ${listOf(items.map(({ name }) => name))}. ${verb === "replace" ? "Replace" : "Remove"} ${them}?`,
@@ -188,6 +192,27 @@ export function dropQuestion(verb: "replace" | "remove", work: InProgress): Leav
     stay: STAY,
     leave: `Yes, ${verb} ${them}`,
   };
+}
+
+// A row of an endorsement load shows one form at a time. The question before a click that opens the other form, when the open
+// form has typed text.
+export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
+  return dropOf("remove", [
+    form === "edit"
+      ? { name: "an edit that you did not apply", line: "The form closes, and your edit goes. To keep it, press Apply." }
+      : { name: "a reason that you did not use", line: "The form closes, and the reason goes. To use it, press Leave out this row." },
+  ]);
+}
+
+// A load of a bundle over a result or rating files. The mapping choices alone need no question, because browser storage keeps
+// them. The load does not know the new bundle yet, so the words name both cases.
+export function loadImportQuestion({ run, ratingFiles = 0 }: ImportWork): LeaveQuestion | undefined {
+  const items: Item[] = [
+    ...(run ? [{ name: run === "complete" ? "the result of an import" : "the result of an import that is not complete", line: "The result closes. To keep it, download the result first." }] : []),
+    ...(ratingFiles > 0 ? [{ name: ratingFilesItem(ratingFiles).name, line: `${ratingFilesItem(ratingFiles).line} A later batch of the same bundle keeps the files. Another bundle does not.` }] : []),
+  ];
+  if (items.length === 0) return undefined;
+  return { title: `You have ${listOf(items.map(({ name }) => name))}. Load a bundle?`, lines: items.map(({ line }) => line), stay: STAY, leave: "Yes, load a bundle" };
 }
 
 // "Close this import". It also removes the choices that browser storage keeps. lead says so.

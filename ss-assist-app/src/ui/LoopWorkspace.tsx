@@ -53,7 +53,7 @@ import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
-import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { dropQuestion, leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
 import { useLeave } from "../jobs/useLeave";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
@@ -534,7 +534,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const isCleaning = ingest.state.kind === "cleaning";
     return {
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
-      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running },
+      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
       exports: exports.has ? (exports.count ?? 1) : 0,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
@@ -800,6 +800,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, job && caseJobs.clientOf(job));
     return id;
   }
+  const pickStatusNow = useRef(pickStatus);
+  pickStatusNow.current = pickStatus;
+  // A pick by the person replaces the status proposal that waits, so it asks first. The same status changes nothing. A pick of
+  // the chat does not ask.
+  function askPick(target: TargetStatus, on: { pick: () => void; same: (number: number, id: string) => void; stay?: (number: number) => void }) {
+    const number = statusOpen();
+    const id = statusChange.openProposal();
+    if (number === undefined || id === undefined) return on.pick();
+    if (statusChange.targetOf(id) === target) return on.same(number, id);
+    leaving.ask(dropQuestion("replace", { status: number }), on.pick, () => on.stay?.(number));
+  }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
   // Each kind sets the same controls as the person would, so each control stays editable after it.
   const caseRequest = useCaseRequest({
@@ -856,7 +867,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         }
         const refusal = statusRefusal(session, request.status, openCase);
         if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
-        const id = pickStatus(request.status, {
+        const kept = await new Promise<string | undefined>((resolve) =>
+          askPick(request.status, {
+            pick: () => resolve(undefined),
+            same: (number) => resolve(CASE_REQUEST_TEXT.sameStatus(number, caseId, request.status)),
+            stay: (number) => resolve(CASE_REQUEST_TEXT.keptProposal(number)),
+          }),
+        );
+        if (kept !== undefined) return stop(kept);
+        const id = pickStatusNow.current(request.status, {
           openCase,
           method,
           job,
@@ -1562,7 +1581,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           <StatusPicker
             record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
             accessGroup={session.identity.accessGroup}
-            onPick={(target) => pickStatus(target)}
+            onPick={(target) => askPick(target, { pick: () => void pickStatusNow.current(target), same: (_number, id) => loop.select(id) })}
             offReason={statusOffReason(offFacts)}
           />
         }

@@ -11,7 +11,7 @@ import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
 import { blockedText, countsText, cutText, IMPORT_RESULT_TEXT, refusedBundleText, splitText } from "../../jobs/import/words";
-import { closeImportQuestion, type ImportWork } from "../../jobs/leave";
+import { closeImportQuestion, loadImportQuestion, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LoopStrip, type Stage } from "../Proposal";
 import { LeaveBox } from "../parts/LeaveBox";
@@ -361,7 +361,9 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...inp
 
   function take(files: FileList | null) {
     if (state.status === "checking") return;
-    onLoad(files ? Array.from(files) : []);
+    // The list of the input is empty after the choice, so the question keeps the files.
+    const list = files ? Array.from(files) : [];
+    leaving.ask(runGoing ? undefined : loadImportQuestion(work), () => onLoad(list));
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {

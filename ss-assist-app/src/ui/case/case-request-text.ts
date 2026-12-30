@@ -23,6 +23,9 @@ export const CASE_REQUEST_TEXT = {
   otherSession: "The session changed during the request. Send the request again.",
   viewChanged: "The view changed while the model read the request, so I did not run it. Send it again.",
   noProposal: "I built no proposal.",
+  // Slice 19 Task 24: a status proposal waits for the person.
+  sameStatus: (number: number, caseId: number, status: string) => `Proposal ${number} sets case ${caseId} to ${status} already. It waits for your Confirm. Nothing changed.`,
+  keptProposal: (number: number) => `I kept proposal ${number}. Nothing changed.`,
   modelReason: "I did not run the request. Nothing changed. The model gave this reason, in its own words:",
   noModelReason: "I did not run the request. Nothing changed. The model gave no reason that Assist can show.",
   search:

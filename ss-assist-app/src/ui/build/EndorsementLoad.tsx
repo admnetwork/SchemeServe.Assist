@@ -5,7 +5,7 @@ import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
-import { dropQuestion } from "../../jobs/leave";
+import { dropFormQuestion, dropQuestion } from "../../jobs/leave";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { useLeave } from "../../jobs/useLeave";
 import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
@@ -243,9 +243,19 @@ function LeaveForm({ edit, onEdit, onTyped, onClose }: FormProps) {
 
 function Row({ number, row, insurers, edit, onEdit, onTyped, locked = false }: RowProps) {
   const { unitId } = row;
-  const report = useCallback((has: boolean) => onTyped(unitId, has), [onTyped, unitId]);
+  const isTyped = useRef(false);
+  const report = useCallback(
+    (has: boolean) => {
+      isTyped.current = has;
+      onTyped(unitId, has);
+    },
+    [onTyped, unitId],
+  );
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"none" | "edit" | "leave">("none");
+  // The other form of the row takes the place of the open one, so typed text needs a question.
+  const leaving = useLeave();
+  const show = (next: "edit" | "leave") => leaving.ask(isTyped.current && mode !== "none" && mode !== next ? dropFormQuestion(mode) : undefined, () => setMode(next));
   const label = `Section ${number}, ${row.identifier ?? "no identifier"}`;
   const insurer = insurerText(row);
   return (
@@ -277,7 +287,7 @@ function Row({ number, row, insurers, edit, onEdit, onTyped, locked = false }: R
           </button>
         )}
         {!locked && row.mark !== "unreadable" && row.mark !== "left-out" && (
-          <button type="button" className="small-button" onClick={() => setMode("edit")}>
+          <button type="button" className="small-button" onClick={() => show("edit")}>
             Edit
           </button>
         )}
@@ -293,13 +303,14 @@ function Row({ number, row, insurers, edit, onEdit, onTyped, locked = false }: R
             Put back
           </button>
         ) : (
-          <button type="button" className="small-button" onClick={() => setMode("leave")}>
+          <button type="button" className="small-button" onClick={() => show("leave")}>
             Leave out
           </button>
         )}
       </div>
       {!locked && mode === "edit" && <EditForm row={row} insurers={insurers} edit={edit} onEdit={onEdit} onTyped={report} onClose={() => setMode("none")} />}
       {!locked && mode === "leave" && <LeaveForm edit={edit} onEdit={onEdit} onTyped={report} onClose={() => setMode("none")} />}
+      <LeaveBox leaving={leaving} />
       {open && row.body !== undefined && <Wording identifier={row.identifier ?? `line ${row.line}`} body={row.body} />}
     </li>
   );
