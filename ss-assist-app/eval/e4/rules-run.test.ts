@@ -215,9 +215,9 @@ describe("a run that stopped", () => {
     await start();
     const group = groups.find(({ id }) => id === groupWith("| R8 |"))!;
     expect(report()).toMatchObject({ isComplete: false, counts: { failed: group.unitIds.length } });
-    expect(report().failures).toEqual([{ groupId: group.id, units: group.unitIds.length, why: expect.stringContaining("The model call failed") }]);
+    expect(report().failures).toEqual([{ groupId: group.id, kind: "call-failed", units: group.unitIds.length, why: expect.stringContaining("The model call failed") }]);
     expect(report().tables[0]!.rows.find(({ label }) => label === "R8")).toMatchObject({ state: "failed" });
-    // One line for the group, and none for each of its units.
+    // One line for the group, and one line with the names of its rows in each table.
     expect(printed.at(-2)).toContain(`${group.id}: ${group.unitIds.length} units. `);
     expect(printed.at(-2)).not.toContain("R8:");
     const made = calls.length;

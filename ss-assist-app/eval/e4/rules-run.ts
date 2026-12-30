@@ -131,7 +131,7 @@ async function replay(lines: readonly RulesLine[], sections: readonly SpecSectio
   return { match, notUsed };
 }
 
-// The tables of the specification that hold the rules. A row has a result when the model gave one of this kind for it.
+// The tables of the specification that hold the rules. A row has a result when it is done and the model gave one of this kind for it.
 const TABLES: readonly { name: string; section: string; kind: ResultKind }[] = [
   { name: "Referral rules", section: "7.1 Referral Rules", kind: "refer" },
   { name: "Decline rules", section: "7.2 Decline Rules", kind: "decline" },
@@ -166,7 +166,7 @@ export type RulesReport = {
   measures: Costs & { waitSeconds: number };
   tables: TableReport[];
   // The groups whose last call failed.
-  failures: { groupId: string; units: number; why: string }[];
+  failures: { groupId: string; kind: MatchFailure["kind"]; units: number; why: string }[];
   // Each unit that is not done, in any section.
   notDone: UnitReport[];
   // The units with a result and a line that no quote touches.
@@ -193,9 +193,15 @@ function unitReport({ unit, state, results, wrong, problem, failure }: MatchedUn
 
 function tableReport(units: readonly MatchedUnit[], { name, section, kind }: (typeof TABLES)[number]): TableReport {
   const rows = units.filter(({ unit }) => unit.source === "row" && unit.sectionTitle === section).map(unitReport);
-  const isIn = ({ kinds }: UnitReport) => kinds.includes(kind);
-  const whyNot = ({ kinds }: UnitReport) => (kinds.length === 0 ? "The model gave no result." : `The model gave only: ${kinds.join(", ")}.`);
-  return { name, withResult: rows.filter(isIn).length, withUntested: rows.filter(({ untested }) => untested.length > 0).length, rows: rows.map((row) => (row.state === "done" && !isIn(row) ? { ...row, why: [whyNot(row)] } : row)) };
+  const whyNot = ({ kinds }: UnitReport): string[] => {
+    if (kinds.length === 0) return ["The model gave no result."];
+    if (!kinds.includes(kind)) return [`The model gave only: ${kinds.join(", ")}.`];
+    // A row of section 8 also has a column for its trigger.
+    return kind === "endorsement" && !kinds.includes("endorsement-trigger") ? ["The model gave an endorsement and no trigger."] : [];
+  };
+  // A row that is not done can have a good result too. It does not count, because a part of it is lost.
+  const counted = rows.filter(({ state, kinds }) => state === "done" && kinds.includes(kind));
+  return { name, withResult: counted.length, withUntested: counted.filter(({ untested }) => untested.length > 0).length, rows: rows.map((row) => (row.state === "done" ? { ...row, why: whyNot(row) } : row)) };
 }
 
 function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit[], set: QuestionSet): ItemReport[] {
@@ -246,7 +252,7 @@ async function reportOf(lines: readonly RulesLine[], { set, ...build }: RulesBui
     tables: TABLES.map((table) => tableReport(units, table)),
     failures: match.groups.flatMap(({ id, failure }) => {
       const failed = units.filter((one) => one.groupId === id && one.state === "failed").length;
-      return failure === null || failed === 0 ? [] : [{ groupId: id, units: failed, why: failureText(failure) }];
+      return failure === null || failed === 0 ? [] : [{ groupId: id, kind: failure.kind, units: failed, why: failureText(failure) }];
     }),
     notDone: units.filter(({ state }) => state !== "done").map(unitReport),
     openLines: units.filter(({ openLines }) => openLines.length > 0).map(({ unit, openLines }) => ({ label: labelOf(unit), section: unit.sectionTitle, lines: openLines })),
@@ -262,11 +268,12 @@ export function rulesText(report: RulesReport): string {
   const inTables = new Set(tables.flatMap(({ rows }) => rows.map(({ unitId }) => unitId)));
   const others = items.filter(({ sources }) => sources.every(({ unitId }) => !inTables.has(unitId)));
   const kinds = unique(others.map(({ kind }) => kind)).map((kind) => `${others.filter((item) => item.kind === kind).length} ${kind}`);
-  // The units of a failed or a waiting group are a count here, because a group can have 40 of them.
-  const lost = (rows: readonly UnitReport[]) => [
+  // The units of a failed or a waiting group have one line here, because a group can have 40 of them. A row of a table has its name in it.
+  const lost = (rows: readonly UnitReport[], hasNames: boolean) => [
     ...(["failed", "waiting"] as const).flatMap((state) => {
-      const count = rows.filter((row) => row.state === state).length;
-      return count === 0 ? [] : [`  ${count} with the state ${state}`];
+      const own = rows.filter((row) => row.state === state);
+      if (own.length === 0) return [];
+      return [hasNames ? `  ${state}: ${own.map(({ label }) => label).join(", ")}` : `  ${own.length} with the state ${state}`];
     }),
     ...rows.filter(({ state, why }) => (state === "done" || state === "not-built") && why.length > 0).map(({ label, state, why }) => `  ${label}:${state === "done" ? "" : ` ${state}.`} ${why.join(" ")}`),
   ];
@@ -281,9 +288,9 @@ export function rulesText(report: RulesReport): string {
     ...(unknown === 0 ? [] : [`Entries for a unit that was not in the call: ${unknown}`]),
     ...(notUsed === 0 ? [] : [`Saved replies that the code of today does not use: ${notUsed}`]),
     ...(failures.length === 0 ? [] : ["Failed groups:", ...failures.map(({ groupId, units, why }) => `  ${groupId}: ${units} units. ${why}`)]),
-    ...tables.flatMap(({ name, withResult, withUntested, rows }) => [`${name}: ${withResult} of ${rows.length} rows have a result${withUntested === 0 ? "" : `. With a fact that no question tests: ${withUntested}`}`, ...lost(rows)]),
+    ...tables.flatMap(({ name, withResult, withUntested, rows }) => [`${name}: ${withResult} of ${rows.length} rows have a result${withUntested === 0 ? "" : `. With a fact that no question tests: ${withUntested}`}`, ...lost(rows, true)]),
     `Other units that are not done: ${otherLost.length}`,
-    ...lost(otherLost),
+    ...lost(otherLost, false),
     `Units with a line that no result uses: ${openLines.length}`,
     `Items: ${items.length}. ${items.filter(({ needsDecision }) => needsDecision).length} need a decision. ${others.length} come only from text outside these tables${kinds.length === 0 ? "" : ` (${kinds.join(", ")})`}.`,
     `Pairs: ${pairs.length}`,
@@ -291,6 +298,14 @@ export function rulesText(report: RulesReport): string {
     `Endorsement records: ${endorsements.built.length} built, ${endorsements.built.filter(({ needsWording }) => needsWording).length} of them need the wording, ${endorsements.refused.length} refused`,
     ...endorsements.refused.map(({ identifier, title, reasons }) => `  ${identifier} ${title}: ${reasons.join(" ")}`),
   ].join("\n");
+}
+
+// What the person can do after a run that is not complete.
+function nextStep({ failures }: RulesReport, open: readonly unknown[]): string[] {
+  return [
+    ...(failures.some(({ kind }) => kind === "too-large") ? ["A group is too large for one call, so the same run fails again. Change the groups in the code, then make a new run."] : []),
+    ...(open.length === 0 ? [] : ["Start the same command again with this folder in --out. It calls only the groups that are not complete."]),
+  ];
 }
 
 // The report of a saved run, with no model call.
@@ -326,8 +341,9 @@ export async function runRules(args: RulesArgs, outDir: string, io: RulesIo): Pr
   const { match, notUsed } = await replay(lines, sections, set);
   const open = openGroups(match, set);
   if (lines.length > 0 && open.length === 0) {
-    io.progress(rulesText(await reportOf(lines, build, { match, notUsed })));
-    io.progress("The folder has a complete run. Give a new --out for another run.");
+    const report = await reportOf(lines, build, { match, notUsed });
+    io.progress(rulesText(report));
+    for (const text of report.isComplete ? ["The folder has a complete run. Give a new --out for another run."] : nextStep(report, open)) io.progress(text);
     return;
   }
   await checkWorker(base, promptHash, io);
@@ -368,5 +384,5 @@ export async function runRules(args: RulesArgs, outDir: string, io: RulesIo): Pr
   io.write(inFolder(outDir, RULES_SUMMARY_FILE), JSON.stringify(report, null, 2));
   io.progress(rulesText(report));
   if (hasStopped) io.progress("The run stopped after too many failed calls in a row.");
-  if (!report.isComplete) io.progress("Start the same command again with this folder in --out. It calls only the groups that are not complete.");
+  if (!report.isComplete) for (const text of nextStep(report, openGroups(ended, set))) io.progress(text);
 }
