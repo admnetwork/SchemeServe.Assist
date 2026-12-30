@@ -181,6 +181,9 @@ How it works:
 - `accept` builds a rule with no exception for its `untested` text. A rule with no condition cannot be accepted, because it has no rule.
 - A referral with no level needs a decision. The person can set one level for all of them.
 - When the person leaves out the side of a pair that they kept, the other side needs a decision again.
+- When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Set back" does not.
+- A later accept ends an earlier choice for a pair that left the item out. When the pair comes back, Assist asks again.
+- An accept of a fault, a warning, or a refused row closes `changed` only. The item stays not built.
 - A choice belongs to a source and the content of its result. The old choice applies again when the old result comes back.
 - `askAgain` in `useRuleMatch.ts` puts the units in a new group. The call names the new question, and a new result takes the place of the one with `untested`.
 - A trigger needs a decision when its endorsement has no record, or when the person left out that record.
@@ -221,6 +224,9 @@ Notes from Task 8a:
 - `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
+- A rule that was built and becomes a fault after a change of the set must be clear in the view. It is not built, and it does not block the hand over when the person made no choice for it.
+- Show `notBuilt - noRule` and `noRule` as two numbers.
+- For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
 - A unit with `missing` needs a decision. The person reads its text and accepts it, or runs the group again.
 
 **Dependencies:** Task 8a. **Size:** M.
