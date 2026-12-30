@@ -204,9 +204,12 @@ function rowFault(tests: readonly RuleTest[], set: QuestionSet, isRule: boolean)
   return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
 }
 
-// The questions that can hide a tick box: one list each for the triggers of the box, of its table, and of its page. Each entry of a list has
-// the questions that a rule must test together. The conditions of a Show trigger must all be true, so they are one entry. One true Show
-// trigger is sufficient. A Hide trigger does not hide the box when one of its conditions is false, so each question is an entry.
+// The questions that can hide a tick box, from the triggers of the box, of its table, and of its page. A rule must test one entry of each
+// list, with all the questions of that entry.
+// - The Show triggers of one target give one list, because one true trigger is sufficient. The conditions of a trigger must all be true, so
+//   its questions are one entry.
+// - Each Hide trigger gives its own list, because each one can hide the box. It does not hide the box when one of its conditions is false,
+//   so each question is an entry.
 function controllersOf(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control): string[][][] {
   const triggers = set.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
   const levels = [
@@ -215,8 +218,11 @@ function controllersOf(controls: readonly Control[], set: QuestionSet, { name, t
     set.pageTriggers.filter(({ pageName }) => pageName !== null && pageName === page.questionPageId),
   ];
   const namesOf = (rules: readonly Rule[]) => [...new Set(rules.flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))];
-  const entriesOf = ({ action, rules }: { action: DisplayTriggerAction; rules: readonly Rule[] }) => (action === "Hide" ? namesOf(rules).map((name) => [name]) : [namesOf(rules)]);
-  return levels.map((level) => onceBy(level.flatMap(entriesOf).filter((names) => names.length > 0), (names) => JSON.stringify([...names].sort()))).filter((entries) => entries.length > 0);
+  const listsOf = (level: readonly { action: DisplayTriggerAction; rules: readonly Rule[] }[]) => [
+    level.filter(({ action }) => action !== "Hide").map(({ rules }) => namesOf(rules)),
+    ...level.filter(({ action }) => action === "Hide").map(({ rules }) => namesOf(rules).map((by) => [by])),
+  ];
+  return levels.flatMap(listsOf).map((entries) => onceBy(entries.filter((names) => names.length > 0), (names) => JSON.stringify([...names].sort()))).filter((entries) => entries.length > 0);
 }
 
 // A hidden box has an empty answer, so "is-not" is true for it.
