@@ -1,4 +1,4 @@
-import { memo, useId, useState, type ReactNode } from "react";
+import { memo, useId, useState, type MouseEvent, type ReactNode } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
@@ -54,10 +54,16 @@ type SourceHeadProps = {
 };
 
 // The head of a source: its icon, its name, and its facts. A press on any place of it opens the viewer. The control is
-// around the name only, and its press area covers the head, so a screen reader reads the facts as text.
+// around the name only, and its press area covers the head, so a screen reader reads the facts as text. The facts are above
+// that area, so a mouse can select them. A press on a fact opens the viewer too, but not when it selected text.
 export function SourceHead({ source, press, children }: SourceHeadProps) {
   const readOnly = useReadOnly();
   const kind = viewerOf(source);
+  const pressFacts = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target instanceof Element) || event.target.closest("button, a")) return;
+    if (window.getSelection()?.isCollapsed === false) return;
+    press?.toggle();
+  };
   const title = (
     <>
       <span className="source-row__icon">
@@ -67,7 +73,7 @@ export function SourceHead({ source, press, children }: SourceHeadProps) {
     </>
   );
   return (
-    <div className={press ? "source-row__line source-row__line--press" : "source-row__line"}>
+    <div className={press ? "source-row__line source-row__line--press" : "source-row__line"} onClick={press && pressFacts}>
       <div className="source-row__head">
         {press ? (
           <button type="button" className="source-row__press" aria-expanded={press.open} aria-controls={press.open ? press.viewerId : undefined} aria-label={`${press.open ? "Hide" : "Show"} ${source.name}`} onClick={press.toggle}>
