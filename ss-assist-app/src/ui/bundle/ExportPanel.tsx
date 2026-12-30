@@ -649,7 +649,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
             <div className="export-row export-row--end">
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.rulesLimit}</span>
-                <input type="number" min={1} step={1} value={choices.rulesText} disabled={limitsOff} aria-describedby={limitsProblem} onChange={(event) => choices.typeRules(event.target.value)} />
+                <input type="number" min={1} step={1} value={choices.rulesText} disabled={limitsOff} aria-invalid={choices.badRules || undefined} aria-describedby={limitsProblem} onChange={(event) => choices.typeRules(event.target.value)} />
               </label>
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.bytesLimit}</span>
@@ -659,6 +659,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   step="any"
                   value={choices.megabytesText}
                   disabled={limitsOff}
+                  aria-invalid={choices.badMegabytes || undefined}
                   aria-describedby={limitsProblem}
                   onChange={(event) => choices.typeMegabytes(event.target.value)}
                 />
@@ -667,8 +668,9 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 {EXPORT_PANEL_TEXT.applyLimits}
               </button>
             </div>
+            {/* A new element for each refused try, so that a screen reader says the alert again. */}
             {choices.limitsProblem !== undefined && (
-              <p id={limitsProblem} role="alert" className="export-problem">
+              <p key={choices.refusedLimits} id={limitsProblem} role="alert" className="export-problem">
                 <StageIcon state="stopped" />
                 {choices.limitsProblem}
               </p>

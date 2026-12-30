@@ -29,6 +29,15 @@ function megabytes(bytes: number): string {
   return String(Number((bytes / MEGABYTE).toFixed(3)));
 }
 
+// The limits that a person can type: a whole number of rules from 1, and a size from 0.001 MB.
+function goodRules(text: string): boolean {
+  return text.trim() !== "" && Number.isSafeInteger(Number(text)) && Number(text) >= 1;
+}
+
+function goodMegabytes(text: string): boolean {
+  return text.trim() !== "" && Number.isFinite(Number(text)) && Number(text) >= SMALLEST_MEGABYTES;
+}
+
 function sameKinds(a: readonly BundleKind[], b: readonly BundleKind[]): boolean {
   return a.length === b.length && a.every((kind) => b.includes(kind));
 }
@@ -51,7 +60,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   // The limits as the person types them. They apply only on applyLimits.
   const [rulesText, setRulesText] = useState("");
   const [megabytesText, setMegabytesText] = useState("");
-  const [badLimits, setBadLimits] = useState(false);
+  // The count of refused tries since the last good limits. 0 means no problem.
+  const [refusedLimits, setRefusedLimits] = useState(0);
   // Slice 10 Task 17: the text of each rating file that the person gave, in memory only, and the picked lookups.
   const [ratingFiles, setRatingFiles] = useState<string[]>([]);
   // The rating files of the last read. The same array as ratingFiles means that the read used them.
@@ -78,7 +88,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (planRules === undefined || planBytes === undefined) return;
     setRulesText(String(planRules));
     setMegabytesText(megabytes(planBytes));
-    setBadLimits(false);
+    setRefusedLimits(0);
   }, [planRules, planBytes]);
 
   // The picks of each new read. useExport gives the same array for each plan of one read, so a change of the cut or a
@@ -202,17 +212,15 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (!limitsOff) setMegabytesText(text);
   };
 
-  // Apply the typed limits: a whole number of rules from 1, and a size from 0.001 MB.
+  // Apply the typed limits, or refuse them.
   const applyLimits = () => {
     if (!plan || limitsOff) return;
-    const rules = Number(rulesText);
-    const size = Number(megabytesText);
-    if (rulesText.trim() === "" || megabytesText.trim() === "" || !Number.isSafeInteger(rules) || rules < 1 || !Number.isFinite(size) || size < SMALLEST_MEGABYTES) {
-      setBadLimits(true);
+    if (!goodRules(rulesText) || !goodMegabytes(megabytesText)) {
+      setRefusedLimits((count) => count + 1);
       return;
     }
-    setBadLimits(false);
-    change({ limits: { ...plan.limits, maxRules: rules, maxBytes: Math.max(MIN_BATCH_BYTES, Math.round(size * MEGABYTE)) } });
+    setRefusedLimits(0);
+    change({ limits: { ...plan.limits, maxRules: Number(rulesText), maxBytes: Math.max(MIN_BATCH_BYTES, Math.round(Number(megabytesText) * MEGABYTE)) } });
   };
 
   const download = () => {
@@ -243,12 +251,17 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     rulesText,
     megabytesText,
     // Why the typed limits did not apply.
-    limitsProblem: badLimits ? EXPORT_RESULT_TEXT.badLimits : undefined,
+    limitsProblem: refusedLimits > 0 ? EXPORT_RESULT_TEXT.badLimits : undefined,
+    // The count of refused tries. A UI says the problem again when it changes.
+    refusedLimits,
+    // The fields with a bad value, after a refused try and until the person types a good value.
+    badRules: refusedLimits > 0 && !goodRules(rulesText),
+    badMegabytes: refusedLimits > 0 && !goodMegabytes(megabytesText),
     // True while the read has an input that the plan does not use: a rating file that the person gave after the read.
     readOpen: plan !== undefined && ratingFiles.length > 0 && ratingFiles !== readFiles,
     // True while the cut has a problem or an input that the plan does not use: a bad limit, a typed limit that is not
     // applied, or a change of the picked lookups that is not read. The download gives the plan without them.
-    cutOpen: plan !== undefined && (badLimits || typedLimits || ownPicks),
+    cutOpen: plan !== undefined && (refusedLimits > 0 || typedLimits || ownPicks),
     // The shape of the next download: the pick of the person, or the recommended shape. Undefined with no plan.
     shape: shown,
     summary,
