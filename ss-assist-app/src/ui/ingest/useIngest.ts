@@ -45,7 +45,7 @@ import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { plainText } from "../plain-text";
 import { failureReason } from "../text";
-import type { LookupWrite } from "./AddLookupValue";
+import type { LookupWrite } from "../../jobs/ingest/useAddLookupValue";
 import { DECISION_TEXT, type BecauseCondition, type DecisionView, type IssueFactRef, type LookupState, type PickRow } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { isLongList } from "../../domain/ingest/long-lists";

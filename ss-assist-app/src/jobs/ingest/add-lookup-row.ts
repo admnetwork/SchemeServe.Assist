@@ -5,10 +5,10 @@ import { ReadStoppedError } from "../../client/retry";
 import { StaleSessionError } from "../../client/session";
 import { lookupValues, missingValues, tableIssue, valueIssue, valuesCsv, type TableIssue, type ValueIssue } from "../../domain/ingest/lookup-row";
 import { sameRows } from "../../domain/notes/read-back";
-import { failureText } from "../../jobs/step-failure";
+import { failureText } from "../step-failure";
 
 // The read and the save of one new value of a data lookup (docs/specs/idea/add-lookup-row.md). It works as the save of a
-// note does (../notes/save-note.ts): read each row, send one write at most, then read each row again. The rows give the
+// note does (src/ui/notes/save-note.ts): read each row, send one write at most, then read each row again. The rows give the
 // result, not the answer to the write. Core has no version check, so a write of another person between the read and the
 // write is lost. Nic accepts that risk (2026-12-30).
 

@@ -256,7 +256,7 @@ const putLookup = (api: ApiClient, id: number, body: { displayName: string; orga
 
 // The same PUT, to add one value to a lookup that a question takes its options from (docs/specs/idea/add-lookup-row.md).
 // before is the lookup from readDataLookup. The body is that lookup with one more row, and rowsWith makes it, so a caller
-// cannot send another change. saveLookupRow in src/ui/ingest/add-lookup-row.ts reads the lookup just before, compares each
+// cannot send another change. saveLookupRow in src/jobs/ingest/add-lookup-row.ts reads the lookup just before, compares each
 // value after, and is the only caller.
 export async function addLookupValue(api: ApiClient, before: DataLookupRecord, value: string): Promise<ErrorTextResult<unknown>> {
   const { dataLookupId: id, displayName, organiseDirectory, columns } = before;

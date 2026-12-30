@@ -97,7 +97,7 @@ describe("the places that send the PUT", () => {
     expect(filesWith((text) => putUses(text) > 0)).toEqual(["./data-lookups.ts"]);
     expect(putUses(files["./data-lookups.ts"])).toBe(1);
     expect(filesWith((text) => /\breplaceNotesLookup\b/.test(text))).toEqual(["../ui/notes/save-note.ts", "./data-lookups.ts"]);
-    expect(filesWith((text) => /\baddLookupValue\b/.test(text))).toEqual(["../ui/ingest/add-lookup-row.ts", "./data-lookups.ts"]);
+    expect(filesWith((text) => /\baddLookupValue\b/.test(text))).toEqual(["../jobs/ingest/add-lookup-row.ts", "./data-lookups.ts"]);
   });
 
   it.each([

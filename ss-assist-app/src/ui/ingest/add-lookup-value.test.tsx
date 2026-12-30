@@ -5,7 +5,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookups } from "../../../test/fake-lookups";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { App } from "../App";
-import { LOOKUP_ROW_TEXT } from "./add-lookup-row";
+import { LOOKUP_ROW_TEXT } from "../../jobs/ingest/add-lookup-row";
 
 // "Add a value to this list" in the whole app (docs/specs/idea/add-lookup-row.md). The fake Core of the lookups is in
 // test/fake-lookups.ts. All data is made up, and no call goes to a model.
