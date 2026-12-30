@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
@@ -220,7 +220,7 @@ const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label
 
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
-  const { state, ready: plan, busy, building, readOff, kinds, picked, shape, summary } = choices;
+  const { state, plan, done, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
   useUnsent(choices.hasUnsent, onUnsent);
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -249,12 +249,12 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   }, []);
 
   const reading = state.status === "reading" ? state : undefined;
-  const lookups = plan?.plan.exclusions.filter((item) => item.kind === "lookup") ?? [];
-  const endorsements = plan?.plan.exclusions.filter((item) => item.kind === "endorsement") ?? [];
-  const templates = plan?.plan.exclusions.filter((item) => item.kind === "template") ?? [];
-  const shownBatches = plan === undefined ? [] : showAllBatches ? plan.plan.batchList : plan.plan.batchList.slice(0, FIRST_BATCHES);
-  const manyBatches = plan && manyBatchesText(plan.plan);
-  const hiddenBatches = plan === undefined ? 0 : plan.plan.batchList.length - shownBatches.length;
+  const lookups = plan?.exclusions.filter((item) => item.kind === "lookup") ?? [];
+  const endorsements = plan?.exclusions.filter((item) => item.kind === "endorsement") ?? [];
+  const templates = plan?.exclusions.filter((item) => item.kind === "template") ?? [];
+  const shownBatches = plan === undefined ? [] : showAllBatches ? plan.batchList : plan.batchList.slice(0, FIRST_BATCHES);
+  const manyBatches = plan && manyBatchesText(plan);
+  const hiddenBatches = plan === undefined ? 0 : plan.batchList.length - shownBatches.length;
 
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const templateLabels = uniqueLabels(templates, itemLabel);
@@ -369,8 +369,8 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           </p>
         )}
         {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
-        {plan && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
-        {[...(plan?.plan.lookupNotes ?? []), ...(plan?.plan.ratingNotes ?? [])].map((note) => (
+        {plan && <p className="banner banner--all-done">{readCompleteText(plan)}</p>}
+        {[...(plan?.lookupNotes ?? []), ...(plan?.ratingNotes ?? [])].map((note) => (
           <p key={note} className="banner banner--unknown-outcome">
             {note}
           </p>
@@ -385,7 +385,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           <h2 id={cutTitleId} className="export-card__title">
             {EXPORT_PANEL_TEXT.cutTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.cutSubtitle}</span>
           </h2>
-          {!plan.plan.kinds.includes("question-set") ? null : plan.plan.choices.length === 0 ? (
+          {!plan.kinds.includes("question-set") ? null : plan.choices.length === 0 ? (
             <p className="compare__note">{EXPORT_PANEL_TEXT.noChoices}</p>
           ) : (
             <fieldset className="export-card__field" aria-labelledby={riskGroupsId}>
@@ -399,11 +399,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                     Main <span className="compare__note">{EXPORT_PANEL_TEXT.mainAlways}</span>
                   </span>
                 </label>
-                {plan.plan.choices.map((choice) => (
+                {plan.choices.map((choice) => (
                   <label key={choice.name} className="export-grid__item">
                     <input
                       type="checkbox"
-                      checked={plan.plan.chosen.includes(choice.name)}
+                      checked={plan.chosen.includes(choice.name)}
                       disabled={busy}
                       onChange={(event) => choices.holdRiskGroup(choice.name, event.target.checked)}
                     />
@@ -413,8 +413,8 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               </div>
               <p className="compare__note">
                 {EXPORT_PANEL_TEXT.riskGroupsNote}
-                {plan.plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
-                {plan.plan.kinds.includes("ratings") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRatings}` : ""}
+                {plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
+                {plan.kinds.includes("ratings") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRatings}` : ""}
               </p>
             </fieldset>
           )}
@@ -424,11 +424,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 {EXPORT_PANEL_TEXT.insurers}
               </legend>
               <div className="export-grid">
-                {plan.plan.insurerChoices.map((choice) => (
+                {plan.insurerChoices.map((choice) => (
                   <label key={String(choice.sourceId)} className="export-grid__item">
                     <input
                       type="checkbox"
-                      checked={typeof choice.sourceId === "number" && plan.plan.chosenInsurers.includes(choice.sourceId)}
+                      checked={typeof choice.sourceId === "number" && plan.chosenInsurers.includes(choice.sourceId)}
                       disabled={busy || typeof choice.sourceId !== "number"}
                       onChange={(event) => {
                         if (typeof choice.sourceId === "number") choices.holdInsurer(choice.sourceId, event.target.checked);
@@ -438,21 +438,21 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   </label>
                 ))}
               </div>
-              <p className="compare__note">{plan.plan.kinds.includes("ratings") ? EXPORT_PANEL_TEXT.insurersRatingsNote : EXPORT_PANEL_TEXT.insurersNote}</p>
+              <p className="compare__note">{plan.kinds.includes("ratings") ? EXPORT_PANEL_TEXT.insurersRatingsNote : EXPORT_PANEL_TEXT.insurersNote}</p>
             </fieldset>
           )}
-          {plan.plan.ratings !== undefined && <p className="compare__note">{EXPORT_PANEL_TEXT.ratingsInCut(plan.plan.ratings)}</p>}
-          {plan.plan.historic.length > 0 && (
+          {plan.ratings !== undefined && <p className="compare__note">{EXPORT_PANEL_TEXT.ratingsInCut(plan.ratings)}</p>}
+          {plan.historic.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={historicId}>
               <legend id={historicId} className="export-card__label">
                 {EXPORT_PANEL_TEXT.historic}
               </legend>
               <div className="export-list">
                 {HISTORIC_SIGNALS.map((signal) => {
-                  const items = historicOrder(plan.plan.historic.filter((item) => item.signal === signal));
+                  const items = historicOrder(plan.historic.filter((item) => item.signal === signal));
                   const labels = uniqueLabels(items, historicItemLabel);
                   if (items.length === 0) return null;
-                  const groupOut = plan.plan.historicCut.leftOut.includes(signal);
+                  const groupOut = plan.historicCut.leftOut.includes(signal);
                   return (
                     <div key={signal} className="export-list__group">
                       <label className="export-grid__item">
@@ -480,7 +480,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               <p className="compare__note">{EXPORT_PANEL_TEXT.historicNote}</p>
             </fieldset>
           )}
-          {plan.plan.exclusions.length > 0 && (
+          {plan.exclusions.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={itemsId}>
               <legend id={itemsId} className="export-card__label">
                 {EXPORT_PANEL_TEXT.items}
@@ -501,14 +501,14 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
             </fieldset>
           )}
-          {plan.plan.kinds.includes("lookups") && plan.plan.accountLookups.length > 0 && (
+          {plan.kinds.includes("lookups") && plan.accountLookups.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={pickId}>
               <legend id={pickId} className="export-card__label">
                 {EXPORT_PANEL_TEXT.pickTitle}
               </legend>
               <input type="search" aria-label={EXPORT_PANEL_TEXT.pickFilter} placeholder={EXPORT_PANEL_TEXT.pickFilter} value={pickFilter} onChange={(event) => setPickFilter(event.target.value)} />
               <div className="export-grid export-grid--wide export-pick">
-                {plan.plan.accountLookups
+                {plan.accountLookups
                   .filter((item) => picked.includes(item.id) || item.name.toLowerCase().includes(pickFilter.trim().toLowerCase()))
                   .slice(0, PICK_LIST_MAX)
                   .map((item) => (
@@ -526,7 +526,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               </div>
             </fieldset>
           )}
-          {plan.plan.kinds.includes("rules") && (
+          {plan.kinds.includes("rules") && (
             <p className="compare__note">
               <strong>{EXPORT_PANEL_TEXT.deletedParametersTitle}</strong> {EXPORT_PANEL_TEXT.deletedParameters}
             </p>
@@ -538,7 +538,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
             <div className="export-row export-row--end">
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.rulesLimit}</span>
-                <input type="number" min={1} step={1} value={choices.rulesText} disabled={busy || building} onChange={(event) => choices.typeRules(event.target.value)} />
+                <input type="number" min={1} step={1} value={choices.rulesText} disabled={limitsOff} onChange={(event) => choices.typeRules(event.target.value)} />
               </label>
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.bytesLimit}</span>
@@ -547,11 +547,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   min={SMALLEST_MEGABYTES}
                   step="any"
                   value={choices.megabytesText}
-                  disabled={busy || building}
+                  disabled={limitsOff}
                   onChange={(event) => choices.typeMegabytes(event.target.value)}
                 />
               </label>
-              <button type="button" className="small-button" disabled={busy || building} aria-disabled={busy || building} onClick={choices.applyLimits}>
+              <button type="button" className="small-button" disabled={limitsOff} aria-disabled={limitsOff} onClick={choices.applyLimits}>
                 {EXPORT_PANEL_TEXT.applyLimits}
               </button>
             </div>
@@ -571,7 +571,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           ) : (
             <>
               <h3 className="export-card__label">{EXPORT_PANEL_TEXT.planTitle}</h3>
-              <p className="compare__note">{planText(plan.plan)}</p>
+              <p className="compare__note">{planText(plan)}</p>
               {manyBatches !== undefined && <p className="banner banner--unknown-outcome">{manyBatches}</p>}
               <div className="export-table">
                 <table aria-label={EXPORT_PANEL_TEXT.batches}>
@@ -607,8 +607,8 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   {`Show the other ${plural(hiddenBatches, "batch file", "batch files")}`}
                 </button>
               )}
-              {plan.plan.references.total > 0 && <p className="compare__note">{referencesText(plan.plan)}</p>}
-              {plan.plan.unmoved > 0 && <p className="banner banner--unknown-outcome">{unmovedText(plan.plan.unmoved, summary)}</p>}
+              {plan.references.total > 0 && <p className="compare__note">{referencesText(plan)}</p>}
+              {plan.unmoved > 0 && <p className="banner banner--unknown-outcome">{unmovedText(plan.unmoved, summary)}</p>}
               <fieldset className="export-card__field" aria-labelledby={shapeId}>
                 <legend id={shapeId} className="export-card__label">
                   {EXPORT_PANEL_TEXT.shape}
@@ -617,11 +617,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   {SHAPES.map((choice) => (
                     <label key={choice.value} className="export-grid__item">
                       <input type="radio" name={shapeName} value={choice.value} checked={shape === choice.value} onChange={() => choices.chooseShape(choice.value)} />
-                      <span>{choice.value === plan.plan.recommended ? `${choice.label} (recommended)` : choice.label}</span>
+                      <span>{choice.value === plan.recommended ? `${choice.label} (recommended)` : choice.label}</span>
                     </label>
                   ))}
                 </div>
-                <p className="compare__note">{recommendText(plan.plan)}</p>
+                <p className="compare__note">{recommendText(plan)}</p>
                 {shape === "files" && <p className="compare__note">{EXPORT_PANEL_TEXT.files}</p>}
                 <label className="export-grid__item">
                   <input type="checkbox" checked={summary} onChange={(event) => choices.chooseSummary(event.target.checked)} />
@@ -632,16 +632,16 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 <button
                   type="button"
                   className="small-button"
-                  disabled={busy || building}
-                  aria-disabled={busy || building}
+                  disabled={downloadOff}
+                  aria-disabled={downloadOff}
                   onClick={choices.download}
                 >
                   {EXPORT_PANEL_TEXT.download}
                 </button>
               </div>
-              {plan.done && (
+              {done && (
                 <p role="status" className="banner banner--all-done">
-                  {doneText(plan.done, plan.plan)}
+                  {doneText(done, plan)}
                 </p>
               )}
             </>

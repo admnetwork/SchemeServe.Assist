@@ -5,7 +5,7 @@ import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../
 import type { ExcludedItem } from "../../domain/bundle/scheme";
 import type { BundleShape } from "../../domain/bundle/shape";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_KINDS, type ExportCut, type ExportState, type SchemeExport } from "./useExport";
+import { EXPORT_KINDS, type ExportCut, type SchemeExport } from "./useExport";
 import { EXPORT_RESULT_TEXT } from "./words";
 
 // The choices of an export that change its result (slice 19 Task 5): the version, the kinds, the rating files, the picks, the
@@ -32,8 +32,6 @@ function megabytes(bytes: number): string {
 function sameKinds(a: readonly BundleKind[], b: readonly BundleKind[]): boolean {
   return a.length === b.length && a.every((kind) => b.includes(kind));
 }
-
-export type ReadyExport = Extract<ExportState, { status: "ready" }>;
 
 export type ExportChoicesOptions = SchemeExport & {
   // The version of the open scheme. It is the first choice.
@@ -62,10 +60,13 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
 
   const busy = off || state.status === "reading";
   // The plan shows only for the version and the kinds that it read.
-  const ready: ReadyExport | undefined = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
+  const ready = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
   const plan = ready?.plan;
   const building = ready?.building ?? false;
   const readOff = busy || kinds.length === 0;
+  // The limits and the download need a complete plan.
+  const limitsOff = plan === undefined || busy || building;
+  const downloadOff = limitsOff;
   const shown = plan && (shape ?? plan.recommended);
 
   // The fields show the limits of each new plan.
@@ -149,10 +150,14 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (plan) change({ riskGroups: plan.choices.map((choice) => choice.name).filter((item) => (item === riskGroup ? on : plan.chosen.includes(item))) });
   };
 
+  // Set the whole list of insurers. An empty list means every insurer. Use this for more than one insurer: each action starts
+  // from the plan of the last render, so the second of two actions in one event replaces the first.
+  const chooseInsurers = (ids: readonly number[]) => {
+    if (plan) change({ insurers: plan.insurerChoices.map((choice) => choice.sourceId).filter((id): id is number => typeof id === "number" && ids.includes(id)) });
+  };
+
   const holdInsurer = (insurerId: number, on: boolean) => {
-    if (!plan) return;
-    const ids = plan.insurerChoices.map((choice) => choice.sourceId).filter((id): id is number => typeof id === "number");
-    change({ insurers: ids.filter((id) => (id === insurerId ? on : plan.chosenInsurers.includes(id))) });
+    if (plan) chooseInsurers(on ? [...plan.chosenInsurers, insurerId] : plan.chosenInsurers.filter((id) => id !== insurerId));
   };
 
   // Leave out a whole historic group, or hold it.
@@ -185,15 +190,15 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const holdItem = useCallback((item: ExcludedItem, hold: boolean) => lastChangeItem.current(item, hold), []);
 
   const typeRules = (text: string) => {
-    if (!busy && !building) setRulesText(text);
+    if (!limitsOff) setRulesText(text);
   };
   const typeMegabytes = (text: string) => {
-    if (!busy && !building) setMegabytesText(text);
+    if (!limitsOff) setMegabytesText(text);
   };
 
   // Apply the typed limits: a whole number of rules from 1, and a size from 0.001 MB.
   const applyLimits = () => {
-    if (!plan || busy || building) return;
+    if (!plan || limitsOff) return;
     const rules = Number(rulesText);
     const size = Number(megabytesText);
     if (rulesText.trim() === "" || megabytesText.trim() === "" || !Number.isSafeInteger(rules) || rules < 1 || !Number.isFinite(size) || size < SMALLEST_MEGABYTES) {
@@ -205,18 +210,22 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   };
 
   const download = () => {
-    if (!busy && !building && shown) onDownload(shown, summary);
+    if (!downloadOff && shown) onDownload(shown, summary);
   };
 
   return {
     // The read: idle, reading with its progress, failed with its reason, or ready.
     state,
-    // The plan and the files of the last download. Undefined until a read of the chosen version and kinds is complete.
-    ready,
+    // The plan. Undefined until a read of the chosen version and kinds is complete.
+    plan,
+    // The files of the last download of this plan.
+    done: ready?.done,
     // busy: a read or another run is in progress. building: the plan builds again after a change of the cut.
     busy,
     building,
     readOff,
+    limitsOff,
+    downloadOff,
     version: chosen,
     kinds,
     ratingFileCount: ratingFiles.length,
@@ -239,6 +248,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     read,
     holdRiskGroup,
     holdInsurer,
+    chooseInsurers,
     leaveOutHistoric,
     holdHistoricItem,
     holdItem,
