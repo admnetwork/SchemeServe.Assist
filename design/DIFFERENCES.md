@@ -19,8 +19,8 @@ No row removes a function.
 | Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
-| Problems of the recordings | 12 | 0 | 4 | 16 |
-| Total | 53 | 5 | 6 | 64 |
+| Problems of the recordings | 17 | 0 | 4 | 21 |
+| Total | 58 | 5 | 6 | 69 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -128,6 +128,11 @@ These come from the export and import recordings of 2026-12-30. The build record
 | P14 | Before the summary of a specification, the person could not see how many rules the scheme has. So they could not judge the wait. | Not drawn. | **fix**. Show the count of rules and the expected time beside the button. | |
 | P15 | A click on `Start` or the product name leaves an import with no question. The person can lose choices by accident. | Not drawn. | **fix**. Ask first, on each panel with work in progress. Plan Task 24. | **fix** (Nic, 2026-12-30) |
 | P16 | The person did not know what `Strip table` does, or if a rating fails without it. The text does not say that the rating file keeps every table. | Not drawn. | **fix**. Say first what happens to the rating: a post, or a file with every table. Then say that a strip lets Assist post the rating without that table. | |
+| P17 | The step of the ratings said `Done`, but the scheme had no rating. The person did not see the small button for the rating files. | Not drawn. | **fix**. End the result with one box, such as "Not finished: upload 3 rating files in the admin site". Put the button and the steps in it. | |
+| P18 | The person dropped the zip of the rating files into the import. The message said that `manifest.json` is missing. | Not drawn. | **fix**. Name the zip as rating files, and say where to upload them. | |
+| P19 | SchemeServe refused a rating with empty values after the Confirm. The proposal gave only a warning about empty items. | Not drawn. | **fix**. Say before the Confirm that SchemeServe refuses an empty value, so the rating goes in a file. Core proved this on 2026-12-30. | |
+| P20 | Assist never posts a rating into a scheme that an earlier run created. It does not read the live ratings of that scheme. | Not drawn. | **fix**. Read the live ratings of the scheme, and then use the same post rule. This changes a write path, so it needs its own review. | |
+| P21 | The person saw an import map after a full reload, and thought that the page had old code. | Not drawn. | **fix**. Say which run made the map, which scheme it created, and that a reload does not clear it. | |
 
 The artboards already solve these problems of `PROMPT-long-panels.md`, or part of them:
 
