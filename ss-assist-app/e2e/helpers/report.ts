@@ -1,3 +1,4 @@
+import { ChatStreamReader } from "../../src/worker/chat-stream";
 import { canonicalJson } from "../recorder/key";
 import { diffSignatures, type Signature } from "./signature";
 
@@ -6,7 +7,7 @@ import { diffSignatures, type Signature } from "./signature";
 //   diffSignatures, which name each item by its question name, page, or drop reason.
 // - An incomplete run fails, and the report says that it cannot be a baseline.
 // - For each run, it names the first model call, in the order of the steps, whose reply differs from the reply of the first run, or from the
-//   recordings of the entry when the entry has them. The key names the call: "<kind>|<unit>|<request hash>".
+//   recordings of the entry when the entry has them. It compares the answer of the model: the text and the tool calls (answerOf). The key names the call: "<kind>|<unit>|<request hash>".
 // - The count of the repaired texts shows as information only. It never fails a run (spec decision 11).
 // The report holds the diff lines of the signature, which hold values of the submission. For a real entry, the report
 // stays in the Playwright output and the run folder, both outside git.
@@ -37,6 +38,58 @@ function rank(kind: string): number {
   return index < 0 ? KIND_ORDER.length : index;
 }
 
+type Fields = Record<string, unknown>;
+type Answer = { text: string; calls: { name: unknown; arguments: unknown }[] };
+
+function isObject(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBlank(value: unknown): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+// The answer of a stream, or undefined when the reader of the adapter refuses it or finds no complete answer.
+function streamAnswer(sse: string): Answer | undefined {
+  const reader = new ChatStreamReader();
+  if (!reader.push(new TextEncoder().encode(sse)).ok || !reader.done) return undefined;
+  const end = reader.end();
+  if (end?.end !== "complete") return undefined;
+  return { text: reader.text, calls: end.calls.map(({ name, arguments: args }) => ({ name, arguments: args })) };
+}
+
+// The fields of a chat message that the comparison reads, or leaves out on purpose.
+const MESSAGE_FIELDS = ["role", "content", "tool_calls", "reasoning", "reasoning_content"];
+
+// The answer of a chat reply with no stream, or undefined when another field can hold a part of the answer.
+function chatAnswer(reply: Fields): Answer | undefined {
+  if (!Array.isArray(reply.choices) || reply.choices.length !== 1 || !isBlank(reply.tool_calls)) return undefined;
+  const choice: unknown = reply.choices[0];
+  if (!isObject(choice) || !isObject(choice.message)) return undefined;
+  const { message, finish_reason: finish } = choice;
+  if (!isBlank(finish) && finish !== "stop" && finish !== "tool_calls") return undefined;
+  if (Object.entries(message).some(([name, value]) => !MESSAGE_FIELDS.includes(name) && !isBlank(value))) return undefined;
+  const { content, tool_calls: given } = message;
+  // The vision model gives its text again in response.
+  if (!isBlank(reply.response) && reply.response !== content) return undefined;
+  if (typeof content !== "string" && !isBlank(content)) return undefined;
+  const calls = isBlank(given) ? [] : given;
+  if (!Array.isArray(calls) || !calls.every((call) => isObject(call) && isObject(call.function))) return undefined;
+  const text = typeof content === "string" ? content : "";
+  if (text === "" && calls.length === 0) return undefined;
+  return { text, calls: calls.map(({ function: { name, arguments: args } }) => ({ name, arguments: args })) };
+}
+
+// What the comparison reads of a reply: the text and the tool calls of the model. Two equal answers have other ids, times,
+// usage, padding, and borders of the parts, and the reasoning does not reach the adapter's caller. A reply of another form,
+// such as Clef, and a reply with no complete answer are compared whole, so no difference is lost.
+function answerOf(reply: unknown): unknown {
+  if (!isObject(reply)) return { whole: reply };
+  const answer = typeof reply.sse === "string" ? streamAnswer(reply.sse) : chatAnswer(reply);
+  return answer === undefined ? { whole: reply } : { answer };
+}
+
+// reply is the text that the comparison uses (answerOf).
 type Slot = { id: string; kind: string; unit: string; sequence: number; reply: string };
 
 function slotKey(id: string, sequence: number): string {
@@ -51,7 +104,7 @@ function slots(recordings: readonly ReportRecording[]): Map<string, Slot> {
       kind: recording.key.kind,
       unit: recording.key.unit ?? "",
       sequence: recording.sequence,
-      reply: canonicalJson(recording.reply),
+      reply: canonicalJson(answerOf(recording.reply)),
     });
   }
   return map;
