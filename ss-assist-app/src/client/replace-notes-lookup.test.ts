@@ -93,10 +93,11 @@ describe("the places that send the PUT", () => {
   const files = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
   const filesWith = (test: (text: string) => boolean) => Object.keys(files).filter((file) => test(files[file])).sort();
 
-  it("are one client function, and only the save of a note uses it", () => {
+  it("are one client function, and only the save of a note and the new value of a lookup use it", () => {
     expect(filesWith((text) => putUses(text) > 0)).toEqual(["./data-lookups.ts"]);
     expect(putUses(files["./data-lookups.ts"])).toBe(1);
     expect(filesWith((text) => /\breplaceNotesLookup\b/.test(text))).toEqual(["../ui/notes/save-note.ts", "./data-lookups.ts"]);
+    expect(filesWith((text) => /\baddLookupValue\b/.test(text))).toEqual(["../ui/ingest/add-lookup-row.ts", "./data-lookups.ts"]);
   });
 
   it.each([

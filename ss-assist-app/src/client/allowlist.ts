@@ -46,8 +46,8 @@ export const MAX_ID = 2_147_483_647;
 // (DataLookupsApi/BLL/DataLookupService.cs:41-95), so it is a business write. Only data-lookups.ts sends it.
 // Lookup replace (slice 13 Task 27): PUT /datalookups/{id} replaces each row and column of a lookup
 // (DataLookupsApi/Controllers/DataLookupsController.cs:283-315, BLL/DataLookupService.cs:150-169, prefix from
-// RoutePrefixes.cs:36), so a wrong body destroys the data of other persons. Only data-lookups.ts sends it, for the notes
-// lookup of a scheme only, and only src/ui/notes/save-note.ts uses that function.
+// RoutePrefixes.cs:36), so a wrong body destroys the data of other persons. Only data-lookups.ts sends it: for the notes
+// lookup of a scheme (only src/ui/notes/save-note.ts), and to add one value to a lookup (only src/ui/ingest/add-lookup-row.ts).
 // Template import (slice 7 Task 14): POST /documenttemplates/ creates a template. It is DocumentTemplateController.Post on
 // the root route (DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:13, :24-40, prefix from
 // RoutePrefixes.cs:39), so the route has the slash. POST /documenttemplates/{id}:uploaddocument moves an uploaded file
