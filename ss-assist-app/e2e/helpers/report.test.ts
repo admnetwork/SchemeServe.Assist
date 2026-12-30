@@ -141,10 +141,10 @@ describe("liveReport", () => {
     const reference = { name: "the recordings of the entry", recordings: recordings({ "read-page||old": "page", "extract-facts||old": "facts" }) };
     const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", BASE), run("run-3", null, {})], reference });
     expect(report.text).toContain("run-2 against run-1: each model call gave the same reply.");
+    expect(report.text).toContain("run-3 against run-1: the first model call that differs is");
     expect(report.text).toContain("run-1 against the recordings of the entry: no request of run-1 is in the recordings, so they are stale.");
     expect(report.text).toContain("run-2 against the recordings of the entry: no request of run-2 is in the recordings, so they are stale.");
     expect(report.text).toContain("run-3 against the recordings of the entry: run-3 has no recorded model call.");
-    expect(report.text).not.toContain("which only run-1 made");
   });
 });
 

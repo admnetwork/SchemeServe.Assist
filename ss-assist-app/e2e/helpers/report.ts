@@ -6,8 +6,10 @@ import { diffSignatures, type Signature } from "./signature";
 // - For each run, it says whether the signature matches the baseline. A run that differs gets the lines of
 //   diffSignatures, which name each item by its question name, page, or drop reason.
 // - An incomplete run fails, and the report says that it cannot be a baseline.
-// - For each run, it names the first model call, in the order of the steps, whose reply differs from the reply of the first run, or from the
-//   recordings of the entry when the entry has them. It compares the answer of the model: the text and the tool calls (answerOf). The key names the call: "<kind>|<unit>|<request hash>".
+// - It compares each later run with the first run. When the entry has recordings, it then compares each run with them.
+//   It names the first model call that differs, in the order of the steps, by its key "<kind>|<unit>|<request hash>".
+//   It compares the answer of the model: the text and the tool calls (answerOf).
+// - When the recordings hold no request of a run, they are stale, and the report says so.
 // - The count of the repaired texts shows as information only. It never fails a run (spec decision 11).
 // The report holds the diff lines of the signature, which hold values of the submission. For a real entry, the report
 // stays in the Playwright output and the run folder, both outside git.
@@ -139,6 +141,19 @@ function callText(run: string, other: string, call: DifferingCall | null): strin
   return `${run} against ${other}: the first model call that differs is ${call.id} (reply ${call.sequence}), which only ${who} made.`;
 }
 
+// The first difference between the calls of a run and other recordings, in words.
+function comparison(run: ReportRun, name: string, recordings: readonly ReportRecording[]): string {
+  return callText(run.name, name, firstDifferingCall(run.recordings, recordings));
+}
+
+// The comparison of a run with the recordings of the entry.
+function referenceComparison(run: ReportRun, { name, recordings }: NonNullable<LiveReportInput["reference"]>): string {
+  if (run.recordings.length === 0) return `${run.name} against ${name}: ${run.name} has no recorded model call.`;
+  const known = new Set(recordings.map(({ key }) => key.id));
+  if (!run.recordings.some(({ key }) => known.has(key.id))) return `${run.name} against ${name}: no request of ${run.name} is in the recordings, so they are stale.`;
+  return comparison(run, name, recordings);
+}
+
 export function liveReport(input: LiveReportInput): LiveReport {
   const { entryId, baseline, runs, reference } = input;
   const lines: string[] = [`Live tier report of ${entryId}: ${runs.length} ${runs.length === 1 ? "run" : "runs"}.`];
@@ -172,13 +187,12 @@ export function liveReport(input: LiveReportInput): LiveReport {
   });
   if (repaired.length > 0) lines.push(`Repaired texts (information only): ${repaired.join(", ")}.`);
 
-  // The model calls: each run against the recordings of the entry, else each later run against the first run.
-  const base = reference ?? (runs[0] === undefined ? undefined : { name: runs[0].name, recordings: runs[0].recordings });
-  const compared = reference === undefined ? runs.slice(1) : runs;
-  if (base !== undefined && compared.length > 0) {
-    const calls = compared.map((run) => ({ run, call: firstDifferingCall(run.recordings, base.recordings) }));
-    if (calls.every((item) => item.call === null)) lines.push("Each run gave the same reply for each model call.");
-    else for (const { run, call } of calls) lines.push(callText(run.name, base.name, call));
+  // The model calls: each later run against the first run, then each run against the recordings of the entry.
+  const [first, ...later] = runs;
+  if (first !== undefined && later.length > 0) {
+    if (later.every((run) => firstDifferingCall(run.recordings, first.recordings) === null)) lines.push("Each run gave the same reply for each model call.");
+    else lines.push(...later.map((run) => comparison(run, first.name, first.recordings)));
   }
+  if (reference !== undefined) lines.push(...runs.map((run) => referenceComparison(run, reference)));
   return { passed: baseline !== null && failedRuns.length === 0, failedRuns, text: lines.join("\n") };
 }
