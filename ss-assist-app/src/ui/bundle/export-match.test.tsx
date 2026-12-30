@@ -69,7 +69,7 @@ describe("X1: each group of choices", () => {
       return [...group.querySelectorAll(".compare__note")].map((note) => note.textContent ?? "").filter((text) => text !== EXPORT_PANEL_TEXT.mainAlways);
     });
     // The note of Shape has the size of the bundle.
-    expect(notes.slice(0, 5).flat().filter((text) => text.length > 210)).toEqual([]);
+    expect(notes.slice(0, 5).flat().filter((text) => text.length > 190)).toEqual([]);
     expect(notes.map((texts) => texts.length)).toEqual([0, 1, 1, 1, 1, 1]);
   });
 });
@@ -196,9 +196,9 @@ describe("X7: a cleared item", () => {
 describe("X8: the messages", () => {
   it("shows the two safety notes on one line, each with an icon", () => {
     show({ status: "idle" });
-    const note = screen.getByText(EXPORT_PANEL_TEXT.readOnly);
-    expect(note.parentElement).toBe(screen.getByText(EXPORT_PANEL_TEXT.names).parentElement);
-    expect(note.parentElement?.querySelectorAll("svg")).toHaveLength(2);
+    const line = screen.getByText(EXPORT_PANEL_TEXT.readOnly).closest(".export-flags");
+    expect(line).toBe(screen.getByText(EXPORT_PANEL_TEXT.names).closest(".export-flags"));
+    expect(line?.querySelectorAll("svg")).toHaveLength(2);
   });
 
   it("shows a bad limit as one line that belongs to the fields, not as a message block", () => {

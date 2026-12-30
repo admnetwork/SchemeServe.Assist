@@ -1,27 +1,31 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, type BundleShape } from "../../domain/bundle/shape";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_KINDS, type ExportState } from "../../jobs/export/useExport";
+import { EXPORT_KINDS, type ExportDone, type ExportState } from "../../jobs/export/useExport";
 import { SMALLEST_MEGABYTES, useExportChoices, type ExportChoicesOptions } from "../../jobs/export/useExportChoices";
 import {
   batchText,
+  cutText,
   doneText,
   EXPORT_RESULT_TEXT,
   LOOKUP_FILE_MEGABYTES,
   manyBatchesText,
   overText,
+  partsText,
   planText,
   readCompleteText,
   recommendText,
   referencesText,
   sizeText,
+  unmovedCountText,
   unmovedText,
 } from "../../jobs/export/words";
 import { useDebug } from "../debug";
+import { Chevron, JobIcon, LockIcon, StageIcon, WarningIcon } from "../icons";
 import { plural } from "../text";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -63,6 +67,7 @@ export const EXPORT_PANEL_TEXT = {
   names: "Scheme configuration can hold staff names, such as a user list. Keep the files safe.",
   version: "Version of the question set",
   readTitle: "Read",
+  pendingRead: "The cut and the plan show after a read, for the version and the kinds that the read covered.",
   pending: "The cut and the plan show when the read is complete.",
   cutTitle: "Cut",
   cutSubtitle: "what goes in the bundle",
@@ -78,32 +83,34 @@ export const EXPORT_PANEL_TEXT = {
   read: "Read",
   reading: "Assist is reading the scheme, the question set, the insurers, and the chosen kinds.",
   kinds: "Kinds",
-  kindsNote: "A choice of Rules also chooses Endorsements and Lookups, so that each rule takes the items that it uses. Read again after a change of the kinds.",
+  kindsNote: "A choice of Rules also chooses Endorsements and Lookups. Each can then be cleared. Read again after a change of the kinds.",
   riskGroups: "Risk groups",
   riskGroupsNote: "Main and every main page always go with the cut. Choose no risk group to export every risk group.",
-  riskGroupsRules: "The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.",
+  riskGroupsSet: "The choice cuts the question set only.",
   // Slice 12 Task 3.
-  riskGroupsRatings: "The main ratings always go with the cut. A rating of a risk group goes only when the cut holds its risk group.",
+  riskGroupsRatings: "The choice cuts the question set and the ratings. The main ratings always go.",
   insurers: "Insurers",
-  insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  // Slice 19, P6: a choice of its own.
+  allInsurers: "All insurers",
+  insurersNote: "Every rule under any insurer always goes with the cut.",
   // Slice 12 Task 3: the note with the Ratings kind.
-  insurersRatingsNote:
-    "Choose no insurer to export the rules, endorsements, and ratings of every insurer. Every rule and rating under any insurer always goes with the cut.",
+  insurersRatingsNote: "Every rule and rating under any insurer always goes with the cut.",
   historic: "Historic items",
-  historicNote:
-    "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
+  historicNote: "A checked group is left out of the bundle. The manifest lists each item with the reason. Open a group to put one item back.",
   historicMissingQuestion:
     "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
   items: "Lookups, endorsements, and templates",
+  itemsNote: "Clear an item to leave it out of the bundle. A cleared lookup goes as a reference only.",
+  itemsMoreTitle: "More about the lookups",
   // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
-  itemsNote: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.`,
+  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   building: "Assist is building the cut.",
   limits: "Batch limits",
   rulesLimit: "Rules in a batch",
   bytesLimit: "Megabytes in a batch",
   applyLimits: "Apply limits",
-  limitsNote: `Assist starts with ${DEFAULT_BATCH_LIMITS.maxRules} rules and ${DEFAULT_BATCH_LIMITS.maxBytes / (1024 * 1024)} MB in a batch. A unit larger than the size limit alone gets its own batch. A lookup larger than the size limit, or with more rows than a part holds, splits into parts.`,
+  limitsNote: `Assist starts with ${DEFAULT_BATCH_LIMITS.maxRules} rules and ${DEFAULT_BATCH_LIMITS.maxBytes / (1024 * 1024)} MB in a batch. A lookup that is too large for one batch splits into parts.`,
   batches: "Batches",
   shape: "Shape",
   summary: `Add ${SUMMARY_FILE}`,
@@ -111,8 +118,7 @@ export const EXPORT_PANEL_TEXT = {
   download: "Download",
   // Slice 10 Task 17.
   ratingFile: "Rating CSV files (optional)",
-  ratingFileNote:
-    "With Lookups, Assist reads the ratings of the scheme and holds each lookup that a rating names. A rating file adds the lookups that it names. Assist reads the file in the browser, keeps no copy, and sends it to no service.",
+  ratingFileNote: "A rating file adds the lookups that it names. Assist reads the file in the browser, keeps no copy, and sends it to no service.",
   pickTitle: "Pick lookups of the account",
   pickNote: "Pick a lookup that nothing names, and read again. The bundle then holds it.",
   pickFilter: "Find a lookup by name",
@@ -232,10 +238,87 @@ const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label
   return (
     <label className="export-grid__item">
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onToggle({ kind, sourceId }, event.target.checked)} />
-      <span>{label}</span>
+      <span>
+        {label}
+        {!checked && <span className="compare__note">{` ${EXPORT_PANEL_TEXT.cleared}`}</span>}
+      </span>
     </label>
   );
 });
+
+// A list that opens under its own line. The items stay on the page when the list is closed, so a tick is not lost.
+function Fold({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="export-fold">
+      <button type="button" className="export-link" id={`${id}-control`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}>
+        <Chevron open={open} size={13} />
+        {label}
+      </button>
+      <div id={id} role="group" aria-labelledby={`${id}-control`} className="export-fold__body" hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// The Read card and the Cut card can fold to one line after a download (X3). `line` is what the closed card says.
+type CardFold = { open: boolean; line: string; toggle: () => void };
+
+type CardProps = { title: string; subtitle?: string; fold?: CardFold; bodyRef?: RefObject<HTMLDivElement>; children: ReactNode };
+
+function Card({ title, subtitle, fold, bodyRef, children }: CardProps) {
+  const id = useId();
+  const open = fold?.open ?? true;
+  return (
+    <section className="export-card" aria-labelledby={`${id}-title`}>
+      <div className="export-card__head">
+        <h2 id={`${id}-title`} className="export-card__title">
+          {title}
+          {subtitle !== undefined && open && (
+            <>
+              {" "}
+              <span className="export-card__subtitle">{subtitle}</span>
+            </>
+          )}
+        </h2>
+        {fold && !open && <p className="export-card__line">{fold.line}</p>}
+        {fold && (
+          <button type="button" className="export-link export-card__toggle" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Hide" : "Show"} ${title}`} onClick={fold.toggle}>
+            <Chevron open={open} size={13} />
+            {open ? "Hide" : "Show"}
+          </button>
+        )}
+      </div>
+      <div ref={bodyRef} id={id} className="export-card__body" hidden={!open}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// The folds of the Read card and the Cut card. Each download folds both. A card with the focus in its body stays open, because
+// the person works in it. A new read, or a failure, opens both.
+function useCardFolds(state: ExportState, done: ExportDone | undefined) {
+  const [open, setOpen] = useState(done === undefined ? undefined : { read: false, cut: false });
+  const lastDone = useRef(done);
+  const readBody = useRef<HTMLDivElement>(null);
+  const cutBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done === undefined || done === lastDone.current) return;
+    lastDone.current = done;
+    const hasFocus = (body: HTMLElement | null) => body?.contains(document.activeElement) ?? false;
+    setOpen({ read: hasFocus(readBody.current), cut: hasFocus(cutBody.current) });
+  }, [done]);
+  const isReady = state.status === "ready";
+  useEffect(() => {
+    if (!isReady) setOpen(undefined);
+  }, [isReady]);
+  const foldOf = (card: "read" | "cut", line: string): CardFold | undefined =>
+    open && { open: open[card], line, toggle: () => setOpen((value) => value && { ...value, [card]: !value[card] }) };
+  return { readBody, cutBody, foldOf };
+}
 
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
@@ -248,9 +331,8 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   const insurersId = useId();
   const itemsId = useId();
   const historicId = useId();
-  const readTitleId = useId();
-  const cutTitleId = useId();
-  const bundleTitleId = useId();
+  const limitsProblemId = useId();
+  const { readBody, cutBody, foldOf } = useCardFolds(state, done);
   // The batch table shows the first batches until the person asks for the rest.
   const [showAllBatches, setShowAllBatches] = useState(false);
   const riskGroupsId = useId();
@@ -260,7 +342,6 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   const limitsId = useId();
   const [pickFilter, setPickFilter] = useState("");
   const ratingFileId = useId();
-  const pickId = useId();
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -273,7 +354,10 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   const templates = plan?.exclusions.filter((item) => item.kind === "template") ?? [];
   const shownBatches = plan === undefined ? [] : showAllBatches ? plan.batchList : plan.batchList.slice(0, FIRST_BATCHES);
   const manyBatches = plan && manyBatchesText(plan);
-  const hiddenBatches = plan === undefined ? 0 : plan.batchList.length - shownBatches.length;
+  const otherBatches = plan === undefined ? 0 : plan.batchList.length - FIRST_BATCHES;
+  const limitsProblem = choices.limitsProblem === undefined ? undefined : limitsProblemId;
+  const notes = [...(plan?.lookupNotes ?? []), ...(plan?.ratingNotes ?? [])];
+  const warnings = notes.length + (settingsLimited ? 1 : 0);
 
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const templateLabels = uniqueLabels(templates, itemLabel);
@@ -290,7 +374,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
   );
 
   return (
-    <article className="proposal compare export-panel">
+    <article className="proposal compare export-panel export-bundle">
       <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Export {name}
@@ -298,19 +382,24 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
         <LoopStrip stages={stagesOf(state)} />
       </PanelHeader>
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
-      <p className="export-panel__flag">{EXPORT_PANEL_TEXT.readOnly}</p>
-      <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</p>
+      <div className="export-flags">
+        <span className="export-flags__item">
+          <LockIcon />
+          <span className="export-panel__flag">{EXPORT_PANEL_TEXT.readOnly}</span>
+        </span>
+        <span className="export-flags__item export-flags__item--warning">
+          <JobIcon name="person" size={12} />
+          <span className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</span>
+        </span>
+      </div>
 
-      <section className="export-card" aria-labelledby={readTitleId}>
-        <h2 id={readTitleId} className="export-card__title">
-          {EXPORT_PANEL_TEXT.readTitle}
-        </h2>
+      <Card title={EXPORT_PANEL_TEXT.readTitle} bodyRef={readBody} fold={plan && foldOf("read", `${readCompleteText(plan)}${warnings === 0 ? "" : ` ${plural(warnings, "warning", "warnings")}.`}`)}>
         {settingsLimited && <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.settingsLimited}</p>}
         <fieldset className="export-card__field" aria-labelledby={versionId}>
           <legend id={versionId} className="export-card__label">
             {EXPORT_PANEL_TEXT.version}
           </legend>
-          <div className="export-row">
+          <div className="export-choices">
             {VERSIONS.map((choice) => (
               <label key={choice.value} className="export-grid__item">
                 <input
@@ -330,7 +419,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           <legend id={kindsId} className="export-card__label">
             {EXPORT_PANEL_TEXT.kinds}
           </legend>
-          <div className="export-row">
+          <div className="export-choices">
             {EXPORT_KINDS.map((kind) => (
               <label key={kind} className="export-grid__item">
                 <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => choices.holdKind(kind, event.target.checked)} />
@@ -355,6 +444,12 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
             />
             {choices.ratingFileCount > 0 && <p className="compare__note">{`${plural(choices.ratingFileCount, "rating file", "rating files")} read.`}</p>}
             <p className="compare__note">{EXPORT_PANEL_TEXT.ratingFileNote}</p>
+          </div>
+        )}
+        {state.status === "failed" && (
+          <div role="status" className="banner banner--stop">
+            <strong className="banner__title">{EXPORT_PANEL_TEXT.failedTitle}</strong>
+            <span className="export-message__text">{state.reason}</span>
           </div>
         )}
         <div className="export-row">
@@ -383,28 +478,21 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
             {reading.wait && <p className="banner banner--unknown-outcome">{reading.wait}</p>}
           </div>
         )}
-        {state.status === "failed" && (
-          <p role="status" className="banner banner--stop">
-            {state.reason}
-          </p>
-        )}
         {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
         {plan && <p className="banner banner--all-done">{readCompleteText(plan)}</p>}
-        {[...(plan?.lookupNotes ?? []), ...(plan?.ratingNotes ?? [])].map((note) => (
+        {notes.map((note) => (
           <p key={note} className="banner banner--unknown-outcome">
             {note}
           </p>
         ))}
         {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
-      </section>
+      </Card>
 
       {reading && <p className="export-panel__pending">{EXPORT_PANEL_TEXT.pending}</p>}
+      {!reading && !plan && state.status !== "failed" && <p className="export-panel__pending">{EXPORT_PANEL_TEXT.pendingRead}</p>}
 
       {plan && (
-        <section className="export-card" aria-labelledby={cutTitleId}>
-          <h2 id={cutTitleId} className="export-card__title">
-            {EXPORT_PANEL_TEXT.cutTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.cutSubtitle}</span>
-          </h2>
+        <Card title={EXPORT_PANEL_TEXT.cutTitle} subtitle={EXPORT_PANEL_TEXT.cutSubtitle} bodyRef={cutBody} fold={foldOf("cut", cutText(plan, choices.canCutInsurers))}>
           {!plan.kinds.includes("question-set") ? null : plan.choices.length === 0 ? (
             <p className="compare__note">{EXPORT_PANEL_TEXT.noChoices}</p>
           ) : (
@@ -432,9 +520,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 ))}
               </div>
               <p className="compare__note">
-                {EXPORT_PANEL_TEXT.riskGroupsNote}
-                {plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
-                {plan.kinds.includes("ratings") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRatings}` : ""}
+                {EXPORT_PANEL_TEXT.riskGroupsNote} {plan.kinds.includes("ratings") ? EXPORT_PANEL_TEXT.riskGroupsRatings : EXPORT_PANEL_TEXT.riskGroupsSet}
               </p>
             </fieldset>
           )}
@@ -444,6 +530,10 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 {EXPORT_PANEL_TEXT.insurers}
               </legend>
               <div className="export-grid">
+                <label className="export-grid__item">
+                  <input type="checkbox" checked={choices.allInsurers} disabled={busy} onChange={() => choices.chooseInsurers([])} />
+                  <span>{EXPORT_PANEL_TEXT.allInsurers}</span>
+                </label>
                 {plan.insurerChoices.map((choice) => (
                   <label key={String(choice.sourceId)} className="export-grid__item">
                     <input
@@ -481,8 +571,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                       </label>
                       {signal === "missing-question" && <p className="compare__note">{EXPORT_PANEL_TEXT.historicMissingQuestion}</p>}
                       {groupOut && (
-                        <details className="export-list__details">
-                          <summary>{`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}</summary>
+                        <Fold label={`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}>
                           <div className="export-grid">
                             {items.map((item) => (
                               <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
@@ -491,7 +580,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                               </label>
                             ))}
                           </div>
-                        </details>
+                        </Fold>
                       )}
                     </div>
                   );
@@ -507,25 +596,25 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               </legend>
               {lookups.length > 0 && <div className="export-grid export-grid--wide">{lookups.map(itemBox)}</div>}
               {endorsements.length > 0 && (
-                <details className="export-list__details">
-                  <summary>{endorsementsText(endorsements)}</summary>
+                <Fold label={endorsementsText(endorsements)}>
                   <div className="export-grid">{endorsements.map(itemBox)}</div>
-                </details>
+                </Fold>
               )}
               {templates.length > 0 && (
-                <details className="export-list__details">
-                  <summary>{templatesText(templates)}</summary>
+                <Fold label={templatesText(templates)}>
                   <div className="export-grid">{templates.map(itemBox)}</div>
-                </details>
+                </Fold>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
+              {lookups.length > 0 && (
+                <Fold label={EXPORT_PANEL_TEXT.itemsMoreTitle}>
+                  <p className="compare__note">{EXPORT_PANEL_TEXT.itemsMore}</p>
+                </Fold>
+              )}
             </fieldset>
           )}
           {plan.kinds.includes("lookups") && plan.accountLookups.length > 0 && (
-            <fieldset className="export-card__field" aria-labelledby={pickId}>
-              <legend id={pickId} className="export-card__label">
-                {EXPORT_PANEL_TEXT.pickTitle}
-              </legend>
+            <Fold label={`${EXPORT_PANEL_TEXT.pickTitle}: ${plural(plan.accountLookups.length, "lookup", "lookups")}, ${picked.length} picked`}>
               <input type="search" aria-label={EXPORT_PANEL_TEXT.pickFilter} placeholder={EXPORT_PANEL_TEXT.pickFilter} value={pickFilter} onChange={(event) => setPickFilter(event.target.value)} />
               <div className="export-grid export-grid--wide export-pick">
                 {plan.accountLookups
@@ -544,7 +633,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   {EXPORT_PANEL_TEXT.readPicks}
                 </button>
               </div>
-            </fieldset>
+            </Fold>
           )}
           {plan.kinds.includes("rules") && (
             <p className="compare__note">
@@ -558,7 +647,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
             <div className="export-row export-row--end">
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.rulesLimit}</span>
-                <input type="number" min={1} step={1} value={choices.rulesText} disabled={limitsOff} onChange={(event) => choices.typeRules(event.target.value)} />
+                <input type="number" min={1} step={1} value={choices.rulesText} disabled={limitsOff} aria-describedby={limitsProblem} onChange={(event) => choices.typeRules(event.target.value)} />
               </label>
               <label className="export-limit">
                 <span>{EXPORT_PANEL_TEXT.bytesLimit}</span>
@@ -568,6 +657,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   step="any"
                   value={choices.megabytesText}
                   disabled={limitsOff}
+                  aria-describedby={limitsProblem}
                   onChange={(event) => choices.typeMegabytes(event.target.value)}
                 />
               </label>
@@ -575,17 +665,19 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 {EXPORT_PANEL_TEXT.applyLimits}
               </button>
             </div>
+            {choices.limitsProblem !== undefined && (
+              <p id={limitsProblem} role="alert" className="export-problem">
+                <StageIcon state="stopped" />
+                {choices.limitsProblem}
+              </p>
+            )}
             <p className="compare__note">{EXPORT_PANEL_TEXT.limitsNote}</p>
-            {choices.limitsProblem !== undefined && <p className="banner banner--stop">{choices.limitsProblem}</p>}
           </fieldset>
-        </section>
+        </Card>
       )}
 
       {plan && (
-        <section className="export-card" aria-labelledby={bundleTitleId}>
-          <h2 id={bundleTitleId} className="export-card__title">
-            {EXPORT_PANEL_TEXT.bundleTitle} <span className="export-card__subtitle">{EXPORT_PANEL_TEXT.bundleSubtitle}</span>
-          </h2>
+        <Card title={EXPORT_PANEL_TEXT.bundleTitle} subtitle={EXPORT_PANEL_TEXT.bundleSubtitle}>
           {building ? (
             <WorkingLine text={EXPORT_PANEL_TEXT.building} className="compare__note" />
           ) : (
@@ -593,7 +685,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               <h3 className="export-card__label">{EXPORT_PANEL_TEXT.planTitle}</h3>
               <p className="compare__note">{planText(plan)}</p>
               {manyBatches !== undefined && <p className="banner banner--unknown-outcome">{manyBatches}</p>}
-              <div className="export-table">
+              <div className="export-table export-plan">
                 <table aria-label={EXPORT_PANEL_TEXT.batches}>
                   <thead>
                     <tr>
@@ -612,28 +704,42 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                       <tr key={batch.file} aria-label={batchText(batch)}>
                         <td>
                           <span className="mono">{batch.file}</span>
-                          {batch.overLimit && <span className="export-table__warning">{overText(batch)}</span>}
+                          {[partsText(batch), batch.overLimit ? overText(batch) : undefined].map(
+                            (text) =>
+                              text !== undefined && (
+                                <span key={text} className="export-table__warning">
+                                  <WarningIcon />
+                                  <span>{text}</span>
+                                </span>
+                              ),
+                          )}
                         </td>
                         <td className="export-table__number mono">{batch.unitCount}</td>
                         <td className="export-table__number mono">{sizeText(batch.bytes)}</td>
-                        <td className="mono">{batch.dependsOn.length === 0 ? "-" : batch.dependsOn.join(", ")}</td>
+                        <td className="mono">{batch.dependsOn.length === 0 ? "\u2014" : batch.dependsOn.join(", ")}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {hiddenBatches > 0 && (
-                <button type="button" className="small-button" onClick={() => setShowAllBatches(true)}>
-                  {`Show the other ${plural(hiddenBatches, "batch file", "batch files")}`}
+              {otherBatches > 0 && (
+                <button type="button" className="export-link" aria-expanded={showAllBatches} onClick={() => setShowAllBatches((value) => !value)}>
+                  <Chevron open={showAllBatches} size={13} />
+                  {showAllBatches ? `Show only the first ${FIRST_BATCHES} batch files` : `Show the other ${plural(otherBatches, "batch file", "batch files")}`}
                 </button>
               )}
               {plan.references.total > 0 && <p className="compare__note">{referencesText(plan)}</p>}
-              {plan.unmoved > 0 && <p className="banner banner--unknown-outcome">{unmovedText(plan.unmoved, summary)}</p>}
+              {plan.unmoved > 0 && (
+                <p className="export-unmoved">
+                  <WarningIcon />
+                  <span>{done ? unmovedCountText(plan.unmoved) : unmovedText(plan.unmoved, summary)}</span>
+                </p>
+              )}
               <fieldset className="export-card__field" aria-labelledby={shapeId}>
                 <legend id={shapeId} className="export-card__label">
                   {EXPORT_PANEL_TEXT.shape}
                 </legend>
-                <div className="export-row">
+                <div className="export-choices">
                   {SHAPES.map((choice) => (
                     <label key={choice.value} className="export-grid__item">
                       <input type="radio" name={shapeName} value={choice.value} checked={shape === choice.value} onChange={() => choices.chooseShape(choice.value)} />
@@ -660,13 +766,14 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                 </button>
               </div>
               {done && (
-                <p role="status" className="banner banner--all-done">
-                  {doneText(done, plan)}
-                </p>
+                <div role="status" className="banner banner--all-done">
+                  <strong className="banner__title">{doneText(done, plan)}</strong>
+                  {plan.unmoved > 0 && <span className="export-message__text">{unmovedText(plan.unmoved, done.summary)}</span>}
+                </div>
               )}
             </>
           )}
-        </section>
+        </Card>
       )}
     </article>
   );

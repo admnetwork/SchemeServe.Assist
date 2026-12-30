@@ -247,7 +247,7 @@ function plan(): ExportPlan {
     references: { total: 0, held: 0 },
     units: 1,
     batches: 1,
-    batchList: [{ file: "rules-1.json", kinds: ["rules"], unitCount: 1, bytes: 500, dependsOn: [], overLimit: false }],
+    batchList: [{ file: "rules-1.json", kinds: ["rules"], unitCount: 1, bytes: 500, dependsOn: [], parts: [], overLimit: false }],
     limits: DEFAULT_BATCH_LIMITS,
     bytes: 500,
     unmoved: 0,
