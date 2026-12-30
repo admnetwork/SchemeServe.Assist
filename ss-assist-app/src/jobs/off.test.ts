@@ -27,7 +27,6 @@ import {
 // slice 19 Task 4.
 
 const IDLE: OffFacts = {
-  endorsementTyped: false,
   readOnly: false,
   editBusy: false,
   confirming: false,
@@ -120,7 +119,6 @@ describe("the rules with a reason", () => {
     ["check the answer sets", bulkCheckOffReason, all([...IMPORT, "resuming"], CHECK)],
     ["change the version", versionOffReason, { bulkChecking: VERSION }],
     ["set a status", statusOffReason, { confirming: STATUS }],
-    ["load the endorsements", endorsementConfirmOffReason, { endorsementTyped: OFF_TEXT.endorsementTyped }],
     ["the product specification and the tables", specificationOff, { ...all(either(COMPARE, IMPORT, ["resuming"]), "work"), noteSaving: "note", exportReads: "export" }],
   ];
 
@@ -141,4 +139,9 @@ describe("the rules with a reason", () => {
     expect(specificationOff(facts("confirming", "noteSaving", "exportReads"))).toBe("work");
     expect(specificationOff(facts("noteSaving", "exportReads"))).toBe("note");
   });
+});
+
+it("turns the Confirm of an endorsement load off while a form has text that is not used", () => {
+  expect(endorsementConfirmOffReason({ typed: true })).toBe(OFF_TEXT.endorsementTyped);
+  expect(endorsementConfirmOffReason({ typed: false })).toBeUndefined();
 });

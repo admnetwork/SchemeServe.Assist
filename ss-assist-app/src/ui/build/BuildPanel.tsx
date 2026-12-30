@@ -224,6 +224,9 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
   const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}) }), [activity.now, workbook.now, readsPages]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
+  // A build that starts or ends closes the question, because the question was about the work of that moment.
+  const { stay } = leaving;
+  useEffect(() => stay(), [now.running, stay]);
   // The build that the compare view reads (Task 17), also while it is not finished.
   function comparedBuild(): CurrentBuild | undefined {
     if (state.status === "read" && result && handOverState) {

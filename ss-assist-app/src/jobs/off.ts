@@ -46,6 +46,7 @@ export const OFF_TEXT = {
   bulkCheck: "The check waits until the other work of the page ends.",
   version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
   status: "Assist is applying a change. Wait for it to finish.",
+  endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
 } as const;
 
 // "Import a bundle" and "Build from a source" are off while any run is in progress. With no scheme, the open status stays
@@ -138,6 +139,12 @@ export function getQuoteOffReason(facts: CompareFacts & Facts<"submissionOpen">)
 // The check of the made-up answer sets.
 export function bulkCheckOffReason(facts: ImportFacts & Facts<"resuming">): string | undefined {
   return isImportOff(facts) || facts.resuming ? OFF_TEXT.bulkCheck : undefined;
+}
+
+// The Confirm of an endorsement load. It writes the rows as they show, without the text of an open form.
+// typed: a form has text that the person did not use. Only that panel knows it, so it is not in OffFacts.
+export function endorsementConfirmOffReason({ typed }: Readonly<{ typed: boolean }>): string | undefined {
+  return typed ? OFF_TEXT.endorsementTyped : undefined;
 }
 
 // The version of the open scheme.

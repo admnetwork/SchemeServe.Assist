@@ -7,6 +7,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
 import { dropFormQuestion, dropQuestion } from "../../jobs/leave";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
+import { endorsementConfirmOffReason } from "../../jobs/off";
 import { useLeave } from "../../jobs/useLeave";
 import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
@@ -408,13 +409,14 @@ function RunResult({ state, insurers }: { state: Extract<EndorsementLoadRunState
   );
 }
 
-function LoadProposal({ review, environment, insurers, run }: { review: LoadReview; environment: EnvironmentName; insurers: readonly TargetInsurer[]; run: EndorsementLoadRunView }) {
+function LoadProposal({ review, environment, insurers, run, typedOff }: { typedOff: string | undefined; review: LoadReview; environment: EnvironmentName; insurers: readonly TargetInsurer[]; run: EndorsementLoadRunView }) {
   const noteId = useId();
   const liveId = useId();
   // This Confirm does not use ConfirmBox, so it shows the live text itself.
   const live = liveNote(environment);
   const { state } = run;
   const count = review.toCreate.length;
+  const isOff = !review.ready || typedOff !== undefined || run.off || state.status === "running";
   const title = `Step 1: ${stepTitle(count)}`;
   return (
     <>
@@ -448,16 +450,17 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
             <button
               type="button"
               className="primary-button"
-              disabled={!review.ready || run.off || state.status === "running"}
+              disabled={isOff}
               aria-describedby={live === null ? noteId : `${liveId} ${noteId}`}
               onClick={() => {
-                if (review.ready && !run.off && state.status !== "running") run.onConfirm(review);
+                if (!isOff) run.onConfirm(review);
               }}
             >
               {ENDORSEMENT_LOAD_TEXT.confirm(count, environment)}
             </button>
           </div>
           <p id={noteId} className="compare__note">
+            {typedOff !== undefined && `${typedOff} `}
             {review.ready ? ENDORSEMENT_LOAD_TEXT.writes(environment) : `${ENDORSEMENT_LOAD_TEXT.confirmOff} ${ENDORSEMENT_LOAD_TEXT.writes(environment)}`}
           </p>
         </>
@@ -522,7 +525,7 @@ function Review({ read, target, environment, run, onUnsent }: { read: ReadEndors
           <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} onTyped={onTyped} locked={locked} />
         ))}
       </ul>
-      {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} />}
+      {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} typedOff={endorsementConfirmOffReason({ typed: typed.size > 0 })} />}
     </section>
   );
 }
