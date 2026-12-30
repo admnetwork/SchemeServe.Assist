@@ -238,6 +238,8 @@ The tests must show these four problems:
 
 Decision (Nic, 2026-12-30): these findings go in this spec. No ingestion code changes before a test protects the result. Tasks 30 to 32 of the plan come first.
 
+Exception (Nic, 2026-12-30): one fix came before those tasks. A date or number question can keep an old option list after a change of its type. Assist showed that list, and Core refused each value from it. Assist now ignores the list and shows a date or number field. Unit tests protect the fix. No question set of the committed corpus has such a question. Capture the real entries of Task 31 after this fix, because a 2313 set has one.
+
 A baseline sets the right result. So Nic must not approve a run that has one of these four problems as the baseline, unless the entry names the problem.
 
 ## Open Questions

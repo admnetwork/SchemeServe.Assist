@@ -1,0 +1,300 @@
+import { describe, expect, it } from "vitest";
+import { EAST, KENNEL_SPEC, OVER_20, OVER_50, given, kennelSections, replyFor } from "../../../../test/rule-match";
+import { kennelRuleSet, test } from "../../../../test/rule-result";
+import { specSections } from "../spec-sections";
+import type { GivenResult, RulesReply } from "./match-reply";
+import { MATCH_FAULT, MAX_GROUP_CHARS, MAX_GROUP_UNITS, matchCounts, matchInput, matchedUnits, openGroups, recordMatch, runGroupAgain, startMatch, type RuleMatch } from "./match";
+import { RULE_FAULT } from "./result";
+import { specUnits } from "./units";
+
+// The match of the units of a specification with the questions of the build (slice 18 Task 6). All values are synthetic.
+
+const set = kennelRuleSet();
+const start = (text = KENNEL_SPEC) => startMatch(specSections(text));
+const only = (match: RuleMatch) => match.groups[0]!.id;
+const input = (match: RuleMatch, of = set) => matchInput(match, only(match), of);
+const record = (match: RuleMatch, reply: RulesReply) => recordMatch(match, only(match), { reply }, set);
+// Makes one call of the first group, with the good reply and a change.
+const call = (match: RuleMatch, change?: Record<string, GivenResult[] | null>) => record(match, replyFor(input(match)!.units, change));
+const unitOf = (match: RuleMatch, starts: string, of = set) => matchedUnits(match, of).find(({ unit }) => unit.text.startsWith(starts))!;
+const WRONG = given("A kennel in the East", { kind: "decline", authorityLevel: null, anyOf: [[test("Region", "is", "West")]] });
+const WRONG_TEXT = RULE_FAULT.option("West", "Region", ["North", "South", "East"]);
+
+describe("the groups", () => {
+  it("have each unit of each section one time, in order, also of a heading that code does not place", () => {
+    const { units } = specUnits(kennelSections());
+    expect(start().groups.flatMap(({ unitIds }) => unitIds)).toEqual(units.map(({ id }) => id));
+    expect(units.map(({ sectionTitle }) => sectionTitle)).toContain("2. Unacceptable risks");
+  });
+
+  it("stay under the limits, and keep a section together when it fits", () => {
+    const items = (name: string, count: number, size = 0) => `## ${name}\n\n${Array.from({ length: count }, (_, index) => `- ${name} rule ${index + 1}${" x".repeat(size)}`).join("\n")}\n\n`;
+    const { groups, units } = start(items("A", MAX_GROUP_UNITS - 5) + items("B", 10) + items("C", 2 * MAX_GROUP_UNITS + 1) + items("D", 4, MAX_GROUP_CHARS / 5));
+    const sectionsOf = groups.map(({ unitIds }) => [...new Set(unitIds.map((id) => units.get(id)!.unit.sectionTitle))].join());
+    expect(sectionsOf.slice(0, 2)).toEqual(["A", "B"]);
+    expect(groups.every(({ unitIds }) => unitIds.length <= MAX_GROUP_UNITS)).toBe(true);
+    expect(groups.every(({ unitIds }) => unitIds.length === 1 || unitIds.reduce((sum, id) => sum + units.get(id)!.unit.text.length, 0) <= MAX_GROUP_CHARS)).toBe(true);
+    expect(new Set(groups.map(({ id }) => id)).size).toBe(groups.length);
+  });
+});
+
+describe("the input of a call", () => {
+  it("has each unit with its section title, the text above it, and the header of its table", () => {
+    const { units, pages } = input(start())!;
+    const [licence, k1] = ["- An owner", "| K1"].map((starts) => units.find(({ text }) => text.startsWith(starts))!);
+    expect(licence).toMatchObject({ sectionTitle: "2. Unacceptable risks", header: [] });
+    expect(licence!.before).toContain("Decline each of these:");
+    expect(k1).toMatchObject({ sectionTitle: "3. Limits", header: ["Ref", "Limit", "Note"] });
+    expect(k1!.above.join()).toContain("Kennel Scheme");
+    expect(units.every((unit) => !("earlier" in unit))).toBe(true);
+    expect(pages.flatMap(({ questions }) => questions.map(({ name }) => name))).toContain("Region");
+    expect(JSON.stringify(pages)).not.toContain("AfterYN");
+  });
+});
+
+describe("the text above a unit", () => {
+  it("always has the line that introduces its list, also after a second list in the section", () => {
+    const items = (name: string) => ["thatch", "turf", "tin"].map((one) => `- a ${one} ${name}`).join("\n");
+    const { units } = input(start(`## 1. Limits\n\nThese limits are for each kennel.\n\nRefer each of these:\n\n${items("roof")}\n\nDo not refer these:\n\n${items("wall")}\n`))!;
+    const introOf = (name: string) => units.filter(({ text }) => text.endsWith(name)).map(({ before }) => ["Refer each of these:", "Do not refer these:"].filter((line) => before.includes(line)));
+    expect(introOf("roof")).toEqual(Array(3).fill(["Refer each of these:"]));
+    expect(introOf("wall")).toEqual(Array(3).fill(["Do not refer these:"]));
+  });
+
+  it("is whole at the first unit of each section", () => {
+    const { units } = input(start("## 1. Rules\n\nNever refer these:\n\n### 1.1 Roofs\n\n- tin\n- turf\n\n### 1.2 Walls\n\n- brick\n"))!;
+    for (const starts of ["- tin", "- brick"]) expect(units.find(({ text }) => text === starts)!.above.join("\n")).toContain("Never refer these:");
+  });
+});
+
+describe("the reply of a call", () => {
+  it("ends the group when each unit has a result, and an empty one says that there is no rule", () => {
+    const match = call(start());
+    expect(input(match)).toBeNull();
+    expect(openGroups(match, set)).toEqual([]);
+    expect(unitOf(match, "- A kennel")).toMatchObject({ state: "done", wrong: [], results: [{ result: { kind: "decline", rules: [[{ question: "Region", testValue: "East" }]] } }] });
+    expect(unitOf(match, "This scheme")).toMatchObject({ state: "done", results: [], openLines: [] });
+  });
+
+  it("sends a unit with no result again, alone and one time", () => {
+    const first = call(start(), { "| K2": null });
+    expect(input(first)!.units.map(({ text }) => text.slice(0, 4))).toEqual(["| K2"]);
+    expect(unitOf(first, "| K2").state).toBe("waiting");
+    expect(unitOf(call(first), "| K2")).toMatchObject({ state: "done", problem: null });
+    const second = call(first, { "| K2": null });
+    expect(input(second)).toBeNull();
+    expect(unitOf(second, "| K2")).toMatchObject({ state: "not-built", results: [], problem: MATCH_FAULT.missing });
+  });
+
+  it("sends the faults back one time, for the units that have them", () => {
+    const first = call(start(), { "- A kennel": [WRONG] });
+    const [unit, ...more] = input(first)!.units;
+    expect(more).toEqual([]);
+    expect(unit).toMatchObject({ sectionTitle: "2. Unacceptable risks", earlier: { done: [], wrong: [{ result: WRONG, faults: [WRONG_TEXT] }] } });
+    expect(unitOf(call(first), "- A kennel")).toMatchObject({ state: "done", wrong: [] });
+    const second = call(first, { "- A kennel": [WRONG] });
+    expect(input(second)).toBeNull();
+    expect(unitOf(second, "- A kennel")).toMatchObject({ state: "not-built", results: [], wrong: [{ given: WRONG, faults: [{ kind: "option", text: WRONG_TEXT }] }] });
+  });
+
+  it("refuses a quote that the unit does not have", () => {
+    const first = call(start(), { "- A kennel": [{ ...EAST, quote: "A kennel in the West" }] });
+    expect(unitOf(first, "- A kennel").wrong[0]!.faults).toEqual([{ kind: "quote", text: MATCH_FAULT.quote }]);
+  });
+
+  it("joins two entries for one unit, and counts an entry for a unit that is not in the call", () => {
+    const units = input(start())!.units;
+    const { units: entries } = replyFor(units, { "| K1": [OVER_20], "| K2": null });
+    const k1 = units.find(({ text }) => text.startsWith("| K1"))!.id;
+    const match = record(start(), { units: [...entries, { unitId: k1, results: [OVER_50, OVER_20] }, { unitId: "unit-ffffffff", results: [EAST] }] });
+    expect(unitOf(match, "| K1").results.map(({ result }) => result.kind)).toEqual(["refer", "decline"]);
+    expect(match.unknown).toBe(1);
+    expect(input(match)!.units.map(({ text }) => text.slice(0, 4))).toEqual(["| K2"]);
+  });
+
+  it("sends a unit with an entry that code cannot read again", () => {
+    const units = input(start())!.units;
+    const first = record(start(), { units: replyFor(units).units.map((entry, index) => (index === 0 ? { ...entry, results: null } : entry)) });
+    expect(input(first)!.units).toHaveLength(1);
+    expect(matchedUnits(first, set)[0]).toMatchObject({ state: "waiting", problem: MATCH_FAULT.unreadable });
+  });
+});
+
+describe("a unit with more than one rule", () => {
+  it("keeps each rule with the words that it comes from", () => {
+    const { results, unit, openLines } = unitOf(call(start()), "| K1");
+    expect(results.map(({ quote, result }) => [result.kind, unit.text.slice(quote.start, quote.end)])).toEqual([["refer", "Refer over 20"], ["decline", "Decline over 50"]]);
+    expect(openLines).toEqual([]);
+  });
+
+  it("names the lines of a table of a PDF that no rule quotes", () => {
+    const text = "## 1. Rules\n\nK1 Refer over 20 dogs\nK2 Decline over 50 dogs\nK3 Refer a thatch roof\n";
+    const match = call(start(text), { K1: [given("Refer over 20 dogs"), given("Refer a thatch roof")] });
+    expect(matchedUnits(match, set)).toHaveLength(1);
+    expect(unitOf(match, "K1")).toMatchObject({ state: "done", openLines: ["K2 Decline over 50 dogs"] });
+  });
+
+  it("keeps the good results of a unit while a wrong one goes back", () => {
+    const wrong = { ...OVER_50, anyOf: [[test("Cats", "more-than", "50")]] };
+    const first = call(start(), { "| K1": [OVER_20, wrong] });
+    expect(input(first)!.units[0]!.earlier).toEqual({ done: [OVER_20], wrong: [{ result: wrong, faults: [RULE_FAULT.question("Cats")] }] });
+    expect(unitOf(call(first, { "| K1": [OVER_50, OVER_20] }), "| K1").results.map(({ result }) => result.reason)).toEqual(["More than 20 dogs", "More than 50 dogs"]);
+    const lost = unitOf(call(first, { "| K1": null }), "| K1");
+    expect(lost).toMatchObject({ state: "not-built", results: [{ result: { reason: "More than 20 dogs" } }], wrong: [{ given: wrong }], problem: MATCH_FAULT.missing });
+  });
+
+  const [no20, no50] = [{ ...OVER_20, reason: null }, { ...OVER_50, reason: null }];
+  // The unit K1 after a second reply. shown has the good results, and wrong has the others.
+  const second = (before: GivenResult[], after: GivenResult[]) => {
+    const { state, problem, results, wrong } = unitOf(call(call(start(), { "| K1": before }), { "| K1": after }), "| K1");
+    return { state, problem, shown: results.map((one) => one.given), wrong: wrong.map((one) => one.given) };
+  };
+
+  it("keeps a wrong result that the second reply does not answer", () => {
+    const lost = { state: "not-built", problem: MATCH_FAULT.wrong };
+    // Only a repeat of the good result, also in other words.
+    expect(second([OVER_20, no50], [OVER_20])).toEqual({ ...lost, shown: [OVER_20], wrong: [no50] });
+    expect(second([OVER_20, no50], [{ ...OVER_20, reason: "Many dogs" }])).toEqual({ ...lost, shown: [OVER_20], wrong: [no50] });
+    expect(second([no20, no50], [])).toEqual({ ...lost, shown: [], wrong: [no20, no50] });
+    // One wrong result comes back as two, and the other one does not come back.
+    const parts = [OVER_20, { ...OVER_20, anyOf: [[test("Dogs", "more-than", "30")]] }];
+    expect(second([no20, no50], parts)).toEqual({ ...lost, shown: parts, wrong: [no50] });
+    // Two rules with the same quote need two answers.
+    const quote = "Refer over 20. Decline over 50";
+    expect(second([{ ...no20, quote }, { ...no50, quote }], [{ ...OVER_50, quote }])).toEqual({ ...lost, shown: [{ ...OVER_50, quote }], wrong: [{ ...no20, quote }] });
+  });
+
+  it("takes a new result for a wrong one with the same words, and for one whose quote the unit does not have", () => {
+    const done = { state: "done", problem: null, wrong: [] };
+    expect(second([OVER_20, no50], [OVER_50, { ...OVER_20, reason: "Many dogs" }])).toEqual({ ...done, shown: [OVER_20, OVER_50] });
+    const quote = "Refer over 20. Decline over 50";
+    expect(second([{ ...no20, quote }, no50], [OVER_50, OVER_20])).toEqual({ ...done, shown: [OVER_50, OVER_20] });
+    const noQuote = { ...OVER_50, quote: "Decline over 60" };
+    expect(second([OVER_20, noQuote], [OVER_50])).toEqual({ ...done, shown: [OVER_20, OVER_50] });
+    expect(second([OVER_20, noQuote], [OVER_20])).toMatchObject({ state: "not-built", wrong: [noQuote] });
+  });
+
+  it("does not take a new result of another kind for a wrong one", () => {
+    const quote = "Refer over 20. Decline over 50";
+    const [refer, decline] = [{ ...no20, quote }, { ...no50, quote }];
+    const after = [{ ...OVER_50, quote }, { ...OVER_50, quote, anyOf: EAST.anyOf, reason: "In the East" }];
+    const lost = { state: "not-built", problem: MATCH_FAULT.wrong };
+    expect(second([refer, decline], after)).toEqual({ ...lost, shown: after, wrong: [refer] });
+    // A correction that changes the kind stays beside the wrong result, so a person decides.
+    expect(second([{ ...no50, kind: "refer" }], [OVER_50])).toEqual({ ...lost, shown: [OVER_50], wrong: [{ ...no50, kind: "refer" }] });
+  });
+
+  it("keeps a good result that comes back with another untested, and does not take it for an answer", () => {
+    const [good, town] = [{ ...OVER_20, quote: "Refer over 20. Decline over 50" }, { ...OVER_20, reason: "Over 20 in a town", untested: "Only in a town." }];
+    const wrong = { ...no20, anyOf: [[test("Cats", "more-than", "20")]] };
+    expect(second([good, wrong], [town])).toEqual({ state: "not-built", problem: MATCH_FAULT.wrong, shown: [good, town], wrong: [wrong] });
+    expect(second([good, no50], [OVER_50, town])).toEqual({ state: "done", problem: null, shown: [good, OVER_50, town], wrong: [] });
+  });
+
+  it.each([
+    ["repeats only the good result", [OVER_20]],
+    ["has no entry for the unit", null],
+  ])("is done with no new call when the set gets the question, after a second reply that %s", (_name, after) => {
+    const cats = { ...OVER_50, anyOf: [[test("Cats", "more-than", "50")]] };
+    const match = call(call(start(), { "| K1": [OVER_20, cats] }), { "| K1": after });
+    const dogs = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Dogs")!;
+    const wider = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...dogs, formName: "Cats" }] } : page)) };
+    const now = matchedUnits(match, wider).find(({ unit }) => unit.text.startsWith("| K1"))!;
+    expect(now).toMatchObject({ state: "done", problem: null, wrong: [], results: [{ given: OVER_20 }, { given: cats }] });
+    expect(runGroupAgain(match, only(match), wider)).toBe(match);
+    expect(unitOf(match, "| K1").problem).not.toBeNull();
+  });
+
+  it("sends a result with no answer again on Run again", () => {
+    const first = call(call(start(), { "| K1": [no20, no50] }), { "| K1": [OVER_20] });
+    const again = runGroupAgain(first, only(first), set);
+    expect(input(again)!.units[0]!.earlier).toMatchObject({ done: [OVER_20], wrong: [{ result: no50, faults: [RULE_FAULT.reason] }] });
+    expect(unitOf(call(call(again, { "| K1": [] }), { "| K1": [] }), "| K1")).toMatchObject({ state: "not-built", wrong: [{ given: no50 }] });
+    expect(unitOf(call(again, { "| K1": [OVER_50] }), "| K1")).toMatchObject({ state: "done", results: [{ given: OVER_20 }, { given: OVER_50 }] });
+  });
+
+  it("keeps the readable results of a unit, and asks for the other ones", () => {
+    const units = input(start())!.units;
+    const k1 = units.find(({ text }) => text.startsWith("| K1"))!.id;
+    const first = record(start(), { units: replyFor(units).units.map((entry) => (entry.unitId === k1 ? { ...entry, results: [OVER_20, null] } : entry)) });
+    expect(unitOf(first, "| K1")).toMatchObject({ state: "waiting", problem: MATCH_FAULT.unreadable, results: [{ given: OVER_20 }] });
+    expect(input(first)!.units.map(({ earlier }) => earlier)).toEqual([{ done: [OVER_20], wrong: [] }]);
+    expect(unitOf(call(first, { "| K1": [OVER_50] }), "| K1")).toMatchObject({ state: "done", problem: null, results: [{ given: OVER_20 }, { given: OVER_50 }] });
+    expect(unitOf(call(first, { "| K1": [OVER_20] }), "| K1")).toMatchObject({ state: "not-built", problem: MATCH_FAULT.unreadable, results: [{ given: OVER_20 }] });
+    // Two results that code could not read need two new ones.
+    const two = record(start(), { units: replyFor(units).units.map((entry) => (entry.unitId === k1 ? { ...entry, results: [null, null] } : entry)) });
+    expect(unitOf(call(two, { "| K1": [OVER_50] }), "| K1")).toMatchObject({ state: "not-built", problem: MATCH_FAULT.unreadable });
+    expect(unitOf(call(two, { "| K1": [OVER_20, OVER_50] }), "| K1")).toMatchObject({ state: "done" });
+  });
+});
+
+describe("a call that failed", () => {
+  const failure = { kind: "call-failed", message: "No answer." } as const;
+
+  it("keeps the good results, and the group can run again alone", () => {
+    const first = call(start(), { "| K2": null });
+    const failed = recordMatch(first, only(first), { failure }, set);
+    expect(unitOf(failed, "| K2")).toMatchObject({ state: "failed", failure });
+    expect(unitOf(failed, "| K1").state).toBe("done");
+    const again = runGroupAgain(failed, only(failed), set);
+    expect(input(again)!.units).toHaveLength(1);
+    expect(unitOf(call(again), "| K2").state).toBe("done");
+  });
+
+  it("lets a group with a unit that is not built run again, with one correction", () => {
+    const wrong = { "- A kennel": [WRONG] };
+    const again = runGroupAgain(call(call(start(), wrong), wrong), "group-1", set);
+    expect(input(again)!.units[0]!.earlier!.wrong).toHaveLength(1);
+    const once = call(again, wrong);
+    expect(input(once)!.units).toHaveLength(1);
+    expect(input(call(once, wrong))).toBeNull();
+  });
+});
+
+describe("an endorsement", () => {
+  const TEXT = "## 1. Wordings\n\n- K-01 Turf roofs\n- Add K-01 for a turf roof\n";
+  const trigger = (endorsement: string) => given("Add K-01 for a turf roof", { kind: "endorsement-trigger", anyOf: [[test("Kennels_Roof", "is", "Turf*")]], reason: null, authorityLevel: null, endorsement });
+  const wording = (endorsement: string) => given("K-01 Turf roofs", { kind: "endorsement", anyOf: [], reason: null, authorityLevel: null, endorsement });
+
+  it("has an identifier of the specification, in its form there", () => {
+    const match = call(start(TEXT), { "- K-01": [wording("k-01")], "- Add": [trigger("k-01")] });
+    expect(matchedUnits(match, set).map(({ state, results }) => [state, results[0]!.result.endorsement])).toEqual([["done", "K-01"], ["done", "K-01"]]);
+    const wrong = call(start(TEXT), { "- K-01": [wording("K-1")], "- Add": [trigger("K-02")] });
+    expect(matchedUnits(wrong, set).map(({ wrong: [one] }) => one!.faults[0]!.text)).toEqual([MATCH_FAULT.endorsement("K-1"), RULE_FAULT.endorsement("K-02")]);
+  });
+});
+
+describe("an endorsement with its identifier above the unit", () => {
+  it.each([
+    ["the title of its section", "## K-07 Turf roofs\n\nCover is for fire only.\n"],
+    ["the title above its section", "## 1. K-07 Turf roofs\n\n### 1.1 Wording\n\nCover is for fire only.\n"],
+    ["the line that introduces it", "## 1. Wordings\n\nK-07 Turf roofs:\n\n- Cover is for fire only.\n"],
+  ])("takes it from %s", (_name, text) => {
+    const wording = given("Cover is for fire only", { kind: "endorsement", anyOf: [], reason: null, authorityLevel: null, endorsement: "K-07" });
+    const match = call(start(text), { Cover: [wording], "- Cover": [wording] });
+    expect(matchedUnits(match, set).find(({ unit }) => unit.text.includes("Cover"))).toMatchObject({ state: "done", results: [{ result: { endorsement: "K-07" } }] });
+  });
+});
+
+describe("the count of the units", () => {
+  it("adds up at each step", () => {
+    const { units } = specUnits(kennelSections());
+    const first = call(start(), { "| K2": null, "- A kennel": [WRONG] });
+    const second = call(first, { "| K2": null });
+    const counts = [start(), first, recordMatch(first, only(first), { failure: { kind: "unreadable" } }, set), second].map((match) => matchCounts(matchedUnits(match, set)));
+    expect(counts.map(({ done, notBuilt, failed, waiting }) => done + notBuilt + failed + waiting)).toEqual(counts.map(() => units.length));
+    expect(counts.at(-1)).toEqual({ done: units.length - 1, notBuilt: 1, failed: 0, waiting: 0 });
+  });
+});
+
+it("changes nothing on Run again of a group with no open unit", () => {
+  const match = call(start());
+  expect(runGroupAgain(match, only(match), set)).toBe(match);
+});
+
+it("checks the results again when the set of the build changes", () => {
+  const match = call(start());
+  const without = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Dogs") })) };
+  expect(unitOf(match, "| K1", without)).toMatchObject({ state: "not-built", wrong: [{ faults: [{ kind: "question", question: "Dogs" }] }, {}] });
+  expect(unitOf(match, "| K1").state).toBe("done");
+});

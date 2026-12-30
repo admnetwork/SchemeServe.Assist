@@ -85,9 +85,9 @@ Notes for the later tasks:
 
 `build-rules.ts` sends a group of units with the questions of the build. Calls run at the same time, as the section calls of slice 11 do. Faults go back one time.
 
-- [ ] Each unit of a call has exactly one result. A missing unit runs again.
-- [ ] The call streams, and has no limit on tokens or effort.
-- [ ] A stop, a failure, and "Run again" work as in slice 11.
+- [x] Each unit of a call has exactly one entry in the reply. A missing unit runs again.
+- [x] The call streams, and has no limit on tokens or effort.
+- [x] A stop, a failure, and "Run again" work as in slice 11.
 
 Notes from Task 4:
 
@@ -102,6 +102,27 @@ Notes from the review of Task 5, for the prompt:
 - A hidden question can keep an old answer. So the entry must also have the condition of the question that controls it.
 - Write "is not A or B" as one condition with both answers.
 
+How it works:
+
+- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `useRuleMatch.ts` the calls. No view uses the hook yet.
+- A group has at most 40 units and 6000 characters. These two numbers are our choice, and no run measured them.
+- **A unit with more than one rule.** An entry has a list of results, and each result quotes its own words. An empty list says that the unit has no rule. A mark such as "more rules here" was not sufficient, because Task 7 needs both rules of the note of P8. Code cannot divide the text of a PDF safely, because a row can go on in the next line.
+- For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
+- Code joins two entries for the same unit. It counts an entry for a unit that is not in the call, and does not use it.
+- In the second call, the good results of a unit stay. A new result answers a wrong one of the same kind when their quotes touch, and it answers one only. A good result that comes back is not an answer. With another `untested`, it stays as one more result. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
+- One result that code cannot read does not remove the other results of its unit. The unit runs again. It is "not built" until a new result takes the place of each one.
+- Each unit has the full text of `above` and `before`. A short form lost the line that reverses the rule, when a section has two lists.
+- `shownWhen` gives a pattern, an empty answer, or another test as `cannot-write`. The prompt then asks for it in `untested`.
+- The identifier of an endorsement must be in its unit, in the title of its section, or in the text above. For a trigger, it must be in the specification.
+- The state holds what the model gave. So `matchedUnits` checks the same results again when the set changes, with no new call.
+
+Since the merge of slice 11 Task 35, a build can start from a text in plain language. It finds general sentences and later sentences that change the text before them. The match call does not get these sentences yet. Decide this before Checkpoint 2, because a later sentence can change a rule.
+
+What the evaluation still needs:
+
+- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. There is no runner that sends the groups of E4 and saves the replies.
+- There is no answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
+
 Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
 **Dependencies:** Tasks 4 and 5. **Size:** L.
@@ -110,9 +131,32 @@ Measure effort `high` against `max` for the match call, with the quality and the
 
 `compare.ts` finds units that disagree and units that are the same.
 
-- [ ] R3 and DCL4 need a decision.
-- [ ] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
-- [ ] Two referrals never have the same reason.
+- [x] R3 and DCL4 need a decision.
+- [x] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
+- [x] Two referrals never have the same reason.
+
+Notes from Task 6:
+
+- Compare the results, and not the units, because a unit can have more than one. `matchedUnits` gives them, each with its quote.
+- A result can use a hidden question and not have the condition that shows it. `shownWhen` has the data. Task 8 shows a sign for it, so keep the unit of each result.
+- The table of the endorsements and section 8.1 can both give the same trigger. These are also two sources of one item.
+
+Notes for Task 8:
+
+- Call `compareUnits` with the result of `matchedUnits` and the same set. The header of `compare.ts` says what is the same, what disagrees, and what code does not find.
+- Give its `items` to `ruleItems` as they are. Do not give it the single results, because the two sources of an item then give two rules.
+- `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
+- Show a pair as one decision. Code never leaves out one side of it.
+- One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
+- When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
+- When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
+- For such a pair, show both rules in words. The one with the condition is usually the correct one, but the person decides.
+- The suffix of a source id, such as `:2`, depends on the order of the results of the unit. A new match call can change that order. So a choice of the person must not move to another result silently. Compare the result too, and ask again when it is different.
+- `compareUnits` ignores the list `wrong` of a unit. Take that state from `matchedUnits`.
+- One item can join sources with different exceptions, such as "unless agreed" and no exception. Show the text of each source, and let the person divide the item.
+- `units` has each unit with its items. A count of items is not a count of units, because one unit can have more items, and one item more units.
+- When the build has no question for the country, R3 and DCL4 have `untested` and no condition. Each one needs a decision, but no pair links them. After the person adds the question, call the match again for these units, and compare again.
 
 **Dependencies:** Task 5. **Size:** M.
 
@@ -127,6 +171,19 @@ Measure effort `high` against `max` for the match call, with the quality and the
 - [ ] A total shows the name of its column, not the index.
 - [ ] An option that reads as a formula or a date, such as "1-5" or "Grade II*", has a mark. The person then looks at that rule in the first build.
 
+Notes from Task 6:
+
+- Start the match call after the corrections of the build. A correction can move a question to a table, and its form name then changes.
+- `SpecWords.tsx` of slice 11 shows the words of the specification for a line. Use it for a rule too.
+- A section from a scanned page says that its text comes from a picture. Show that sign beside a rule of that section.
+- `useRuleMatch` gives each unit with its state: `done`, `not-built`, `failed`, or `waiting`. `matchCounts` adds up to the number of units. These are counts of units, and an item of the review is one result.
+- A unit can be `not-built` and also have good results. Show both.
+- The person must be able to accept a unit that is `not-built` with an empty `wrong` list. Code could not read a result there, and no new result took its place.
+- A group can fail as `too-large`. The view needs its own words for it, because "Run again" fails again.
+- Show `openLines` with the text "No rule uses these lines". Also show each unit with no result in the closed list. A table of a PDF can be there as one unit.
+- Show a sign when a result uses a hidden question and does not have the condition that shows it. `shownWhen` has the data. `checkResult` finds this only for a tick box with "is-not".
+- `untested` and a fault of the kind `question` lead to the suggestion. After the person accepts a question, the results of the other units stay. A unit with `untested` is `done`, so "Run again" of its group does not call it. This task must add that call.
+
 **Dependencies:** Tasks 6 and 7. **Size:** L.
 
 ### Task 9: Rules in the built bundle
@@ -136,8 +193,14 @@ Measure effort `high` against `max` for the match call, with the quality and the
 - [ ] The import proposal shows each rule in words before `Confirm`.
 - [ ] An open decision blocks the hand over and says which one.
 - [ ] A bundle with no rules stays the same as today.
+- [ ] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
 
-**Dependencies:** Tasks 5 and 8. **Size:** M.
+Notes from Task 6:
+
+- Give `ruleItems` one source for each accepted result. Two sources can then have the same `unitId`, so do not use it as the key of an item.
+- Block the hand over also while a unit is `waiting` or `failed`, because its rules are not known.
+
+**Dependencies:** Tasks 5, 8, and 10. **Size:** M.
 
 ### Checkpoint 2: Nic tests
 
@@ -154,8 +217,33 @@ Look at R4 (a count), R5 (a total), and a "less than" rule on a property questio
 
 Each row of section 8 becomes an endorsement record, with its identifier, title, and text.
 
-- [ ] All 10 are in the bundle. Each summary has the mark "Wording needed".
-- [ ] Code refuses an identifier with "," or "/", or with more than 25 characters.
+- [x] All 10 become records of the bundle. Each summary has the mark "Wording needed". Task 9 puts the records in the built bundle.
+- [x] Code refuses an identifier with "," or "/", or with more than 25 characters.
+
+How it works:
+
+- `specEndorsements` in `rules/endorsement-record.ts` gives `built`, `refused`, and `unread`. It reads tables with a header, and calls no model.
+- A text has the mark unless the heading of its column says that it is complete, such as "Full wording". An unfinished text, such as "TBC", keeps the mark.
+- Each record is for any insurer. Its type is `Memorandum` when the row gives no type, because the Endorsements tab of the admin screen shows only that type.
+- Code refuses two rows with the same identifier, because it cannot choose. It also refuses a row with more cells than its header.
+- A trigger table can repeat the identifier of an endorsement in another table. A row goes to `unread` only when it has no wording and no other title.
+- A row with text and no title can go on from the row above it. Code refuses it, and gives the row above a warning and the mark.
+
+Notes for Task 8:
+
+- Show `needsWording` and `warnings` of each record, and `reasons` of each refused row. The mark is beside the record and not in it.
+- `unread` has the other texts of the sections about endorsements, and the other rows of a table whose header names an endorsement.
+- A match result of the kind `endorsement` can come from any unit, also from one that is not in `unread`. Such an endorsement can have no record, so the review must say so.
+
+Notes for Task 9:
+
+- Call `withSchemeId` with the bundle id for each record, as for a rule. A test proves that the bundle check and the import plan accept the records.
+- The cut of the bundle must name the kind `endorsements`.
+
+Notes for Task 11:
+
+- A trigger can name only an identifier in `built`. The import cannot find the endorsement of a refused row.
+- Take the identifier from the record, because a rule must have it in the same case.
 
 **Dependencies:** Task 4. **Size:** M.
 
