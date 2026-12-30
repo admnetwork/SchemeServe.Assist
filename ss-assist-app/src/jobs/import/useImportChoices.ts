@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { importComplete, questionNamesFit } from "../../domain/bundle/import-choices";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
@@ -119,18 +119,20 @@ export function useImportChoices({
   // Review R1: the person's choice to import only the loaded batches. A new load drops it.
   const [onlyLoaded, setOnlyLoaded] = useState(false);
   const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
-  useEffect(() => {
+  // A layout effect, because the resets must come before a press on the new page. A passive effect can run after a fast
+  // press of "Build the proposal", and it then drops the proposal.
+  useLayoutEffect(() => {
     setBuilt(false);
     setEditsState(kept.current ?? NO_EDITS);
     setPlanMap(undefined);
   }, [mapped]);
-  useEffect(() => setOnlyLoaded(false), [state]);
+  useLayoutEffect(() => setOnlyLoaded(false), [state]);
   // Slice 10 Task 3: the person's choice to create the scheme without its settings. A new load drops it.
   const [withoutSettings, setWithoutSettings] = useState(false);
-  useEffect(() => setWithoutSettings(false), [state]);
+  useLayoutEffect(() => setWithoutSettings(false), [state]);
   // Review O2: a load of an import map file drops the built proposal, so that the person builds it again with the map.
   const mapFile = runner?.mapFile;
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBuilt(false);
     setPlanMap(undefined);
   }, [mapFile]);
