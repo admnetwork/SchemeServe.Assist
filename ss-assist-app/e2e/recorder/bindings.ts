@@ -1,28 +1,24 @@
 import type { AiBinding } from "../../src/worker/model";
+import { EndMark } from "./endMark";
 import { errorText } from "./errorText";
 import { callKey, partHashes, type ModelCall } from "./key";
 import { STALE_PREFIX } from "./stale";
 
 // The record binding and the replay binding of the e2e Worker (slice 5 Task 28). Each replaces env.AI. The model adapter
-// and its reply checks run as in production, because each binding returns the raw reply, or a new stream with the same bytes. A Worker module may export only
-// handlers, so the bindings live here. Each binding sends only the model call and its reply to the recorder, never a
-// header of the browser request. Neither binding has toMarkdown, so a DOCX conversion gets 503, as with refusingAi.
+// and its reply checks run as in production, because each binding gives the raw reply, or a stream with the same bytes.
+// The record binding gives each chunk of a stream at once. The replay binding gives the whole stream with no wait.
+// A Worker module may export only handlers, so the bindings live here. Each binding sends only the model call and its
+// reply to the recorder, never a header of the browser request. Neither binding has toMarkdown, so a DOCX conversion gets
+// 503, as with refusingAi.
 
 // The fetch that the bindings use. A test can give its own.
 export type RecorderFetch = (url: string, init: { method: "POST"; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+// Keeps the Worker alive until the work ends: the waitUntil of the Worker (e2e/worker.ts). A test can leave it out.
+export type KeepAlive = (work: Promise<unknown>) => void;
+
 // A streamed reply in a recording: the text of its server-sent events. JSON cannot hold a stream.
 type StreamRecord = { sse: string };
-
-const DONE = /^data: *\[DONE\]\s*$/m;
-
-// Read a streamed reply to its end, for the recording. A stream with no [DONE] broke, so it is a failed call and gives no
-// recording. The Worker gets the reply after the model ended, so a recorded run does not show the time of each part.
-async function streamText(stream: ReadableStream): Promise<string> {
-  const text = await new Response(stream).text();
-  if (!DONE.test(text)) throw new Error("The stream of the model ended before its end mark.");
-  return text;
-}
 
 const isStreamRecord = (reply: unknown): reply is StreamRecord => typeof reply === "object" && reply !== null && typeof (reply as Partial<StreamRecord>).sse === "string";
 
@@ -39,8 +35,69 @@ function postJson(fetcher: RecorderFetch, recorder: URL, path: string, body: unk
   return fetcher(new URL(path, recorder).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 }
 
-// The record binding: it calls the real env.AI, posts the call and the raw reply to the recorder, and returns the raw
-// reply unchanged. A failed real call records nothing and gives the error of the real call. A refused recording gives an
+// The end of one call at the recorder. The binding uses one of the two, one time. The one exception is a refused
+// recording: the recorder did not count it, so failed follows record.
+type CallEnd = { record: (reply: unknown) => Promise<void>; failed: (error: unknown) => Promise<void> };
+
+// The stream that the adapter reads while the model writes. It gives each chunk at once, with the same bytes. It holds
+// only the end mark back, until the recorder has the recording. The adapter stops at the end mark, and workerd can then
+// drop the work of the request, so a later recording could be lost.
+// Each other end is a failed call with no recording: an error of the stream, a stream with no end mark, and a cancel by
+// the adapter. The adapter cancels after a silence, a repeated text, an abort, or a bad part.
+// The stream reads only when the adapter reads, so the adapter still sees each silence of the model.
+function recordedStream(real: ReadableStream, { record, failed }: CallEnd): ReadableStream<Uint8Array> {
+  const source: ReadableStreamDefaultReader<unknown> = real.getReader();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const mark = new EndMark();
+  let sse = "";
+  let recording = false;
+  let cancelled = false;
+  const closeSource = (reason?: unknown): Promise<void> => source.cancel(reason).catch(() => undefined);
+
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          while (!mark.found) {
+            const { done, value } = await source.read();
+            if (cancelled) return;
+            if (done) {
+              if (!mark.atEnd()) throw new Error("The stream of the model ended before its end mark.");
+              break;
+            }
+            if (!(value instanceof Uint8Array)) throw new Error("The stream of the model gave a chunk that is not bytes.");
+            sse += decoder.decode(value, { stream: true });
+            const passed = mark.push(value);
+            if (passed.length > 0) return controller.enqueue(passed);
+          }
+          recording = true;
+          await record({ sse: sse + decoder.decode() } satisfies StreamRecord);
+          void closeSource();
+          if (cancelled) return;
+          controller.enqueue(mark.held);
+          controller.close();
+        } catch (error) {
+          // After a cancel before the recording, cancel counts the call.
+          if (!cancelled || recording) await failed(error);
+          void closeSource(error);
+          throw error;
+        }
+      },
+      async cancel(reason) {
+        cancelled = true;
+        const closed = closeSource(reason);
+        // During the recording, pull gives the call its end.
+        if (!recording) await failed(new Error("The adapter cancelled the stream before its end mark."));
+        await closed;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+// The record binding: it calls the real env.AI, posts the call and the raw reply to the recorder, and gives the same
+// reply. A reply with no stream goes to the adapter after the recorder has it. For a stream, see recordedStream.
+// A failed real call records nothing and gives the error of the real call. A refused recording gives an
 // error, so a live run never passes with a missing recording.
 // The adapter turns each model error into a fixed message, so the live tier cannot see a failed call in the review. So
 // the binding counts each call at the recorder before the real call (POST /attempt), and each call that failed or was
@@ -48,7 +105,9 @@ function postJson(fetcher: RecorderFetch, recorder: URL, path: string, body: unk
 // before the real call. /attempt gives the generation of the run, and /record and /failed send it back. So a call that
 // ends after the reset of the next run is a stray, and its recording never goes into the folder of the next run
 // (review R1 of Task 29).
-export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher: RecorderFetch = defaultFetch): AiBinding {
+// keep gets one promise for each call, before the count. It resolves when the call has its end at the recorder. So
+// workerd does not drop a post after the response of the request ended.
+export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher: RecorderFetch = defaultFetch, keep?: KeepAlive): AiBinding {
   return {
     run: async (model: string, inputs: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown> => {
       if (real === undefined) throw new Error("record mode needs the AI binding of the Worker.");
@@ -56,21 +115,41 @@ export function recordingAi(real: AiBinding | undefined, recorder: URL, fetcher:
       // The key and the parts come from the request as the adapter sent it, before the real call.
       const key = await callKey(request);
       const parts = await partHashes(request);
-      const attempt = await postJson(fetcher, recorder, "/attempt", { key });
-      const counted: unknown = attempt.ok ? await attempt.json().catch(() => undefined) : undefined;
-      const generation = typeof counted === "object" && counted !== null ? (counted as Record<string, unknown>).generation : undefined;
-      if (!attempt.ok || typeof generation !== "number") throw new Error(`The recorder refused the count of ${key.id} with HTTP ${attempt.status}. No model call was sent.`);
+      let ended = (): void => undefined;
+      keep?.(new Promise<void>((resolve) => (ended = resolve)));
+
+      let generation: unknown;
+      try {
+        const attempt = await postJson(fetcher, recorder, "/attempt", { key });
+        const counted: unknown = attempt.ok ? await attempt.json().catch(() => undefined) : undefined;
+        generation = typeof counted === "object" && counted !== null ? (counted as Record<string, unknown>).generation : undefined;
+        if (!attempt.ok || typeof generation !== "number") throw new Error(`The recorder refused the count of ${key.id} with HTTP ${attempt.status}. No model call was sent.`);
+      } catch (error) {
+        ended();
+        throw error;
+      }
+
+      const end: CallEnd = {
+        record: async (reply) => {
+          const response = await postJson(fetcher, recorder, "/record", { key, parts, request, reply, generation });
+          if (!response.ok) throw new Error(`The recorder refused the recording of ${key.id} with HTTP ${response.status}.`);
+          ended();
+        },
+        // The count is the best that the binding can do. The error of the call stays the error that the adapter gets.
+        // The short error text: name, status, and message only, cleaned of anything that looks like a credential.
+        failed: async (error) => {
+          await postJson(fetcher, recorder, "/failed", { key, generation, error: errorText(error) }).catch(() => undefined);
+          ended();
+        },
+      };
       try {
         const run = real.run.bind(real) as RunWithOptions;
         const given = options === undefined ? await run(model, inputs) : await run(model, inputs, options);
-        const reply = given instanceof ReadableStream ? { sse: await streamText(given) } : given;
-        const response = await postJson(fetcher, recorder, "/record", { key, parts, request, reply, generation });
-        if (!response.ok) throw new Error(`The recorder refused the recording of ${key.id} with HTTP ${response.status}.`);
-        return replyOf(reply);
+        if (given instanceof ReadableStream) return recordedStream(given, end);
+        await end.record(given);
+        return given;
       } catch (error) {
-        // The count is the best that the binding can do. The error of the call stays the error that the adapter gets.
-        // The short error text: name, status, and message only, cleaned of anything that looks like a credential.
-        await postJson(fetcher, recorder, "/failed", { key, generation, error: errorText(error) }).catch(() => undefined);
+        await end.failed(error);
         throw error;
       }
     },
