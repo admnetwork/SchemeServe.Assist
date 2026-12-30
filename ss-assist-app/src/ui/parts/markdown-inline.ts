@@ -5,6 +5,10 @@ import type { Inline } from "../chat/markdown-blocks";
 // (markdown-blocks.ts). A link, an image, and raw HTML stay as text. The reader goes over the text one time, so a long line
 // cannot make it slow.
 
+// A cell of a Markdown table has no other sign for a new line, and the specification for the build uses it. In a cell it gives
+// a line end, and no element. In code, and after a backslash, it stays as text.
+const CELL_BREAK = /<br\s*\/?>/iy;
+
 const ESCAPED = /[!-/:-@[-`{-~]/;
 const WORD = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
@@ -47,7 +51,12 @@ function codeEnds(text: string): Map<number, number> {
   return ends;
 }
 
-function itemsOf(text: string): Item[] {
+function breakEnd(text: string, at: number): number | undefined {
+  CELL_BREAK.lastIndex = at;
+  return CELL_BREAK.test(text) ? CELL_BREAK.lastIndex : undefined;
+}
+
+function itemsOf(text: string, isCell: boolean): Item[] {
   const items: Item[] = [];
   const ends = codeEnds(text);
   let words = "";
@@ -85,7 +94,8 @@ function itemsOf(text: string): Item[] {
       else add({ mark: char, left: end - at, opens, closes, ends: [], starts: [] });
       at = end;
     } else {
-      const sign = char === "&" ? signAt(text, at) : undefined;
+      const lineEnd = isCell && char === "<" ? breakEnd(text, at) : undefined;
+      const sign = lineEnd !== undefined ? { value: "\n", end: lineEnd } : char === "&" ? signAt(text, at) : undefined;
       words += sign?.value ?? char;
       at = sign?.end ?? at + 1;
     }
@@ -122,8 +132,8 @@ function pair(items: readonly Item[]): void {
   }
 }
 
-export function readFileInline(text: string): Inline[] {
-  const items = itemsOf(text);
+export function readFileInline(text: string, isCell = false): Inline[] {
+  const items = itemsOf(text, isCell);
   pair(items);
   const root: Inline[] = [];
   const stack = [root];

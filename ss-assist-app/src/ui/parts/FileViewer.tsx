@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { bytesOf, firstPart, isLoaded, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import { sizeText } from "../../jobs/export/words";
 import { MarkdownFile } from "../chat/Markdown";
+import { leavesCellsOut, MAX_COLUMNS, readBlocks } from "../chat/markdown-blocks";
 
 // The shared viewer of a file that Assist made or read (slice 19 Task 25). The kind of the file selects its view. A Markdown
 // file has two tabs. Another file has its name, size, and type. The viewer makes no request, writes nothing, and stores
@@ -21,6 +22,7 @@ export const FILE_VIEWER_TEXT = {
   size: "Size",
   type: "Type",
   noType: "Not known",
+  cells: `The viewer leaves out some cells of a table. It shows no cell after the last column of the head, and at most ${MAX_COLUMNS} columns. Source has all of the cells.`,
   first: (shown: number, all: number, loaded: boolean) =>
     `This text is long. The viewer shows the first ${shown.toLocaleString("en-GB")} of ${all.toLocaleString("en-GB")} characters. ${loaded ? "Your file" : "The download"} has all of it.`,
 } as const;
@@ -42,7 +44,9 @@ function MarkdownView({ text, loaded }: { text: string; loaded: boolean }) {
   const id = useId();
   const [tab, setTab] = useState<Tab>("formatted");
   const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const shown = firstPart(text);
+  const shown = useMemo(() => firstPart(text), [text]);
+  const blocks = useMemo(() => readBlocks(shown, false, true), [shown]);
+  const isCut = useMemo(() => leavesCellsOut(blocks), [blocks]);
   const onKeyDown = (event: KeyboardEvent) => {
     const next = nextTab(event.key, tab);
     if (next === undefined) return;
@@ -74,9 +78,10 @@ function MarkdownView({ text, loaded }: { text: string; loaded: boolean }) {
         ))}
       </div>
       {shown.length < text.length && <p className="file-viewer__note">{FILE_VIEWER_TEXT.first(shown.length, text.length, loaded)}</p>}
+      {tab === "formatted" && isCut && <p className="file-viewer__note">{FILE_VIEWER_TEXT.cells}</p>}
       {/* The key gives each tab its own scroll position at the top. */}
       <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0} className="file-viewer__body">
-        {tab === "formatted" ? <MarkdownFile text={shown} /> : <pre className="file-viewer__source">{shown}</pre>}
+        {tab === "formatted" ? <MarkdownFile blocks={blocks} /> : <pre className="file-viewer__source">{shown}</pre>}
       </div>
     </>
   );
@@ -150,6 +155,10 @@ function FileViewer({ file, onClose, opener }: ViewerProps) {
       onCancel={(event) => {
         event.preventDefault();
         onClose();
+      }}
+      // A close with no request first. The event comes late, so the viewer can be open again, such as in StrictMode.
+      onClose={() => {
+        if (box.current?.open === false) onClose();
       }}
     >
       <div className="file-viewer__head">

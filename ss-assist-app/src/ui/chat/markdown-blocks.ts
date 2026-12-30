@@ -24,6 +24,9 @@ const MAX_DEPTH = 8;
 // The most quotes inside each other. A deeper mark stays as text.
 const MAX_QUOTES = 4;
 
+// The most columns of a table in a file. The browser needs very much time for the layout of a table with thousands of columns.
+export const MAX_COLUMNS = 100;
+
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s(.*)$/;
@@ -70,6 +73,19 @@ export function cellsOf(line: string): string[] {
     } else cells[cells.length - 1] += text[at];
   }
   return cells.map((cell) => cell.trim());
+}
+
+// The number of the columns that a table of a file shows. A row shows no cell after them.
+export const columnsOf = (head: readonly string[]): number => Math.min(head.length, MAX_COLUMNS);
+
+// True when a table of a file has a cell that does not show.
+export function leavesCellsOut(blocks: readonly Block[]): boolean {
+  return blocks.some((block) => {
+    if (block.kind === "quote") return leavesCellsOut(block.blocks);
+    if (block.kind !== "table") return false;
+    const columns = columnsOf(block.head);
+    return block.head.length > columns || block.rows.some((line) => cellsOf(line).length > columns);
+  });
 }
 
 type Fence = { mark: string; info: string };

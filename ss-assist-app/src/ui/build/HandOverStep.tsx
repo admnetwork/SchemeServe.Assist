@@ -133,10 +133,12 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
     });
   // The same bundle as the download, so the same summary.md.
   const viewSummary = async () => {
+    // The line about an earlier download stays.
+    const saved = work.status === "saved" ? work.name : undefined;
     let file: FileDocument | undefined;
     await make(async ({ manifest }) => {
       file = markdownDocument(SUMMARY_FILE, bundleSummary(manifest), "build-summary");
-      return undefined;
+      return saved;
     });
     return file;
   };

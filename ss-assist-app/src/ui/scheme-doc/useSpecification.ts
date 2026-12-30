@@ -224,14 +224,16 @@ export function useSpecification({ session, fetch, onSessionEnded, scheme, off }
   const view = useCallback(
     async (summary?: SchemeSummary, insurer?: InsurerFileInput, build?: BuildVersion) => {
       let made: FileDocument | undefined;
+      // The line about an earlier download stays.
+      const before = file.kind === "done" ? file : NO_FILE;
       const use = (name: string, _bytes: Uint8Array, markdown: string | undefined): FileState => {
         if (markdown !== undefined) made = markdownDocument(name, markdown, "specification");
-        return NO_FILE;
+        return before;
       };
       await make(use, "md", summary, insurer, build);
       return made;
     },
-    [make],
+    [make, file],
   );
 
   // What the person loses when the panel closes: a read that runs, or a document that they did not download with its summary.

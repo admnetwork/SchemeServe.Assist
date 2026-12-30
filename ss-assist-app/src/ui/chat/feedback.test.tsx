@@ -169,12 +169,13 @@ describe("the feedback panel in the app", () => {
 
   it("closes the viewer when the session ends, and shows the message of the session", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const page = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+    const exp = Math.floor(Date.now() / 1000) + 30 * 60;
+    const page = { cookie: `ss_access=${fakeAccessToken({ exp })}`, hostname: "acme.dev.schemeserve.com" };
     await start(undefined, page);
     press("Give feedback");
     press("View");
     expect(screen.getByRole("dialog")).toBeTruthy();
-    page.cookie = `ss_access=${fakeAccessToken({ UserId: "43" })}`;
+    page.cookie = `ss_access=${fakeAccessToken({ exp, UserId: "43" })}`;
     await act(async () => void vi.advanceTimersByTime(30_000));
     expect(screen.getByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
     expect(document.querySelector("dialog")).toBeNull();

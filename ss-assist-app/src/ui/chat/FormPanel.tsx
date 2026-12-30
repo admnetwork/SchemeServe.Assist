@@ -35,7 +35,12 @@ export const warningId = (id: string): string => `${id}-warning`;
 export function FormPanel({ id, title, input, takesFocus, warning, fileName, text, edited, children }: FormPanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("");
-  useLayoutEffect(() => setStatus(""), [edited]);
+  // The report has its time. So while nothing changed since View, Download gives the report that the person saw.
+  const viewed = useRef<{ at: Date; file: FileDocument } | undefined>(undefined);
+  useLayoutEffect(() => {
+    setStatus("");
+    viewed.current = undefined;
+  }, [edited]);
   const first = useRef(takesFocus);
   useLayoutEffect(() => {
     const element = panel.current;
@@ -45,8 +50,6 @@ export function FormPanel({ id, title, input, takesFocus, warning, fileName, tex
     };
   }, [input]);
 
-  // The report has its time. So while nothing else changed since View, Download gives the report that the person saw.
-  const viewed = useRef<{ at: Date; file: FileDocument } | undefined>(undefined);
   const fileAt = (at: Date) => markdownDocument(fileName(at), text(at), "report");
   function view() {
     const at = new Date();

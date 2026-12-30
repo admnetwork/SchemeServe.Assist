@@ -1,6 +1,6 @@
-import { memo, useMemo, useRef } from "react";
+import { memo, useRef } from "react";
 import { readFileInline } from "../parts/markdown-inline";
-import { cellsOf, growBlocks, plainText, readBlocks, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
+import { cellsOf, columnsOf, growBlocks, plainText, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
 
 // The Markdown of a chat reply (slice 13 Task 10). The text is from a model. It becomes React text and a fixed list of
 // elements, and never HTML, an address, or an attribute. So a link, an image, and raw HTML show as plain text (spec, "The
@@ -21,20 +21,17 @@ function inlineNodes(parts: readonly Inline[], isFile: boolean): React.ReactNode
   });
 }
 
-const InlineText = memo(function InlineText({ text, isFile = false }: { text: string; isFile?: boolean }) {
-  return <>{inlineNodes(isFile ? readFileInline(text) : readInline(text), isFile)}</>;
+const InlineText = memo(function InlineText({ text, isFile = false, isCell }: { text: string; isFile?: boolean; isCell?: boolean }) {
+  return <>{inlineNodes(isFile ? readFileInline(text, isCell) : readInline(text), isFile)}</>;
 });
 
-// A cell of a Markdown table has no other sign for a new line, and the specification for the build uses it. It gives a line
-// end, and no element.
-const CELL_BREAK = /<br\s*\/?>/gi;
-
-const TableRow = memo(function TableRow({ line, isFile }: { line: string; isFile?: boolean }) {
+// columns is the most cells of the row. Only a table of a file has it.
+const TableRow = memo(function TableRow({ line, isFile, columns }: { line: string; isFile?: boolean; columns?: number }) {
   return (
     <tr>
-      {cellsOf(line).map((cell, index) => (
+      {cellsOf(line).slice(0, columns).map((cell, index) => (
         <td key={index}>
-          <InlineText text={isFile ? cell.replace(CELL_BREAK, "\n") : cell} isFile={isFile} />
+          <InlineText text={cell} isFile={isFile} isCell />
         </td>
       ))}
     </tr>
@@ -79,27 +76,29 @@ const BlockView = memo(function BlockView({ block, isFile = false }: { block: Bl
           <code>{isFile ? block.text : plainText(block.text)}</code>
         </pre>
       );
-    case "table":
+    case "table": {
+      const columns = isFile ? columnsOf(block.head) : undefined;
       return (
         <div className="chat-markdown__table">
           <table>
             <thead>
               <tr>
-                {block.head.map((cell, index) => (
+                {block.head.slice(0, columns).map((cell, index) => (
                   <th key={index}>
-                    <InlineText text={cell} isFile={isFile} />
+                    <InlineText text={cell} isFile={isFile} isCell />
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {block.rows.map((line, index) => (
-                <TableRow key={index} line={line} isFile={isFile} />
+                <TableRow key={index} line={line} isFile={isFile} columns={columns} />
               ))}
             </tbody>
           </table>
         </div>
       );
+    }
     case "quote":
       return (
         <blockquote>
@@ -129,9 +128,8 @@ export function Markdown({ text, open }: { text: string; open: boolean }) {
   );
 }
 
-// The formatted text of a file. It never makes HTML, a link, or an image, as the chat does not.
-export function MarkdownFile({ text }: { text: string }) {
-  const blocks = useMemo(() => readBlocks(text, false, true), [text]);
+// The formatted text of a file, from readBlocks. It never makes HTML, a link, or an image, as the chat does not.
+export function MarkdownFile({ blocks }: { blocks: readonly Block[] }) {
   return (
     <div className="file-markdown">
       {blocks.map((block, index) => (
