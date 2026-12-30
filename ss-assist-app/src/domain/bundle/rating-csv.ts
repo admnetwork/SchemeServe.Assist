@@ -22,7 +22,8 @@ import { csvReasons } from "./rating-import";
 //   and rangeMax (RA/Models/Rating.cs:132-133). Core's writer and reader hold only the value (RA/BLL/RatingsService.cs:
 //   290-298, :383-386). The value text of a range condition holds the range, such as "1-999" (slice 12 Task 10e). So a
 //   file can hold the condition when its value text is "<min>-<max>" and the two numbers equal the range. The file
-//   writes the value text as it is.
+//   writes the value text as it is. An answer text with a dash, such as "1 - 2 metres", can also go in a file
+//   (valueGivesRange).
 // rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value gives a warning only (slice
 // 12 Task 10c), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
 
@@ -128,11 +129,22 @@ function rangeText(value: number | undefined): string | undefined {
 // such as "-5-10". The first "-" after the minimum is the separator, and a maximum can be negative too.
 const RANGE_VALUE = /^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$/;
 
+// An answer text with a number, a dash, and a text that is not a number, such as "1 - 2 metres". The text after the dash
+// must have a character that no number has, so "1 - 2,000" is not such a text.
+const ANSWER_WITH_DASH = /^\s*(-?\d+(?:\.\d+)?)\s*-.*[^\d\s.,+-]/;
+
+// In an import to dev on 2026-12-30, "1 - 2 metres" had the range 1 to 0, and "5 - 15 miles" had the range 5 to 0. So
+// SchemeServe seems to read the number before the dash as the minimum, and to store 0 when the text after the dash is not
+// a number. This is an inference from that data. The upload code is not in Core. The file holds the same value text, so
+// an upload should give the same range again.
 function valueGivesRange(item: RatingItemBody): boolean {
-  const match = RANGE_VALUE.exec(item.value ?? "");
-  if (!match) return false;
+  const value = item.value ?? "";
   const min = rangeText(item.rangeMin);
   const max = rangeText(item.rangeMax);
+  const answer = ANSWER_WITH_DASH.exec(value);
+  if (answer) return min !== undefined && max === "0" && decimalText(answer[1]) === min;
+  const match = RANGE_VALUE.exec(value);
+  if (!match) return false;
   return min !== undefined && max !== undefined && decimalText(match[1]) === min && decimalText(match[2]) === max;
 }
 
