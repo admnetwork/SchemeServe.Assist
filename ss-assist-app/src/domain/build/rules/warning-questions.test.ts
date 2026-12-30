@@ -216,7 +216,7 @@ describe("the six warnings of the test specification", () => {
     const names = added.map(({ name }) => name);
     const inRow = added.filter(({ table }) => table !== null).map(({ name }) => `${name}_Row#1`);
     const shown = shownIn(set, { FCL1: "No", ...rowOf(plain, 0), ...rowOf(old, 1), ...rowOf({}, 2) }, names);
-    expect(shown.toSorted()).toEqual(inRow.toSorted());
+    expect([...shown].sort()).toEqual([...inRow].sort());
     expect(shownIn(set, { FCL1: "Yes" }, names)).toEqual([added[4]!.name]);
     expect(shownIn(set, {}, names)).toEqual([]);
   });
