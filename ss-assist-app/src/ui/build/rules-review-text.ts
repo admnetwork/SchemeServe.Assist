@@ -101,6 +101,8 @@ export const RULES_TEXT = {
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
+  // The rule has no other condition, so Assist cannot build it without that part.
+  untestedOnly: "No question of the build tests this rule. Add a question, or leave the rule out.",
   notBuilt: {
     warning: "Assist does not build warnings yet. Add it in SchemeServe after the import.",
     refused: "Assist cannot build this endorsement:",

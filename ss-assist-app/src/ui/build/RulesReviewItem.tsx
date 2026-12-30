@@ -53,7 +53,7 @@ export function RulesReviewItem({ row, isBroken, context }: { row: Row; isBroken
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{RULES_TEXT.states[shown]}</span>
       </div>
       {why.map((one) => (
-        <Note key={one}>{one === "levels" ? `${RULES_TEXT.levels(rule?.levels ?? [])} ${RULES_TEXT.why.levels}` : RULES_TEXT.why[one]}</Note>
+        <Note key={one}>{one === "levels" ? `${RULES_TEXT.levels(rule?.levels ?? [])} ${RULES_TEXT.why.levels}` : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}</Note>
       ))}
       {isBroken && <Note>{RULES_TEXT.broken}</Note>}
       {reason !== null && <Note>{RULES_TEXT.notBuilt[reason]}</Note>}

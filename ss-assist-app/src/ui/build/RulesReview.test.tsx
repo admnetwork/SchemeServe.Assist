@@ -226,6 +226,9 @@ it("offers each suggestion when none comes from the text, and says when there is
   const replies = { "- Decline": [decline("Decline no vet", "VetYN", { anyOf: [], untested: "If a vet visits" })] };
   await open(listSpec("Decline no vet"), replies, { suggestions: [{ ...VET, at: 0 }] });
   expect(screen.getByText(RULES_TEXT.otherQuestions)).toBeTruthy();
+  // The rule has no other condition, so the item does not offer to build it without that part.
+  expect(screen.getByText(RULES_TEXT.untestedOnly)).toBeTruthy();
+  expect(screen.queryByText(RULES_TEXT.why.untested)).toBeNull();
   expect(screen.getByRole("option", { name: VET.text })).toBeTruthy();
   cleanup();
   await open(listSpec("Decline no vet"), replies);
