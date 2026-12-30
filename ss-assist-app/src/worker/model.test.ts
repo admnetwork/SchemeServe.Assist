@@ -618,6 +618,7 @@ describe("workersAiModel observer", () => {
     ["build-page: response_format strict, default effort", { task: "build-page", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-correct: response_format strict, default effort", { task: "build-correct", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-suggest: response_format strict, default effort", { task: "build-suggest", messages: MESSAGES, output: STRICT_FORMAT }],
+    ["build-rules: response_format strict, default effort", { task: "build-rules", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-sections: response_format strict, default effort", { task: "build-sections", messages: MESSAGES, output: STRICT_FORMAT }],
     ["build-checklist: response_format strict, default effort", { task: "build-checklist", messages: MESSAGES, output: STRICT_FORMAT }],
     ["write-submission: response_format strict, default effort", { task: "write-submission", messages: MESSAGES, output: STRICT_FORMAT }],

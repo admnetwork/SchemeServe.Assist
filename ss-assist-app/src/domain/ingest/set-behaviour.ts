@@ -1,4 +1,4 @@
-import { DATE_TYPES, isMultiRow, parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, isMultiRow, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import { upper } from "./rule-match";
 import type { DisplayTriggerAction, Question, QuestionPage, QuestionSet, Rule, TableColumn } from "../question-set/types";
 
@@ -160,8 +160,12 @@ function defaultOf(controlType: string | null, defaultValue: string | null | und
 
 // A choice sends the option value. Core's options check joins the values (VD:358, VD:364).
 // A FileLookup has no options in the set. It names its data lookup.
+// A date or number question can keep an old option list after a change of its type. Core checks only the format of
+// these types and never reads their options (VD:313-328), so the list is not a choice.
 function optionsOf(controlType: string | null, fileLookup: string | null | undefined, options: readonly { value: string | null }[] | undefined): OptionsBehaviour {
-  if (parseControlType(controlType) === "FileLookup" && fileLookup) return { kind: "lookup", lookupId: fileLookup };
+  const type = parseControlType(controlType);
+  if (type === "FileLookup" && fileLookup) return { kind: "lookup", lookupId: fileLookup };
+  if (type !== null && (DATE_TYPES.includes(type) || NUMBER_QUESTION_TYPES.includes(type))) return { kind: "none" };
   const values = (options ?? []).flatMap((option) => (option.value === null ? [] : [option.value]));
   return values.length > 0 ? { kind: "list", values } : { kind: "none" };
 }

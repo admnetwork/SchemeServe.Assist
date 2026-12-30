@@ -42,7 +42,7 @@ function fieldOf(name: string, { text: words, controlType, options }: Question |
 const isAnswered = ({ controlType }: Question | TableColumn) => controlType !== null && takesAnswer(controlType);
 
 // Core's own pages are not in the list, because no new question can go there. The check of the suggestions reads them.
-function pagesOf(set: QuestionSet): SetPage[] {
+export function pagesOf(set: QuestionSet): SetPage[] {
   return set.questionPages.flatMap(({ questionPageId: id, pageTitle, isPostQuote, questions }) => {
     if (id === null || id.trim() === "" || isPostQuote || RESERVED_PAGE_IDS.includes(id)) return [];
     const list = questions.filter(isAnswered).map((question) => {
