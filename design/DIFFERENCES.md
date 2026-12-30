@@ -22,6 +22,8 @@ No row removes a function.
 | Problems of the recordings | 10 | 0 | 4 | 14 |
 | Total | 51 | 5 | 6 | 62 |
 
+Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
+
 ### The 8 rows that need your decision
 
 | Id | Question | Proposed |
@@ -70,7 +72,7 @@ No row removes a function.
 |---|---|---|---|---|---|
 | X1 | `E03` | Check boxes in 2 or 3 tight columns. One short grey note is under each group. | Wide gaps, and a paragraph under most groups. The choices take much more height. | **fix** | |
 | X2 | `E03`, `E04` | The plan table lines up its numbers on the right. An empty cell has a dash. A purple link shows the other batch files. | The heads `Units` and `Size` are on the left, above numbers on the right. A small button shows the other files. | **fix** | |
-| X3 | `E06` | After the download, the page shows the Bundle card only. | The Read card and the Cut card stay open above the Bundle card. | **fix**. Fold the two cards to one line each. The artboard may only leave them out to save space. | |
+| X3 | `E06` | After the download, the page shows the Bundle card only. | The Read card and the Cut card stay open above the Bundle card. | **fix**. Fold the two cards to one line each. The artboard may only leave them out to save space. | **fix** (Nic, 2026-12-30) |
 | X4 | `E02` | A failed read shows a box with a bold title, the reason, and a `Read` button. | One message with the reason. The `Read` button is above it, with the kinds. | **fix** | |
 | X5 | `E04` | The row of a split lookup says "Lookup 77, part 1 of 3. Load all 3 parts in the same import." | The table does not say that the file is a part. | **fix** | |
 | X6 | `E01` | Before a read, a dashed box says that the cut and the plan come after the read. | The box shows only during the read. | **fix** | |
@@ -85,22 +87,22 @@ No row removes a function.
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
 | I1 | `E10` | A matched item is one line: name, source id, arrow, target id, "Matched". | A matched item has its list of uses, a select list, and its buttons, the same as an open item. | **fix**. Put the choices behind a `Change` control. | |
-| I2 | `E09`, `E10`, `E12` | One step fills the page. The proposal links back with "Open the mapping review". | All steps stay open in one long page: files, target, mapping, proposal, import map, drop zone. | **fix**. Fold each finished step to one line that opens again. | |
+| I2 | `E09`, `E10`, `E12` | One step fills the page. The proposal links back with "Open the mapping review". | All steps stay open in one long page: files, target, mapping, proposal, import map, drop zone. | **fix**. Fold each finished step to one line that opens again. | **fix** (Nic, 2026-12-30) |
 | I3 | `E10` | An open item has its choices as radio buttons in the row. The suggested item is first. | Buttons and select lists in two lines, and the suggested item is one of the buttons. | **fix** | |
 | I4 | `E10` | The counts are purple links: "2 need a choice", "2 not resolved". | The counts are plain text. | **fix** | |
 | I5 | `E12` | One red box says "Blocks sign-off", with the reason and a link to the mapping. | The same block shows in up to 4 places. Most of them have no link to the mapping. | **fix** | |
-| I6 | `E12`, `E13` | A box with a purple border says what the button does. The button is large: `Confirm 7 steps on dev`. One line says that only this button writes. | A small button after a long paragraph. | **fix**. The rules that turn `Confirm` on do not change. | |
-| I7 | `E10` | A matched lookup says "reused, not created again" in small grey text. | A bold amber warning of 3 lines, on every reused lookup. | **fix**. Use one short line: "reused, rows not compared". Keep the full text behind it. | |
+| I6 | `E12`, `E13` | A box with a purple border says what the button does. The button is large: `Confirm 7 steps on dev`. One line says that only this button writes. | A small button after a long paragraph. | **fix**. The rules that turn `Confirm` on do not change. | **fix** (Nic, 2026-12-30) |
+| I7 | `E10` | A matched lookup says "reused, not created again" in small grey text. | A bold amber warning of 3 lines, on every reused lookup. | **fix**. Use one short line: "reused, rows not compared". Keep the full text behind it. | **fix** (Nic, 2026-12-30) |
 | I8 | `E12`, `E13` | Each step is one line with a number, an arrow that opens it, and a switch. | Each step is a card with a check box and its details always open. | **fix** | |
 | I9 | `E14` | A table of what Assist sent and what it read back. Each done step has a green pill. | Plain text for the state of each step. Only the first 20 differences show. | **fix**. Show the differences first, and the matches behind a control. | |
-| I10 | `E12` to `E16` | The proposal has the numbered parts Action, Change, and Result. "Proposal 1" is in the list of the session. | The proposal is a card in the import page, with no numbers and no entry in the history. | **fix**. Add the three numbered parts. An entry in the history goes to V2. | |
+| I10 | `E12` to `E16` | The proposal has the numbered parts Action, Change, and Result. "Proposal 1" is in the list of the session. | The proposal is a card in the import page, with no numbers and no entry in the history. | **fix**. Add the three numbered parts. An entry in the history goes to V2. | **fix**, numbered parts only (Nic, 2026-12-30) |
 | I11 | `E10` | "Blocks 2 endorsements and 96 rules." | A list of 10 ids, and "Show 99 more". | **fix**. Show the count, with the ids behind it. | |
 | I12 | `E10` | Action types, risk groups, and endorsements take one line for each group when nothing is open. | Each of these items has its own row. | **fix** | |
 | I13 | `E07` | The drop zone is first, with `Choose a file` and `Load an import map` side by side. | The "Import map" cards are above the drop zone, before the person loads a file. | **fix**. Show the map cards only when a map exists. | |
 | I14 | `E12`, `E13` | The insurers are small chips in one line. The name shows its count of characters beside it. | Each insurer is a full row with `Remove`. | **fix**. Change the look only. `Remove` and the select list stay. | |
 | I15 | `E11` | After an edit, the fields of a new insurer fold to one line with `Edit fields`. | All the fields stay open. | **fix** | |
 | I16 | `E08`, `E09` | A problem has a full red border and an icon. The facts of the manifest are in one box, and the counts are chips. | Each problem has a red line at its left. The facts and the counts are plain lines. | **fix** | |
-| I17 | `E15` | An unknown answer gives three buttons: `Check on dev`, `Send it again`, `Leave it`. A failed run gives "Propose again from step 7". | The result says that the outcome is unknown. A second `Confirm` continues from the import map. | **V2**. New buttons change how Assist writes, and slice 19 changes no write rule. | |
+| I17 | `E15` | An unknown answer gives three buttons: `Check on dev`, `Send it again`, `Leave it`. A failed run gives "Propose again from step 7". | The result says that the outcome is unknown. A second `Confirm` continues from the import map. | **V2**. New buttons change how Assist writes, and slice 19 changes no write rule. | **V2** (Nic, 2026-12-30) |
 | I18 | `E10` | `Build the proposal` is off until every item has an answer. | The button is on, and the proposal names the open items. | **keep**. The person can leave out the blocked units (2026-11-30). Show the open count in red beside it. | |
 | I19 | `E09`, `E10` | Only a new scheme, and four groups of items. | V1 adds an existing scheme, the rule match, question names, new pages, ratings, templates, and units left out. | **keep**. These are real functions. Use the shared parts for their look. | |
 
@@ -115,12 +117,12 @@ These come from the export and import recordings of 2026-12-30. The build record
 | P3 | The run shows one line of text. The person cannot see what is complete. | `E14` shows the steps after the run only. | **fix**. Show all steps with their state and count during the run. Add a percentage of the full run. | |
 | P4 | A long list of target items has no search. | `E11` has a search for insurers only. | **fix**. Add a search to each long list. This replaces the older decision on `E11`. | |
 | P5 | "Broken on the source" was not clear. It covers an item that is gone, and an item that the account may not read. | Not drawn. | **fix**. Use different words for the two cases. | |
-| P6 | No tick means every insurer. The person ticked every box to be sure. | `E03` uses the same rule. | **fix**. Add "All insurers" as a choice of its own. | |
+| P6 | No tick means every insurer. The person ticked every box to be sure. | `E03` uses the same rule. | **fix**. Add "All insurers" as a choice of its own. | **fix** (Nic, 2026-12-30) |
 | P7 | A second list shows all the lookups of the account, and makes the page long. | Not drawn. | **fix**. Fold the list, with its count. | |
 | P8 | A click on the product name does not open the first page. | Not drawn. | **fix**. It does the same as `Start`. | |
 | P9 | The main button is at the end of a long page. The person cannot see what is still open, or what a choice changed. | Not drawn. | **V2**. It needs a fixed bar, one list of decisions, and Undo. | |
 | P10 | Context does not help with the choice. A lookup with no name does not show the questions that use it. | Not drawn. | **V2**. The new Context panel answers this. | |
-| P11 | The bar has too many buttons. The person called it very busy. | The artboards draw 4 buttons. | **V2**. Group the buttons by job. F13 improves the look in V1. | |
+| P11 | The bar has too many buttons. The person called it very busy. | The artboards draw 4 buttons. | **V2**. Group the buttons by job. F13 improves the look in V1. | **V2** (Nic, 2026-12-30) |
 | P12 | Each kind starts its own bar at 0%, so the person cannot see how much of the export is left. | `E02` draws one bar for one kind. | **V2**. It needs a list of all kinds with their counts. | |
 | P13 | The person asked the chat to close the build panel. The chat refused, and the person did not find how to close it. | Not drawn. | **fix**. The reply gives a `Close the build` button, which asks first. | |
 | P14 | Before the summary of a specification, the person could not see how many rules the scheme has. So they could not judge the wait. | Not drawn. | **fix**. Show the count of rules and the expected time beside the button. | |
