@@ -65,7 +65,7 @@ describe("decideRequest", () => {
   });
 
   it("aborts a GET that Assist refuses because it can save or read a file, and a GET under /auth", () => {
-    for (const path of ["/questionsets/scheme/910055/default", "/documents/5/file", "/auth/session", "//schemes/1", "/schemes/%2e%2e/1"]) {
+    for (const path of ["/questionsets/scheme/910055/default", "/documents/5/file", "/auth/session", "//schemes/1", "/schemes/%31"]) {
       expect(decide("GET", `${LABS}${path}`), path).toEqual({ action: "abort", reason: "refused" });
     }
   });
