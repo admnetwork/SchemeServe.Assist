@@ -167,6 +167,12 @@
   "sequentialId": 9998,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-9998"
  },
+ "core:R27": {
+  "cardId": "0277348390103074b96a9539",
+  "parent": "core-group:RatingsApi",
+  "sequentialId": 10033,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10033"
+ },
  "core:R3": {
   "cardId": "719bc342aec1fdec0f582aea",
   "parent": "core-group:RulesApi",
