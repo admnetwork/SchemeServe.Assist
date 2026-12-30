@@ -1504,12 +1504,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           key={exportSubject.schemeId}
           name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
           version={exportSubject.version}
-          state={exportState}
           off={compareOff}
           settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          onRead={(version, kinds, extras) => void exporter.read(exportSubject.schemeId, version, kinds, extras)}
-          onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-          onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+          {...exporter.ofScheme(exportSubject.schemeId)}
           onUnsent={reportUnsent.exports}
         />
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads

@@ -213,6 +213,14 @@ export type ExportState =
   // building is true while a change of the cut builds the bundle again.
   | { status: "ready"; plan: ExportPlan; building: boolean; done?: ExportDone };
 
+// The state and the actions of the export of one scheme. useExportChoices takes them.
+export type SchemeExport = {
+  state: ExportState;
+  onRead: (version: QuestionSetVersion, kinds: readonly BundleKind[], extras: ExportExtras) => void;
+  onChoose: (cut: ExportCut) => void;
+  onDownload: (shape: BundleShape, summary: boolean) => void;
+};
+
 type ExportOptions = {
   session: Session;
   fetch: FetchLike;
@@ -763,8 +771,15 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   // A new scheme shows the panel idle. The state of another scheme does not show.
   const stateFor = useCallback((id: number): ExportState => (id === schemeId ? state : { status: "idle" }), [schemeId, state]);
 
+  const ofScheme = (id: number): SchemeExport => ({
+    state: stateFor(id),
+    onRead: (version, kinds, extras) => void read(id, version, kinds, extras),
+    onChoose: (cut) => void choose(id, cut),
+    onDownload: (shape, summary) => void downloadPlan(id, shape, summary),
+  });
+
   // The read queue of the session. Other read panels of the open scheme use it too, so one queue paces every read.
-  return { stateFor, read, choose, download: downloadPlan, queue };
+  return { stateFor, ofScheme, read, choose, download: downloadPlan, queue };
 }
 
 export type Exporter = ReturnType<typeof useExport>;

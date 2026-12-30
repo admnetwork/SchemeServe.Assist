@@ -5,11 +5,12 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { withoutSummaries } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
+import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { checkBundle } from "../../domain/bundle/check";
 import type { Manifest } from "../../domain/bundle/types";
 import { useExport, type ExportPlan, type ExportState } from "./useExport";
 import { useExportChoices, type ExportChoices, type ExportChoicesOptions } from "./useExportChoices";
-import { BAD_LIMITS_TEXT } from "./words";
+import { EXPORT_RESULT_TEXT } from "./words";
 
 // Slice 19 Task 5: a full export with the hooks of the job only, and no view. Synthetic data only.
 
@@ -117,7 +118,7 @@ function plan(change: Partial<ExportPlan> = {}): ExportPlan {
     units: 1,
     batches: 1,
     batchList: [],
-    limits: { maxRules: 500, maxBytes: 1024 * 1024 },
+    limits: { ...DEFAULT_BATCH_LIMITS, maxBytes: 1024 * 1024 },
     bytes: 500,
     unmoved: 0,
     recommended: "zip",
@@ -188,7 +189,7 @@ describe("an export with the hooks only", () => {
     expect([...files.keys()]).toEqual(expect.arrayContaining(["manifest.json", "rules-1.json", "rules-2.json"]));
     expect(files.has("summary.md")).toBe(false);
     const manifest = JSON.parse(new TextDecoder().decode(files.get("manifest.json"))) as Manifest;
-    expect(manifest.source.questionSetVersion).toBe("published");
+    expect(manifest.source?.questionSetVersion).toBe("published");
     expect(manifest.cut.insurers).toEqual([{ sourceId: 5, name: "Synth Insurer" }]);
     expect(manifest.units.filter(({ kind }) => kind === "rule" || kind === "lookup").map(({ sourceId }) => sourceId).sort()).toEqual([3311, 4001, 4002]);
     expect((await checkBundle(files)).problems).toEqual([]);
@@ -262,7 +263,7 @@ describe("the choices of an export", () => {
     act(() => result.current.typeRules(rules));
     act(() => result.current.typeMegabytes(size));
     act(() => result.current.applyLimits());
-    expect(result.current.limitsProblem).toBe(BAD_LIMITS_TEXT);
+    expect(result.current.limitsProblem).toBe(EXPORT_RESULT_TEXT.badLimits);
     expect(onChoose).not.toHaveBeenCalled();
   });
 
