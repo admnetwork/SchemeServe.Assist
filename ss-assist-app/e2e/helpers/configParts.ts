@@ -1,4 +1,4 @@
-import { delimiter } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { workerVarFlags } from "../global-setup";
 import type { CorpusEntry } from "./corpusEntry";
 
@@ -36,7 +36,32 @@ export function isLiveMode(env: ProcessEnv): boolean {
   return env.ASSIST_E2E_AI_MODE === "record";
 }
 
-export type E2eProject<Use> = { name: string; testMatch: RegExp; testIgnore?: RegExp[]; use?: Use & { entry: CorpusEntry | undefined }; dependencies?: string[] };
+// A run with a real entry (slice 5 Task 31). A snapshot, a report, an attachment, or the page text of a failed test then
+// holds case data. So these outputs go to inputs/e2e-output/ of the primary checkout, for the whole run.
+function hasReal(entries: readonly CorpusEntry[]): boolean {
+  return entries.some((entry) => entry.corpus === "real");
+}
+
+// The values of the env that Playwright 1.64.1 reads before the report folder or the reporters of the config.
+const REPORT_SETTINGS = ["PLAYWRIGHT_HTML_OUTPUT_DIR", "PLAYWRIGHT_HTML_REPORT", "PW_TEST_REPORTER"];
+
+// inputsDir runs only for a run with a real entry.
+export function outputsOf(entries: readonly CorpusEntry[], env: ProcessEnv, inputsDir: () => string): { outputDir: string; reportDir: string } {
+  if (!hasReal(entries)) return { outputDir: "./test-results", reportDir: "playwright-report" };
+  const set = REPORT_SETTINGS.find((name) => (env[name] ?? "") !== "");
+  if (set !== undefined) throw new Error(`Remove ${set} from the env. The report of a real entry must stay in inputs/.`);
+  const root = join(inputsDir(), "e2e-output");
+  return { outputDir: join(root, "test-results"), reportDir: join(root, "playwright-report") };
+}
+
+const NO_CAPTURE_OF_PAGE = { trace: "off", video: "off", screenshot: "off" } as const;
+
+// The options of a project that runs on one entry.
+function useOf<Use extends object>(use: Use, entry: CorpusEntry | undefined): Use & { entry: CorpusEntry | undefined } {
+  return { ...use, entry, ...(entry?.corpus === "real" ? NO_CAPTURE_OF_PAGE : {}) };
+}
+
+export type E2eProject<Use> = { name: string; testMatch: RegExp; snapshotPathTemplate?: string; testIgnore?: RegExp[]; use?: Use & { entry: CorpusEntry | undefined }; dependencies?: string[] };
 
 // The projects: a setup project, a chromium project for each corpus entry, and, except in record mode, the project of
 // the harness specs.
@@ -46,11 +71,13 @@ export function projectsOf<Use extends object>(entries: readonly CorpusEntry[], 
     name: `chromium-${entry.id}`,
     testMatch: live ? LIVE_SPEC : CORPUS_SPECS,
     ...(live ? {} : { testIgnore: [HARNESS_SPECS, LIVE_SPEC] }),
-    use: { ...use, entry },
+    // The snapshot name is <entry-id>/transcript.txt, so the template starts at the corpus of the entry.
+    snapshotPathTemplate: join(dirname(entry.dir), "{arg}{ext}"),
+    use: useOf(use, entry),
     dependencies: ["setup"],
   }));
   // The specs of the harness, such as the strict mocks, need one entry only. They run once, on the first entry.
-  const harness = { name: "chromium-harness", testMatch: HARNESS_SPECS, use: { ...use, entry: entries[0] }, dependencies: ["setup"] };
+  const harness = { name: "chromium-harness", testMatch: HARNESS_SPECS, use: useOf(use, entries[0]), dependencies: ["setup"] };
   return [{ name: "setup", testMatch: /.*\.setup\.ts$/ }, ...entryProjects, ...(live ? [] : [harness])];
 }
 
@@ -75,7 +102,8 @@ export function liveTokenOfProcess(): string | undefined {
 }
 
 // worker is true in a Playwright test worker. A worker loads the config with no token and starts no web server.
-export type WebServerOptions = { port: number; token: string | undefined; worker: boolean };
+// real is true when the run includes a real entry.
+export type WebServerOptions = { port: number; token: string | undefined; worker: boolean; real?: boolean };
 
 // Playwright 1.64.1 starts the web server with { ...DEFAULT_ENVIRONMENT_VARIABLES, ...process.env, ...webServer.env }
 // (playwright/lib/runner/index.js, WebServerPlugin). So a name that webServer.env leaves out still comes from
@@ -92,6 +120,8 @@ export function webServerOf(env: ProcessEnv, options: WebServerOptions): { comma
   serverEnv.WRANGLER_SEND_METRICS = "false";
   // The banner of wrangler runs an npm version check. Hide it, so wrangler sends no request off the machine.
   serverEnv.WRANGLER_HIDE_BANNER = "true";
+  // wrangler also writes its output to a log file in ~/.config/.wrangler/logs. A line of the Worker could hold case data.
+  if (options.real === true) serverEnv.WRANGLER_WRITE_LOGS = "false";
   const live = isLiveMode(env);
   const config = live ? "--config wrangler.live.toml" : "--config wrangler.toml --local";
   const command = `../node_modules/.bin/wrangler dev ${config} --ip 127.0.0.1 --port ${options.port} --infer-origin-from-routes=false${workerVarFlags(env)}`;

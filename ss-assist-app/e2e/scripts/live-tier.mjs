@@ -11,17 +11,19 @@
 //   inputs/e2e-runs/<date>/<entry-id>. So a run that Nic already approved can give the recordings with no new live run.
 // - pnpm e2e:baseline <entry-id> --from <run-folder> (e2e/scripts/baseline.mjs): write baseline.json of the entry from
 //   the signature of a complete run. Nic approves each baseline. Nothing else writes it.
+// - A real entry needs ASSIST_E2E_CORPUS=real (slice 5 Task 31, corpus-dirs.mjs). Each command then writes to the folder of
+//   the entry in inputs/e2e-corpus/ of the primary checkout, and the run folders must also be in its inputs/.
 // The token goes to Playwright in its env only, as ASSIST_E2E_LIVE_TOKEN. e2e/helpers/configParts.ts takes it out of the
 // env and gives it to the wrangler child only. No function here prints, logs, or writes the token.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
+import { ENTRY_ID, checkIgnoredDir, corpusDirOf, inputsDirOf, inside, realCorpusDirOf } from "./corpus-dirs.mjs";
 import { updateRecordings } from "./update-recordings.mjs";
 
 const LIVE_USAGE = "Usage: pnpm e2e:live <entry-id> [--runs <n>] [--update-recordings [--from-runs <folder>]]";
 const BASELINE_USAGE = "Usage: pnpm e2e:baseline <entry-id> --from <run-folder>";
-const ENTRY_ID = /^[a-z0-9][a-z0-9-]*$/;
 const DEFAULT_RUNS = 3;
 
 export const NO_TOKEN_TEXT =
@@ -94,8 +96,7 @@ export function runsRootOf({ env, gitCommonDir }) {
     if (!isAbsolute(override)) throw new Error("ASSIST_E2E_RUNS_DIR must be an absolute path.");
     return override;
   }
-  if (!isAbsolute(gitCommonDir)) throw new Error("The common git folder must be an absolute path.");
-  return join(dirname(gitCommonDir), "inputs", "e2e-runs");
+  return join(inputsDirOf(gitCommonDir), "e2e-runs");
 }
 
 export function localDate(date) {
@@ -122,25 +123,19 @@ function childEnv(env) {
   return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && !dropped(name)));
 }
 
-function inside(root, path) {
-  const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-// A runs folder inside a work tree must be one that git ignores, so that no run folder can be committed (review O9 of
-// Task 29). The work tree that holds the path most closely checks it: a worktree can sit inside the primary checkout.
+// No run folder can be committed (review O9 of Task 29).
 export function checkRunsDir({ dir, workTreeRoots, isIgnored }) {
-  const holders = workTreeRoots.filter((root) => inside(root, dir)).sort((a, b) => b.length - a.length);
-  if (holders.length === 0) return;
-  if (!isIgnored(holders[0], dir)) throw new Error(`ASSIST_E2E_RUNS_DIR or the default runs folder ${dir} is inside the work tree ${holders[0]}, and git does not ignore it. Choose an ignored folder, such as inputs/.`);
+  checkIgnoredDir({ dir, workTreeRoots, isIgnored, what: "ASSIST_E2E_RUNS_DIR or the default runs folder" });
 }
 
 // deps: { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, run, log, error }.
+// corpusDir is the synthetic corpus. The folder of a real entry comes from gitCommonDir().
 // workTreeRoots() gives the roots of the work trees that can hold the runs folder. isIgnored(root, path) asks git of
 // that work tree whether it ignores path. run(command, args, env) runs
 // a child to its end and gives its exit code. The result is the exit code of the launcher.
 export async function mainLive(deps) {
-  const { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, corpusDir, cwd, run, log, error } = deps;
+  const { args, env, lookup, gitCommonDir, workTreeRoots, isIgnored, now, packageDir, cwd, run, log, error } = deps;
+  const locate = (entryId) => corpusDirOf({ entryId, env, syntheticDir: deps.corpusDir, realDir: () => realCorpusDirOf(gitCommonDir()) });
   // --update-recordings --from-runs makes no live run, so it needs no token.
   let parsed;
   try {
@@ -151,7 +146,13 @@ export async function mainLive(deps) {
   }
   if (parsed.update?.fromRuns !== undefined) {
     const runsDir = resolve(cwd ?? process.cwd(), parsed.update.fromRuns);
-    return copyRecordings({ entryId: parsed.entryId, corpusDir, runsDir, log, error }) === null ? 1 : 0;
+    try {
+      const { dir: corpusDir } = locate(parsed.entryId);
+      return copyRecordings({ entryId: parsed.entryId, corpusDir, runsDir, log, error }) === null ? 1 : 0;
+    } catch (failure) {
+      error(failure instanceof Error ? failure.message : String(failure));
+      return 1;
+    }
   }
   // The token first: with no token, nothing else happens.
   const token = lookup();
@@ -162,10 +163,13 @@ export async function mainLive(deps) {
   let plan;
   try {
     const { entryId, runs } = parsed;
+    const { corpus, dir: corpusDir } = locate(entryId);
     const entry = readEntry(corpusDir, entryId);
     const count = runs ?? wholeNumber(String(entry.liveRuns)) ?? DEFAULT_RUNS;
     const root = runsRootOf({ env, gitCommonDir: gitCommonDir() });
     checkRunsDir({ dir: root, workTreeRoots: workTreeRoots(), isIgnored });
+    // A run folder of a real entry holds case data.
+    if (corpus === "real" && !inside(inputsDirOf(gitCommonDir()), root)) throw new Error(`${entryId} is a real entry, so its run folders must stay in inputs/. Remove ASSIST_E2E_RUNS_DIR from the env.`);
     if (env.ASSIST_E2E_RUNS_DIR === undefined || env.ASSIST_E2E_RUNS_DIR === "") {
       const inputs = dirname(root);
       if (!existsSync(inputs)) throw new Error(`The primary checkout has no ${inputs}. Create it, or set ASSIST_E2E_RUNS_DIR.`);
@@ -173,7 +177,7 @@ export async function mainLive(deps) {
     const dir = join(root, localDate(now()), entryId);
     mkdirSync(dir, { recursive: true });
     const first = nextRunNumber(readdirSync(dir));
-    plan = { entryId, count, dir, first };
+    plan = { entryId, corpusDir, count, dir, first };
   } catch (failure) {
     error(failure instanceof Error ? failure.message : String(failure));
     return 1;
@@ -199,7 +203,7 @@ export async function mainLive(deps) {
   });
   if (parsed.update === undefined) return tested;
   const launched = Array.from({ length: plan.count }, (_, index) => plan.first + index);
-  const copied = copyRecordings({ entryId: plan.entryId, corpusDir, runsDir: plan.dir, runs: launched, log, error });
+  const copied = copyRecordings({ entryId: plan.entryId, corpusDir: plan.corpusDir, runsDir: plan.dir, runs: launched, log, error });
   if (tested === 0) return copied === null ? 1 : 0;
   const what = copied === null ? "It copied no recording" : `It copied the recordings of ${basename(copied)}`;
   error(`The live tier exited with ${tested}: at least one run failed or differs from the baseline. The report names each one. ${what}, but the exit code stays ${tested}.`);
@@ -231,14 +235,16 @@ export function writeBaseline({ entryId, from, corpusDir }) {
   return path;
 }
 
-// deps: { args, corpusDir, cwd?, log, error }. A relative run folder is relative to cwd: pnpm gives the folder of the
+// deps: { args, corpusDir, env?, gitCommonDir?, cwd?, log, error }. A real entry needs env and gitCommonDir.
+// A relative run folder is relative to cwd: pnpm gives the folder of the
 // shell as INIT_CWD, because it runs the script in the package folder. The result is the exit code.
 export function mainBaseline(deps) {
-  const { args, corpusDir, cwd, log, error } = deps;
+  const { args, env = {}, gitCommonDir, cwd, log, error } = deps;
   try {
     const parsed = parseBaselineArgs(args);
     const entryId = parsed.entryId;
     const from = cwd === undefined ? parsed.from : resolve(cwd, parsed.from);
+    const { dir: corpusDir } = corpusDirOf({ entryId, env, syntheticDir: deps.corpusDir, realDir: () => realCorpusDirOf(gitCommonDir()) });
     const path = writeBaseline({ entryId, from, corpusDir });
     log(`Wrote ${path} from ${from}. Review the diff before you commit it.`);
     return 0;

@@ -4,6 +4,8 @@ import type { Signature } from "./signature";
 // One corpus entry as the tests use it. helpers/corpus.ts reads it from disk. Only playwright.config.ts reads the corpus,
 // so the specs, the fixtures, and the tasks import this type and no Node module.
 export type CorpusEntry = {
+  // A real entry is in inputs/ and holds case data (slice 5 Task 31).
+  corpus: "synthetic" | "real";
   id: string;
   dir: string;
   name: string;

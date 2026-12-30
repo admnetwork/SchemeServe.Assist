@@ -294,7 +294,7 @@ describe("a real entry", () => {
   it("refuses a runs folder outside inputs/", async () => {
     const { live, calls, errors } = withReal({ env: { ASSIST_E2E_RUNS_DIR: join(folder(), "runs") } });
     expect(await mainLive(live)).toBe(1);
-    expect(errors.join("\n")).toMatch(/case-1.*ASSIST_E2E_RUNS_DIR.*inputs/s);
+    expect(errors.join("\n")).toMatch(/case-1 is a real entry.*inputs\/.*ASSIST_E2E_RUNS_DIR/);
     expect(calls).toEqual([]);
   });
 

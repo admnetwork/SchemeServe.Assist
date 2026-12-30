@@ -19,6 +19,7 @@ type ProcessEnv = Record<string, string | undefined>;
 export type LivePlan = { dir: string; runs: number[] };
 
 // failures: the error text of each failed model call of the run (recorder/errorText.ts). Absent in an older run.json.
+// The text can hold case data. It stays in this file only, never in a reason, an expect message, or a report.
 export type RunFile = { version: 1; entry: string; run: number; complete: boolean; reason: string | null; calls: CallCounts | null; failures?: string[] };
 
 export type RunFolder = { name: string; run: RunFile | null; signature: Signature | null; recordings: ReportRecording[] };
@@ -51,21 +52,18 @@ export function sameCounts(a: CallCounts, b: CallCounts): boolean {
 
 // callsAfterCopy: the counts after the copy of the review. undefined when the run did not read them. They must equal
 // calls, else a model call started or ended while the review was copied (review O6 of Task 29).
-// failures: the error texts of the failed calls. The reason of a run with a failed call names the first one.
+// The reason goes to the Playwright report, so it gives counts and fixed text only (review of Task 29).
 export function runVerdict(input: {
   calls: CallCounts | null;
   callsAfterCopy?: CallCounts | null;
-  failures?: readonly string[];
   reviewOpen: boolean;
   signature: Signature | null;
 }): { complete: boolean; reason: string | null } {
-  const { calls, callsAfterCopy, failures, reviewOpen, signature } = input;
+  const { calls, callsAfterCopy, reviewOpen, signature } = input;
   if (calls === null) return { complete: false, reason: "the recorder gave no call counts" };
   if (calls.stray > 0) return { complete: false, reason: `${calls.stray} model ${calls.stray === 1 ? "call" : "calls"} of an earlier run ended during this run` };
   if (calls.failed > 0) {
-    const first = failures?.[0];
-    const reason = `${calls.failed} model ${calls.failed === 1 ? "call" : "calls"} failed and recorded nothing`;
-    return { complete: false, reason: first === undefined ? reason : `${reason}. First error: ${first}` };
+    return { complete: false, reason: `${calls.failed} model ${calls.failed === 1 ? "call" : "calls"} failed and recorded nothing. The failures of run.json hold the error text` };
   }
   if (calls.attempts === 0) return { complete: false, reason: "the run made no model call" };
   if (calls.recorded !== calls.attempts) return { complete: false, reason: `${calls.attempts - calls.recorded} of ${calls.attempts} model calls did not end` };

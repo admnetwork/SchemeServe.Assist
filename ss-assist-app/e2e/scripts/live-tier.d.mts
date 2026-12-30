@@ -20,7 +20,7 @@ export type LiveDeps = {
   error: (text: string) => void;
 };
 
-export type BaselineDeps = { args: string[]; corpusDir: string; cwd?: string; log: (text: string) => void; error: (text: string) => void };
+export type BaselineDeps = { args: string[]; corpusDir: string; env?: ProcessEnv; gitCommonDir?: () => string; cwd?: string; log: (text: string) => void; error: (text: string) => void };
 
 export function parseLiveArgs(args: string[]): { entryId: string; runs: number | undefined; update?: { fromRuns: string | undefined } };
 export function parseBaselineArgs(args: string[]): { entryId: string; from: string };

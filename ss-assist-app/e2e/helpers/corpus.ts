@@ -1,21 +1,36 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bothCorporaText, corporaOf, gitCommonDirOf, realCorpusDirOf } from "../scripts/corpus-dirs.mjs";
 import type { CorpusEntry } from "./corpusEntry";
 import { RECORDINGS_FOLDER, readBaseline } from "./live";
 import type { MockFile } from "./mocks";
 
-// The corpus loader of the e2e tests. Only playwright.config.ts imports it: it gives each entry its own project. Task 26
-// reads the synthetic corpus only. Task 31 adds the real corpus in inputs/, behind ASSIST_E2E_CORPUS.
+// The corpus loader of the e2e tests. Only playwright.config.ts imports it: it gives each entry its own project. It
+// reads the synthetic corpus, and the real corpus in inputs/ only when ASSIST_E2E_CORPUS includes real (Task 31). A
+// person writes the entry.json of a real entry, so a fault gives the file and the field, but never a value.
 
 export const SYNTHETIC_CORPUS = fileURLToPath(new URL("../corpus", import.meta.url));
 
+// The message of JSON.parse holds a part of the text, so this error gives the path only.
 function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, "utf8"));
+  const text = readFileSync(path, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${path} is not valid JSON.`);
+  }
 }
 
-export function readEntry(dir: string): CorpusEntry {
+export function readEntry(dir: string, corpus: CorpusEntry["corpus"] = "synthetic"): CorpusEntry {
+  for (const file of ["entry.json", "submission.pdf", "mocks"]) {
+    if (!existsSync(join(dir, file))) throw new Error(`The corpus entry ${basename(dir)} has no ${file} in ${dir}.`);
+  }
   const entry = readJson(join(dir, "entry.json")) as { id: string; name: string; schemeId: number; schemeName: string; clock?: unknown };
+  const wrong = (field: string, need: string): Error => new Error(`The ${field} in the entry.json of ${dir} must be ${need}.`);
+  if (entry.id !== basename(dir)) throw wrong("id", "the name of the folder");
+  if (!Number.isInteger(entry.schemeId)) throw wrong("schemeId", "a whole number");
+  if (typeof entry.schemeName !== "string" || entry.schemeName === "") throw wrong("schemeName", "the full name of the scheme");
   // A whole UTC time, so that the date of the page is the same on each machine and each day. Date.parse accepts a time
   // that does not exist, such as 2026-02-30T09:00:00Z or T24:00:00Z, so the time must also give itself back.
   const real = (clock: string): boolean => !Number.isNaN(Date.parse(clock)) && new Date(clock).toISOString() === clock.replace("Z", ".000Z");
@@ -29,7 +44,7 @@ export function readEntry(dir: string): CorpusEntry {
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => ({ name: `mocks/${name}`, file: readJson(join(mocksDir, name)) as MockFile }));
-  return { id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, "submission.pdf"), mocks, clock, recordings: recordingsOf(dir), baseline: readBaseline(dir) };
+  return { corpus, id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, "submission.pdf"), mocks, clock, recordings: recordingsOf(dir), baseline: readBaseline(dir) };
 }
 
 // The recordings folder of an entry when it holds a recording file (slice 5 Task 30). The replay tier runs the entry with
@@ -39,10 +54,28 @@ function recordingsOf(dir: string): string | null {
   return existsSync(recordings) && readdirSync(recordings).some((name) => name.endsWith(".json")) ? recordings : null;
 }
 
-export function syntheticEntries(): CorpusEntry[] {
-  return readdirSync(SYNTHETIC_CORPUS, { withFileTypes: true })
+function entriesIn(dir: string, corpus: CorpusEntry["corpus"]): CorpusEntry[] {
+  return readdirSync(dir, { withFileTypes: true })
     .filter((item) => item.isDirectory())
     .map((item) => item.name)
     .sort()
-    .map((name) => readEntry(join(SYNTHETIC_CORPUS, name)));
+    .map((name) => readEntry(join(dir, name), corpus));
+}
+
+function realEntries(dir: string): CorpusEntry[] {
+  const entries = existsSync(dir) ? entriesIn(dir, "real") : [];
+  if (entries.length === 0) throw new Error(`ASSIST_E2E_CORPUS includes real, but ${dir} holds no entry. Capture one with pnpm e2e:capture <entry-id> --env <dev|labs|beta>.`);
+  return entries;
+}
+
+// The entries of the corpora of ASSIST_E2E_CORPUS, the synthetic ones first. realDir runs only for the real corpus.
+export function corpusEntries(
+  env: Record<string, string | undefined>,
+  realDir: () => string = () => realCorpusDirOf(gitCommonDirOf(fileURLToPath(new URL("../..", import.meta.url)))),
+): CorpusEntry[] {
+  const entries = corporaOf(env).flatMap((corpus) => (corpus === "real" ? realEntries(realDir()) : entriesIn(SYNTHETIC_CORPUS, "synthetic")));
+  const synthetic = new Set(entries.filter((entry) => entry.corpus === "synthetic").map((entry) => entry.id));
+  const both = entries.find((entry) => entry.corpus === "real" && synthetic.has(entry.id));
+  if (both !== undefined) throw new Error(bothCorporaText(both.id));
+  return entries;
 }
