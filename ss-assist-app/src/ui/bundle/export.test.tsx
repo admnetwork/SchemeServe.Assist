@@ -9,7 +9,7 @@ import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
 import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import { EXPORT_TEXT } from "./useExport";
+import { EXPORT_TEXT } from "../../jobs/export/useExport";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 

@@ -90,7 +90,7 @@ describe("viewerOf finds each kind from the path of each loop", () => {
   const TEMPLATES = [{ id: 31, name: "Synthetic schedule" }];
   // [loop, path, records, expected viewer]. Each path is the path that the loop gives its source.
   const CASES: [string, string, Source["records"], Record<string, unknown>][] = [
-    // Export: src/ui/bundle/useExport.ts.
+    // Export: src/jobs/export/useExport.ts.
     ["export", "/questionsets/scheme/12/saved", undefined, { kind: "question-set", schemeId: 12, version: "saved" }],
     ["export", "/insurers?schemes=12", undefined, { kind: "insurers", schemeId: 12 }],
     ["export", "/datalookups", undefined, { kind: "lookup-list" }],

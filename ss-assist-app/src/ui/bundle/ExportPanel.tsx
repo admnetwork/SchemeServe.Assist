@@ -8,7 +8,7 @@ import { SUMMARY_FILE, ZIP_MAX_BYTES, type BundleShape } from "../../domain/bund
 import type { BundleKind } from "../../domain/bundle/types";
 import { useDebug } from "../debug";
 import { plural } from "../text";
-import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
+import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "../../jobs/export/useExport";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 

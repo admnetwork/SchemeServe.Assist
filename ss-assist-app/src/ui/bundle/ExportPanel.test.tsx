@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, MANY_BATCHES, uniqueLabels } from "./ExportPanel";
-import { EXPORT_TEXT, type ExportState } from "./useExport";
-import type { ExportPlan } from "./useExport";
+import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
+import type { ExportPlan } from "../../jobs/export/useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
 

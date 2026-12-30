@@ -50,7 +50,7 @@ import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
-import { useExport } from "./bundle/useExport";
+import { useExport } from "../jobs/export/useExport";
 import { useImportEnd } from "./bundle/useImportEnd";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";

@@ -6,7 +6,7 @@ import { DEFAULT_HISTORIC_CUT } from "../domain/bundle/historic";
 import type { Manifest } from "../domain/bundle/types";
 import { EXPORT_PANEL_TEXT, ExportPanel } from "./bundle/ExportPanel";
 import { ImportPanel } from "./bundle/ImportPanel";
-import type { ExportPlan } from "./bundle/useExport";
+import type { ExportPlan } from "../jobs/export/useExport";
 import { Conversation } from "./Conversation";
 import { MappingRunDetails, RUN_TEXT } from "./ingest/MappingRunView";
 import { PHASE_TEXT, type ModelProgress } from "../jobs/usage/model-progress";
