@@ -1,3 +1,4 @@
+import { ChatStreamReader } from "../../src/worker/chat-stream";
 import type { AiBinding } from "../../src/worker/model";
 import { EndMark } from "./endMark";
 import { errorText } from "./errorText";
@@ -39,11 +40,24 @@ function postJson(fetcher: RecorderFetch, recorder: URL, path: string, body: unk
 // recording: the recorder did not count it, so failed follows record.
 type CallEnd = { record: (reply: unknown) => Promise<void>; failed: (error: unknown) => Promise<void> };
 
+// Why the adapter refuses a complete stream, or undefined when it can use the reply. It reads the stream with the reader
+// of the adapter.
+function refusedReply(sse: string): string | undefined {
+  const reader = new ChatStreamReader();
+  if (!reader.push(new TextEncoder().encode(sse)).ok) return "the stream has a part that the reader refuses";
+  const end = reader.end();
+  if (end === null) return "the stream has no usable answer";
+  if (end.end === "complete") return undefined;
+  return reader.atLimit ? "the reply stopped at the output limit" : "the stream has no finish reason";
+}
+
 // The stream that the adapter reads while the model writes. It gives each chunk at once, with the same bytes. It holds
 // only the end mark back, until the recorder has the recording. The adapter stops at the end mark, and workerd can then
 // drop the work of the request, so a later recording could be lost.
 // Each other end is a failed call with no recording. Such an end is an error of the stream, a stream with no end mark, or
 // a cancel by the adapter. The adapter cancels after a silence, a repeated text, an abort, or a bad part.
+// A complete stream that the adapter refuses is a failed call too, with no recording. The adapter still gets each byte, so
+// it gives its own error.
 // The stream reads only when the adapter reads, so the adapter still sees each silence of the model.
 function recordedStream(real: ReadableStream, { record, failed }: CallEnd): ReadableStream<Uint8Array> {
   const source: ReadableStreamDefaultReader<unknown> = real.getReader();
@@ -71,7 +85,10 @@ function recordedStream(real: ReadableStream, { record, failed }: CallEnd): Read
             if (passed.length > 0) return controller.enqueue(passed);
           }
           recording = true;
-          await record({ sse: sse + decoder.decode() } satisfies StreamRecord);
+          sse += decoder.decode();
+          const refused = refusedReply(sse);
+          if (refused === undefined) await record({ sse } satisfies StreamRecord);
+          else await failed(new Error(`The adapter refuses the reply: ${refused}.`));
           void closeSource();
           if (cancelled) return;
           controller.enqueue(mark.held);
