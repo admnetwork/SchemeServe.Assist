@@ -34,7 +34,7 @@ say() { printf 'run-heavy: %s\n' "$1" >&2; }
 wrong() { say "$1"; exit 2; }
 
 # Read the settings of the machine. The text is data: the tool never runs it.
-CONFIG="${HARNESS_HEAVY_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-heavy.conf}"
+CONFIG="${HARNESS_HEAVY_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/agent-heavy.conf}"
 if [ -f "$CONFIG" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"; line="${line//[[:space:]]/}"
@@ -123,10 +123,13 @@ fi
 
 END=$((SECONDS + MAX_WAIT))
 HELD=""
+drop_places() { local held; for held in $HELD; do eval "exec $((60 + held))>&-"; done; }
 # Take place $1, and wait for it at most $2 seconds. Descriptor 60 + n holds the lock of place n.
 take() {
   eval "exec $((60 + $1))>>\"\$(place $1)\"" || wrong "cannot open the lock file $(place "$1")."
-  if ! flock -w "$2" $((60 + $1)); then eval "exec $((60 + $1))>&-"; return 1; fi
+  # The waiting flock gets only the lock that it waits for. A stop of this tool does not stop that flock, and it must not
+  # keep the places that this run has.
+  if ! ( drop_places; exec flock -w "$2" $((60 + $1)) ); then eval "exec $((60 + $1))>&-"; return 1; fi
   HELD="$HELD $1"
 }
 left() { if [ $SECONDS -lt $END ]; then echo $((END - SECONDS)); else echo 0; fi; }
@@ -186,7 +189,7 @@ say "starts with ${free:-unknown} MB free and $workers workers."
 
 # The command does not get the locks, so a server that it leaves behind cannot keep a place. A stop of this tool goes to
 # the command and to each process that it started, so that no run continues with its place free.
-{ for n in $HELD; do eval "exec $((60 + n))>&-"; done; exec "$@"; } <&0 &
+{ [ -z "$HELD" ] || drop_places; exec "$@"; } <&0 &
 child=$!
 stop_tree() {
   local pid
