@@ -20,8 +20,8 @@ export const INSURERS = [insurer(31, "Aldgate Syndicate 4410", "ALD"), insurer(4
 const LOOKUPS = [[61, "Postcode rating areas"], [64, "Construction factors"], [77, "Flood areas 2024"], [70, "Occupancy loadings"]] as const;
 export const COLUMNS = [{ position: 0, name: "Code", dataType: "NVarChar" }, { position: 1, name: "Factor", dataType: "Decimal" }];
 
-function lookup(dataLookupId: number, displayName: string): LookupRead {
-  return { dataLookupId, displayName, organiseDirectory: null, columns: COLUMNS, rows: Array.from({ length: 40 }, (_, index) => ({ rowNumber: index + 1, items: [`Z${index + 1}`, "1.05"] })) };
+function lookup(dataLookupId: number, displayName: string, count = 40): LookupRead {
+  return { dataLookupId, displayName, organiseDirectory: null, columns: COLUMNS, rows: Array.from({ length: count }, (_, index) => ({ rowNumber: index + 1, items: [`Z${index + 1}`, "1.05"] })) };
 }
 
 const ENDORSEMENTS = [["061A", 31], ["061M", 44], ["084A", 31], ["084M", 44], ["112A", 31], ["112M", 102]] as const;
@@ -94,9 +94,10 @@ export const SCHEME_NAME = "Harbour Property Owners";
 
 // The answers for the open scheme of E01 to E06. It has fewer rules than the 1,063 of the artboard, because the page reads
 // each rule by id. With 25 rules in a batch, the plan has the same batch files as the artboard.
-export function schemeAnswers(): Record<string, FetchHandler> {
+// `floodRows` is the row count of the lookup "Flood areas 2024".
+export function schemeAnswers({ ruleCount = 126, floodRows = 40 } = {}): Record<string, FetchHandler> {
   const set = questionSet(SCHEME_ID);
-  const rules = rulesOf(SCHEME_ID, 126, 0);
+  const rules = rulesOf(SCHEME_ID, ruleCount, 0);
   const templates = Array.from({ length: 12 }, (_, index) => ({ documentTemplateId: 501 + index, name: `Made-up template ${index + 1}`, insurerId: 31, schemeId: SCHEME_ID }));
   return {
     "GET /schemes/": () => json(200, page([scheme(SCHEME_ID, SCHEME_NAME)])),
@@ -110,7 +111,13 @@ export function schemeAnswers(): Record<string, FetchHandler> {
     "GET /ratings/": () => json(200, page([])),
     "GET /rules/": () => json(200, rules),
     ...Object.fromEntries(rules.map((raw) => [`GET /rules/${raw.ruleId}`, () => json(200, raw)])),
-    ...Object.fromEntries(LOOKUPS.map(([id, name]) => [`GET /datalookups/${id}`, () => json(200, { ...lookup(id, name), rowCount: 40 })])),
+    ...Object.fromEntries(LOOKUPS.map(([id, name]) => [`GET /datalookups/${id}`, (url) => {
+      const count = id === 77 ? floodRows : 40;
+      const { rows, ...rest } = lookup(id, name, count);
+      const query = new URL(url).searchParams;
+      const skip = Number(query.get("Skip") ?? 0);
+      return json(200, { ...rest, rows: rows.slice(skip, skip + Number(query.get("Size") ?? count)), rowCount: count });
+    }])),
   };
 }
 
