@@ -30,7 +30,7 @@ Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state
 - [x] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
 - [x] Git ignores the pictures, and the build does not contain the script or the states.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -66,7 +66,7 @@ Add `src/jobs/`, the test for its imports, and `src/jobs/off.ts`. Move the rules
 - [x] The test has the list of panels that are not split yet.
 - [x] Each reason for "off" is the same as before, with a test for each one.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -81,7 +81,7 @@ Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the
 - [x] The export is no longer on the list of panels that are not split.
 - [x] The endorsement export goes to `src/jobs/export/` too.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** M.
 
@@ -105,7 +105,7 @@ Move the load, the target, the mappings, the choices, the edits, and the run of 
 - [x] The choices and the edits stay as before when the person closes and opens the panel.
 - [x] The existing import tests pass with the same checks.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** L.
 
@@ -120,7 +120,7 @@ One small question opens when a click leaves work that the person did not finish
 - [x] A run in progress keeps its present rule: the buttons that leave are off.
 - [x] One part gives the question for every panel, and V2 can use the same answer.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
+Status: done on 2026-12-30, and on `main`. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
 
 Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes more than a few seconds to do again, or when the person typed it. So these five cases do not ask:
 
@@ -144,7 +144,7 @@ Match the drop, the summary, and the mapping review to `E07` to `E11`.
 - [ ] The pictures of `E07` to `E11` and `E18b` agree with the marked list.
 - [x] The count of open choices goes to each open choice, when Nic marks that row "fix".
 
-**State, 2026-12-30:** joined on `feat/slice-19`, and not on `main` yet. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
+**State, 2026-12-30:** on `main`. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
