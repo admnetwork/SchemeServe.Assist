@@ -154,7 +154,9 @@ Run each **heavy command** through `.agent/tools/run-heavy.sh -- <command>`. Hea
 
 - `.agent/tools/run-heavy.sh --status` says who runs now and if there is room.
 - Start it in the background when the wait can be long. Do light work until it ends.
-- Do not run a second heavy command beside it, also not one that seems small. The queue exists because a type check beside a build was enough to fill the memory.
+- Do not run a second heavy command beside it without the tool, also not one that seems small. The queue exists because a type check beside a build was enough to fill the memory.
+- The tool runs one heavy command at a time, unless the machine has its own settings. A machine with more room sets `HARNESS_HEAVY_RUNS` in `~/.config/agent-heavy.conf`, outside git. The user decides that number. Do not change it to pass the queue.
+- Use `--alone` for a command that must have nothing beside it, such as a measurement. It waits until each other run ends.
 - Exit code 75 means that the command did **not** run. Report that with the reason. Never start the command without the tool, and never report a pass.
 - Do not stop a process of another session to make room. Tell the user who has the lock.
 - `HARNESS_HEAVY_WORKERS` holds a worker count that fits the free memory. Pass it to a runner that takes one, such as `sh -c '<test-command> --workers=$HARNESS_HEAVY_WORKERS'`. vitest reads it by itself.
