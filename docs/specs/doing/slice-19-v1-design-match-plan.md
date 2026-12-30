@@ -26,9 +26,11 @@ Each phase has the same order: the list of differences, the split, then the matc
 
 Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state in a headless browser, and saves one picture with both.
 
-- [ ] `pnpm designs E03` gives one picture with the artboard on the left and our panel on the right.
-- [ ] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
-- [ ] Git ignores the pictures, and the build does not contain the script or the states.
+- [x] `pnpm designs E03` gives one picture with the artboard on the left and our panel on the right.
+- [x] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
+- [x] Git ignores the pictures, and the build does not contain the script or the states.
+
+Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 **Dependencies:** none. **Size:** M.
 
@@ -36,9 +38,11 @@ Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state
 
 Compare the two recordings of 2026-12-30, the pictures of Task 1, and the artboards. Make `design/DIFFERENCES.md`, and move the older list of `design/README.md` to it.
 
-- [ ] Each difference names the panel, the artboard, and what differs.
-- [ ] The list includes the problems of the recordings that no artboard solves.
+- [x] Each difference names the panel, the artboard, and what differs.
+- [x] The list includes the problems of the recordings that no artboard solves.
 - [ ] Nic marks each row: fix, keep, or V2.
+
+Status: the list is ready. Nic's marks are open.
 
 **Dependencies:** Task 1. **Size:** S.
 
@@ -56,9 +60,11 @@ Match the cards, buttons, badges, source rows, spacing, colors, and icons to `Ma
 
 Add `src/jobs/`, the test for its imports, and `src/jobs/off.ts`. Move the rules for "off" from `LoopWorkspace.tsx` to that module, with no change of behavior.
 
-- [ ] The test fails when a job file imports from `src/ui/`.
-- [ ] The test has the list of panels that are not split yet.
-- [ ] Each reason for "off" is the same as before, with a test for each one.
+- [x] The test fails when a job file imports from `src/ui/`.
+- [x] The test has the list of panels that are not split yet.
+- [x] Each reason for "off" is the same as before, with a test for each one.
+
+Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 
 **Dependencies:** none. **Size:** M.
 
