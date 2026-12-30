@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS, MIN_BATCH_BYTES } from "../../domain/bundle/batch";
@@ -289,6 +289,23 @@ function unmovedText(count: number, summary: boolean): string {
 
 const FIRST_KINDS: BundleKind[] = ["question-set", "ratings"];
 
+type ItemBoxProps = Pick<ExclusionChoice, "kind" | "sourceId"> & {
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  onToggle: (item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => void;
+};
+
+// One lookup, endorsement, or template of the cut. A scheme can have hundreds, so it is a memo.
+const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label, onToggle }: ItemBoxProps) {
+  return (
+    <label className="export-grid__item">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onToggle({ kind, sourceId }, event.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+});
+
 export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload, onUnsent }: ExportPanelProps) {
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -416,7 +433,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
 
   // The cut choices stay open while the plan builds. Each choice shows at once, and the plan builds once the person
   // stops (useExport, CHOOSE_PAUSE_MS). The batch limits and Download wait for the build.
-  const toggleItem = (item: ExclusionChoice, hold: boolean) => {
+  const toggleItem = (item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => {
     if (!plan || busy) return;
     const excluded = plan.plan.exclusions
       .filter((other) => (other.kind === item.kind && other.sourceId === item.sourceId ? !hold : other.excluded))
@@ -467,11 +484,23 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
 
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const templateLabels = uniqueLabels(templates, itemLabel);
+  // The same function for each render, so that a tick draws again only the box that changed. It calls the toggle of the
+  // last render.
+  const lastToggle = useRef(toggleItem);
+  useEffect(() => {
+    lastToggle.current = toggleItem;
+  });
+  const onToggleItem = useCallback((item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => lastToggle.current(item, hold), []);
   const itemBox = (item: ExclusionChoice) => (
-    <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-      <input type="checkbox" checked={!item.excluded} disabled={busy} onChange={(event) => toggleItem(item, event.target.checked)} />
-      <span>{endorsementLabels.get(item) ?? templateLabels.get(item) ?? itemLabel(item)}</span>
-    </label>
+    <ItemBox
+      key={`${item.kind}-${String(item.sourceId)}`}
+      kind={item.kind}
+      sourceId={item.sourceId}
+      checked={!item.excluded}
+      disabled={Boolean(busy)}
+      label={endorsementLabels.get(item) ?? templateLabels.get(item) ?? itemLabel(item)}
+      onToggle={onToggleItem}
+    />
   );
 
   return (
