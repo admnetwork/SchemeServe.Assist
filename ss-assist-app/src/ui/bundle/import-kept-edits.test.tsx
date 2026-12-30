@@ -97,6 +97,18 @@ describe("The units left out in an earlier session", () => {
     expect(screen.queryByText(NOTE)).toBeNull();
   });
 
+  // Such as a unit of a batch file that is not loaded.
+  it("counts only the units that the proposal lists, and keeps each other one left out", () => {
+    const hidden = planUnitKey({ kind: "rule", sourceId: 987654 });
+    const onEdits = vi.fn();
+    renderPanel({ ...NO_EDITS, leftOutUnits: [...EARLIER, hidden] }, onEdits, [...EARLIER, hidden]);
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(proposal().getByText(NOTE)).toBeTruthy();
+    fireEvent.click(proposal().getByRole("button", { name: "Put back the 2 units" }));
+    expect(onEdits).toHaveBeenLastCalledWith(expect.objectContaining({ leftOutUnits: [hidden] }));
+    expect(screen.queryByText(/earlier session/)).toBeNull();
+  });
+
   it("gives the text and the button for one unit", () => {
     expect(IMPORT_PROPOSAL_TEXT.earlierLeftOut(1)).toBe("1 unit is left out, from your choice in an earlier session. It stays out until you put it back, also with a new import map.");
     expect(IMPORT_PROPOSAL_TEXT.putBackEarlier(1)).toBe("Put back the unit");
@@ -116,7 +128,7 @@ describe("The kept question names of an import into an existing scheme (slice 2a
     return { search: { status: "idle" as const }, read: { status: "ready" as const, schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME }, find: async () => {}, readScheme: async () => {} };
   }
 
-  function renderExisting(keptEdits: ImportEdits, onEdits: (edits: ImportEdits) => void) {
+  function renderExisting(keptEdits: ImportEdits, onEdits: (edits: ImportEdits) => void, earlierLeftOut: readonly string[] = []) {
     const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-12-04T10:00:00Z" };
     render(
       <ImportPanel
@@ -132,12 +144,22 @@ describe("The kept question names of an import into an existing scheme (slice 2a
         accountId={4471}
         settingsReadable
         keptEdits={keptEdits}
+        earlierLeftOut={earlierLeftOut}
         onEdits={onEdits}
         target={chooser()}
       />,
     );
     fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
   }
+
+  it("does not count a page of an earlier session that the existing scheme leaves out itself", () => {
+    const pages = MANIFEST.units.filter(({ kind }) => kind === "question-set").map(planUnitKey);
+    const endorsement = planUnitKey({ kind: "endorsement", sourceId: 21 });
+    expect(pages.length).toBeGreaterThan(0);
+    renderExisting({ ...NO_EDITS, leftOutUnits: [...pages, endorsement] }, vi.fn(), [...pages, endorsement]);
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getAllByText(IMPORT_PROPOSAL_TEXT.earlierLeftOut(1)).length).toBeGreaterThan(0);
+  });
 
   it("drops kept question names of another target scheme", () => {
     const onEdits = vi.fn();

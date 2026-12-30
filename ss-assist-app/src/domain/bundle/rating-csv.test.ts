@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RATING_LIMIT_TEXT, ratingLimits, type RatingBody, type RatingItemBody, type RatingRowBody } from "../change/rating-names";
 import { RATING_IMPORT_TEXT } from "./rating-import";
-import { RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, ratingFileName } from "./rating-csv";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv, ratingFileName } from "./rating-csv";
 import { ratingCsvItems, type RatingItem } from "./rating-lookups";
 
 // The rating file builder, slice 12 Task 8. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 8. Spec:
@@ -247,7 +247,21 @@ describe("ratingCsv", () => {
     ["Up to 1 - 2 metres", 1, 0],
     ["1 metre", 1, 0],
   ])("refuses the value %s with the range %s to %s", (value, min, max) => {
-    expect(ratingCsv(ranged(value, min, max))).toEqual({ ok: false, reasons: [RATING_CSV_TEXT.range(1, 1, 1, value, min, max)] });
+    expect(ratingCsv(ranged(value, min, max))).toEqual({ ok: false, reasons: [value === "1 - 2 metres" || max < min ? RATING_CSV_TEXT.rangeLost(1, 1, 1, value, min, max) : RATING_CSV_TEXT.range(1, 1, 1, value, min, max)] });
+  });
+
+  it("does not tell the person to write 1-0, when that is not a range", () => {
+    expect(RATING_CSV_TEXT.rangeLost(1, 1, 1, "2 - 3 metres", 1, 0)).toBe(
+      'Column 1 of row 1 of table 1 has the value "2 - 3 metres" and the range 1 to 0. A rating file holds only the value, and the value does not give this range. A rating file cannot hold this rating.',
+    );
+  });
+
+  it("gives the first answer text that SchemeServe stores as a range, and none for a real range", () => {
+    const second = row([item("Answer", "Years", "5 - 15 miles", 0, { rangeMin: 5, rangeMax: 0 })], [item("SetRate", "Basic_19501", "2", 1)]);
+    expect(answerTextOf(ranged("1 - 2 metres", 1, 0, [second]))).toBe("1 - 2 metres");
+    expect(answerTextOf(ranged("1-5", 1, 5, [second]))).toBe("5 - 15 miles");
+    expect(answerTextOf(ranged("1-5", 1, 5))).toBeUndefined();
+    expect(answerTextOf(ranged("2 - 3 metres", 1, 0))).toBeUndefined();
   });
 
   it("gives the range reason of the first such condition only", () => {

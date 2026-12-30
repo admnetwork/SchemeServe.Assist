@@ -473,6 +473,12 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRouteCounts(plan)).toEqual({ post: 0, files: 0, notMoved: 1, blocked: 0, pending: 1 });
   });
 
+  it("gives an answer text that SchemeServe stores as a range to a pending rating", () => {
+    const metres = { ...years, value: "1 - 2 metres", rangeMin: 1, rangeMax: 0 };
+    const [planned] = planRatings(input([withItems(1, 9501, "Renewal", [metres], [])], { targetNames: undefined }));
+    expect(planned.mapping).toEqual({ state: "pending", waitsFor: [RATING_PLAN_TEXT.names], answerText: "1 - 2 metres" });
+  });
+
   it("keeps the route post for a pending First Premium rating that a rating file cannot hold", () => {
     const newGroup: Resolve = (idKind, sourceId) => (idKind === "risk-group" ? undefined : resolve(idKind, sourceId));
     const [planned] = planRatings(input([withItems(1, 9501, "First Premium", [ranged], [])], { resolve: newGroup, pending: () => "Risk group Buildings" }));
