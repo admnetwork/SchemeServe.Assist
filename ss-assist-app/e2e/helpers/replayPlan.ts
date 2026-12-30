@@ -3,6 +3,11 @@ import type { Signature } from "./signature";
 // What replay.spec.ts checks for one corpus entry (slice 5 Task 30, review O2), and the message of its transcript
 // assertion (review R1). It is pure, so that vitest tests it.
 
+// The limits of the waits for a replayed run. The replay takes a few seconds, and the time limit of a Playwright test is
+// 30 s. So a run that hangs stops here first, and the test gives its own message (review O5).
+export const RUN_END = { timeoutMs: 15_000, quietMs: 1_000, pollMs: 200, noCallMs: 10_000 };
+export const QUIET = { timeoutMs: 15_000, quietMs: 1_000, pollMs: 200 };
+
 type Env = Record<string, string | undefined>;
 
 export type ReplayPlan = { check: "signature" } | { check: "transcript"; note: string } | { check: "fail"; message: string };
@@ -38,4 +43,16 @@ export function transcriptMessage(entryId: string, misses: readonly string[]): s
   if (misses.length === 0) return undefined;
   const calls = misses.length === 1 ? "1 model call" : `${misses.length} model calls`;
   return `stale recording: ${calls} of ${entryId} have no recording. Run the live tier, then pnpm e2e:live ${entryId} --update-recordings.\n${misses.join("\n")}`;
+}
+
+// A miss of a read-page call, in each form of the recorder (recorder/stale.ts and recorder/server.ts).
+const READ_PAGE_MISS = /^stale recording: (no recording of the call kind read-page\.|no recording has the key of this read-page call |the run asked for reply \d+ of the key read-page\|)/;
+
+// Why pnpm e2e:transcript must not write transcript.txt, or undefined when it can (review O6). A missed read-page call gives
+// a page that the model did not read, so the transcript is wrong. A miss of another kind does not count, because a
+// changed transcript always makes the extract-facts call miss. updates is updateSnapshots of the Playwright config.
+export function snapshotRefusal(entryId: string, updates: string, misses: readonly string[]): string | undefined {
+  const pages = misses.filter((miss) => READ_PAGE_MISS.test(miss));
+  if (updates === "none" || pages.length === 0) return undefined;
+  return `transcript.txt of ${entryId} did not change. ${transcriptMessage(entryId, pages)}`;
 }

@@ -20,6 +20,8 @@ import { STALE_PREFIX, staleReport, type RecordedCall } from "./stale";
 //   key, or 409 with { stale } and a stale report. It never calls a model. It looks only in the selected recordings: at
 //   the start, all folders; after a reset with { recordings }, one folder or none (slice 5 Task 30).
 // - GET /misses: { misses }, the stale reports since the start or the last reset.
+// - GET /unused: { unused }, the file name of each selected recording that no call used since the last reset. In record
+//   mode, the list is empty (review O4 of Task 30).
 // - POST /attempt (record mode): { key }. It gives { generation }. The record binding counts each call before the real
 //   call. POST /failed (record mode): { key, generation, error? }. The binding counts each real call that failed, with a
 //   short error text (errorText.ts). The recorder cleans the text again, and keeps it for the status. A failed real
@@ -163,9 +165,11 @@ function isPartHashes(value: unknown): value is PartHashes {
 
 // The recordings of each folder. At load the recorder checks only that the request still gives the stored hash. It keeps
 // the stored kind, unit, and parts for the stale report, so a change to key.ts or to a schema name does not stop the
-// start. file names the recording by its path in its folder, and the folder.
-async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile & { file: string })[]> {
-  const recordings: (RecordingFile & { file: string })[] = [];
+// start. name is the file name. file is the file name and the folder.
+type LoadedRecording = RecordingFile & { name: string; file: string };
+
+async function readRecordings(dirs: readonly string[]): Promise<LoadedRecording[]> {
+  const recordings: LoadedRecording[] = [];
   for (const dir of dirs) {
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {
       const path = join(dir, name);
@@ -177,20 +181,21 @@ async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile &
       if ((await requestHash(call)) !== value.key.hash) {
         throw new Error(`The recording ${path} is stale or edited: its request does not give its stored hash. Record it again.`);
       }
-      recordings.push({ version: RECORDING_VERSION, key: value.key, parts: value.parts, sequence: value.sequence, request: call, reply: value.reply, file: `${name} in ${dir}` });
+      recordings.push({ version: RECORDING_VERSION, key: value.key, parts: value.parts, sequence: value.sequence, request: call, reply: value.reply, name, file: `${name} in ${dir}` });
     }
   }
   return recordings;
 }
 
-// The replies of each key in the order of their sequence numbers, and the recordings for the stale report.
-type Selection = { replies: Map<string, unknown[]>; recordings: RecordedCall[] };
+// The replies of each key in the order of their sequence numbers, each with the name of its file, and the recordings for the
+// stale report.
+type Selection = { replies: Map<string, { name: string; reply: unknown }[]>; recordings: RecordedCall[] };
 
-function selectionOf(recordings: readonly (RecordingFile & { file: string })[]): Selection {
-  const replies = new Map<string, unknown[]>();
+function selectionOf(recordings: readonly LoadedRecording[]): Selection {
+  const replies: Selection["replies"] = new Map();
   for (const recording of [...recordings].sort((a, b) => a.sequence - b.sequence)) {
     const list = replies.get(recording.key.id) ?? [];
-    list.push(recording.reply);
+    list.push({ name: recording.name, reply: recording.reply });
     replies.set(recording.key.id, list);
   }
   return { replies, recordings: recordings.map(({ file, key, parts }) => ({ file, key, parts })) };
@@ -211,7 +216,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
   const folders = new Map<string, Selection>();
   let selected: Selection = selectionOf([]);
   if (options.mode === "replay") {
-    const all: (RecordingFile & { file: string })[] = [];
+    const all: LoadedRecording[] = [];
     for (const dir of options.recordingsDirs) {
       const recordings = await readRecordings([dir]);
       folders.set(dir, selectionOf(recordings));
@@ -319,7 +324,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       if (sequence <= list.length) {
         counts.set(miss.key.id, sequence);
         calls = { ...calls, recorded: calls.recorded + 1 };
-        return { status: 200, reply: list[sequence - 1] };
+        return { status: 200, reply: list[sequence - 1]?.reply };
       }
       stale = `${STALE_PREFIX}the run asked for reply ${sequence} of the key ${miss.key.id}, but the recordings hold ${list.length} replies for it.`;
     }
@@ -327,6 +332,9 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
     misses.push(stale);
     return { status: 409, stale };
   }
+
+  // The counts hold the served replies of each key, so the later files of the key are not used.
+  const unusedNow = (): string[] => [...selected.replies].flatMap(([id, list]) => list.slice(counts.get(id) ?? 0).map(({ name }) => name)).sort();
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (!isLoopback(request.socket.remoteAddress)) throw new HttpError(403, "The recorder answers on loopback only.");
@@ -343,6 +351,7 @@ export async function startRecorder(options: RecorderOptions): Promise<Recorder>
       return result.status === 200 ? send(response, 200, { reply: result.reply }) : send(response, 409, { stale: result.stale });
     }
     if (request.method === "GET" && path === "/misses") return send(response, 200, { misses });
+    if (request.method === "GET" && path === "/unused") return send(response, 200, { unused: unusedNow() });
     if (request.method === "GET" && path === "/status") return send(response, 200, statusNow());
     if (request.method === "POST" && path === "/attempt") return send(response, 200, attempt(await readBody(request, maxBodyBytes)));
     if (request.method === "POST" && path === "/failed") return send(response, 200, failed(await readBody(request, maxBodyBytes)));

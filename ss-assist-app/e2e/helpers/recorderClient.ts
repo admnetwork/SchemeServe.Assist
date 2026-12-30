@@ -6,7 +6,8 @@ import type { RecorderStatus } from "../recorder/server";
 // - reset(run): record mode. The next recordings go to the folder of the run.
 // - select(recordings): replay mode. The next replies come from that recordings folder only, or from none with null.
 // - misses(): the stale reports since the last reset.
-export type RecorderClient = { reset(run: number): Promise<void>; select(recordings: string | null): Promise<void>; status(): Promise<RecorderStatus>; misses(): Promise<string[]> };
+// - unused(): replay mode. The file name of each selected recording that no call used since the last reset.
+export type RecorderClient = { reset(run: number): Promise<void>; select(recordings: string | null): Promise<void>; status(): Promise<RecorderStatus>; misses(): Promise<string[]>; unused(): Promise<string[]> };
 
 // True when the recorder of this run is in replay mode: the mode that the config chose (metadata.aiEnv of
 // playwright.config.ts), else the mode of the env.
@@ -17,6 +18,14 @@ export function isReplayRun(metadata: unknown, env: Record<string, string | unde
 
 export function recorderClient(env: Record<string, string | undefined> = process.env): RecorderClient {
   const url = recorderUrlOf(env);
+  // GET /<name>, whose body is { <name>: string[] }.
+  async function texts(name: "misses" | "unused"): Promise<string[]> {
+    const response = await fetch(`${url}/${name}`);
+    if (!response.ok) throw new Error(`The recorder gave HTTP ${response.status} for /${name}.`);
+    const list = ((await response.json()) as Record<string, unknown>)[name];
+    if (!Array.isArray(list) || !list.every((text) => typeof text === "string")) throw new Error(`The recorder gave /${name} with no list of texts.`);
+    return list;
+  }
   return {
     async reset(run) {
       const response = await fetch(`${url}/reset`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run }) });
@@ -26,13 +35,8 @@ export function recorderClient(env: Record<string, string | undefined> = process
       const response = await fetch(`${url}/reset`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recordings }) });
       if (response.status !== 204) throw new Error(`The recorder refused the recordings folder with HTTP ${response.status}. Is it in replay mode, with that folder loaded?`);
     },
-    async misses() {
-      const response = await fetch(`${url}/misses`);
-      if (!response.ok) throw new Error(`The recorder gave HTTP ${response.status} for its misses.`);
-      const body = (await response.json()) as { misses?: unknown };
-      if (!Array.isArray(body.misses) || !body.misses.every((miss) => typeof miss === "string")) throw new Error("The recorder gave misses that are not a list of texts.");
-      return body.misses;
-    },
+    misses: () => texts("misses"),
+    unused: () => texts("unused"),
     async status() {
       const response = await fetch(`${url}/status`);
       if (!response.ok) throw new Error(`The recorder gave HTTP ${response.status} for its status.`);

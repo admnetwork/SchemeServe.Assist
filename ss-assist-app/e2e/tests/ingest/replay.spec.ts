@@ -1,6 +1,6 @@
 import { expect, test } from "../../fixtures/corpusFixtures";
 import { isReplayRun, recorderClient } from "../../helpers/recorderClient";
-import { replayPlanOf, transcriptMessage, type ReplayPlan } from "../../helpers/replayPlan";
+import { QUIET, replayPlanOf, RUN_END, snapshotRefusal, transcriptMessage, type ReplayPlan } from "../../helpers/replayPlan";
 import { diffSignatures, signatureOf } from "../../helpers/signature";
 import type { CorpusEntry } from "../../helpers/corpusEntry";
 import type { TestInfo } from "@playwright/test";
@@ -13,7 +13,7 @@ import type { TestInfo } from "@playwright/test";
 //    read-page recording changes the transcript too. The message of this assertion then holds the stale reports
 //    (review R1);
 // 2. no model call missed its recording ("stale recording", read from the recorder's GET /misses, because the model
-//    adapter turns each model error into a fixed message);
+//    adapter turns each model error into a fixed message), and the run used each recording of the entry (GET /unused);
 // 3. the decision signature equals baseline.json;
 // 4. every SchemeServe call matched a mock (also at the teardown of the mocks fixture).
 // replayPlanOf (e2e/helpers/replayPlan.ts) chooses what the test checks. An entry with no recordings is checked for its
@@ -22,10 +22,6 @@ import type { TestInfo } from "@playwright/test";
 // fails.
 
 const recorder = recorderClient();
-
-// The replay of a run takes seconds. The limits only stop a run that hangs.
-const RUN_END = { timeoutMs: 60_000, quietMs: 1_000, pollMs: 200, noCallMs: 30_000 };
-const QUIET = { timeoutMs: 60_000, quietMs: 1_000, pollMs: 200 };
 
 function replayMode(testInfo: TestInfo): boolean {
   return isReplayRun(testInfo.config.metadata);
@@ -66,6 +62,10 @@ test("When the person drops the submission of the entry, Then the model gets the
   // The misses so far: the read-page calls run before the extract-facts request.
   const missesBefore = plan.check === "signature" ? await recorder.misses() : [];
 
+  // pnpm e2e:transcript writes the snapshot, so a stale read-page recording must stop the test before it.
+  const refusal = snapshotRefusal(entry.id, testInfo.config.updateSnapshots, missesBefore);
+  if (refusal !== undefined) throw new Error(refusal);
+
   expect(run.transcript, transcriptMessage(entry.id, missesBefore)).toMatchSnapshot([entry.id, "transcript.txt"]);
 
   if (plan.check === "fail") throw new Error(plan.message);
@@ -78,6 +78,7 @@ test("When the person drops the submission of the entry, Then the model gets the
     const misses = await recorder.misses();
     expect(misses, `stale recording: a model call of ${entry.id} has no recording. Run the live tier, then pnpm e2e:live ${entry.id} --update-recordings`).toEqual([]);
     expect({ end: end.end, reviewOpen: end.reviewOpen }, "the replayed run did not end with an open review").toEqual({ end: "ended", reviewOpen: true });
+    expect(await recorder.unused(), `recordings of ${entry.id} that no model call of the run used`).toEqual([]);
     const baseline = entry.baseline;
     if (baseline === null) throw new Error(`${entry.id} has recordings but no baseline.json.`);
     const signature = signatureOf(await ingestion.copyReview());

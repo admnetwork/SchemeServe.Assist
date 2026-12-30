@@ -1,5 +1,6 @@
 import { expect, test } from "../../fixtures/corpusFixtures";
 import { isReplayRun, recorderClient } from "../../helpers/recorderClient";
+import { QUIET } from "../../helpers/replayPlan";
 
 // The strict mocks also catch a SchemeServe call after the last step of a test (review R1 of Task 26). The teardown of
 // the mocks fixture throws with the URL, as Mono does. test.fail() marks the expected failure. If the teardown did not
@@ -31,6 +32,6 @@ test("When a SchemeServe call with no mock comes after the transcript capture, T
   expect(sent).toBe("aborted");
   // The model calls of this run miss. They end before the next test selects its recordings (review N2 of Task 30).
   if (isReplayRun(testInfo.config.metadata)) {
-    await ingestion.waitForQuietCalls({ status: () => recorderClient().status(), timeoutMs: 60_000, quietMs: 1_000, pollMs: 200 });
+    await ingestion.waitForQuietCalls({ status: () => recorderClient().status(), ...QUIET });
   }
 });
