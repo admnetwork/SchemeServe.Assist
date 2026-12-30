@@ -71,6 +71,7 @@ Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the
 - [ ] A test reads, cuts, and downloads a bundle with the hook only.
 - [ ] The existing export tests pass with the same checks.
 - [ ] The export is no longer on the list of panels that are not split.
+- [ ] The endorsement export goes to `src/jobs/export/` too.
 
 **Dependencies:** Task 4. **Size:** M.
 
@@ -170,6 +171,7 @@ Move the read, the page plan, the build calls, the choices, and the corrections 
 - [ ] A test takes a specification from the drop to a built bundle with the hooks and a fake model only.
 - [ ] The existing build tests pass with the same checks.
 - [ ] A note in the spec lists what the hooks give, as the input for the V2 spec.
+- [ ] The endorsement load goes to `src/jobs/build/` too.
 
 **Dependencies:** Task 4. **Size:** L.
 
@@ -210,6 +212,7 @@ Move the case search, the open case, and the status change to `src/jobs/case/`. 
 
 - [ ] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
+- [ ] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
 
@@ -220,6 +223,7 @@ Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. T
 - [ ] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
+- [ ] The reasons that block Confirm are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** L.
 
@@ -231,6 +235,7 @@ Nic records parts 3, 5 to 10, 12, and 15. Use the shared parts in the chat, note
 
 - [ ] Each panel uses the shared cards, buttons, and spacing.
 - [ ] Each problem of the recordings has a row, with a mark from Nic.
+- [ ] The reasons that block the chat and the microphone are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3. **Size:** L.
 
