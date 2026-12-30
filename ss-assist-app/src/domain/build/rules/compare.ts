@@ -285,7 +285,9 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: 
   const whole = (rules: readonly Parts[]): Parts[] => rules.map((parts) => new Map([...parts].map(([subject, part]) => [subject, { ...part, answers: wholeAnswers(part.answers) }])));
   const guesses = new Map(groups.map(({ item, rules }) => [item.id, { own: keyOfAll(whole(rules)), short: keyOfAll(whole(reader.withoutControllers(rules))) }]));
 
-  const short = (parts: Parts) => keyOfAll(whole(reader.withoutControllers([parts])));
+  // One time for each rule, because each pair of items reads it.
+  const shortOf = new Map(groups.flatMap(({ rules }) => rules.map((parts) => [parts, keyOfAll(whole(reader.withoutControllers([parts])))] as const)));
+  const short = (parts: Parts) => shortOf.get(parts)!;
 
   function pairKind(a: Group, b: Group): ItemPair["kind"] | null {
     const [one, two] = [a.item, b.item];
