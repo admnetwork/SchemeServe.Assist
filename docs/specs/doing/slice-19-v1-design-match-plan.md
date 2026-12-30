@@ -130,10 +130,10 @@ Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes m
 - An export with changed choices.
 - A file that the person added and did not use. Typed text still asks.
 
-Two small points stay open for Task 9:
+Task 9 closed two small points:
 
-- A second map after a run hides the result. A load of another bundle then drops rating files that the person did not download, and no question opens.
-- After a refused run, the question says that the run summary goes, but there is no summary.
+- A second map after a run hides the result. A load of another bundle then names the rating files that the person did not download. It asks one time for each set of files.
+- After a refused run, the question does not name a run summary, because there is none.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
@@ -153,8 +153,10 @@ Match the drop, the summary, and the mapping review to `E07` to `E11`.
 Match the proposal, the progress, and the result to `E12` to `E16`.
 
 - [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
-- [ ] The run shows each step and what is complete.
+- [x] The run shows each step and what is complete.
 - [ ] Nic imports one bundle on dev.
+
+**State, 2026-12-30:** built on `feat/s19-import-result`, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 8. **Size:** M.
 
@@ -167,13 +169,13 @@ Nic asked for this on 2026-12-30. The experiment had it (`public/doc.js` and `Do
 Make one shared viewer. It opens a Markdown file that Assist made or read. It has two tabs, `Formatted` and `Source`. Use the safe renderer of the chat. Do not add a dependency.
 
 - [x] `View summary` on the finished export opens `summary.md`. The download does not change.
-- [x] Each Markdown file that Assist makes has `View` beside its download. Task 9 adds the import result.
+- [x] Each Markdown file that Assist makes has `View` beside its download. Task 9 added the import result.
 - [x] A Markdown file that the person loads also has `View`.
 - [x] Raw HTML, an image, and a link show as plain text. The viewer makes no request.
 - [x] `Source` shows the exact text of the download. A long text shows its first part, and the viewer says so.
 - [x] The viewer stores nothing. It has the Clarity mask. `Escape` closes it, and the focus goes back to its button.
 
-**State, 2026-12-30:** built on `feat/s19-markdown-view`, with tests for each box. The import result has no `View` until Task 9. In a table cell of a file, `<br>` shows as a line end, because the build specification of Assist uses it. All other HTML shows as plain text.
+**State, 2026-12-30:** built on `feat/s19-markdown-view`, with tests for each box. Task 9 added `View result` to the import. In a table cell of a file, `<br>` shows as a line end, because the build specification of Assist uses it. All other HTML shows as plain text.
 
 **Dependencies:** Task 6. **Size:** M.
 
