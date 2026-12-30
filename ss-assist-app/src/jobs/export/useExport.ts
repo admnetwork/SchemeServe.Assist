@@ -149,7 +149,7 @@ function copyHistoric(cut: HistoricCut): HistoricCut {
 // A part of a split lookup, with its number from 1.
 export type PlanPart = { sourceId: SourceId; part: number; of: number };
 
-// One batch of the plan, as the manifest lists it, with each part of a split lookup in it, and a mark when it is over a limit.
+// One batch of the plan, as the manifest lists it. It has each part of a split lookup and a mark when it is over a limit.
 export type PlanBatch = Pick<ManifestBatch, "file" | "kinds" | "unitCount" | "bytes" | "dependsOn"> & { parts: PlanPart[]; overLimit: boolean };
 
 // The plan of the export: the cut, the counts, the total size, and the recommended shape.
