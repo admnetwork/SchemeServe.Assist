@@ -42,6 +42,7 @@ export async function showBoard(root: HTMLElement, id: string): Promise<Shown> {
     "GET /apps/assist/api/session": () => json(200, { environment: board.environment, accessGroup: ACCESS_GROUP, userId: 42 }),
     "POST /apps/assist/api/usage": () => new Response(null, { status: 204 }),
     "GET /users/self": () => json(200, { firstname: "Priya", surname: "Nair" }),
+    "GET /agents/4471": () => json(200, { agentId: 4471, name: "Harbourline Underwriting" }),
     ...board.answers,
   };
   const api = fakeFetch((url, init) => {

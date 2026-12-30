@@ -88,4 +88,3 @@ export function SharedLine({ name, label, title, state, note, openCount, isOpen,
     </li>
   );
 }
-
