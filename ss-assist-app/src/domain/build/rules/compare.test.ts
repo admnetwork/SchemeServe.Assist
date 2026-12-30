@@ -241,6 +241,14 @@ describe("a condition on a question that controls another one", () => {
     expect(compare([rows[0]!, ["D1 | Empty over 30", decline([[EMPTY, DAYS_30]])]], { set: shown }).links).toEqual(["conflict: P17 / D1"]);
     expect(compare([rows[1]!, ["D1 | Empty", decline([[EMPTY]])]], { set: shown }).links).toEqual(["conflict: R12 / D1"]);
   });
+
+  it("is not a stricter limit of a decline, but another limit still is", () => {
+    const set = kennelSet(show("Kennels_Inspected", rule("Kennels_DaysEmpty", "GREATER_THAN", "Decimal", "30")));
+    const ticked = test("Kennels_Inspected", "is", "ticked");
+    const over = (days: string) => [[ticked, test("Kennels_DaysEmpty", "more-than", days)]];
+    expect(compare([["R1 | Inspected", refer([[ticked]])], ["D1 | Inspected, over 30", decline(over("30"))]], { set }).links).toEqual(["conflict: R1 / D1"]);
+    expect(compare([["R1 | Over 30", refer(over("30"))], ["D1 | Over 180", decline(over("180"))]], { set }).links).toEqual([]);
+  });
 });
 
 describe("two limits for the same action", () => {
