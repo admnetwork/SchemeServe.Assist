@@ -13,7 +13,7 @@ import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { stepChosen, withInsurerAdded, withInsurerBack, withoutInsurer, withStep, withTemplateType, withUnitsBack, withUnitsLeftOut } from "../../jobs/import/edits";
 import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportChoices";
-import { progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
+import { importMapText, missingText, needText, progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { candidateText } from "./MappingReview";
 import { EndorsementMatches } from "./EndorsementMatches";
@@ -66,11 +66,6 @@ export function EarlierLeftOut({ count, disabled, onPutBack }: EarlierUnits) {
       </div>
     </>
   );
-}
-
-function needText(need: NeededId): string {
-  const kind = need.idKind.replace("-", " ");
-  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${need.name !== "" ? need.name : String(need.sourceId)}`;
 }
 
 function dependsText(step: ImportStep): string | undefined {
@@ -265,7 +260,7 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
     <li className="mapping-row mapping-row--unresolved" aria-label={item.label}>
       <div className="mapping-row__head">
         <span className="mapping-row__name">{item.label}</span>
-        <span className="compare__note">{`The import map names id ${item.targetId}, and SchemeServe did not find it (step ${item.n}).`}</span>
+        <span className="compare__note">{missingText(item)}</span>
       </div>
       {asking && live !== null && (
         <p id={liveId} className="export-panel__flag export-panel__flag--warning">
@@ -297,11 +292,9 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
 // import panel shows it in a section of its own, and the proposal then does not show it again (mapApart).
 export function ImportMapPart({ map, saved, running, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; onDownload: () => void; onForget?: () => void }) {
   const [forgetting, setForgetting] = useState(false);
-  const created = map.entries.filter(({ how }) => how === "created").length;
-  const matched = map.entries.filter(({ how }) => how === "matched").length;
   return (
     <>
-      <p className="compare__note">{`${plural(map.entries.length, "item", "items")}: ${created} created, ${matched} matched. Ids and names only.${saved ? " Saved in this browser." : ""}`}</p>
+      <p className="compare__note">{importMapText(map, saved)}</p>
       {!saved && <p className="error">{IMPORT_PROPOSAL_TEXT.notSaved}</p>}
       <div className="export-row">
         <button type="button" className="small-button" onClick={onDownload}>

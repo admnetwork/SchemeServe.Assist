@@ -14,7 +14,7 @@ import {
 import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { IdKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
-import { blockedText, MAPPING_STATE_TEXT, mappingCountsText, reusedLookupText } from "../../jobs/import/words";
+import { blockedText, BROKEN_GROUP_NOTE, MAPPING_RESULT_TEXT, MAPPING_STATE_TEXT, mappingCountsText, reusedLookupText } from "../../jobs/import/words";
 import { plural } from "../text";
 
 // The mapping review, slice 7 Task 7. Artboards E10 (the review) and E11 (the states of an insurer row).
@@ -46,9 +46,6 @@ const KIND_LABEL: Readonly<Record<IdKind, string>> = {
 // A group lists the rows of its kinds. The group of the broken state lists the rows of that state, of any kind, and the
 // other groups leave them out.
 type Group = { title: string; kinds: readonly IdKind[]; note?: string; broken?: true };
-
-export const BROKEN_GROUP_NOTE =
-  "Each of these was already broken on the source. It moves as it is, with no id mapped for it, and does not block. A unit that needs a broken lookup id is left out, because Assist never sends a source id. Pick a lookup to keep such a unit.";
 
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
@@ -278,23 +275,23 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
       {mapping.chosen && mapping.state === "matched" && (
         <p className="compare__note">
           {mapping.ownId
-            ? "Your id, not the source id."
+            ? MAPPING_RESULT_TEXT.ownId
             : mapping.retarget
-              ? `Your choice, not a name match. Its ${plural(mapping.uses.length, "unit", "units")} move to ${mapping.target?.name ?? ""} on ${environment}.`
-              : "Your choice, not a name match."}
+              ? MAPPING_RESULT_TEXT.retarget(mapping.uses.length, mapping.target?.name ?? "", environment)
+              : MAPPING_RESULT_TEXT.chosen}
         </p>
       )}
       {mapping.reason && (!mapping.chosen || (mapping.choice?.kind === "use" && mapping.state !== "matched")) && <p className="compare__note">{mapping.reason}</p>}
       {createInsurer && mapping.sameName && mapping.sameName.length > 0 && (
         <p className="export-panel__flag export-panel__flag--warning">
-          {`${environment} already has an insurer with this name: ${mapping.sameName.map(({ name, id }) => `${name} (${id})`).join(", ")}. Create makes a second insurer with the same name.`}
+          {MAPPING_RESULT_TEXT.sameName(environment, mapping.sameName)}
         </p>
       )}
       {mapping.held && mapping.chosen && mapping.create?.kind === "lookup" && <p className="compare__note">{heldCreateText(mapping.rowCount)}</p>}
       {mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && !props.importMapKeys?.has(mapping.key) && <p className="export-panel__flag export-panel__flag--warning">{reusedLookupText(environment)}</p>}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
-          Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.
+          {MAPPING_RESULT_TEXT.emptyLookup}
         </p>
       )}
       <Uses mapping={mapping} />

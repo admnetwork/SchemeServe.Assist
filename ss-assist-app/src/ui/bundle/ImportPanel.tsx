@@ -10,7 +10,7 @@ import { withQuestionMapped, withQuestionRenamed, withUnitsLeftOut } from "../..
 import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
-import { blockedText, countsText, cutText, IMPORT_RESULT_TEXT, splitText } from "../../jobs/import/words";
+import { blockedText, countsText, cutText, IMPORT_RESULT_TEXT, refusedBundleText, splitText } from "../../jobs/import/words";
 import { LoopStrip, type Stage } from "../Proposal";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -285,14 +285,13 @@ function BundleSummary({
 
 function ProblemList({ checked }: { checked: ImportChecked }) {
   const titleId = useId();
-  const { problems } = checked.check;
   return (
     <section className="export-card" aria-labelledby={titleId}>
       <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         {IMPORT_TEXT.refusedTitle}
       </h2>
       <p className="compare__note">
-        {`Assist checked ${plural(checked.files.size, "file", "files")} against the manifest and found ${plural(problems.length, "problem", "problems")}. Each one blocks the mapping review. Assist did not read or write anything on the target.`}
+        {refusedBundleText(checked)}
       </p>
       <ProblemRows checked={checked} tag={IMPORT_TEXT.blocks} />
     </section>

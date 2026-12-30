@@ -1,5 +1,6 @@
 import { countUnits, KIND_TEXT, UNIT_TEXT } from "../../domain/bundle/summary";
-import { and, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
+import type { ImportMap } from "../../domain/bundle/import-map";
+import { and, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
 import type { MappingReview, MappingState } from "../../domain/bundle/mapping";
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
@@ -10,7 +11,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { plural } from "../text";
 import type { ConfirmRun } from "../useConfirm";
-import type { ImportProgress } from "./import-steps";
+import type { ImportProgress, MissingItem } from "./import-steps";
 import { lookupText } from "./problem-words";
 import type { ImportChecked } from "./useImport";
 
@@ -295,4 +296,38 @@ export function progressText(progress: ImportProgress | undefined): string {
 
 export function readBackText({ result: { readBack } }: ConfirmRun): string {
   return `Read-back: ${plural(readBack.length, "value", "values")} read back, ${readBack.filter(({ matches }) => !matches).length} differ from the bundle.`;
+}
+
+// An id that a unit needs, in the proposal.
+export function needText(need: NeededId): string {
+  const kind = need.idKind.replace("-", " ");
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${need.name !== "" ? need.name : String(need.sourceId)}`;
+}
+
+// Mappings that were already broken on the source.
+export const BROKEN_GROUP_NOTE =
+  "Each of these was already broken on the source. It moves as it is, with no id mapped for it, and does not block. A unit that needs a broken lookup id is left out, because Assist never sends a source id. Pick a lookup to keep such a unit.";
+
+// The notes of a mapping that the person chose, and of one that Assist creates.
+export const MAPPING_RESULT_TEXT = {
+  ownId: "Your id, not the source id.",
+  retarget: (units: number, target: string, environment: string) => `Your choice, not a name match. Its ${plural(units, "unit", "units")} move to ${target} on ${environment}.`,
+  chosen: "Your choice, not a name match.",
+  sameName: (environment: string, items: readonly { name: string; id: number }[]) =>
+    `${environment} already has an insurer with this name: ${items.map(({ name, id }) => `${name} (${id})`).join(", ")}. Create makes a second insurer with the same name.`,
+  emptyLookup: "Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.",
+} as const;
+
+// An item that the import map names and the target does not have.
+export function missingText({ targetId, n }: MissingItem): string {
+  return `The import map names id ${targetId}, and SchemeServe did not find it (step ${n}).`;
+}
+
+export function importMapText({ entries }: ImportMap, saved: boolean): string {
+  const count = (kind: "created" | "matched") => entries.filter(({ how }) => how === kind).length;
+  return `${plural(entries.length, "item", "items")}: ${count("created")} created, ${count("matched")} matched. Ids and names only.${saved ? " Saved in this browser." : ""}`;
+}
+
+export function refusedBundleText({ files, check: { problems } }: ImportChecked): string {
+  return `Assist checked ${plural(files.size, "file", "files")} against the manifest and found ${plural(problems.length, "problem", "problems")}. Each one blocks the mapping review. Assist did not read or write anything on the target.`;
 }
