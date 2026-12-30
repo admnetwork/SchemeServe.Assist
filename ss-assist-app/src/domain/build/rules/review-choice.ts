@@ -1,4 +1,5 @@
 import type { Review, ReviewItem, ReviewSource } from "./review";
+import type { WarningAnswer } from "./warning-questions";
 
 // The choices of the person in the review of the rules (slice 18 Task 8a). Only decide changes them, so code never chooses.
 //
@@ -8,9 +9,10 @@ import type { Review, ReviewItem, ReviewSource } from "./review";
 
 // - level: the authority level of a referral with no level, or with more than one.
 // - insurerId: absent for any insurer.
+// - answer: the kind of answer of the question of a warning. Absent for the one that the words of the warning need.
 // - isAlone: the person divided the item, so this source is an item of its own.
 // - isInPair: the person chose for a pair with this source. The pair has the choice.
-export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; insurerId?: number; isAlone?: true; isInPair?: true };
+export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; insurerId?: number; answer?: WarningAnswer; isAlone?: true; isInPair?: true };
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
 type Entry = { unitId: string; beside: readonly string[]; choice: Choice };
@@ -32,6 +34,7 @@ export type ReviewAction =
   | { do: "set-back" | "divide" | "join"; id: string }
   | { do: "level"; ids: readonly string[]; level: number }
   | { do: "insurer"; id: string; insurerId: number }
+  | { do: "answer"; id: string; answer: WarningAnswer }
   | { do: "pair"; pairId: string; keep: string };
 
 const isLevel = (level: number) => Number.isInteger(level) && level >= 1 && level <= 10;
@@ -63,18 +66,19 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       else pairs.set(id, { ...entry, lost });
     }
   };
-  // A level that the item cannot use, or that only some of its sources have, goes away with a decision about the item.
-  const staleLevel = (item: ReviewItem): (keyof Choice)[] => (item.can.level && item.choice.level !== undefined ? [] : ["level"]);
+  // A level that the item cannot use, or that only some of its sources have, goes away with a decision about the item. The answers of a
+  // warning go away when they do not agree.
+  const stale = (item: ReviewItem): (keyof Choice)[] => [...(item.can.level && item.choice.level !== undefined ? [] : ["level" as const]), ...(item.choice.answer === undefined ? ["answer" as const] : [])];
 
   switch (action.do) {
     case "accept":
     case "leave-out":
       for (const item of action.ids.flatMap((id) => byId(id) ?? [])) {
         if (action.do === "accept" && item.can.accept) {
-          edit(deciding(item), (old) => ({ ...without(old, "isLeftOut", ...staleLevel(item)), isAccepted: true }));
+          edit(deciding(item), (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }));
           keepSources(decidingKeys(item), () => true);
         }
-        if (action.do === "leave-out" && item.can.leaveOut) edit(deciding(item), (old) => ({ ...without(old, "isAccepted", ...staleLevel(item)), isLeftOut: true }));
+        if (action.do === "leave-out" && item.can.leaveOut) edit(deciding(item), (old) => ({ ...without(old, "isAccepted", ...stale(item)), isLeftOut: true }));
       }
       break;
     case "level":
@@ -85,12 +89,17 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       if (item?.can.insurer && Number.isInteger(action.insurerId) && action.insurerId >= 0) edit(item.sources, (old) => ({ ...without(old, "insurerId"), ...(action.insurerId === 0 ? {} : { insurerId: action.insurerId }) }));
       break;
     }
+    case "answer": {
+      const item = byId(action.id);
+      if (item?.can.answer) edit(deciding(item), (old) => ({ ...old, answer: action.answer }));
+      break;
+    }
     case "set-back": {
       const item = byId(action.id);
       if (item === undefined) break;
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
-      edit(item.sources, (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const])));
+      edit(item.sources, (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "answer" as const])));
       break;
     }
     case "pair": {

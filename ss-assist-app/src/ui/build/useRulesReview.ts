@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
 import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices } from "../../domain/build/rules/review-choice";
+import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import { plainText } from "../plain-text";
@@ -34,6 +35,8 @@ export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
   // In the order of the list. suggestionIds has the suggested questions whose words are in a unit of the item.
   items: (ReviewItem & { suggestionIds: string[] })[];
+  // The set of the build with the questions of the accepted warnings, for the hand over. The set of the options never has them.
+  withWarnings: WithWarnings;
   // The ids of the referrals with no authority level, for one choice for all of them.
   noLevel: string[];
   accept: (ids: readonly string[]) => void;
@@ -42,6 +45,8 @@ export type RulesReview = Omit<Review, "items"> & {
   setLevel: (ids: readonly string[], level: number) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
+  // The kind of answer of the question of a warning.
+  setAnswer: (id: string, answer: WarningAnswer) => void;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
   divide: (id: string) => void;
@@ -98,6 +103,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { suggestions } = suggested;
   const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
+  const { warnings } = review.accepted;
+  const built = useMemo(() => withWarnings(set, warnings), [set, warnings]);
   const actions = useMemo(
     () => ({
       accept: (ids: readonly string[]) => act({ do: "accept", ids }),
@@ -105,11 +112,12 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
+      setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
       divide: (id: string) => act({ do: "divide", id }),
       join: (id: string) => act({ do: "join", id }),
     }),
     [act],
   );
-  return { ...review, match, items, noLevel, ...actions, addQuestion };
+  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion };
 }

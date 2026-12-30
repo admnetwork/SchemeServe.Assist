@@ -12,12 +12,12 @@ import type { SpecUnit } from "./units";
 // that are not complete. Each unit with none of them has no rule.
 
 // - rule: a referral, a decline, or a trigger of an endorsement.
-// - warning: Assist does not build it yet (Phase 4).
+// - warning: a warning, which becomes a question (warning-questions.ts).
 // - endorsement: a record. refused: a row that code refused. no-record: the model found an endorsement, and no row gives its record.
 // - fault: a result with a fault.
 // - unit: the unit itself, because its results are not complete or not known.
 export type ItemKind = "rule" | "warning" | "endorsement" | "refused" | "no-record" | "fault" | "unit";
-// Why an item is not built. For a unit:
+// Why an item is not built. warning: a question cannot have the condition of the warning. For a unit:
 // - waiting: a call is necessary or in progress. failed: its call failed.
 // - unread: a text about the endorsements that gave no record and no result.
 export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "waiting" | "failed" | "unread";
@@ -66,7 +66,8 @@ export type ReviewInput = {
   asking?: ReadonlySet<string>;
 };
 
-const RULE_KINDS = ["refer", "decline", "endorsement-trigger"];
+// The kinds of result that Assist builds from the conditions.
+const RULE_KINDS = ["warning", "refer", "decline", "endorsement-trigger"];
 export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
@@ -110,7 +111,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const results = compared.items.flatMap((whole) =>
     divided.get(whole.id)!.map((item) => ({ item, parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
   );
-  // An endorsement and a warning have no pair here, because neither of them gives a rule.
+  // An endorsement has no pair here, because it gives no rule.
   const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
   const split = pairs.flatMap(({ kind, itemIds: [a, b] }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ kind, itemIds: [one.id, other.id] }))));
@@ -118,7 +119,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const drafts = results.flatMap(({ item, parts }) => {
     if (item.result.kind === "endorsement") return [];
     const isWarning = item.result.kind === "warning";
-    return [draft(item.id, isWarning ? "warning" : "rule", isWarning ? "warning" : null, item.sources.map((one) => resultSource(one)), { rule: item, parts })];
+    return [draft(item.id, isWarning ? "warning" : "rule", null, item.sources.map((one) => resultSource(one)), { rule: item, parts })];
   });
 
   // The endorsement records. A result of the model for the same endorsement is one more source of the record.

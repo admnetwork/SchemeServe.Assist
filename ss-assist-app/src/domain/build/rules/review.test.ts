@@ -40,7 +40,8 @@ function open(text: string, replies: Replies = {}, more: More = {}) {
     find,
     item,
     unitId: (starts: string) => now().units.find(({ unit }) => unit.text.startsWith(starts))!.unit.id,
-    act: (action: ReviewAction) => void (choices = decide(choices, now(), action)),
+    // items is for a choice that belongs to only some sources of an item.
+    act: (action: ReviewAction, items?: ReviewItem[]) => void (choices = decide(choices, items === undefined ? now() : { items, pairs: [] }, action)),
     // A new call for these units gives these results.
     again: (unitIds: string[], next: Replies) => void (match = runMatch(sections, next, set, askUnitsAgain(match, [{ unitIds, questions: ["Region"] }]).match)),
     use: (next: QuestionSet) => void (set = next),
@@ -518,16 +519,18 @@ describe("a warning", () => {
     expect(review.now().accepted.warnings).toHaveLength(2);
   });
 
-  it("asks when two sources of one warning have different answers of the person", () => {
-    const both = [warns("Warn one", "AlarmYN"), warns("Warn two", "AlarmYN", { reason: "Please confirm the AlarmYN is right." })];
-    const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [both[0]!], "- Warn two": [warns("Warn two", "VetYN", { reason: "Please confirm the AlarmYN is right." })] });
-    review.act({ do: "answer", id: review.item("Warn one").id, answer: "details" });
-    review.act({ do: "answer", id: review.item("Warn two").id, answer: "confirm" });
-    // The entry of the old result stays, so the two results are one item with one choice.
-    review.again([review.unitId("- Warn two")], { "- Warn two": [both[1]!] });
-    expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed"] }]);
-    review.act({ do: "answer", id: review.now().items[0]!.id, answer: "details" });
+  it("keeps the answer when another unit gives the same warning, and asks when the answers do not agree", () => {
+    const same = { reason: "Please confirm the bell is on." };
+    const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [warns("Warn one", "AlarmYN", same)], "- Warn two": [warns("Warn two", "AlarmYN", same)] });
+    const whole = review.now().items[0]!;
+    const only = (index: number) => ({ ...whole, sources: [whole.sources[index]!] });
+    review.act({ do: "answer", id: whole.id, answer: "details" }, [only(0)]);
+    expect(review.now().accepted.warnings).toMatchObject([{ answer: "details" }]);
+    review.act({ do: "answer", id: whole.id, answer: "confirm" }, [only(1)]);
+    expect(review.now()).toMatchObject({ items: [{ state: "decision", open: ["changed"] }], accepted: { warnings: [] } });
     accept(review, "Warn one");
+    expect(review.now().accepted.warnings).toMatchObject([{ answer: "confirm" }]);
+    review.act({ do: "answer", id: whole.id, answer: "details" });
     expect(review.now().accepted.warnings).toMatchObject([{ answer: "details" }]);
   });
 });

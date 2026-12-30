@@ -1,9 +1,12 @@
+import type { QuestionSet } from "../../question-set/types";
 import type { Words } from "../../rules/words";
 import type { ComparedItem, ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit } from "./match";
+import type { CheckedResult } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -37,6 +40,8 @@ export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | 
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
 // - can: the actions that change the item now. question is for "Add a question".
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
+// - question: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
+//   number in the hand over, when two warnings have the same words.
 export type ReviewItem = Omit<Draft, "isMissing"> & {
   state: ItemState;
   open: OpenReason[];
@@ -46,7 +51,8 @@ export type ReviewItem = Omit<Draft, "isMissing"> & {
   formulas: string[];
   choice: Choice;
   isMixed: boolean;
-  can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; divide: boolean; join: boolean; question: boolean };
+  question?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null };
+  can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
 // chosen is the id of the item that the person kept, or "both".
@@ -57,7 +63,7 @@ export type OpenItem = { itemId: string; unitIds: string[]; why: OpenReason[] };
 // - items: in the order of the specification. inOrder gives the order of the list.
 // - noRule: the units with no item, for the closed list.
 // - open: each open decision blocks the hand over.
-// - accepted: the input of Task 9. ruleItems (record.ts) takes rules as they are.
+// - accepted: the input of Task 9. ruleItems (record.ts) takes rules as they are, and withWarnings (warning-questions.ts) takes warnings.
 export type Review = {
   items: ReviewItem[];
   pairs: ReviewPair[];
@@ -65,11 +71,12 @@ export type Review = {
   noRule: MatchedUnit[];
   counts: ReviewCounts;
   open: OpenItem[];
-  accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[] };
+  accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[]; warnings: AcceptedWarning[] };
 };
 
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
-const BUILDABLE = ["rule", "endorsement"];
+const BUILDABLE = ["rule", "warning", "endorsement"];
+const HAS_CONDITIONS = ["rule", "warning"];
 
 // own has the choice of each deciding source. choice has only what they agree on.
 type Chosen = Draft & { own: { source: ReviewSource; choice: Choice }[]; choice: Choice; isMixed: boolean };
@@ -77,11 +84,13 @@ type Chosen = Draft & { own: { source: ReviewSource; choice: Choice }[]; choice:
 function withChoice(draft: Draft, choices: ReviewChoices): Chosen {
   const own = draft.sources.filter(({ decides }) => decides).map((source) => ({ source, choice: choices.items.get(source.key)?.choice ?? {} }));
   const all = own.map(({ choice }) => choice);
-  const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1;
+  const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1 || unique(all.flatMap(({ answer }) => answer ?? [])).length > 1;
   const { isAccepted, isLeftOut, level, insurerId } = all[0]!;
+  const answers = unique(all.flatMap(({ answer }) => answer ?? []));
   const agreed: Choice = {
     ...(isMixed ? {} : { isAccepted, isLeftOut }),
     ...(all.every((one) => one.level === level) ? { level } : {}),
+    ...(answers.length === 1 ? { answer: answers[0] } : {}),
     // The compare joins only the sources with the same insurer.
     insurerId,
     isAlone: all.some((one) => one.isAlone) || undefined,
@@ -92,7 +101,7 @@ function withChoice(draft: Draft, choices: ReviewChoices): Chosen {
 
 // The pairs with their choice, and what they do to each item.
 function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, choices: ReviewChoices) {
-  const sides = new Map([...byId.values()].filter(({ kind }) => kind === "rule").map((item) => [item.id, [item.rule!.insurerId, ...decidingKeys(item).sort()]]));
+  const sides = new Map([...byId.values()].filter(({ kind }) => HAS_CONDITIONS.includes(kind)).map((item) => [item.id, [item.rule!.insurerId, ...decidingKeys(item).sort()]]));
   const all = pairs.map((pair) => {
     const id = JSON.stringify([pair.kind, ...pair.itemIds.map((itemId) => sides.get(itemId))]);
     const entry = choices.pairs.get(id);
@@ -127,6 +136,23 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
   return { list, isOut, lostBefore, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
 }
 
+type Question = NonNullable<ReviewItem["question"]>;
+// The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
+const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
+
+// The question of one warning by itself, so that the state of an item does not depend on the other warnings.
+function questionOf(set: QuestionSet, id: string, result: CheckedResult, answer: WarningAnswer = answerFor(result.reason ?? "")): Question {
+  const known = questionsBySet.get(set) ?? new Map<string, Question>();
+  questionsBySet.set(set, known);
+  const key = JSON.stringify([id, result, answer]);
+  const held = known.get(key);
+  if (held !== undefined) return held;
+  const { added, notAdded } = withWarnings(set, [{ id, result, answer }]);
+  const question = { answer, added, reason: notAdded[0]?.reason ?? null };
+  known.set(key, question);
+  return question;
+}
+
 export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
   const { units, set, toPlain, asking } = input;
   const { drafts, pairs: found } = draftsOf(input, choices);
@@ -158,8 +184,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const items = chosen.map((one): ReviewItem => {
     const { isMissing, own, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
-    const isBuildable = BUILDABLE.includes(kind);
-    const [isRule, hasRules] = [kind === "rule", (rule?.result.rules.length ?? 0) > 0];
+    const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
+    const question = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
+    const isBuildable = BUILDABLE.includes(kind) && (question?.reason ?? null) === null;
     const record = rule?.result.kind === "endorsement-trigger" ? recordFor(rule.result.endorsement) : undefined;
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
@@ -171,7 +198,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
-          [isBuildable && untested && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
+          [isBuildable && untested && !(choice.isAccepted && (hasRules || !needsRules)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
           [isMissing, "missing"],
@@ -179,25 +206,26 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
     const state: ItemState = isDone ? "left-out" : open.some((why) => why !== "waiting" && why !== "failed") ? "decision" : isBuildable ? "built" : "not-built";
     const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
-    const hasRuleWords = isRule || kind === "warning";
     return {
       ...item,
+      ...(question === undefined ? {} : { question, reason: question.reason === null ? null : ("warning" as const) }),
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
       open,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
-      words: hasRuleWords ? resultWords(rule!, set, names) : [],
-      hidden: hasRuleWords ? hiddenIn(rule!.result) : [],
-      formulas: hasRuleWords ? formulaOptions(rule!.result) : [],
+      words: needsRules ? resultWords(rule!, set, names) : [],
+      hidden: needsRules ? hiddenIn(rule!.result) : [],
+      formulas: needsRules ? formulaOptions(rule!.result) : [],
       can: {
-        accept: (isRule ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
+        accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
         setBack: own.some(({ choice: one }) => Object.keys(one).some((name) => name !== "isAlone" && name !== "isInPair")) || pairs.hasChoice(id),
         level: canLevel,
         insurer: isRule,
+        answer: question !== undefined && isBuildable,
         divide: isRule && sources.length > 1,
         join: parts.length > 0,
-        question: (isRule && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+        question: (needsRules && isBuildable && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
   });
@@ -215,7 +243,11 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     noRule,
     counts: { built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built"), noRule: noRule.length, total: units.length },
     open: items.filter(({ open }) => open.length > 0).map(({ id, unitIds, open }) => ({ itemId: id, unitIds, why: open })),
-    accepted: { rules: built.flatMap(({ kind, rule }) => (kind === "rule" ? [rule!] : [])), endorsements: built.flatMap(({ endorsement }) => endorsement ?? []) },
+    accepted: {
+      rules: built.flatMap(({ kind, rule }) => (kind === "rule" ? [rule!] : [])),
+      endorsements: built.flatMap(({ endorsement }) => endorsement ?? []),
+      warnings: built.flatMap(({ id, rule, question }) => (question === undefined ? [] : [{ id, result: rule!.result, answer: question.answer }])),
+    },
   };
 }
 

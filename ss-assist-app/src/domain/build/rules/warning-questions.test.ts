@@ -31,7 +31,7 @@ function warning(anyOf: RuleResultCondition[][], more: Partial<AcceptedWarning> 
   return { id: "w1", result: checked.result, answer: "confirm", ...rest };
 }
 const fieldOf = (set: QuestionSet, name: string) => controlsOf(set).find((control) => control.name === name)?.field;
-const shownIn = (set: QuestionSet, answers: Record<string, string>, names: readonly string[], type: "FirstPremium" | "MTA" = "FirstPremium") => {
+const shownIn = (set: QuestionSet, answers: Record<string, string>, names: readonly string[], type: "FirstPremium" | "Adjustment" = "FirstPremium") => {
   const { questions, unknown, issues } = questionsInPlay(set, answers, type);
   expect([unknown, issues]).toEqual([[], []]);
   return questions.filter(({ name }) => names.some((one) => name === one || name.startsWith(`${one}_Row#`))).map(({ name, required }) => `${name}${required ? "" : " optional"}`);
@@ -78,11 +78,13 @@ describe("withWarnings", () => {
     expect(shownIn(set, { "Kennels_HeatedYN_Row#0": "Yes" }, names)).toEqual([`${names[1]}_Row#0`]);
   });
 
-  it("puts a condition on a page with a trigger on that page, so that the other page keeps its own warning", () => {
+  it("puts no question on a page that can hide, because SchemeServe would still ask for it", () => {
     const base = withPage(SET);
     const { set, added } = withWarnings(base, [warning([[test("VetYN", "is", "Yes")], [test("LateYN", "is", "Yes")]], {}, base)]);
-    expect(added.map(({ page }) => page)).toEqual([SET.questionPages[0]!.questionPageId, "PageLate"]);
-    expect(shownIn(set, { VetYN: "Yes", LateYN: "Yes" }, added.map(({ name }) => name))).toEqual([added[0]!.name]);
+    expect(added.map(({ page }) => page)).toEqual([SET.questionPages[0]!.questionPageId]);
+    expect(shownIn(set, { LicenceYN: "Yes", LateYN: "Yes" }, [added[0]!.name])).toEqual([added[0]!.name]);
+    expect(withWarnings(base, [warning([[test("LateYN", "is", "Yes")], [test("VetYN", "is", "Yes")]], {}, base)]).added).toMatchObject([{ page: added[0]!.page }]);
+    expect(withWarnings(base, [warning([[test("LateYN", "is", "Yes")]], {}, base)]).notAdded).toEqual([{ id: "w1", reason: WARNING_REASON.hiddenPage }]);
   });
 
   it("asks on each quote type on which the answer shows", () => {
@@ -90,7 +92,7 @@ describe("withWarnings", () => {
     const { set, added, notAdded } = withWarnings(base, [warning([[test("VetYN", "is", "Yes")], [test("FenceYN", "is", "Yes")]], {}, base)]);
     expect(notAdded).toEqual([]);
     expect(added.map(({ name }) => (fieldOf(set, name) as { showOnMtaQuote: boolean }).showOnMtaQuote)).toEqual([false, true]);
-    expect(shownIn(set, { VetYN: "Yes", FenceYN: "Yes" }, added.map(({ name }) => name), "MTA")).toEqual([added[1]!.name]);
+    expect(shownIn(set, { VetYN: "Yes", FenceYN: "Yes" }, added.map(({ name }) => name), "Adjustment")).toEqual([added[1]!.name]);
   });
 
   it("builds is-not, at-most, and one of two answers", () => {
