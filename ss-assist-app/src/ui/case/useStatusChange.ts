@@ -85,6 +85,8 @@ type StatusChangeOptions = {
   openCase: OpenCase | undefined;
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;
+  // True while Assist reads a case. The case that was open can come back after it.
+  isReading: boolean;
   // Reads the open case again after a run, with the client of its job.
   // It gives the case, or undefined when it does not open.
   readCaseAgain: (caseId: number, client: ApiClient | undefined) => Promise<OpenCase | undefined>;
@@ -92,7 +94,7 @@ type StatusChangeOptions = {
   pickAgain: (target: TargetStatus, again: AgainPick) => void;
 };
 
-export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, readCaseAgain, pickAgain }: StatusChangeOptions) {
+export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, isReading, readCaseAgain, pickAgain }: StatusChangeOptions) {
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
   const nextPick = useRef(1);
@@ -164,7 +166,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   useEffect(() => {
     const id = lastPick.current;
     const item = id === null || writing.current.has(id) ? undefined : picks.current.get(id);
-    if (item && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
+    if (item && !isReading && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
   });
 
   const isStatusProposal = useCallback((id: string) => picks.current.has(id), []);

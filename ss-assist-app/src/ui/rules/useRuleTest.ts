@@ -176,6 +176,8 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
   // caseOpenId is the open of the workspace case when the test set an invalid, failed, or other-scheme view.
   // A later open of a case replaces such a view. The same open does not.
   const [state, setState] = useState<{ openId: string; view: CaseView; caseOpenId?: string } | undefined>(undefined);
+  const stateNow = useRef(state);
+  stateNow.current = state;
   const openCaseIdRef = useRef(openCase?.openId);
   openCaseIdRef.current = openCase?.openId;
   const latest = useRef(0);
@@ -235,6 +237,7 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
         setState({ openId: schemeOpenId, view: { kind: "invalid" }, caseOpenId: before });
         return false;
       }
+      const viewBefore = stateNow.current;
       setState({ openId: schemeOpenId, view: { kind: "reading", caseId } });
       const current = () => mounted.current && request === latest.current && openIdRef.current === schemeOpenId;
 
@@ -245,9 +248,14 @@ export function useRuleTest({ session, fetch, onSessionEnded, scheme, openCase, 
         result = { kind: "failed", caseId, text: RULE_TEST_TEXT.unexpected };
       }
       if (result.kind === "dropped" || !current()) return false;
-      // A failed open closes the workspace case. A refusal keeps the case that was open before.
+      if (result.kind === "declined") {
+        setState(viewBefore);
+        return false;
+      }
+      // A failed open closes the workspace case, or keeps the case that was open. The case that is open then does not replace
+      // the reason. A refusal keeps the case too.
       if (result.kind === "failed") {
-        setState({ openId: schemeOpenId, view: result });
+        setState({ openId: schemeOpenId, view: result, caseOpenId: before });
         return true;
       }
       if (result.kind === "other-scheme") {
