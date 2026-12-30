@@ -7,6 +7,11 @@
   max-width: 920px;
 }
 
+/* A second section of one panel, such as the endorsement export below the bundle export. */
+.proposal + .proposal {
+  margin-top: 22px;
+}
+
 .proposal__header {
   display: flex;
   flex-direction: column;

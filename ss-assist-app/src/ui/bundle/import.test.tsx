@@ -257,7 +257,8 @@ describe("Load a bundle and check it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
     await proposalPanel().findByRole("heading", { name: "Import a bundle: no proposal open" });
     expect(proposalPanel().queryByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` })).toBeNull();
-    expect(screen.getByText("No bundle loaded yet.")).toBeTruthy();
+    // With no bundle, the view has nothing to read, so it has no Context (slice 19, F9).
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
   });
 
   it("says that a zip suits a bundle below 50 MB", async () => {
