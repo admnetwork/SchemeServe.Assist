@@ -126,7 +126,9 @@ export function reviewGroups({ mappings }: Pick<MappingReview, "mappings">, apar
         lines.push(foldOf(key, rows));
       }
     }
-    groups.push({ title, count: items.length, ...(note ? { note } : {}), lines });
+    // A broken lookup with a pick keeps its place, and it is not broken now. The count of the state says the same.
+    const count = broken ? items.filter(({ state }) => state === "broken").length : items.length;
+    groups.push({ title, count, ...(note ? { note } : {}), lines });
   }
   return groups;
 }

@@ -13,12 +13,13 @@ export function useStepFold({ canFold = true, isHeld = false, startsFolded = fal
   const [open, setOpen] = useState(!startsFolded || isHeld);
   const held = useRef(isHeld);
   held.current = isHeld;
-  // A step that is not finished again opens, and stays open when it is finished the next time.
+  // A step that cannot fold now opens, and it stays open when it can fold again.
+  const mustOpen = isHeld || !canFold;
   useEffect(() => {
-    if (!canFold && !open) setOpen(true);
-  }, [canFold, open]);
+    if (mustOpen && !open) setOpen(true);
+  }, [mustOpen, open]);
   const close = useCallback(() => {
     if (!held.current) setOpen(false);
   }, []);
-  return { fold: isHeld || !canFold ? undefined : { open, line, problem, toggle: () => setOpen((value) => !value) }, close };
+  return { fold: mustOpen ? undefined : { open, line, problem, toggle: () => setOpen((value) => !value) }, close };
 }

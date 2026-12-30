@@ -41,10 +41,15 @@ export type RuleMatchReviewProps = {
 // share one. A few rules, and each similar rule, have a line of their own.
 const LINES_MAX = 5;
 
+const addsSecond = ({ choice, duplicateOf }: RuleMatchRow) => choice === "add" && duplicateOf !== undefined;
+
 export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: RuleMatchReviewProps) {
   // The text in each priority field, so that the person can type a value that is not a number yet.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Partial<Record<RuleMatchRow["match"], boolean>>>({});
+  // The order of the rules of each open line: first those that add a second rule with the same content. It is set when the
+  // line opens, because a typed priority changes which rules those are, and a row must not move under the hands of the person.
+  const [orders, setOrders] = useState<Partial<Record<RuleMatchRow["match"], ReadonlyMap<string, number>>>>({});
   const rowsOf = (kind: RuleMatchRow["match"]) => match.rows.filter((row) => row.match === kind);
   const [equal, similar, none] = [rowsOf("equal"), rowsOf("similar"), rowsOf("none")];
   const reading = reads?.reading.length ?? 0;
@@ -53,7 +58,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
   const bad = match.rows.filter(isBad).length;
   const chosenText = (rows: readonly RuleMatchRow[]) => {
     const add = rows.filter(({ choice }) => choice === "add");
-    return RULE_REVIEW_TEXT.chosen(add.length, rows.length - add.length, add.filter(({ duplicateOf }) => duplicateOf !== undefined).length);
+    return RULE_REVIEW_TEXT.chosen(add.length, rows.length - add.length, rows.filter(addsSecond).length);
   };
   const problems = [
     ...(bad > 0 ? [`${plural(bad, "priority", "priorities")} not correct`] : []),
@@ -119,6 +124,19 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
     </li>
   );
 
+  function toggle(kind: "equal" | "none", rows: readonly RuleMatchRow[]) {
+    if (!open[kind]) {
+      const order = [...rows.filter(addsSecond), ...rows.filter((row) => !addsSecond(row))];
+      setOrders({ ...orders, [kind]: new Map(order.map(({ key }, index) => [key, index])) });
+    }
+    setOpen({ ...open, [kind]: !open[kind] });
+  }
+
+  const inOrder = (kind: "equal" | "none", rows: readonly RuleMatchRow[]) => {
+    const place = ({ key }: RuleMatchRow) => orders[kind]?.get(key) ?? rows.length;
+    return [...rows].sort((a, b) => place(a) - place(b));
+  };
+
   const lineOf = (kind: "equal" | "none", rows: readonly RuleMatchRow[], title: string) =>
     rows.length <= LINES_MAX ? (
       rows.map(ruleRow)
@@ -130,16 +148,16 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
         label={title}
         title={title}
         state={kind === "equal" ? "matched" : "create"}
-        note={{ text: chosenText(rows), tone: rows.some(({ choice, duplicateOf }) => choice === "add" && duplicateOf !== undefined) ? "warning" : "quiet" }}
+        note={{ text: chosenText(rows), tone: rows.some(addsSecond) ? "warning" : "quiet" }}
         openCount={rows.filter(isBad).length}
         isOpen={open[kind] === true}
         wasOpen={open[kind] !== undefined}
-        onToggle={() => setOpen({ ...open, [kind]: !open[kind] })}
+        onToggle={() => toggle(kind, rows)}
         end={<></>}
       >
         {() => (
           <ul className="map-list" aria-label={title}>
-            {rows.map(ruleRow)}
+            {inOrder(kind, rows).map(ruleRow)}
           </ul>
         )}
       </SharedLine>
