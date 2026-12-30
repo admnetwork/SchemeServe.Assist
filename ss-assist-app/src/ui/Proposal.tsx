@@ -729,8 +729,6 @@ export const READ_PUBLISHED = "Read the published set";
 
 export const GET_QUOTE_TEXT = {
   button: "Get quote",
-  busy: "Assist is busy with other work. Wait for it to finish.",
-  formOpen: "A submission or a form is open. Remove it before you start a new quote.",
 } as const;
 
 function GetQuoteButton({ open, off, offReason }: GetQuote) {

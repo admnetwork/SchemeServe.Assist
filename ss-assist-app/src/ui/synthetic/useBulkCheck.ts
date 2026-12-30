@@ -41,7 +41,6 @@ export const BULK_TEXT = {
   timeout: "SchemeServe did not answer in time. It can still have done the check.",
   network: "Assist lost the connection to SchemeServe. SchemeServe can still have done the check.",
   chat: "Assist checks answer sets with SchemeServe now. No tool of the chat runs until the check ends.",
-  version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
   wait: "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.",
 } as const;
 

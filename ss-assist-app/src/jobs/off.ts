@@ -1,0 +1,151 @@
+// Which action is off, and why (slice 19 Task 4). Each UI gives the facts and reads the same answers. This module imports
+// nothing from src/ui. Each function takes only the facts that it reads, so a UI can call it before it has all of them.
+
+export type OffFacts = {
+  // The session cannot write.
+  readOnly: boolean;
+  // A scheme edit makes a call.
+  editBusy: boolean;
+  // A Confirm runs its steps.
+  confirming: boolean;
+  // An import or an endorsement load runs, or waits for the lock of the browser before its Confirm starts.
+  importRunning: boolean;
+  endorsementsWriting: boolean;
+  // The proposal column shows a run, such as an open of a scheme.
+  viewRunning: boolean;
+  // The status of the scheme is "opening". It stays "opening" when no scheme is open.
+  schemeOpening: boolean;
+  buildOpen: boolean;
+  // The open build makes a call.
+  buildRunning: boolean;
+  // The open build has results that are only in this page.
+  buildHasResults: boolean;
+  // A request in words is in progress.
+  composerBusy: boolean;
+  // The page reads or maps a submission.
+  submissionRuns: boolean;
+  // The page holds a submission or a quote form.
+  submissionOpen: boolean;
+  // The bundle export reads the open scheme.
+  exportReads: boolean;
+  // Assist continues a write that did not finish.
+  resuming: boolean;
+  noteSaving: boolean;
+  // SchemeServe checks the made-up answer sets.
+  bulkChecking: boolean;
+};
+
+type Facts<K extends keyof OffFacts> = Readonly<Pick<OffFacts, K>>;
+type ImportFacts = Facts<"editBusy" | "confirming" | "importRunning" | "endorsementsWriting" | "viewRunning">;
+type BuildFacts = ImportFacts & Facts<"buildOpen" | "buildRunning" | "buildHasResults">;
+type CompareFacts = Facts<"editBusy" | "confirming" | "schemeOpening" | "viewRunning">;
+
+export const OFF_TEXT = {
+  quoteBusy: "Assist is busy with other work. Wait for it to finish.",
+  quoteOpen: "A submission or a form is open. Remove it before you start a new quote.",
+  bulkCheck: "The check waits until the other work of the page ends.",
+  version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
+  status: "Assist is applying a change. Wait for it to finish.",
+} as const;
+
+// "Import a bundle" and "Build from a source" are off while any run is in progress. With no scheme, the open status stays
+// "opening", so isCompareOff is no guide.
+export function isImportOff(facts: ImportFacts): boolean {
+  return facts.editBusy || facts.confirming || facts.importRunning || facts.endorsementsWriting || facts.viewRunning;
+}
+
+// The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
+// page.
+export function isBuildHeld(facts: BuildFacts): boolean {
+  return facts.buildOpen && (facts.buildRunning || (isImportOff(facts) && facts.buildHasResults));
+}
+
+// The usage page and the personal data panel.
+export function isUsageOff(facts: BuildFacts): boolean {
+  return isImportOff(facts) || isBuildHeld(facts);
+}
+
+// The case chip.
+export function isShowCaseOff(facts: BuildFacts): boolean {
+  return facts.confirming || facts.viewRunning || isBuildHeld(facts);
+}
+
+// "Compare versions", and each panel that needs an open scheme.
+export function isCompareOff(facts: CompareFacts): boolean {
+  return facts.editBusy || facts.confirming || facts.schemeOpening || facts.viewRunning;
+}
+
+// The Rules control of a source card.
+export function isRulesOff(facts: Facts<"confirming">): boolean {
+  return facts.confirming;
+}
+
+// "Start" is off as "Import a bundle" is, and also while a request in words, a submission run, or an export read is in
+// progress.
+export function isStartOff(facts: BuildFacts & Facts<"composerBusy" | "submissionRuns" | "exportReads">): boolean {
+  return isImportOff(facts) || facts.composerBusy || facts.submissionRuns || facts.exportReads || isBuildHeld(facts);
+}
+
+// The endorsement load reads through the queue of the export, so an export read turns it off too.
+export function isEndorsementLoadOff(facts: CompareFacts & ImportFacts & Facts<"exportReads">): boolean {
+  return isCompareOff(facts) || isImportOff(facts) || facts.exportReads;
+}
+
+// The endorsement file of the export panel reads through the same queue.
+export function isEndorsementExportOff(facts: CompareFacts & Facts<"exportReads">): boolean {
+  return isCompareOff(facts) || facts.exportReads;
+}
+
+// The submission card of the start page. With no scheme open the status stays "opening", so isCompareOff is no guide.
+export function isSubmissionOff(facts: Facts<"editBusy" | "confirming" | "viewRunning">): boolean {
+  return facts.editBusy || facts.confirming || facts.viewRunning;
+}
+
+// "Open or find".
+export function isFindOff(facts: BuildFacts & Facts<"bulkChecking">): boolean {
+  return isBuildHeld(facts) || facts.bulkChecking;
+}
+
+// The test of the ingestion with a made-up document.
+export function isScoreTestOff(facts: CompareFacts & Facts<"resuming">): boolean {
+  return isCompareOff(facts) || facts.resuming;
+}
+
+// The panel that continues a write that did not finish.
+export function isResumeOff(facts: Facts<"readOnly" | "noteSaving">): boolean {
+  return facts.readOnly || facts.noteSaving;
+}
+
+// Why the read is off. "work": a write or an open, which also stops a read that runs. "note": the save of a note. A read that runs
+// goes on, and the document gives a gap. "export": the export reads the scheme. A read that runs goes on.
+export type SpecificationOff = "work" | "note" | "export";
+
+// The product specification and the tables. The panel has the words for each reason.
+export function specificationOff(facts: CompareFacts & ImportFacts & Facts<"resuming" | "noteSaving" | "exportReads">): SpecificationOff | undefined {
+  if (isCompareOff(facts) || isImportOff(facts) || facts.resuming) return "work";
+  if (facts.noteSaving) return "note";
+  return facts.exportReads ? "export" : undefined;
+}
+
+// Each function below gives the reason, or undefined when the action is on.
+
+// "Get quote". The page holds one submission or form, so an open one turns the button off.
+export function getQuoteOffReason(facts: CompareFacts & Facts<"submissionOpen">): string | undefined {
+  if (facts.submissionOpen) return OFF_TEXT.quoteOpen;
+  return isCompareOff(facts) ? OFF_TEXT.quoteBusy : undefined;
+}
+
+// The check of the made-up answer sets.
+export function bulkCheckOffReason(facts: ImportFacts & Facts<"resuming">): string | undefined {
+  return isImportOff(facts) || facts.resuming ? OFF_TEXT.bulkCheck : undefined;
+}
+
+// The version of the open scheme.
+export function versionOffReason(facts: Facts<"bulkChecking">): string | undefined {
+  return facts.bulkChecking ? OFF_TEXT.version : undefined;
+}
+
+// The status picker of a case.
+export function statusOffReason(facts: Facts<"confirming">): string | undefined {
+  return facts.confirming ? OFF_TEXT.status : undefined;
+}

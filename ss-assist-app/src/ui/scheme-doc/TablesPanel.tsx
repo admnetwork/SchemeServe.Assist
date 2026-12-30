@@ -12,11 +12,12 @@ import { EnvTag } from "../EnvTag";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
 import "./specification.css";
 import { SPEC_TEXT } from "./SpecificationPanel";
-import { SPEC_ERROR, useSpecification, type FileState, type SpecificationOff } from "./useSpecification";
+import { SPEC_ERROR, useSpecification, type FileState } from "./useSpecification";
 import { useInsurerOutput, useOutputFile, type InsurerOutput } from "./useInsurerVersion";
 
 // The scheme tables of the open scheme as one Excel file (slice 13 Task 46). The read is that of the product specification. The choices, the

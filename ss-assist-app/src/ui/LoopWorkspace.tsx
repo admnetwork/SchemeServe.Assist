@@ -6,6 +6,27 @@ import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
 import { sessionLog } from "../client/session-log";
 import type { Issue, Proposal, Source } from "../domain/proposal";
+import {
+  bulkCheckOffReason,
+  getQuoteOffReason,
+  isBuildHeld,
+  isCompareOff,
+  isEndorsementExportOff,
+  isEndorsementLoadOff,
+  isFindOff,
+  isImportOff,
+  isResumeOff,
+  isRulesOff,
+  isScoreTestOff,
+  isShowCaseOff,
+  isStartOff,
+  isSubmissionOff,
+  isUsageOff,
+  specificationOff,
+  statusOffReason,
+  versionOffReason,
+  type OffFacts,
+} from "../jobs/off";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
@@ -13,7 +34,7 @@ import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/F
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
-import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
+import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
 import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
@@ -72,7 +93,7 @@ import { ContextPart } from "./ContextPart";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
-import { GET_QUOTE_TEXT, LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
+import { LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -210,7 +231,6 @@ const CHAT_VIEW_TEXT = {
   noStatus: "This session cannot write, so Assist does not change a status.",
 } as const;
 
-const BULK_OFF = "The check waits until the other work of the page ends.";
 // Why the chat starts no scheme edit now (slice 13 Task 16).
 const CHAT_EDIT_TEXT = {
   byHand: "You opened a scheme during this reply, so the chat makes no change of it. Send your message again.",
@@ -462,10 +482,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
-  const importOff = edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
-  // The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
-  // page.
-  const buildHeld = buildOpen && (activity.running || (importOff && activity.results !== undefined));
+  // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
+  // first answers.
+  const runFacts = {
+    editBusy: edit.busy,
+    confirming: confirmer.running,
+    importRunning: importRun.running,
+    endorsementsWriting: endorsementWriter.running,
+    viewRunning: loop.view.kind === "running",
+    buildOpen,
+    buildRunning: activity.running,
+    buildHasResults: activity.results !== undefined,
+  };
+  const importOff = isImportOff(runFacts);
+  const buildHeld = isBuildHeld(runFacts);
   // The import made the whole scheme: the map has the scheme that the run created, the batch total, and that many done
   // batches. The map can be in memory only, so this reads the map and not browser storage. An import into an existing scheme
   // does not count, because it does not move the question set.
@@ -510,10 +540,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     }
   }
   // Slice 14 Task 16: the usage page opens for an AdmSuperUser only. It is off while a run is in progress.
-  const usageOff = importOff || buildHeld;
+  const usageOff = isUsageOff(runFacts);
   const onUsage = isAdmSuperUser(session.identity.accessGroup) ? () => leaveBuild({ to: "usage" }) : undefined;
   // Any run that starts closes the question. The person uses the control again after the run.
-  const anyRun = importOff || buildHeld;
+  const anyRun = usageOff;
   useEffect(() => {
     if (anyRun) setLeaving(undefined);
   }, [anyRun]);
@@ -716,13 +746,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || view.kind === "running" || buildHeld;
+  const showCaseOff = isShowCaseOff(runFacts);
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
   const showCompare = loop.showCompare;
   // It is off while any run is in progress: an open, a scheme edit, or a Confirm.
-  const compareOff = edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  const schemeFacts = { ...runFacts, schemeOpening: scheme.status === "opening", resuming: resume.continuing };
+  const compareOff = isCompareOff(schemeFacts);
   // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
   const showScore = () => {
     if (!loop.showIngest()) return false;
@@ -730,7 +761,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     focusHeading.current = true;
     return true;
   };
-  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: compareOff || resume.continuing, show: showScore });
+  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: isScoreTestOff(schemeFacts), show: showScore });
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
@@ -816,7 +847,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
   const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
-  const rulesOff = confirmer.running;
+  const rulesOff = isRulesOff(runFacts);
   const rulesControl = useMemo<RulesControl | undefined>(
     () =>
       openRef
@@ -1208,13 +1239,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       });
     },
   };
+  // Each fact of this render, for the other rules of src/jobs/off.ts.
+  const offFacts: OffFacts = {
+    ...schemeFacts,
+    readOnly,
+    composerBusy,
+    submissionRuns: ingestRuns,
+    submissionOpen: ingest.state.kind !== "empty",
+    exportReads,
+    noteSaving: notes.isSaving,
+    bulkChecking: bulkCheck.running,
+  };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
-  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
+  const startOff = isStartOff(offFacts);
   // "Load endorsements" (slice 11 Task 3): an open scheme, in a session that can write. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
-  const endorsementLoadOff = compareOff || importOff || exportReads;
+  const endorsementLoadOff = isEndorsementLoadOff(offFacts);
   const endorsementEntry = endorsementLoadEntry({ readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
   const onLoadEndorsements =
     endorsementEntry === "hidden"
@@ -1327,7 +1369,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       }
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
-  const submissionOff = edit.busy || confirmer.running || view.kind === "running";
+  const submissionOff = isSubmissionOff(offFacts);
   let context = <NothingRead />;
   let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
@@ -1366,7 +1408,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
             record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
             accessGroup={session.identity.accessGroup}
             onPick={(target) => pickStatus(target)}
-            offReason={confirmer.running ? PICKER_TEXT.busy : undefined}
+            offReason={statusOffReason(offFacts)}
           />
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
@@ -1478,7 +1520,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           onSessionEnded={onSessionEnded}
           schemeId={exportSubject.schemeId}
           schemeName={exportSubject.name}
-          off={compareOff || exportReads}
+          off={isEndorsementExportOff(offFacts)}
           onUnsent={reportUnsent.endorsements}
         />
       </>
@@ -1519,17 +1561,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   } else if (view.kind === "synthetic" && scheme.subject) {
     context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: bulkCheckOffReason(offFacts) }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
   } else if (view.kind === "specification" && scheme.subject) {
     // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.specification} />;
+    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.specification} />;
   } else if (view.kind === "tables" && scheme.subject) {
     // Slice 13 Task 46. The key is that of the specification, for the same reason.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.tables] }} />;
     const { schemeId, name, version } = scheme.subject;
-    proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.tables} />;
+    proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.tables} />;
   } else if (view.kind === "personal") {
     // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
     context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
@@ -1783,15 +1825,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
     const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
     // "Get quote" after a good Publish (slice 13 Task 47). The form uses the open scheme, so the button shows only for it.
-    // The page holds one submission or form, so an open one turns the button off.
-    const formOpen = ingest.state.kind !== "empty";
+    const quoteOffReason = getQuoteOffReason(offFacts);
     const getQuote: GetQuote | undefined =
       shownScheme && shownScheme.schemeId === scheme.subject?.schemeId
         ? {
-            off: compareOff || formOpen,
-            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : compareOff ? GET_QUOTE_TEXT.busy : undefined,
+            off: quoteOffReason !== undefined,
+            offReason: quoteOffReason,
             open: () => {
-              if (compareOff || formOpen) return;
+              if (quoteOffReason !== undefined) return;
               setFinding(false);
               if (!loop.showIngest()) return;
               // The button goes away, so the focus goes to the title of the form.
@@ -1850,7 +1891,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         entry={resumeEntry}
         messages={resume.messages}
         continuing={resume.continuing}
-        off={readOnly || notes.isSaving}
+        off={isResumeOff(offFacts)}
         onContinue={() => continueWrite(false)}
         onLeaveNotes={() => continueWrite(true)}
         onDismiss={resume.dismiss}
@@ -1878,7 +1919,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
-        versionsOff={bulkCheck.running ? BULK_TEXT.version : undefined}
+        versionsOff={versionOffReason(offFacts)}
         onCompare={onCompare}
         compareOff={compareOff}
         onSubmission={onSubmission}
@@ -1892,7 +1933,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
-        findOff={buildHeld || bulkCheck.running}
+        findOff={isFindOff(offFacts)}
         onPersonal={() => leaveBuild({ to: "personal" })}
         personalOff={usageOff}
         onUsage={onUsage}

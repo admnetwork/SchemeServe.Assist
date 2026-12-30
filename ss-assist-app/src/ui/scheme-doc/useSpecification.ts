@@ -11,6 +11,7 @@ import { docxTexts, markdownTexts, notShown, type OtherInsurerSearch } from "../
 import type { SchemeSummary } from "../../domain/scheme-doc/summary";
 import { withSummary } from "../../domain/scheme-doc/summary-section";
 import type { SchemeFacts } from "../../domain/scheme-doc/types";
+import type { SpecificationOff } from "../../jobs/off";
 import { downloadFile } from "../bundle/download";
 import { slowDownText } from "../bundle/useExport";
 import { readNotesLookup } from "../notes/save-note";
@@ -31,10 +32,6 @@ export const SPEC_ERROR = {
 } as const;
 
 export const NOTE_SAVED_GAP = "A note was saved during the read. This document can have the notes as they were before that save. Read the scheme again to get the new note.";
-
-// Why the read is off. "work": a write or an open, which also stops a read that runs. "note": the save of a note. A read that runs
-// goes on, and the document gives a gap. "export": the export reads the scheme. A read that runs goes on.
-export type SpecificationOff = "work" | "note" | "export";
 
 export type SpecificationState =
   | { status: "none" }

@@ -14,12 +14,13 @@ import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
 import { decisionOf } from "../../domain/scheme-doc/other-insurer-check";
 import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
+import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { BuildList } from "./BuildList";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
 import "./specification.css";
 import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
-import { useSpecification, type SpecificationOff } from "./useSpecification";
+import { useSpecification } from "./useSpecification";
 import { useSummary } from "./useSummary";
 import { useInsurerFile, useInsurerVersion } from "./useInsurerVersion";
 
