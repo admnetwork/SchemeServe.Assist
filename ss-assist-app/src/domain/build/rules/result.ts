@@ -1,7 +1,7 @@
 import { isNumberControl } from "../../ingest/check-mapping";
 import { isMultiRow, parseControlType } from "../../question-set/control-types";
 import type { ParseIssue } from "../../question-set/parse";
-import type { QuestionSet } from "../../question-set/types";
+import type { DisplayTriggerAction, QuestionSet, Rule } from "../../question-set/types";
 import type { RuleOperator } from "../../rules/types";
 import { CONDITION_REASON, controlsOf, findControl, isListType, isTickWord, listAnswers, plainNumbers, type Control } from "../spec-conditions";
 
@@ -110,7 +110,7 @@ export const RULE_FAULT = {
   total: (name: string) => `${name} is not a column of a table that holds a number, so it has no total.`,
   noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty.`,
   twoTables: "The conditions read the rows of two tables, or the rows and a total. SchemeServe can then match the wrong row.",
-  hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(" or ")} to the same entry, with the answer that shows the box, so that the rule applies only then.`,
+  hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(controllers.some((names) => names.includes(" and ")) ? ", or " : " or ")} to the same entry, with the answer that shows the box, so that the rule applies only then.`,
   always: (name: string) => `Two entries test ${name} with "is-not" and with different answers, so one of them is true for each answer. Write one condition with "is-not" and all the answers.`,
   never: (name: string) => `The conditions on ${name} in one entry cannot all be true. Use one entry for each answer, or one condition with all the answers.`,
   noCondition: "The rule has no condition, so it would apply to each case.",
@@ -193,25 +193,30 @@ function waysOf(controls: readonly Control[], condition: RuleResultCondition): W
   return { ways: [passesEmpty ? [...tests, testOf("Not_Equal_To", "")] : tests] };
 }
 
-// The rule engine matches two conditions on rows by the key of the row, and a total marks the first row only.
-function rowFault(tests: readonly RuleTest[], set: QuestionSet): RuleFault[] {
+// The rule engine matches two conditions on rows by the key of the row, and a total marks the first row only. A trigger reads the row of
+// its own question, so it needs no key. It cannot read a row of another table (otherTable in spec-conditions.ts).
+function rowFault(tests: readonly RuleTest[], set: QuestionSet, isRule: boolean): RuleFault[] {
   const onRows = tests.filter(({ column }) => column !== null);
   if (new Set(onRows.map(({ measure, question }) => `${measure} ${question}`)).size > 1) return [{ kind: "twoTables", text: RULE_FAULT.twoTables }];
   const [first, second] = onRows;
-  if (first === undefined || second === undefined || first.measure === "total") return [];
+  if (first === undefined || second === undefined || !isRule || first.measure === "total") return [];
   const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === first.question);
   return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
 }
 
-// The questions that can hide a tick box: one list each for the triggers of the box, of its table, and of its page.
-function controllersOf(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control): string[][] {
+// The questions that can hide a tick box: one list each for the triggers of the box, of its table, and of its page. Each entry of a list has
+// the questions that a rule must test together. The conditions of a Show trigger must all be true, so they are one entry. One true Show
+// trigger is sufficient. A Hide trigger does not hide the box when one of its conditions is false, so each question is an entry.
+function controllersOf(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control): string[][][] {
   const triggers = set.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
   const levels = [
     triggers.filter(({ targetQuestion }) => targetQuestion === name),
     triggers.filter(({ targetQuestion }) => table !== null && targetQuestion === table.formName),
     set.pageTriggers.filter(({ pageName }) => pageName !== null && pageName === page.questionPageId),
   ];
-  return levels.map((level) => [...new Set(level.flatMap(({ rules }) => rules).flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))]).filter((names) => names.length > 0);
+  const namesOf = (rules: readonly Rule[]) => [...new Set(rules.flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))];
+  const entriesOf = ({ action, rules }: { action: DisplayTriggerAction; rules: readonly Rule[] }) => (action === "Hide" ? namesOf(rules).map((name) => [name]) : [namesOf(rules)]);
+  return levels.map((level) => onceBy(level.flatMap(entriesOf).filter((names) => names.length > 0), (names) => JSON.stringify([...names].sort()))).filter((entries) => entries.length > 0);
 }
 
 // A hidden box has an empty answer, so "is-not" is true for it.
@@ -221,8 +226,8 @@ function tickFaults(controls: readonly Control[], set: QuestionSet, entry: reado
   return found.flatMap((control, index) => {
     if (control === undefined || entry[index]!.test !== "is-not" || parseControlType(control.field.controlType) !== "CheckBox") return [];
     return controllersOf(controls, set, control)
-      .filter((names) => !names.some((name) => tested.has(name)))
-      .map((names): RuleFault => ({ kind: "hiddenTick", text: RULE_FAULT.hiddenTick(control.name, names) }));
+      .filter((entries) => !entries.some((names) => names.every((name) => tested.has(name))))
+      .map((entries): RuleFault => ({ kind: "hiddenTick", text: RULE_FAULT.hiddenTick(control.name, entries.map((names) => names.join(" and "))) }));
   });
 }
 
@@ -263,9 +268,9 @@ function rulesOfEntry(controls: readonly Control[], set: QuestionSet, entry: rea
   const faults = all.flatMap((item) => ("fault" in item ? [item.fault] : []));
   if (faults.length > 0) return { rules: [], faults };
   const rules = all.reduce<RuleTest[][]>((sofar, item) => ("ways" in item ? sofar.flatMap((tests) => item.ways.map((way) => [...tests, ...way])) : sofar), [[]]);
-  // A warning becomes a trigger of a question. A trigger does not match rows as a rule does, and a hidden question shows no other one.
+  // A warning becomes a trigger of a question. A hidden question shows no other one, so its tick boxes need no check.
   // Each rule of an entry reads the same questions, so one rule shows the row fault of all.
-  const own = isRule ? [...rowFault(rules[0]!, set), ...tickFaults(controls, set, entry)] : [];
+  const own = [...rowFault(rules[0]!, set, isRule), ...(isRule ? tickFaults(controls, set, entry) : [])];
   if (own.length > 0) return { rules: [], faults: own };
   const possible = rules.filter((tests) => impossible(tests) === undefined);
   if (possible.length === 0) return { rules: [], faults: [{ kind: "never", text: RULE_FAULT.never(nameOf(impossible(rules[0]!)!)) }] };

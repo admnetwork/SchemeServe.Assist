@@ -1,7 +1,7 @@
 import { isSelect } from "../change/one-change";
 import type { ChecklistItem } from "./spec-checklist";
 import type { Fault } from "./spec-compare";
-import type { ConditionRecord } from "./spec-conditions";
+import { testedAnswers, type ConditionRecord, type TestedAnswer } from "./spec-conditions";
 import { plainWords } from "./spec-texts";
 
 // The faults of a build in words (slice 11 Task 33). The correction call and the view of the build use the same words, so a
@@ -30,15 +30,18 @@ const TYPE_WORDS: Readonly<Record<string, string>> = {
 };
 export const typeWords = (type: string) => TYPE_WORDS[type] ?? `the type ${type}`;
 
+// The answers that a condition tests for, in words: "more than 5".
+export function testWords({ test, answers }: Pick<TestedAnswer, "test" | "answers">): string {
+  const value = answers.join(" or ");
+  return test === "more-than" ? `more than ${value}` : test === "less-than" ? `less than ${value}` : test === "at-least" ? `${value} or more` : value;
+}
+
 // The conditions of one question in words, or null when it has none: "Alarm type" is Bell or Monitored. textOf gives the
 // text of a question by its form name.
 export function conditionWords(records: readonly ConditionRecord[], textOf: (name: string) => string): string | null {
   if (records.length === 0) return null;
   return records
-    .map(({ question, test, answers }) => {
-      const value = answers.join(" or ");
-      return `${quoted(textOf(question) || "a question with no text")} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}`;
-    })
+    .map((record) => testedAnswers(record).map((tested) => `${quoted(textOf(tested.question) || "a question with no text")} is ${testWords(tested)}`).join(" and "))
     .join(", or ");
 }
 

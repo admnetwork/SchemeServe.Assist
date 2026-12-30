@@ -21,8 +21,15 @@ import type { Question, QuestionPage, QuestionSet, QuestionTrigger, Rule, TableC
 //   GREATER_THAN: a number, a date, a boolean, else a string (SER:455-485, :881-899). A REGEX is always a string.
 // - Match. A string match ignores case (RES:421-430). A number match reads no answer as 0 (RES:381-405). A tick box holds
 //   "checked" (VD:263, :275).
+// - Less than (slice 18 Task 12). A LESS_THAN is true for no answer, because Core reads no answer as 0 (RES:383-387, :406-410).
+//   So the trigger also has a NOT_EQUAL with an empty value. Core compares that one as a string (SER:881-899, RES:430-434),
+//   and it uses the same test for a required question (VD:738-749). The set can hold an empty value (QSA/Models/QuestionSets/Rule.cs,
+//   TestValue is NotNull and not Required). The editor shows LESS_THAN as "Less than or equal to", but Core compares with "<".
 // - More than one trigger. Show triggers of one target join with "or" (IVS:215-226, :250-261). The rules of one trigger
 //   join with "and" (IVS:345-367).
+// - Two conditions on the rows of one table (slice 18 Task 12). A column reads its own row for each of them. For a question
+//   outside the table, Core looks for a matching row for each condition by itself (RES:42-65), so two rows can match one
+//   condition each. Assist does not build that, also not for "less than" with its test for an empty answer.
 // - Any page. The quote reads the answers of the whole request, so the controlling question can be on any page
 //   (RES:141). When the record of the controlling question or cell is hidden, it shows no other one (RES:111-121). Core
 //   does not look at the table of the cell there. A cell has a record at that time only when a trigger names its column.
@@ -45,6 +52,9 @@ import type { Question, QuestionPage, QuestionSet, QuestionTrigger, Rule, TableC
 
 const TESTS = ["is", "more-than", "at-least"] as const;
 export type ConditionTest = (typeof TESTS)[number];
+// A section reply cannot give "less-than". Only code gives it, for a warning of slice 18, so the schema and the prompt of the section
+// call stay the same.
+export type TriggerTest = ConditionTest | "less-than";
 
 // A condition as the model gives it. show and question hold form names, or "<table>_<column>".
 export type SpecCondition = { show: string[]; question: string; test: ConditionTest; answers: string[] };
@@ -52,12 +62,20 @@ export type SpecCondition = { show: string[]; question: string; test: ConditionT
 // The condition of one target, as a section asked for it. required is what the reply gave the target. A target with a
 // condition that is not built always shows, so it is then not required. hasTarget is false when no section so far built the
 // target. target is then the name that the model gave, or an empty text when it gave none.
-export type AskedCondition = Omit<SpecCondition, "show"> & { target: string; hasTarget: boolean; required: boolean };
+// and holds the other conditions that must also be true. Like "less-than", only code gives it.
+export type TestedAnswer = { question: string; test: TriggerTest; answers: string[] };
+export type AskedCondition = TestedAnswer & { and?: readonly TestedAnswer[]; target: string; hasTarget: boolean; required: boolean };
 
 export type ConditionsOfSection = { sectionId: string; conditions: readonly AskedCondition[] };
 
 type RecordBase = Omit<AskedCondition, "required" | "hasTarget"> & { id: string; sectionId: string };
 export type ConditionRecord = RecordBase & ({ state: "built" } | { state: "not-built"; reason: string; hasTarget: boolean });
+
+// Each test of a condition. All of them must be true.
+export const testedAnswers = ({ question, test, answers, and = [] }: TestedAnswer & { and?: readonly TestedAnswer[] }): TestedAnswer[] => [{ question, test, answers }, ...and];
+
+// True for a condition that a reply of slice 11 can give.
+export const isReplyCondition = <T extends TestedAnswer & { and?: readonly TestedAnswer[] }>(condition: T): condition is T & { test: ConditionTest; and?: undefined } => condition.test !== "less-than" && condition.and === undefined;
 
 export const CONDITION_REASON = {
   target: (name: string) => `No section so far built one clear question with the form name "${name}".`,
@@ -78,6 +96,7 @@ export const CONDITION_REASON = {
   otherTable: (name: string) => `${name} is a column of another table. SchemeServe would test the row with the same number there.`,
   tableRow: (name: string) => `${name} is a column of a TableControl. SchemeServe does not read each of its rows for a question outside the table.`,
   hiddenTable: (table: string) => `The table ${table} has a condition of its own. When it hides, SchemeServe still tests the old answers in its rows.`,
+  rowsTwice: (table: string) => `The condition tests the rows of the table ${table} more than one time, from a question outside it. SchemeServe could match a different row for each test. A test with "less than" counts as two, because code also tests that the answer is not empty.`,
   sameName: (name: string) => `A column of a table also has the form name ${name}. SchemeServe would test that column.`,
   other: (name: string) => `Another condition of ${name} is not built. This condition alone would hide the question too often.`,
 } as const;
@@ -189,8 +208,10 @@ function textTest(value: string): Test {
   return { testType: "REGEX", testValueType: "String", testValue: `^${value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}$` };
 }
 
-// The answers with the words of the set, and one test for each way to be true. Or the reason why there is none.
-type Tests = { answers: string[]; tests: Test[] } | { reason: string };
+// The answers with the words of the set, and the ways to be true. All tests of a way must be true. Or the reason why there is none.
+type Tests = { answers: string[]; ways: Test[][] } | { reason: string };
+
+const NOT_EMPTY: Test = { testType: "NOT_EQUAL", testValueType: "String", testValue: "" };
 
 // The answers as plain numbers, or null when one of them is not a number.
 export function plainNumbers(answers: readonly string[]): string[] | null {
@@ -199,12 +220,14 @@ export function plainNumbers(answers: readonly string[]): string[] | null {
   return numbers.some((text) => !/^\d{1,15}(\.\d{1,6})?$/.test(text)) ? null : numbers;
 }
 
-function numberTests(answers: readonly string[], test: ConditionTest): Tests {
+function numberTests(answers: readonly string[], test: TriggerTest): Tests {
   const numbers = plainNumbers(answers);
   if (numbers === null || (test !== "is" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
+  const testOf = (testType: Rule["testType"], testValue: string): Test => ({ testType, testValueType: "Decimal", testValue });
+  if (test === "less-than") return { answers: numbers, ways: numbers.map((limit) => [testOf("LESS_THAN", limit), NOT_EMPTY]) };
   if (test !== "more-than" && numbers.some((text) => Number(text) === 0)) return { reason: CONDITION_REASON.zero };
   const types: Rule["testType"][] = test === "is" ? ["EQUAL"] : test === "more-than" ? ["GREATER_THAN"] : ["GREATER_THAN", "EQUAL"];
-  return { answers: numbers, tests: numbers.flatMap((testValue) => types.map((testType) => ({ testType, testValueType: "Decimal" as const, testValue }))) };
+  return { answers: numbers, ways: numbers.flatMap((value) => types.map((type) => [testOf(type, value)])) };
 }
 
 // True for a question with one answer from a list.
@@ -223,7 +246,7 @@ export function listAnswers(field: Question | TableColumn, answers: readonly str
   return { options, found };
 }
 
-function testsOf({ name, field }: Control, { test, answers }: Pick<AskedCondition, "test" | "answers">): Tests {
+function testsOf({ name, field }: Control, { test, answers }: TestedAnswer): Tests {
   const type = parseControlType(field.controlType);
   if (answers.length === 0) return { reason: CONDITION_REASON.noAnswer };
   if (isNumberControl(field.controlType)) return numberTests(answers, test);
@@ -231,13 +254,13 @@ function testsOf({ name, field }: Control, { test, answers }: Pick<AskedConditio
   if (test !== "is") return { reason: CONDITION_REASON.notNumber(name) };
   if (type === "CheckBox") {
     if (!answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
-    return { answers: ["ticked"], tests: [textTest("checked")] };
+    return { answers: ["ticked"], ways: [[textTest("checked")]] };
   }
   const { options, found } = listAnswers(field, answers);
   const wrong = found.indexOf(undefined);
   if (wrong !== -1) return { reason: CONDITION_REASON.option(answers[wrong]!, name, options) };
   const values = [...new Set(found.flatMap((value) => value ?? []))];
-  return { answers: values, tests: values.map(textTest) };
+  return { answers: values, ways: values.map((value) => [textTest(value)]) };
 }
 
 // The question that controls the target, or why it cannot. The model can give the bare name of a column in the table of
@@ -260,17 +283,39 @@ function columnNamesOf(set: QuestionSet): string[] {
   return set.questionPages.flatMap((page) => page.questions).flatMap((question) => question.columns.map(({ formName }) => `${question.formName ?? ""}_${formName ?? ""}`));
 }
 
-type Resolved = { record: RecordBase; required: boolean; target?: Control; controller?: Control; tests: Test[]; reason?: string };
+// controllers are the questions of its conditions. Each trigger has the tests that must all be true.
+type Resolved = { record: RecordBase; required: boolean; target?: Control; controllers: Control[]; triggers: (Test & { question: string })[][]; reason?: string };
+
+// The table outside the target whose rows the tests of a trigger read more than one time.
+function tableReadTwice(target: Control, controllers: readonly Control[], [tests = []]: Resolved["triggers"]): string | undefined {
+  if (target.table !== null) return undefined;
+  const tables = tests.flatMap(({ question }) => controllers.find(({ name }) => name === question)?.table?.formName ?? []);
+  return tables.find((table, index) => tables.indexOf(table) !== index);
+}
+
+// One test of a condition with the names and the answers of the set, or why Assist cannot build it.
+function readTest(controls: readonly Control[], columnNames: readonly string[], target: Control, tested: TestedAnswer): { tested: TestedAnswer; controller: Control; ways: Test[][] } | { tested: TestedAnswer; reason: string } {
+  const controller = controllerOf(controls, columnNames, target, tested.question);
+  if ("reason" in controller) return { tested, reason: controller.reason };
+  const named = { ...tested, question: controller.name };
+  const read = testsOf(controller, tested);
+  return "reason" in read ? { tested: named, reason: read.reason } : { tested: { ...named, answers: read.answers }, controller, ways: read.ways };
+}
 
 function resolveOne(controls: readonly Control[], columnNames: readonly string[], record: RecordBase, { hasTarget, required }: AskedCondition): Resolved {
   const target = hasTarget ? controls.find(({ name }) => name === record.target) : undefined;
-  if (target === undefined) return { record, required, tests: [], reason: record.target === "" ? CONDITION_REASON.noTarget : CONDITION_REASON.target(record.target) };
-  const controller = controllerOf(controls, columnNames, target, record.question);
-  if ("reason" in controller) return { record, required, target, tests: [], reason: controller.reason };
-  const named = { ...record, question: controller.name };
-  const read = testsOf(controller, record);
-  if ("reason" in read) return { record: named, required, target, tests: [], reason: read.reason };
-  return { record: { ...named, answers: read.answers }, required, target, controller, tests: read.tests };
+  const none = { required, controllers: [], triggers: [] };
+  if (target === undefined) return { ...none, record, reason: record.target === "" ? CONDITION_REASON.noTarget : CONDITION_REASON.target(record.target) };
+  const read = testedAnswers(record).map((tested) => readTest(controls, columnNames, target, tested));
+  const [first, ...and] = read.map(({ tested }) => tested);
+  const named: RecordBase = { ...record, ...first!, ...(record.and === undefined ? {} : { and }) };
+  const wrong = read.find((one) => "reason" in one);
+  if (wrong !== undefined && "reason" in wrong) return { ...none, record: named, target, reason: wrong.reason };
+  const good = read.flatMap((one) => ("reason" in one ? [] : [one]));
+  const controllers = good.map(({ controller }) => controller);
+  const triggers = good.reduce<Resolved["triggers"]>((sofar, { controller, ways }) => sofar.flatMap((tests) => ways.map((way) => [...tests, ...way.map((test) => ({ ...test, question: controller.name }))])), [[]]);
+  const twice = tableReadTwice(target, controllers, triggers);
+  return twice === undefined ? { record: named, required, target, controllers, triggers } : { ...none, record: named, target, reason: CONDITION_REASON.rowsTwice(twice) };
 }
 
 // Core joins the conditions of one target with "or". So when one of them is not built, the others alone would hide the
@@ -285,10 +330,10 @@ function withoutPartial(all: readonly Resolved[]): Resolved[] {
 function withoutLoops(all: readonly Resolved[]): Resolved[] {
   const next = new Map<string, Set<string>>();
   const link = (from: string, to: string) => next.set(from, (next.get(from) ?? new Set()).add(to));
-  for (const { target, controller, reason } of all) {
-    if (reason !== undefined || target === undefined || controller === undefined) continue;
-    link(target.name, controller.name);
-    for (const { name, table } of [target, controller]) if (table !== null) link(name, table.formName ?? "");
+  for (const { target, controllers, reason } of all) {
+    if (reason !== undefined || target === undefined) continue;
+    for (const { name } of controllers) link(target.name, name);
+    for (const { name, table } of [target, ...controllers]) if (table !== null) link(name, table.formName ?? "");
   }
   const leadsTo = (from: string, to: string): boolean => {
     const seen = new Set<string>();
@@ -301,7 +346,7 @@ function withoutLoops(all: readonly Resolved[]): Resolved[] {
     }
     return false;
   };
-  return all.map((item) => (item.reason === undefined && item.target !== undefined && item.controller !== undefined && leadsTo(item.controller.name, item.target.name) ? { ...item, reason: CONDITION_REASON.loop } : item));
+  return all.map((item) => (item.reason === undefined && item.controllers.some(({ name }) => leadsTo(name, item.target?.name ?? "")) ? { ...item, reason: CONDITION_REASON.loop } : item));
 }
 
 // Core tests the old row answers of a hidden table, so a question outside the table would still show and stop the quote. The
@@ -311,8 +356,8 @@ function withoutHiddenTables(all: readonly Resolved[], set: QuestionSet): Resolv
   const inBase = set.questionPages.flatMap((page) => page.questionTriggers).flatMap(({ targetQuestion }) => (targetQuestion === null || asked.has(targetQuestion) ? [] : [targetQuestion]));
   const hides = new Set([...inBase, ...all.flatMap(({ target, reason }) => (target !== undefined && reason === undefined ? [target.name] : []))]);
   return all.map((item) => {
-    const table = item.controller?.table?.formName ?? null;
-    return item.reason === undefined && table !== null && item.target?.table === null && hides.has(table) ? { ...item, reason: CONDITION_REASON.hiddenTable(table) } : item;
+    const table = item.controllers.flatMap((controller) => controller.table?.formName ?? []).find((name) => hides.has(name));
+    return item.reason === undefined && table !== undefined && item.target?.table === null ? { ...item, reason: CONDITION_REASON.hiddenTable(table) } : item;
   });
 }
 
@@ -336,13 +381,14 @@ export function recordsOf(set: QuestionSet, sections: readonly ConditionsOfSecti
 
 // A Show trigger in the form that Core reads back, so that the read-back after the save matches it. The save writes no
 // parameter as an empty attribute, and it writes no warning text of a trigger (SER:1277-1286).
-function triggerOf(target: string, question: string, test: Test): QuestionTrigger {
-  return { action: "Show", targetQuestion: target, rules: [{ testQuestionName: question, warningText: null, testParameter: "", testParameterColumnIndex: 1, actionType: "DisplayTrigger", ...test }] };
+function triggerOf(target: string, tests: Resolved["triggers"][number]): QuestionTrigger {
+  return { action: "Show", targetQuestion: target, rules: tests.map(({ question, ...test }) => ({ testQuestionName: question, warningText: null, testParameter: "", testParameterColumnIndex: 1, actionType: "DisplayTrigger", ...test })) };
 }
 
 // The set with the triggers of the conditions. It replaces the triggers of each target, and it keeps each other trigger.
 // A target with all its conditions gets the required flag of the reply, but not a column of a TableControl that a question
-// outside the table controls. It also gets "Reset if hidden" (resetIfHidden). A target with a condition that is not built
+// outside the table controls, unless its trigger also tests its own row, because that test is not true with no row. It also gets
+// "Reset if hidden" (resetIfHidden). A target with a condition that is not built
 // always shows, so it is optional. It never changes the input.
 export function withConditions(set: QuestionSet, sections: readonly ConditionsOfSection[]): QuestionSet {
   const byTarget = new Map<string, Resolved[]>();
@@ -352,7 +398,7 @@ export function withConditions(set: QuestionSet, sections: readonly ConditionsOf
     const items = byTarget.get(name);
     if (items === undefined) return field;
     const isBuilt = items.every(({ reason }) => reason === undefined);
-    const blocksNoRow = items.some(({ target, controller }) => parseControlType(target?.table?.controlType ?? null) === "TableControl" && controller?.table === null);
+    const blocksNoRow = items.some(({ target, controllers }) => parseControlType(target?.table?.controlType ?? null) === "TableControl" && controllers.length > 0 && controllers.every(({ table }) => table === null));
     return { ...field, required: isBuilt && !blocksNoRow && items.some(({ required }) => required), resetIfHidden: isBuilt };
   };
   const questionPages = set.questionPages.map((page) => {
@@ -360,7 +406,7 @@ export function withConditions(set: QuestionSet, sections: readonly ConditionsOf
     const names = page.questions.flatMap(({ formName, columns }) => [...columns.map((column) => `${formName ?? ""}_${column.formName ?? ""}`), formName ?? ""]);
     if (!names.some((name) => byTarget.has(name))) return page;
     const place = (name: string | null) => (names.includes(name ?? "") ? names.indexOf(name ?? "") : names.length);
-    const own = names.flatMap((name) => (byTarget.get(name) ?? []).flatMap(({ reason, record, tests }) => (reason === undefined ? tests.map((test) => triggerOf(name, record.question, test)) : [])));
+    const own = names.flatMap((name) => (byTarget.get(name) ?? []).flatMap(({ reason, triggers }) => (reason === undefined ? triggers.map((tests) => triggerOf(name, tests)) : [])));
     const kept = page.questionTriggers.filter(({ targetQuestion }) => !byTarget.has(targetQuestion ?? ""));
     const questionTriggers = [...own, ...kept].sort((a, b) => place(a.targetQuestion) - place(b.targetQuestion));
     const questions = page.questions.map((question) => ({
