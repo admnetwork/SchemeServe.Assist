@@ -2809,6 +2809,18 @@
   "sequentialId": 10034,
   "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10034"
  },
+ "task:slice-19-v1-design-match-plan.md#26": {
+  "cardId": "4c04b8585ba22a2ebfb771ce",
+  "column": null,
+  "deps": [
+   "task:slice-19-v1-design-match-plan.md#24",
+   "task:slice-19-v1-design-match-plan.md#25"
+  ],
+  "hash": "235a327971a74a28",
+  "path": "docs/specs/doing/slice-19-v1-design-match-plan.md",
+  "sequentialId": 10035,
+  "url": "https://favro.com/organization/316610c33b6534be8eaf3bfe?card=Sch-10035"
+ },
  "task:slice-19-v1-design-match-plan.md#3": {
   "cardId": "f6fb2705dd8f783b4bfd5da0",
   "column": "doing",

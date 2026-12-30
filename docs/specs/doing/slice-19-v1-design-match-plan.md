@@ -158,6 +158,33 @@ Make one shared viewer. It opens a Markdown file that Assist made or read. It ha
 
 **Dependencies:** Task 6. **Size:** M.
 
+#### Task 26: Show and edit every file type of the experiment
+
+Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of the experiment (`docs/documents-panel.md`, "The viewer"). Write them in our own standard, on the viewer of Task 25.
+
+| Kind | Shown as | Edit |
+|---|---|---|
+| Markdown | Formatted and source | Source text |
+| CSV | A grid with row numbers and marks on uneven rows | Cells, rows, columns, and header names |
+| QSD | A frame with no script and no network, and the source | Source text |
+| JSON | Formatted, with parts that fold | None |
+| HTML | A frame with no script and no network | None |
+| PDF | The pages | None |
+| Word and other files | Name, size, and type | None |
+
+One function decides who can edit, from the access group and the place of the file. Until Nic decides each place, only `AdmSuperUsers` can edit. Each other user can view and download.
+
+- [ ] Each kind opens from each place where Assist makes or loads such a file.
+- [ ] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
+- [ ] `Use edits` runs the same checks as a new file.
+- [ ] A close with edits asks first.
+- [ ] A clean copy of a document stays read only, because an edit can put personal data back.
+- [ ] One table in the code lists each place, and who can edit there. A test covers each row.
+- [ ] A CSV above 5,000 rows is read only. A long text shows its first part. The download is always whole.
+- [ ] A list for Nic names each place, with a proposed answer for who can edit.
+
+**Dependencies:** Task 24, Task 25. **Size:** L.
+
 ## Phase 3: Submission and quote
 
 #### Task 10: List the differences of the submission and the quote
