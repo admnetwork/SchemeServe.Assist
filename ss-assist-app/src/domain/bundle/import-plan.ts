@@ -1,5 +1,6 @@
 import type { CheckResult, Finding } from "../checks/types";
 import { ENVIRONMENTS, type EnvironmentName } from "../environments";
+import { byDocumentName } from "../rules/document-actions";
 import type { Destination, Issue, Proposal, RecordValues, Source, Step } from "../proposal";
 import { ADD_PAGES_TEXT, addedPageKey, pageIdOfRecord, pageTriggerRecords, planAddedPages, publishedPageKey, savedPageRenames, type QuestionClash } from "./add-pages";
 import { endorsementLabel } from "./endorsement-label";
@@ -265,6 +266,8 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 export const PLAN_TEXT = {
   clearedTemplates: (count: number, ids: readonly string[]) =>
     `Import sends ${plural(count, "template field", "template fields")} empty. ${ids.length === 1 ? "Each names template" : "They name templates"} ${and(ids)}, which the bundle does not hold, on questions that are not document controls. Only a Download Documents or a Privacy, Terms & Conditions question uses these fields (Nic, 2026-11-30).`,
+  unusedLookups: (count: number, ids: readonly string[]) =>
+    `Import sends the lookup of ${plural(count, "display or validation rule", "display or validation rules")} empty. ${ids.length === 1 ? "The rules name lookup" : "The rules name lookups"} ${and(ids)}, which the export could not read. Each rule tests for a value and not for a lookup, so the quote API of SchemeServe does not use the lookup. Test these questions on the new scheme.`,
   missing: "The mapping review has no mapping for this id.",
   badTemplate: "Leave out this template and each unit that needs it, or export the template again.",
   brokenLookup: (label: string) =>
@@ -414,9 +417,15 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   // The endorsement and template mappings with a source id, by kind and name, and the insurer of each held endorsement.
   const byName = new Map<string, ReviewedMapping[]>();
+  const nameKey = (kind: "endorsement" | "template", name: string) => JSON.stringify([kind, kind === "template" ? name.trimEnd() : name]);
+  // The note for the lookups that import sends empty in the units shown (unused-lookups.ts).
+  const unusedLookupsOf = (shown: ReadonlySet<string>): string[] => {
+    const unused = records.filter((record) => shown.has(planUnitKey(record.unit))).flatMap((record) => record.unusedLookups ?? []);
+    return unused.length === 0 ? [] : [PLAN_TEXT.unusedLookups(unused.length, [...new Set(unused.map(({ sourceId }) => String(sourceId)))])];
+  };
   for (const mapping of review.mappings) {
     if ((mapping.idKind !== "endorsement" && mapping.idKind !== "template") || mapping.sourceId === null) continue;
-    const key = JSON.stringify([mapping.idKind, mapping.name]);
+    const key = nameKey(mapping.idKind, mapping.name);
     byName.set(key, [...(byName.get(key) ?? []), mapping]);
   }
   const endorsementInsurer = new Map<string, unknown>();
@@ -506,7 +515,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         ["template", named.templates],
       ] as const) {
         for (const name of names) {
-          const all = byName.get(JSON.stringify([kind, name])) ?? [];
+          // The spaces at the end of a document name do not count, but an exact name wins (byDocumentName).
+          const listed = byName.get(nameKey(kind, name)) ?? [];
+          const all = kind === "template" ? byDocumentName(listed, name) : listed;
           // A template by document name is matched within the insurer of the rule too (Nic, 2026-11-30): a case of the
           // new scheme has an insurer of the scheme, so a template of another insurer is never the one it generates.
           // When no template of the name fits, the rule needs every one, as before.
@@ -1109,7 +1120,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const shownKeys = new Set(shown.map(({ key }) => key));
           const renamed = addPlan.clashes.filter((clash) => shownKeys.has(clash.page) && addPlan.renames[clash.name] !== undefined);
           const stale = shown.filter(({ key }) => addPlan.stale.includes(key)).map(({ label }) => label.replace(/^Page /, ""));
-          const notes = [...renamed.map((clash) => ADD_PAGES_TEXT.renamedNote(clash.name, addPlan.renames[clash.name], clash.pageLabel)), ...stale.map((page) => ADD_PAGES_TEXT.stale(page, existing.schemeId))];
+          const notes = [...renamed.map((clash) => ADD_PAGES_TEXT.renamedNote(clash.name, addPlan.renames[clash.name], clash.pageLabel)), ...stale.map((page) => ADD_PAGES_TEXT.stale(page, existing.schemeId)), ...unusedLookupsOf(shownKeys)];
           if (notes.length > 0) step.notes = notes;
           break;
         }
@@ -1120,7 +1131,12 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         step.after = { pages, "risk groups that Publish creates": groups };
         const shownKeys = new Set(shown.map(({ key }) => key));
         const cleared = records.filter((record) => shownKeys.has(planUnitKey(record.unit))).flatMap((record) => record.cleared ?? []);
-        if (cleared.length > 0) step.notes = [PLAN_TEXT.clearedTemplates(cleared.length, [...new Set(cleared.map(({ sourceId }) => String(sourceId)))])];
+        const unused = unusedLookupsOf(shownKeys);
+        const notes = [
+          ...(cleared.length > 0 ? [PLAN_TEXT.clearedTemplates(cleared.length, [...new Set(cleared.map(({ sourceId }) => String(sourceId)))])] : []),
+          ...unused,
+        ];
+        if (notes.length > 0) step.notes = notes;
         break;
       }
       case "publish":

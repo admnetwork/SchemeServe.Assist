@@ -1,5 +1,6 @@
 import { formNames } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
+import { byDocumentName } from "../rules/document-actions";
 import type { Rule } from "../rules/types";
 import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
 import { cutQuestionSet, ratingInCut, type RatingCut } from "./cut";
@@ -384,7 +385,7 @@ function namedReferences(
       references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.templatesUnread });
       continue;
     }
-    const found = templates.filter((template) => template.name === name);
+    const found = byDocumentName(templates, name);
     if (found.length === 0) references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.noTemplate });
     for (const template of found) references.push({ kind: "template", sourceId: template.documentTemplateId, name });
   }

@@ -90,6 +90,20 @@ describe("The import proposal", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 45 })] }));
   });
 
+  it("confirms the same id beside the block, before the button that leaves the units out", () => {
+    const base = plan(RESOLVING);
+    const type = { id: 17, name: "New name" };
+    const need = { key: "type-17", idKind: "condition-type" as const, sourceId: 17, name: "Old name", state: "choice" as const, open: true };
+    const built: ImportPlan = { ...base, blocked: [{ key: "rule-1", label: "Rule 1", open: [need] }] };
+    const mapping = { ...reviewOf().mappings[0], key: "type-17", idKind: "condition-type" as const, sourceId: 17, name: "Old name", state: "choice" as const, candidates: [type] };
+    const onChoose = vi.fn();
+    render(<ImportProposal plan={built} issues={[]} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} mappings={[mapping]} onChoose={onChoose} />);
+    const row = screen.getByRole("button", { name: "Confirm the same id (dev 17)" }).closest('[role="group"]') as HTMLElement;
+    expect(within(row).getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Confirm the same id (dev 17)", "Leave out the 1 unit that needs it"]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm the same id (dev 17)" }));
+    expect(onChoose).toHaveBeenCalledWith("type-17", { kind: "use", target: type });
+  });
+
   // Slice 10 Task 13: a template whose file is a PDF, DOC, or DOCX file under another type.
   const docxTemplate = (records: typeof RECORDS) =>
     records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), type: "DOCX" } } : record));

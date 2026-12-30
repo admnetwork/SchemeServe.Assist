@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { fieldName } from "./field-name";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId, type PlanScheme } from "../../domain/bundle/import-plan";
-import type { TargetItem } from "../../domain/bundle/mapping";
+import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { Issue } from "../../domain/proposal";
@@ -12,6 +12,7 @@ import { plural } from "../text";
 import type { MissingItem } from "./import-steps";
 import { publishWarning } from "./publish-warning";
 import { STATE_TEXT } from "./import-result";
+import { candidateText } from "./MappingReview";
 import { EndorsementMatches } from "./EndorsementMatches";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import { RatingsReview } from "./RatingsReview";
@@ -100,6 +101,9 @@ export type ImportProposalProps = {
   targetInsurers: readonly TargetItem[];
   edits: ImportEdits;
   onEdit: (edits: ImportEdits) => void;
+  // The mappings of the review and the choice of a mapping, so that a block can be resolved where it shows.
+  mappings?: readonly ReviewedMapping[];
+  onChoose?: (key: string, choice: MappingChoice) => void;
   run?: ImportRunView;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
@@ -241,8 +245,11 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
   );
 }
 
+// More candidates than this need the mapping review, which has a list with a filter.
+const CANDIDATES_MAX = 3;
+
 // The units that an open mapping blocks, in one group for each mapping, with one button that leaves them out.
-function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan" | "edits" | "onEdit">) {
+function BlockedGroups({ plan, environment, edits, onEdit, mappings, onChoose }: Pick<ImportProposalProps, "plan" | "environment" | "edits" | "onEdit" | "mappings" | "onChoose">) {
   const groups = new Map<string, { need: NeededId; units: { key: string; label: string }[] }>();
   for (const unit of plan.blocked) {
     for (const need of unit.open) {
@@ -260,6 +267,8 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
         const label = needText(need);
         const shown = units.slice(0, 10).map(({ label: text }) => text);
         // Slice 10 Task 13: a template whose file is a PDF, DOC, or DOCX file under another type.
+        const mapping = onChoose && mappings?.find(({ key }) => key === need.key);
+        const candidates = mapping && mapping.state === "choice" && mapping.candidates.length <= CANDIDATES_MAX ? mapping.candidates : [];
         const offer = plan.templateTypes?.find(({ key, set }) => !set && need.key === `template-file:${key}`);
         return (
           <div key={need.key} role="group" aria-label={label} className="mapping-row mapping-row--unresolved">
@@ -269,6 +278,12 @@ function BlockedGroups({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
             {need.reason && <p className="compare__note">{need.reason}</p>}
             <p className="compare__note">{`Blocks ${plural(units.length, "unit", "units")}: ${shown.join(", ")}${units.length > shown.length ? `, and ${units.length - shown.length} more` : ""}.`}</p>
             <div className="export-row">
+              {mapping &&
+                candidates.map((item) => (
+                  <button key={item.id} type="button" className="small-button" onClick={() => onChoose?.(mapping.key, { kind: "use", target: item })}>
+                    {candidateText(mapping.idKind, item, environment)}
+                  </button>
+                ))}
               <button
                 type="button"
                 className="small-button"
@@ -581,7 +596,7 @@ function readyText(plan: ImportPlan): string {
   return `${IMPORT_PROPOSAL_TEXT.readyWithRatings} ${IMPORT_PROPOSAL_TEXT.ratingsReady(ratingRouteCounts(plan.ratings))}`;
 }
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, run, mapApart = false }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, mapApart = false }: ImportProposalProps) {
   const titleId = useId();
   const confirmNote = useId();
   const liveId = useId();
@@ -615,7 +630,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       {/* Slice 12 Task 7: the ratings of the ratings step. */}
       {plan.ratings && <RatingsReview ratings={plan.ratings} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />}
 
-      <BlockedGroups plan={plan} edits={edits} onEdit={onEdit} />
+      <BlockedGroups plan={plan} environment={environment} edits={edits} onEdit={onEdit} {...(mappings ? { mappings } : {})} {...(onChoose ? { onChoose } : {})} />
       <TemplateTypes plan={plan} edits={edits} onEdit={onEdit} />
       <EndorsementMatches plan={plan} edits={edits} onEdit={onEdit} environment={environment} />
 

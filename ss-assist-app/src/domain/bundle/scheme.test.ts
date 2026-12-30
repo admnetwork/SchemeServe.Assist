@@ -290,6 +290,16 @@ describe("buildSchemeBundle", () => {
     expect(manifest.batches.find((item) => item.file === RULES_BATCH)?.dependsOn).toContain(QUESTION_SET_BATCH);
   });
 
+  it("finds a template whose name has a space at the end, and prefers the exact name", async () => {
+    const spaced = { documentTemplateId: 8402, name: "Schedule ", insurerId: 5 };
+    const { manifest } = await build({ templates: [spaced] });
+    expect(manifest.references.filter(({ kind, sourceId }) => kind === "template" && sourceId === null)).toEqual([]);
+    expect(reference(manifest, "template", 8402)).toMatchObject({ sourceId: 8402, name: "Schedule" });
+    const both = await build({ templates: [spaced, { documentTemplateId: 8403, name: "Schedule", insurerId: 5 }] });
+    expect(reference(both.manifest, "template", 8403)).toBeDefined();
+    expect(reference(both.manifest, "template", 8402)).toBeUndefined();
+  });
+
   it("lists a document name with no template, and says when Assist could not read the template list", async () => {
     const none = await build({ templates: [] });
     expect(none.manifest.references).toContainEqual({ kind: "template", sourceId: null, byName: true, name: "Schedule", held: false, reason: REFERENCE_REASON.noTemplate, code: reasonCodeOf(REFERENCE_REASON.noTemplate) });

@@ -1103,6 +1103,8 @@ export function ImportPanel({
             targetInsurers={targetInsurers}
             edits={edits}
             onEdit={setEdits}
+            {...(review ? { mappings: review.mappings } : {})}
+            onChoose={onChoose}
             mapApart
             {...(runner && whole && review && proposal && mapping.status === "ready"
               ? {

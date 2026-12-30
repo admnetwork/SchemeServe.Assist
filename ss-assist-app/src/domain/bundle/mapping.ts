@@ -1,6 +1,6 @@
 import type { EnvironmentName } from "../environments";
 import { isNotesLookupName } from "../notes/table";
-import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
+import { byDocumentName, DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
 import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
 import { pickedRiskGroup, riskGroupByName } from "./risk-group-map";
@@ -9,6 +9,8 @@ import { refreshRatingSlots } from "./ratings";
 import { CORE_SET_IDS } from "./slots";
 import { bundleRiskGroupIds } from "./template-ids";
 import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
+import { clearUnusedLookups, unreadLookupIds } from "./unused-lookups";
+import { renamedType } from "./type-table";
 import type { TargetType } from "./type-table";
 import { sourceSchemeId, sourceSchemeName } from "./origin";
 import {
@@ -197,7 +199,8 @@ export function mappingKey(idKind: IdKind, sourceId: SourceId | null, name = "")
 // The records of every batch file of a checked bundle, in the order of the manifest. A file that does not parse gives
 // no records: checkBundle has refused such a bundle before the review. Each template field that names a template the
 // bundle does not hold, on a question that is not a document control, is cleared here (Nic, 2026-11-30,
-// unheld-templates.ts), so that the review, the proposal, and the steps all see the same body.
+// unheld-templates.ts), so that the review, the proposal, and the steps all see the same body. An unread lookup that a
+// trigger rule names and does not use is cleared in the same way (unused-lookups.ts).
 // Slice 12 Task 10h: each rating record gets the item slots of this build (refreshRatingSlots), so that a bundle of an
 // earlier build gets the slots of the newer risk group forms. The source risk group ids are those of the references and
 // of the slots of the bundle (bundleRiskGroupIds). An id that neither names has no name, so the import could not map it.
@@ -210,6 +213,7 @@ export function bundleRecords(files: { get(name: string): Uint8Array | undefined
 
 function storedRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
   const unheld = unheldTemplateIds(manifest);
+  const unread = unreadLookupIds(manifest);
   const records: BundleRecord[] = [];
   const decoder = new TextDecoder();
   for (const batch of manifest.batches) {
@@ -217,7 +221,7 @@ function storedRecords(files: { get(name: string): Uint8Array | undefined }, man
     if (!bytes) continue;
     try {
       const value: unknown = JSON.parse(decoder.decode(bytes));
-      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(clearUnheldTemplates(record as BundleRecord, unheld).record);
+      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(clearUnusedLookups(clearUnheldTemplates(record as BundleRecord, unheld).record, unread));
     } catch {
       // checkBundle refused the file.
     }
@@ -470,10 +474,16 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
   // A template id that import clears on every question that names it needs no mapping (unheld-templates.ts). The
   // proposal of the question set names it.
   const cleared = new Set(records.flatMap(({ cleared: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("template", sourceId))));
+  const unusedLookups = new Set(records.flatMap(({ unusedLookups: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("lookup", sourceId))));
+  const heldTemplates = [...found.values()].filter((item) => item.idKind === "template" && item.sourceId !== null && item.held);
   const mappings: Mapping[] = [];
   for (const item of found.values()) {
     const key = mappingKey(item.idKind, item.sourceId, item.name);
     if (item.idKind === "template" && !item.held && cleared.has(key) && !uses.has(key)) continue;
+    if (item.idKind === "lookup" && !item.held && unusedLookups.has(key) && !uses.has(key)) continue;
+    // A bundle of an earlier build says that no template has the name when only a space at the end differs. The held
+    // template is the one that the rule names, so the name is not broken (byDocumentName).
+    if (item.idKind === "template" && item.sourceId === null && byDocumentName(heldTemplates, item.name).length > 0) continue;
     const base: Mapping = {
       key,
       idKind: item.idKind,
@@ -655,6 +665,14 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
       const row = target.types.find((type) => type.id === id && type.kind === item.idKind);
       if (!row) return { ...base, state: "unresolved", reason: `${env} has no ${what} with id ${id}. Assist cannot create a type, and never maps a type to another id.` };
       if (row.name === base.name) return { ...base, state: "matched", target: { id, name: row.name } };
+      if (renamedType(item.idKind, id, base.name, row.name)) {
+        return {
+          ...base,
+          state: "matched",
+          target: { id, name: row.name },
+          reason: `On ${env}, ${what} ${id} has the name "${row.name}". The bundle names it "${base.name}". SchemeServe renamed this type. It has the same id and the same parameters, so Assist uses it with no confirmation.`,
+        };
+      }
       return {
         ...base,
         state: "choice",
