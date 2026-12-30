@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { openRow, pickTarget } from "../../../test/review-rows";
 import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
@@ -64,8 +65,8 @@ async function map() {
 }
 
 function choose() {
-  fireEvent.click(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Create from the source record" }));
-  fireEvent.click(within(panel().getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }));
+  fireEvent.click(openRow("Insurer Calder Re", panel()).getByRole("radio", { name: "Create from the source record" }));
+  fireEvent.click(openRow("Lookup Synth Flood", panel()).getByRole("radio", { name: "Create it empty, with its columns" }));
 }
 
 const build = () => press("Build the proposal");
@@ -102,7 +103,7 @@ it("drops the bundle, the review, and the proposal when the panel closes, and ta
   await load();
   expect(heading(REVIEW)).toBeNull();
   await map();
-  expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+  expect(openRow("Insurer Calder Re", panel()).getByRole("button", { name: "Undo" })).toBeTruthy();
   expect(heading(/^Import proposal/)).toBeNull();
   build();
   expect(schemeName().value).toBe("Synth Kept");
@@ -127,6 +128,8 @@ it("drops the proposal on a new map, and keeps the edits", async () => {
   await map();
   build();
   fireEvent.change(schemeName(), { target: { value: "Synth Kept" } });
+  // The bundle is a finished step, so it is one line now.
+  press(`Show ${BUNDLE}`);
   press("Map to dev");
   await waitFor(() => expect(heading(/^Import proposal/)).toBeNull());
   await panel().findByRole("heading", { name: REVIEW });
@@ -163,7 +166,7 @@ it("keeps the result while the panel is open, continues from the import map afte
   await map();
   choose();
   // With each unit in the import, the second run completes it.
-  fireEvent.change(panel().getByRole("combobox", { name: "Insurer on dev for Insurer 12" }), { target: { value: "1007" } });
+  pickTarget("Insurer 12", "Insurer on dev for Insurer 12", "1007", panel());
   build();
   await confirm();
   const made = core.posts.map(({ path }) => path);

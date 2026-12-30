@@ -82,9 +82,17 @@ export function useImportReview({ environment, state, manifest, records, mapping
   const mappedTemplates = useMemo(() => (review ? mappedTemplateIds(pickMap, review.mappings) : new Map<string, number>()), [review, pickMap]);
   const importMapKeys = useMemo(() => new Set(pickMap?.entries.map(({ key }) => key)), [pickMap]);
   // In existing mode the mapping review offers only the insurers of the target scheme for an insurer (Part A).
-  const insurers = mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : [];
+  // The list is the same object until a read changes it, so that the view does not build its pickers again.
+  const insurers = useMemo(
+    () => (mapping.status === "ready" ? (targetScheme ? mapping.target.insurers.filter(({ id }) => targetScheme.insurers.includes(id)) : mapping.target.insurers) : []),
+    [mapping, targetScheme],
+  );
   // The review as the page shows it. The plan takes `review`.
-  const shown = manifest && mapping.status === "ready" && review ? (existingMode ? existingTargetReview(review, targetScheme, environment) : review) : undefined;
+  const isReady = manifest !== undefined && mapping.status === "ready";
+  const shown = useMemo(
+    () => (isReady && review ? (existingMode ? existingTargetReview(review, targetScheme, environment) : review) : undefined),
+    [isReady, review, existingMode, targetScheme, environment],
+  );
 
   return {
     targetMode,

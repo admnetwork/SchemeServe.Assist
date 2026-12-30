@@ -39,6 +39,12 @@ describe("The groups of the mapping review", () => {
     expect(reviewGroups(review(many(6, "lookup", "matched")))[0].lines).toHaveLength(1);
   });
 
+  it("give an endorsement that the target scheme has already a line apart from the new ones", () => {
+    const matched = { ...mapping("endorsement", "create"), state: "matched" as const };
+    const lines = reviewGroups(review([...many(3, "endorsement", "create"), matched]))[0].lines;
+    expect(lines.map((line) => (line.kind === "fold" ? line.rows.length : line.mapping.state))).toEqual([3, "matched"]);
+  });
+
   it("keep an item in its line after a choice, and count it when it opens", () => {
     const rows = many(6, "insurer", "matched");
     rows[2] = { ...rows[2], state: "unresolved", choice: { kind: "create" } };
@@ -47,7 +53,7 @@ describe("The groups of the mapping review", () => {
   });
 
   it("show an item with a kept choice of an earlier session in its own line", () => {
-    const rows = many(6, "insurer", "matched");
+    const rows = many(7, "insurer", "matched");
     expect(reviewGroups(review(rows), new Set([rows[2].key]))[0].lines).toHaveLength(2);
   });
 });

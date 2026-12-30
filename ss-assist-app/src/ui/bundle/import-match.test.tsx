@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
+import { keyOf, MANIFEST, MAPPINGS, RECORDS, RESOLVING, TARGET } from "../../../test/import-plan";
 import { addEntry, emptyImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { reviewMappings, type Mapping, type MappingChoice, type MappingTarget, type TargetItem } from "../../domain/bundle/mapping";
@@ -187,6 +187,8 @@ function Page({ state = CHECKED, mapped = true, choices = RESOLVING, map }: { st
     />
   );
 }
+// A choice for each open item of the bundle.
+const ALL_RESOLVED: [string, MappingChoice][] = [...RESOLVING, [keyOf("insurer", 12), { kind: "use", target: TARGET.insurers[0] }]];
 const bundleTitle = `Bundle of ${MANIFEST.source.schemeName}`;
 const reviewTitle = `Mapping review: ${MANIFEST.source.schemeName} to dev`;
 
@@ -200,7 +202,7 @@ describe("The steps of the import page (I2)", () => {
     expect(screen.queryByRole("button", { name: "Map to dev" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: reviewTitle }));
     const card = within(screen.getByRole("region", { name: bundleTitle }));
-    expect(card.getByText(new RegExp(`${MANIFEST.units.length} units`))).toBeTruthy();
+    expect(card.getByText(new RegExp(`^From \\w+: ${MANIFEST.units.length} units in`))).toBeTruthy();
     const show = card.getByRole("button", { name: `Show ${bundleTitle}` });
     show.focus();
     fireEvent.click(show);
@@ -209,7 +211,7 @@ describe("The steps of the import page (I2)", () => {
   });
 
   it("fold the mapping review after Build the proposal, and give the focus to the proposal", () => {
-    render(<Page />);
+    render(<Page choices={ALL_RESOLVED} />);
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Import proposal:/ }));
     expect(screen.queryByRole("button", { name: "Build the proposal" })).toBeNull();
@@ -222,7 +224,7 @@ describe("The steps of the import page (I2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect(screen.getByRole("button", { name: "Build the proposal" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: `Hide ${reviewTitle}` }));
-    const line = within(screen.getByRole("region", { name: reviewTitle })).getByText(/not resolved/);
+    const line = within(screen.getByRole("region", { name: reviewTitle })).getAllByText(/not resolved/).find((item) => !item.closest("[hidden]"))!;
     expect(line.className).toContain("export-problem");
   });
 

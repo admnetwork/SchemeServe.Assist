@@ -36,10 +36,10 @@ const review = (environment: string) => async () => {
 };
 
 async function createCalderRe() {
-  await press("Create from the source record", within(await proposal().findByRole("listitem", { name: "Insurer Calder Re" })));
+  fireEvent.click(within(await proposal().findByRole("listitem", { name: "Insurer Calder Re" })).getByRole("radio", { name: "Create from the source record" }));
 }
 
-// The files of E08: one batch file does not load, another one changed, and the format has a version that Assist does not know.
+// The files of E08: one batch file changed. Another one is not loaded, which is a problem only for a batch that needs it.
 async function loadRefused() {
   const files = await landlordFiles();
   files.delete("endorsements-1.json");
@@ -52,7 +52,7 @@ async function loadRefused() {
 async function insurerChoices() {
   await createCalderRe();
   const row = () => within(proposal().getByRole("listitem", { name: "Insurer Northgate mutual" }));
-  await press("Create from the source record", row());
+  fireEvent.click(row().getByRole("radio", { name: "Create from the source record" }));
   fireEvent.change(row().getByLabelText("Name"), { target: { value: "Northgate & Co" } });
   await row().findByText("Not resolved");
 }

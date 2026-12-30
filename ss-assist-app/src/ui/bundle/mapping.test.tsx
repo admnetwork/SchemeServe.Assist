@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRow, pickTarget } from "../../../test/review-rows";
 import { BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { withoutSummaries } from "../../../test/usage-jobs";
@@ -98,7 +99,7 @@ async function mapBundle(environment: EnvironmentName, insurers: Item[], lookups
 }
 
 function row(name: string) {
-  return within(proposalPanel().getByRole("listitem", { name }));
+  return openRow(name, proposalPanel());
 }
 
 describe("The mapping review", () => {
@@ -106,10 +107,10 @@ describe("The mapping review", () => {
     const { api, setItem } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
     const insurer = row("Insurer Synth Insurer");
     expect(insurer.getByText("Matched")).toBeTruthy();
-    expect(insurer.getByText("dev 1007")).toBeTruthy();
+    expect(insurer.getByText("1007")).toBeTruthy();
     const lookup = row("Lookup Synth Postcodes");
     expect(lookup.getByText("Matched")).toBeTruthy();
-    expect(lookup.getByText("dev 1003")).toBeTruthy();
+    expect(lookup.getByText("1003")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
     expect(row("Risk group Buildings").getByText("Create")).toBeTruthy();
     // Slice 7 Task 8: "Build the proposal" is on. The proposal writes nothing. Slice 7 Task 10: Confirm is on for a
@@ -191,7 +192,7 @@ describe("The mapping review", () => {
   it("creates an insurer from the source record, refuses a name with other characters, and re-targets on purpose", async () => {
     await mapBundle("dev", [{ id: 1050, name: "Other Re" }], []);
     expect(row("Insurer Synth Insurer").getByText("Not resolved")).toBeTruthy();
-    fireEvent.click(row("Insurer Synth Insurer").getByRole("button", { name: "Create from the source record" }));
+    fireEvent.click(row("Insurer Synth Insurer").getByRole("radio", { name: "Create from the source record" }));
     const create = row("Insurer Synth Insurer");
     expect(create.getByText("Create")).toBeTruthy();
     expect((create.getByLabelText("Name") as HTMLInputElement).value).toBe("Synth Insurer");
@@ -203,16 +204,16 @@ describe("The mapping review", () => {
     expect(row("Insurer Synth Insurer").getByText(/Core allows only letters, digits, and spaces in a name/)).toBeTruthy();
     fireEvent.change(row("Insurer Synth Insurer").getByLabelText("Name"), { target: { value: "Synth and Co" } });
     expect(row("Insurer Synth Insurer").getByText("Create")).toBeTruthy();
-    fireEvent.change(row("Insurer Synth Insurer").getByLabelText("Insurer on dev for Synth Insurer"), { target: { value: "1050" } });
+    pickTarget("Insurer Synth Insurer", "Insurer on dev for Synth Insurer", "1050", proposalPanel());
     const picked = row("Insurer Synth Insurer");
     expect(picked.getByText("Matched")).toBeTruthy();
-    expect(picked.getByText("dev 1050")).toBeTruthy();
+    expect(picked.getByText("1050")).toBeTruthy();
     expect(picked.getByText(/Your choice, not a name match\./)).toBeTruthy();
   });
 
   it("warns that a create of an insurer that matched by name makes a second insurer with that name", async () => {
     await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], []);
-    fireEvent.click(row("Insurer Synth Insurer").getByRole("button", { name: "Create from the source record" }));
+    fireEvent.click(row("Insurer Synth Insurer").getByRole("radio", { name: "Create from the source record" }));
     expect(row("Insurer Synth Insurer").getByText("dev already has an insurer with this name: Synth Insurer (1007). Create makes a second insurer with the same name.")).toBeTruthy();
   });
 
@@ -228,10 +229,10 @@ describe("The mapping review", () => {
     };
     const { api } = await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], lookups, { columns, referenceOnly: true });
     expect(row("Lookup Synth Flood").getByText("Not resolved")).toBeTruthy();
-    fireEvent.change(row("Lookup Synth Flood").getByLabelText("Lookup on dev for Synth Flood"), { target: { value: "1050" } });
+    pickTarget("Lookup Synth Flood", "Lookup on dev for Synth Flood", "1050", proposalPanel());
     await waitFor(() => expect(row("Lookup Synth Flood").getByText(/other columns/)).toBeTruthy());
     expect(row("Lookup Synth Flood").getByText("Not resolved")).toBeTruthy();
-    fireEvent.change(row("Lookup Synth Flood").getByLabelText("Lookup on dev for Synth Flood"), { target: { value: "1051" } });
+    pickTarget("Lookup Synth Flood", "Lookup on dev for Synth Flood", "1051", proposalPanel());
     await waitFor(() => expect(row("Lookup Synth Flood").getByText("Matched")).toBeTruthy());
     expect(api.calls.filter((call) => /\/datalookups\/105[01]\?Skip=0&Size=1/.test(call.url))).toHaveLength(2);
     expect(api.calls.every((call) => (call.init.method ?? "GET").toUpperCase() === "GET")).toBe(true);
@@ -245,8 +246,8 @@ describe("The mapping review", () => {
     const lookup = row("Lookup Synth Postcodes");
     expect(lookup.getByText("Needs a choice")).toBeTruthy();
     expect(lookup.getByText(/other columns/)).toBeTruthy();
-    expect(lookup.queryByRole("button", { name: "Use Synth Postcodes (dev 1003)" })).toBeNull();
-    fireEvent.click(lookup.getByRole("button", { name: "Create it from the bundle" }));
+    expect(lookup.queryByRole("radio", { name: "Use Synth Postcodes (dev 1003)" })).toBeNull();
+    fireEvent.click(lookup.getByRole("radio", { name: "Create it from the bundle" }));
     expect(row("Lookup Synth Postcodes").getByText("Create")).toBeTruthy();
     // Slice 7 Task 19: the card of the column reads lists each lookup that it read, and each opens its rows.
     const context = within(screen.getByRole("list", { name: "Sources" }));
@@ -258,16 +259,16 @@ describe("The mapping review", () => {
   it("matches the primary category to the same id, and lets the person change it", async () => {
     await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
-    expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
+    expect(row("Primary category Synth Category").getAllByText("4").length).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("The scheme type ids are the same on every environment (Nic, 2026-11-29).")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "1004" } });
-    expect(row("Primary category Synth Category").getByText("dev 1004")).toBeTruthy();
+    expect(row("Primary category Synth Category").getByText("1004")).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Your id, not the source id.")).toBeTruthy();
     expect(row("Primary category Synth Category").queryByText(/Your choice, not a name match/)).toBeNull();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "abc" } });
     expect(row("Primary category Synth Category").getByText("Give a whole number from 1.")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "0" } });
-    expect(row("Primary category Synth Category").getByText("dev 4")).toBeTruthy();
+    expect(row("Primary category Synth Category").getAllByText("4").length).toBeTruthy();
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
   });
 
