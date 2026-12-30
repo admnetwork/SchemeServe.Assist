@@ -1,9 +1,10 @@
 import { endorsementRecord } from "../../bundle/library";
 import type { BundleRecord } from "../../bundle/types";
 import { isBlank } from "../../question-set/blank";
-import { checkIdentifier, checkTitle, parseType, READ_TEXT, type Endorsement } from "../endorsements/file";
+import { checkIdentifier, checkTitle, parseType, READ_TEXT, type Endorsement, type EndorsementType } from "../endorsements/file";
 import { LOAD_TEXT } from "../endorsements/load";
 import { checkBodyHtml, markdownToHtml } from "../endorsements/markdown";
+import { WORDING_TAGS, wordingNodes, type WordingNode } from "../endorsements/wording";
 import { headingText, type SpecSection } from "../spec-sections";
 import { notBuilt } from "./not-built";
 import { specUnits, type SpecUnit } from "./units";
@@ -17,96 +18,183 @@ import { specUnits, type SpecUnit } from "./units";
 type EndorsementRow = { unit: SpecUnit; identifier: string; title: string; text: string };
 
 // - needsWording: the mark "Wording needed". It is not in the record, so no document can print it.
-// - warnings: what the person must check in the text.
+// - warnings: what the person must check in the row.
 export type BuiltEndorsement = EndorsementRow & { record: BundleRecord; needsWording: boolean; warnings: string[] };
 export type RefusedEndorsement = EndorsementRow & { reasons: string[] };
 
-// unread has each unit of an endorsement section that is not a row of an endorsement table, such as the triggers and the introduction.
+// unread has each other unit of a section about endorsements, and each other row of a table whose header names an endorsement. Examples
+// are the triggers, the introduction, and a header that comes again.
 export type SpecEndorsements = { built: BuiltEndorsement[]; refused: RefusedEndorsement[]; unread: SpecUnit[] };
 
 export const ENDORSEMENT_ROW_TEXT = {
   noIdentifier: "The row has no identifier. A rule finds an endorsement by its identifier.",
   noTitle: "The row has no title.",
   noText: "The row has no wording and no summary. SchemeServe does not save an endorsement with no text.",
+  noColumn: (what: "identifier" | "title" | "wording") => `Assist found no column for the ${what}.`,
+  twoIdentifiers: (headings: readonly string[]) => `Assist cannot choose the column of the identifier. These columns can have it: ${headings.join(", ")}.`,
+  moreCells: 'The row has more cells than the header of its table. A "|" in the wording can cause this.',
   split: (identifier: string) => `The identifier "${identifier}" has "," or "/". A rule reads it as more than one identifier. Use another character, such as "-".`,
   duplicate: (identifier: string, count: number) => `The identifier "${identifier}" is on ${count} rows. Each endorsement needs its own identifier.`,
-  type: (type: string) => `The type "${type}" is not Conditions or Memorandum. Assist uses Conditions.`,
+  type: (type: string) => `The type "${type}" is not Conditions or Memorandum. Assist uses Memorandum.`,
+  moreText: "The next row has more text and no title of its own. The text can be a part of this wording.",
+  otherText: (used: string, others: readonly string[]) => `Assist uses the text of the column "${used}". The row also has text in: ${others.join(", ")}.`,
 } as const;
 
 // The rule engine splits the EndorsementValue of a rule on these two characters (bundle/rules.ts:49-50). Core has no code for that value.
 // Core has no check of the characters, only the limit of 25 (EndorsementsApi/Models/EndorsementLibs.cs:55-57), which checkIdentifier has.
 const SPLITS = /[,/]/;
 
-const plainHeading = (cell: string) => headingText(cell).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const IDENTIFIER = /^((endorsement|clause) )?(id|identifier|ref|reference|code|no|number)$/;
-const NAMED_IDENTIFIER = /^(endorsement|clause)\b/;
+// The Endorsements tab of the admin screen shows only this type (SchemeServe.Frontend.Mono apps/endorsements/src/dataLayer/types.ts:5).
+const DEFAULT_TYPE = "Memorandum";
+
+// A heading of a column matches when all its words are in the list, in any order, and one of them is a main word.
+const plainHeading = (cell: string) => headingText(cell.replace(/#/g, " number ")).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const ABOUT = "endorsements?|clauses?|endts?";
+const headingOf = (main: string, other: string) => new RegExp(`^(?=.*\\b(${main})\\b)((${main}|${other})( |$))+$`);
+const IDENTIFIER = headingOf("id|identifier|ref|reference|code|no|number", ABOUT);
+const TITLE = headingOf("title|name|heading", ABOUT);
+const TEXT = headingOf("wording|text|summary|description|details|content", `${ABOUT}|policy|full|complete|final|approved|draft|sample|short|suggested|proposed|of|the`);
 // This heading is the identifier in "Endorsement | Title", and the title in "Code | Endorsement".
-const SUBJECT = /^(endorsement|clause)$/;
-const TITLE = /^((endorsement|clause) )?(title|name|heading)$/;
-const TEXT = /^((endorsement|clause|policy|full|complete|final|approved|draft|sample) )*(wording|text)( summary)?$|^(summary( of( the)? wording)?|description|content)$/;
+const SUBJECT = new RegExp(`^(${ABOUT})$`);
+const NAMES_ENDORSEMENT = new RegExp(`\\b(${ABOUT})\\b`);
 // Only the specification can say that a text is the complete wording. Code cannot see it in the words, because a summary is also a
 // correct sentence. So each other heading gives the mark, and also a text with no full stop or with a note such as "to be confirmed".
-const COMPLETE = /^(full|complete|final|approved)\b.*\b(wording|text)$/;
-const UNFINISHED = /\b(tbc|tba|to follow|to be (added|advised|agreed|confirmed|provided|supplied))\b|[^.!?"'”’)\]*_]\s*$/i;
+const COMPLETE = /^(?!.*\b(draft|sample|short|summary|suggested|proposed)\b)(?=.*\b(full|complete|final|approved)\b).*\b(wording|text)\b/;
+const WORDING = /^(?!.*\b(short|summary)\b).*\b(wording|text)\b/;
+const UNFINISHED = /\b(tb[acd]|to follow|attached|as per|to be (added|advised|agreed|confirmed|provided|supplied))\b|^\s*see\b|[^.!?"'”’)\]*_]\s*$/i;
 
-type Columns = { identifier: number; title: number; texts: number[]; complete: number[]; type: number };
+// identifiers has more than one place when code cannot choose. texts has the best column first. A column that is not there is -1.
+type Columns = { identifiers: number[]; title: number; texts: number[]; complete: number[]; type: number };
 
-// The columns of an endorsement table, or null for another table. A column that the table does not have is -1.
+// The columns of an endorsement table, or null for another table.
 function columnsOf(header: readonly string[], isInSection: boolean): Columns | null {
   const names = header.map(plainHeading);
-  const place = (pattern: RegExp) => names.findIndex((name) => pattern.test(name));
-  const [ownIdentifier, ownTitle, subject] = [place(IDENTIFIER), place(TITLE), place(SUBJECT)];
-  const identifier = ownIdentifier === -1 && ownTitle !== -1 ? subject : ownIdentifier;
-  const title = ownTitle === -1 ? subject : ownTitle;
-  const texts = names.flatMap((name, index) => (TEXT.test(name) ? [index] : []));
-  const isNamed = identifier !== -1 && NAMED_IDENTIFIER.test(names[identifier]!);
+  const places = (pattern: RegExp) => names.flatMap((name, index) => (pattern.test(name) ? [index] : []));
+  const [ids, titles, subjects] = [places(IDENTIFIER), places(TITLE), places(SUBJECT)];
+  const named = ids.filter((index) => NAMES_ENDORSEMENT.test(names[index]!));
+  const identifiers = named.length > 0 ? named : titles.length > 0 ? [...ids, ...subjects] : ids;
+  const isNamed = identifiers.some((index) => NAMES_ENDORSEMENT.test(names[index]!));
+  const title = titles[0] ?? subjects[0] ?? -1;
+  const [complete, wording] = [places(COMPLETE), places(WORDING)];
+  const texts = [...new Set([...complete, ...wording, ...places(TEXT)])].filter((index) => TEXT.test(names[index]!));
   // In a section with another title, only the heading of the identifier can show that a table has endorsements.
-  const isTable = texts.length > 0 ? isNamed || (isInSection && title !== -1) : isInSection && identifier !== -1 && ownTitle !== -1;
-  return isTable ? { identifier, title, texts, complete: texts.filter((index) => COMPLETE.test(names[index]!)), type: names.indexOf("type") } : null;
+  const isTable = texts.length > 0 ? isNamed || (isInSection && title !== -1) : isInSection && identifiers.length > 0 && titles.length > 0;
+  return isTable ? { identifiers, title, texts, complete, type: names.indexOf("type") } : null;
+}
+
+// True for a row with the words of a header in the places of the identifier and the title.
+function isHeaderAgain(cells: readonly string[], { identifiers, title }: Columns): boolean {
+  const isHeading = (index: number | undefined, pattern: RegExp) => {
+    const name = plainHeading(cells[index ?? -1] ?? "");
+    return pattern.test(name) || SUBJECT.test(name);
+  };
+  const isIdentifier = isHeading(identifiers[0], IDENTIFIER);
+  const isTitle = isHeading(title, TITLE) || isHeading(title, TEXT);
+  return (isIdentifier || identifiers.length === 0) && (isTitle || title === -1) && (isIdentifier || isTitle);
 }
 
 const hasWords = (cell: string) => /[\p{L}\p{N}]/u.test(cell);
+const printed = (nodes: readonly WordingNode[]): string => nodes.map((node) => (node.kind === "text" ? node.text : printed(node.children))).join(" ");
+
+// An identifier or a title with no Markdown, no usual tag, and no character that a person cannot see.
+const TAGS = new RegExp(`</?(${WORDING_TAGS.join("|")})\\b[^>]*>`, "gi");
+const cleaned = (cell: string) =>
+  headingText(cell.replace(/<br\b[^>]*>/gi, " ").replace(TAGS, "").replace(/&nbsp;/gi, " ").replace(/[`\p{Cf}]/gu, ""))
+    .replace(/\\(?=[^\p{L}\p{N}\s])/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// table is the place of the header of the table. isPartial is true for a table that can be about the endorsements of another table.
+type Draft = { row: EndorsementRow; table: number; isPartial: boolean; body: string; reasons: string[]; type: EndorsementType; needsWording: boolean; warnings: string[] };
+
+function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, table: number): Draft {
+  const { identifiers, title, texts, complete } = columns;
+  // A cell such as "-" is empty. "\|" is the sign "|" in a cell.
+  const cell = (index: number) => (hasWords(unit.cells[index] ?? "") ? unit.cells[index]!.replaceAll("\\|", "|") : "");
+  const filled = texts.filter((index) => hasWords(printed(wordingNodes(markdownToHtml(cell(index))))));
+  const [from = -1, ...others] = filled;
+  // With no text to print, the first cell is still read, so that unsafe HTML gives its reason.
+  const text = cell(from === -1 ? (texts[0] ?? -1) : from);
+  const row: EndorsementRow = { unit, identifier: identifiers.length > 1 ? "" : cleaned(cell(identifiers[0] ?? -1)), title: cleaned(cell(title)), text };
+  const body = markdownToHtml(text);
+  const html = checkBodyHtml(body);
+  const { identifier } = row;
+  const { noColumn, noIdentifier, noTitle, noText, twoIdentifiers, moreCells, split, otherText } = ENDORSEMENT_ROW_TEXT;
+  const identifierReason = () => {
+    if (identifiers.length === 0) return noColumn("identifier");
+    if (identifiers.length > 1) return twoIdentifiers(identifiers.map((index) => header[index]!));
+    return isBlank(identifier) ? noIdentifier : checkIdentifier(identifier);
+  };
+  const reasons = [
+    unit.cells.slice(header.length).some(hasWords) ? moreCells : undefined,
+    identifierReason(),
+    SPLITS.test(identifier) ? split(identifier) : undefined,
+    title === -1 ? noColumn("title") : isBlank(row.title) ? noTitle : checkTitle(row.title),
+    texts.length === 0 ? noColumn("wording") : from === -1 ? noText : undefined,
+    html.unsafe.length > 0 ? READ_TEXT.unsafe(html.unsafe) : undefined,
+  ].filter((reason) => reason !== undefined);
+  // SchemeServe needs a type, and a specification seldom gives one.
+  const givenType = cell(columns.type);
+  const type = parseType(givenType);
+  const warnings = [
+    html.unusual.length > 0 ? LOAD_TEXT.unusualHtml(html.unusual) : undefined,
+    givenType !== "" && type === undefined ? ENDORSEMENT_ROW_TEXT.type(givenType) : undefined,
+    others.length > 0 ? otherText(header[from]!, others.map((index) => header[index]!)) : undefined,
+  ].filter((warning) => warning !== undefined);
+  const isPartial = title === -1 || texts.length === 0 || /\b(triggers?|rules?)\b/i.test(unit.sectionTitle);
+  return { row, table, isPartial, body, reasons, type: type ?? DEFAULT_TYPE, needsWording: !complete.includes(from) || UNFINISHED.test(text), warnings };
+}
+
+// checkResult finds an identifier in any case, so two rows that differ only in case are the same here.
+const keyOf = ({ row }: Draft) => row.identifier.toLowerCase();
 
 export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsements {
-  const inSection = new Set(notBuilt(sections).parts.flatMap(({ kinds, sectionIds }) => (kinds.includes("endorsement") ? sectionIds : [])));
+  const known = new Set(notBuilt(sections).parts.flatMap(({ kinds, sectionIds }) => (kinds.includes("endorsement") ? sectionIds : [])));
+  const { units, leftOut } = specUnits(sections);
+  const headers = leftOut.filter(({ reason }) => reason === "header").map(({ start }) => start);
   const unread: SpecUnit[] = [];
-  const rows = specUnits(sections).units.flatMap((unit) => {
-    const isInSection = inSection.has(unit.sectionId);
-    const columns = unit.source === "row" ? columnsOf(unit.header, isInSection) : null;
-    if (columns === null) {
-      if (isInSection) unread.push(unit);
-      return [];
+  const drafts: Draft[] = [];
+  // A header that comes again can have other columns. The rows under it then use it.
+  let again: { table: number; header: readonly string[] } | null = null;
+  for (const unit of units) {
+    const table = headers.filter((start) => start < unit.start).at(-1) ?? -1;
+    const header: readonly string[] = again !== null && again.table === table && unit.source === "row" ? again.header : unit.header;
+    const columns = header.length === 0 ? null : columnsOf(header, known.has(unit.sectionId));
+    if (columns !== null && !isHeaderAgain(unit.cells, columns)) {
+      drafts.push(draftOf(unit, header, columns, table));
+      continue;
     }
-    // A cell such as "-" is empty. "\|" is the sign "|" in a cell.
-    const cell = (index: number) => (hasWords(unit.cells[index] ?? "") ? unit.cells[index]!.replaceAll("\\|", "|") : "");
-    const from = [...columns.complete, ...columns.texts].find((index) => cell(index) !== "") ?? -1;
-    const text = cell(from);
-    const row: EndorsementRow = { unit, identifier: headingText(cell(columns.identifier)), title: headingText(cell(columns.title)), text };
-    const body = markdownToHtml(text);
-    const html = checkBodyHtml(body);
-    const reasons = [
-      isBlank(row.identifier) ? ENDORSEMENT_ROW_TEXT.noIdentifier : checkIdentifier(row.identifier),
-      SPLITS.test(row.identifier) ? ENDORSEMENT_ROW_TEXT.split(row.identifier) : undefined,
-      isBlank(row.title) ? ENDORSEMENT_ROW_TEXT.noTitle : checkTitle(row.title),
-      isBlank(text) ? ENDORSEMENT_ROW_TEXT.noText : undefined,
-      html.unsafe.length > 0 ? READ_TEXT.unsafe(html.unsafe) : undefined,
-    ].filter((reason) => reason !== undefined);
-    // SchemeServe needs a type, and a specification seldom gives one.
-    const givenType = cell(columns.type);
-    const type = parseType(givenType);
-    const warnings = [...(html.unusual.length > 0 ? [LOAD_TEXT.unusualHtml(html.unusual)] : []), ...(givenType !== "" && type === undefined ? [ENDORSEMENT_ROW_TEXT.type(givenType)] : [])];
-    return [{ row, body, reasons, type: type ?? "Conditions", needsWording: !columns.complete.includes(from) || UNFINISHED.test(text), warnings }];
+    if (columns !== null) again = { table, header: unit.cells };
+    if (known.has(unit.sectionId) || [unit.sectionTitle, ...unit.header, ...header].some((words) => NAMES_ENDORSEMENT.test(words.toLowerCase()))) unread.push(unit);
+  }
+
+  // A table of triggers can have the identifier of an endorsement of another table.
+  const complete = new Set(drafts.filter(({ isPartial }) => !isPartial).map(keyOf));
+  const rows = drafts.filter((draft) => {
+    const isTrigger = draft.isPartial && draft.row.identifier !== "" && complete.has(keyOf(draft));
+    if (isTrigger) unread.push(draft.row.unit);
+    return !isTrigger;
   });
+  unread.sort((a, b) => a.start - b.start);
 
-  // checkResult finds an identifier in any case, so two rows that differ only in case are the same here.
+  // A row with text and no title of its own can go on from the row above it, as a merged cell does.
+  let last: Draft | null = null;
+  for (const draft of rows) {
+    const above: Draft | null = last?.table === draft.table ? last : null;
+    if (draft.row.title === "" && (draft.row.identifier === "" || (above !== null && keyOf(above) === keyOf(draft)))) {
+      if (above === null || draft.row.text === "" || above.warnings.includes(ENDORSEMENT_ROW_TEXT.moreText)) continue;
+      above.warnings.push(ENDORSEMENT_ROW_TEXT.moreText);
+      above.needsWording = true;
+    } else last = draft;
+  }
+
   const counts = new Map<string, number>();
-  const keyOf = ({ identifier }: EndorsementRow) => identifier.toLowerCase();
-  for (const { row, reasons } of rows) if (reasons.length === 0) counts.set(keyOf(row), (counts.get(keyOf(row)) ?? 0) + 1);
-
+  for (const draft of rows) if (draft.reasons.length === 0) counts.set(keyOf(draft), (counts.get(keyOf(draft)) ?? 0) + 1);
   const built: BuiltEndorsement[] = [];
   const refused: RefusedEndorsement[] = [];
-  rows.forEach(({ row, body, reasons, type, needsWording, warnings }, index) => {
-    const count = counts.get(keyOf(row)) ?? 0;
+  rows.forEach((draft, index) => {
+    const { row, body, reasons, type, needsWording, warnings } = draft;
+    const count = counts.get(keyOf(draft)) ?? 0;
     if (reasons.length > 0) return void refused.push({ ...row, reasons });
     if (count > 1) return void refused.push({ ...row, reasons: [ENDORSEMENT_ROW_TEXT.duplicate(row.identifier, count)] });
     built.push({ ...row, record: recordOf({ identifier: row.identifier, title: row.title, type, insurerId: 0, body }, index + 1), needsWording, warnings });
