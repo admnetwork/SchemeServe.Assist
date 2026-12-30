@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { leaveWork } from "../../../test/leave-work";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
@@ -328,6 +329,7 @@ describe("the download", { timeout: 20_000 }, () => {
     await search("Jane met Tom.", [["Person", "Jane"]]);
     press("Keep the original of Jane");
     press("Remove the document");
+    leaveWork();
     expect(panel().queryByRole("heading", { name: "Clean copy" })).toBeNull();
     expect(document.body.textContent).not.toContain("Jane met");
   });

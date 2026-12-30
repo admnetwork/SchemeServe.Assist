@@ -1,13 +1,16 @@
-import { createElement, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createElement, useCallback, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ANY_INSURER, ENDORSEMENT_TYPES, type ReadEndorsementFile } from "../../domain/build/endorsements/file";
 import { reviewLoad, type LoadReview, type LoadRow, type LoadTarget, type RowEdit, type RowMark, type TargetInsurer } from "../../domain/build/endorsements/load";
 import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/wording";
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
+import { dropQuestion } from "../../jobs/leave";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
+import { useLeave } from "../../jobs/useLeave";
 import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
+import { LeaveBox } from "../parts/LeaveBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -140,14 +143,21 @@ function pillClass(row: LoadRow): string {
   return "mapping-pill";
 }
 
-type RowProps = { number: number; row: LoadRow; insurers: readonly TargetInsurer[]; edit: RowEdit; onEdit: (edit: RowEdit) => void; locked?: boolean };
+// The work of the person that a run of the load holds: the run, or its result.
+export const runWork = ({ status }: EndorsementLoadRunState): "running" | "ended" | undefined => (status === "running" ? "running" : status === "finished" || status === "error" ? "ended" : undefined);
 
-function EditForm({ row, insurers, edit, onEdit, onClose }: Omit<RowProps, "number" | "locked"> & { onClose: () => void }) {
+// onTyped is told while an open form of the row has text or a choice that the person did not apply.
+type RowProps = { number: number; row: LoadRow; insurers: readonly TargetInsurer[]; edit: RowEdit; onEdit: (edit: RowEdit) => void; onTyped: (unitId: string, has: boolean) => void; locked?: boolean };
+type FormProps = { edit: RowEdit; onEdit: (edit: RowEdit) => void; onTyped: ReportUnsent; onClose: () => void };
+
+function EditForm({ row, insurers, edit, onEdit, onTyped, onClose }: Pick<RowProps, "row" | "insurers"> & FormProps) {
   const id = useId();
-  const [identifier, setIdentifier] = useState(row.identifier ?? "");
-  const [title, setTitle] = useState(row.title ?? "");
-  const [type, setType] = useState<string>(row.type ?? "");
-  const [insurer, setInsurer] = useState(row.insurer?.id === undefined ? "" : String(row.insurer.id));
+  const start = { identifier: row.identifier ?? "", title: row.title ?? "", type: row.type ?? "", insurer: row.insurer?.id === undefined ? "" : String(row.insurer.id) };
+  const [identifier, setIdentifier] = useState(start.identifier);
+  const [title, setTitle] = useState(start.title);
+  const [type, setType] = useState<string>(start.type);
+  const [insurer, setInsurer] = useState(start.insurer);
+  useUnsent(identifier !== start.identifier || title !== start.title || type !== start.type || insurer !== start.insurer, onTyped);
   function apply() {
     const next: RowEdit = { ...edit };
     if (identifier !== row.identifier) next.identifier = identifier;
@@ -201,9 +211,10 @@ function EditForm({ row, insurers, edit, onEdit, onClose }: Omit<RowProps, "numb
   );
 }
 
-function LeaveForm({ edit, onEdit, onClose }: { edit: RowEdit; onEdit: (edit: RowEdit) => void; onClose: () => void }) {
+function LeaveForm({ edit, onEdit, onTyped, onClose }: FormProps) {
   const id = useId();
   const [reason, setReason] = useState("");
+  useUnsent(reason.trim() !== "", onTyped);
   return (
     <div className="mapping-row__form">
       <label className="mapping-row__field" htmlFor={id}>
@@ -230,7 +241,9 @@ function LeaveForm({ edit, onEdit, onClose }: { edit: RowEdit; onEdit: (edit: Ro
   );
 }
 
-function Row({ number, row, insurers, edit, onEdit, locked = false }: RowProps) {
+function Row({ number, row, insurers, edit, onEdit, onTyped, locked = false }: RowProps) {
+  const { unitId } = row;
+  const report = useCallback((has: boolean) => onTyped(unitId, has), [onTyped, unitId]);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"none" | "edit" | "leave">("none");
   const label = `Section ${number}, ${row.identifier ?? "no identifier"}`;
@@ -285,8 +298,8 @@ function Row({ number, row, insurers, edit, onEdit, locked = false }: RowProps) 
           </button>
         )}
       </div>
-      {!locked && mode === "edit" && <EditForm row={row} insurers={insurers} edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
-      {!locked && mode === "leave" && <LeaveForm edit={edit} onEdit={onEdit} onClose={() => setMode("none")} />}
+      {!locked && mode === "edit" && <EditForm row={row} insurers={insurers} edit={edit} onEdit={onEdit} onTyped={report} onClose={() => setMode("none")} />}
+      {!locked && mode === "leave" && <LeaveForm edit={edit} onEdit={onEdit} onTyped={report} onClose={() => setMode("none")} />}
       {open && row.body !== undefined && <Wording identifier={row.identifier ?? `line ${row.line}`} body={row.body} />}
     </li>
   );
@@ -463,8 +476,20 @@ function Review({ read, target, environment, run, onUnsent }: { read: ReadEndors
   const { coverage } = review;
   // A run fixes the review: the edits no longer change what Confirm sent.
   const locked = run !== undefined && run.state.status !== "idle" && run.state.status !== "refused";
-  // A row that the person put back has an empty edit.
-  const changed = [...edits.values()].filter((edit) => Object.keys(edit).length > 0).length;
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
+  const onTyped = useCallback(
+    (unitId: string, has: boolean) =>
+      setTyped((current) => {
+        if (current.has(unitId) === has) return current;
+        const next = new Set(current);
+        if (has) next.add(unitId);
+        else next.delete(unitId);
+        return next;
+      }),
+    [],
+  );
+  // A row that the person put back has no edit.
+  const changed = new Set([...edits.keys(), ...typed]).size;
   useUnsent(changed > 0 && !locked, onUnsent, changed);
   return (
     <section className="export-card" aria-label="Endorsements of the file">
@@ -483,7 +508,7 @@ function Review({ read, target, environment, run, onUnsent }: { read: ReadEndors
       )}
       <ul className="mapping-list" aria-label="Sections of the file">
         {review.rows.map((row, index) => (
-          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} locked={locked} />
+          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} onTyped={onTyped} locked={locked} />
         ))}
       </ul>
       {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} />}
@@ -498,10 +523,21 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run, o
   const inputId = useId();
   const [over, setOver] = useState(false);
   const reading = state.status === "reading" || run?.state.status === "running";
+  // A new file replaces the edits of the last file and the result of its load.
+  const leaving = useLeave();
+  const changed = useRef(0);
+  const report = useCallback<ReportUnsent>(
+    (has, count) => {
+      changed.current = has ? (count ?? 1) : 0;
+      if (count === undefined) onUnsent?.(has);
+      else onUnsent?.(has, count);
+    },
+    [onUnsent],
+  );
   function take(files: FileList | null) {
     const file = files?.[0];
     if (!file || reading) return;
-    onLoad(file);
+    leaving.ask(dropQuestion("replace", { endorsementLoad: changed.current, endorsementRun: run && runWork(run.state) }), () => onLoad(file));
   }
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -518,7 +554,7 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run, o
       </PanelHeader>
       <p className="compare__lead">{ENDORSEMENT_LOAD_TEXT.lead}</p>
       {!run && <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>}
-      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} onUnsent={onUnsent} />}
+      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} onUnsent={report} />}
       {state.status === "reading" && <p className="export-panel__pending">{ENDORSEMENT_LOAD_TEXT.reading(state.fileName)}</p>}
       {state.status === "failed" && (
         <p className="error" role="alert">
@@ -560,6 +596,7 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run, o
         />
         <p className="submission-drop__small">{ENDORSEMENT_LOAD_TEXT.dropSmall}</p>
       </div>
+      <LeaveBox leaving={leaving} />
     </article>
   );
 }

@@ -27,6 +27,9 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
@@ -98,9 +101,10 @@ export type BuildHandOver = HandOverActions;
 
 // jobs holds the usage jobs of the builds. It makes the calls to the Worker for a specification.
 // shown is false while the import panel takes the place of this panel.
-type Props = { handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
+// isKept: the import made the whole scheme of the bundle, so the build is no work in progress.
+type Props = { isKept?: (bundleId: string | undefined) => boolean; handOver: BuildHandOver; jobs: Jobs; onSessionEnded: () => void; shown?: boolean; onActivity?: (activity: BuildActivity) => void };
 
-export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
+export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSessionEnded, shown = true, onActivity }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -131,8 +135,17 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     opened.current = true;
   }, [shown]);
 
-  async function take(files: FileList | null) {
-    const file = files?.[0];
+  // A new file replaces the build. The list of the input is empty after the choice, so the question keeps the files.
+  const leaving = useLeave();
+  function choose(list: FileList | null) {
+    const files = [...(list ?? [])];
+    const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
+    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running };
+    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work }), () => void take(files));
+  }
+
+  async function take(files: readonly File[]) {
+    const [file] = files;
     if (!file) return;
     // A drop of more than one file reads the first file only, and says so.
     const mine = ++token.current;
@@ -142,7 +155,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
     setRefused(undefined);
     const end = (result: { next: Loaded } | { reason: string }) => {
       setReading(undefined);
-      setFirstOnly((files?.length ?? 0) > 1);
+      setFirstOnly(files.length > 1);
       if ("reason" in result) return setRefused(result.reason);
       setState(result.next);
       setName(undefined);
@@ -191,7 +204,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setOver(false);
-    void take(event.dataTransfer?.files ?? null);
+    choose(event.dataTransfer?.files ?? null);
   }
 
   const source = state.status === "read" ? state.source : undefined;
@@ -353,7 +366,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           hidden
           onChange={(event) => {
-            void take(event.target.files);
+            choose(event.target.files);
             event.target.value = "";
           }}
         />
@@ -368,7 +381,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           accept=".txt,.md,.docx,.pdf,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           hidden
           onChange={(event) => {
-            void take(event.target.files);
+            choose(event.target.files);
             event.target.value = "";
           }}
         />
@@ -379,6 +392,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
           </p>
         )}
       </div>
+      <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(heading.current)} />
       {/* It stays for each source, and it also compares two files with no source. */}
       <CompareView build={compared} reference={loaded} />
     </article>

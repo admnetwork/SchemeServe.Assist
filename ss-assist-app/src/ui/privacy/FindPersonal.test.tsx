@@ -352,7 +352,7 @@ describe("the data", () => {
 describe("the question before the work goes", () => {
   const title = () => screen.queryByRole("alertdialog") && within(screen.getByRole("alertdialog")).getByRole("heading").textContent;
   const stay = () => fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
-  const exportFile = async () => {
+  const exportFile = () => {
     fireEvent.click(panel().getByRole("checkbox", { name: /^I read the whole copy/ }));
     press("Download Markdown");
   };
@@ -381,7 +381,7 @@ describe("the question before the work goes", () => {
     paste(TEXT);
     press("Send the original text and find");
     await panel().findByRole("table", { name: "Personal data that Assist found" });
-    await exportFile();
+    exportFile();
     // A change after the download is not in the file.
     press("Keep the original of Jane Testley");
     press("Remove the document");
@@ -391,7 +391,8 @@ describe("the question before the work goes", () => {
     expect(title()).toBe("You have a document in Sanitise data. Leave it?");
     stay();
     press("Replace Jane Testley");
-    await exportFile();
+    // The copy has the signed text again, so the sign-off is back.
+    press("Download Markdown");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(title()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();

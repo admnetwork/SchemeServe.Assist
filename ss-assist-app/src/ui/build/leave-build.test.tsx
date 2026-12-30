@@ -286,7 +286,7 @@ describe("a second source file", () => {
     await toBuild();
     await finished();
     second();
-    expect(question("You have a build with 2 sections. Replace it?")).toBeTruthy();
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have a build with 3 sections. Replace it?");
     press("Stay here");
     await act(async () => {});
     expect(isBuildThere()).toBe(true);

@@ -136,6 +136,7 @@ describe("the generator panel", () => {
     expect(within(sets()[0]!).queryByText(/can belong to a real person/)).toBeNull();
     choose("Answers to keep", "ContactPhone = 01539 432101");
     press("Make");
+    leaveWork();
     await done();
     expect(within(sets()[0]!).getByText(/can belong to a real person/)).toBeTruthy();
     choose("Answers to keep", "ContactPhone 01539");
