@@ -160,7 +160,7 @@ Make one shared viewer. It opens a Markdown file that Assist made or read. It ha
 
 #### Task 26: Show and edit every file type of the experiment
 
-Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of the experiment (`docs/documents-panel.md`, "The viewer"). Write them in our own standard, on the viewer of Task 25.
+Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of the experiment (`docs/documents-panel.md`, "The viewer"). Port its code where the code still fits, and change it only for our types, our parts, and our safe Markdown renderer (Nic, 2026-12-30). Port its tests too.
 
 | Kind | Shown as | Edit |
 |---|---|---|
@@ -172,7 +172,7 @@ Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of 
 | PDF | The pages | None |
 | Word and other files | Name, size, and type | None |
 
-One function decides who can edit, from the access group and the place of the file. Until Nic decides each place, only `AdmSuperUsers` can edit. Each other user can view and download.
+One function decides who can edit, from the access group and the place of the file. The default is that `Administrators` and `AdmSuperUsers` can edit (Nic, 2026-12-30). Only these two groups can open Assist. The table can limit a place to `AdmSuperUsers`, or to no one.
 
 - [ ] Each kind opens from each place where Assist makes or loads such a file.
 - [ ] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
