@@ -128,11 +128,11 @@ async function startVite() {
     server: { host: "127.0.0.1", port: await freePort(), strictPort: true, hmr: false, watch: null },
     plugins: [
       {
-        // The page reads with no pause, as the tests of the whole page do.
+        // The page reads and writes with no pause, as the tests of the whole page do.
         name: "assist-designs-no-read-pause",
         transform(code, id) {
           if (!id.split("?")[0].endsWith("/src/client/retry.ts")) return undefined;
-          const text = code.replace(/pauseMs = READ_PAUSE_MS/, "pauseMs = 0");
+          const text = code.replace(/READ_PAUSE_MS = (?:1000|1e3)/, "READ_PAUSE_MS = 0");
           if (text === code) throw new Error("scripts/designs.mjs did not find the read pause in src/client/retry.ts.");
           return { code: text, map: null };
         },

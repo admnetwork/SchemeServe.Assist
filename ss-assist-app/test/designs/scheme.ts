@@ -4,6 +4,7 @@ import { DEFAULT_BATCH_LIMITS } from "../../src/domain/bundle/batch";
 import { zipBundle } from "../../src/domain/bundle/zip";
 import { json, type FetchHandler } from "../fake-fetch";
 import { rawRule, validSet } from "../chat-reads";
+import { rawRating } from "../scheme-facts";
 
 // The made-up scheme of the E artboards: three insurers, four lookups, six endorsements, and many rules.
 // It uses the names of the artboards. No value comes from inputs/.
@@ -129,27 +130,40 @@ export const BUNDLE_SCHEME = "Harbour Landlord Contents";
 const LARGE_LOOKUPS = Array.from({ length: 15 }, (_, index) => LOOKUPS.filter(([id]) => id !== 77)[index] ?? ([300 + index, `Made-up table ${index + 1}`] as const));
 const LARGE_ENDORSEMENTS = Array.from({ length: 265 }, (_, index): Code => [`${String(index + 1).padStart(3, "0")}Z`, INSURERS[index % 3].insurerId]);
 
-function largeRules(schemeId: number) {
+// With `known`, each rule has types of the table of dev, so an import to dev can run.
+function largeRules(schemeId: number, known: boolean) {
   return Array.from({ length: 355 }, (_, index) => {
     const [identifier, insurerId] = LARGE_ENDORSEMENTS[index % LARGE_ENDORSEMENTS.length];
-    const n = index % 17;
+    const n = known ? 0 : index % 17;
     const raw = rawRule(
       48001 + index,
       [{ type: n === 0 ? "Get Answer" : `Made-up condition ${n}`, values: { QuestionName: "Harbour2_1" }, testValue: `Made-up use ${index + 1}` }],
       [{ type: n === 0 ? "Include Endorsement" : `Made-up action ${n}`, values: n === 0 ? { EndorsementValue: identifier } : {} }],
       { schemeId, insurerId, priority: index + 1, masterAccountId: ACCOUNT_ID },
     );
-    return { ...raw, conditions: [{ ...raw.conditions[0], conditionTypeId: 700 + n }], actions: [{ ...raw.actions[0], actionTypeId: 800 + n }] };
+    return { ...raw, conditions: [{ ...raw.conditions[0], conditionTypeId: known ? 4 : 700 + n }], actions: [{ ...raw.actions[0], actionTypeId: known ? 3 : 800 + n }] };
   });
 }
 
+// Three ratings. The First Premium one has an empty value, which SchemeServe refuses in a post.
+const ratingsOf = (schemeId: number) =>
+  (["FirstPremium", "Renewal", "Adjustment"] as const).map((recordType, index) => {
+    const conditions = [{ name: "Answer", parameter: "Harbour2_1", value: "Made-up use 1" }];
+    const actions = [{ name: "SetValue", parameter: "Harbour2_2", value: index === 0 ? "" : "2" }];
+    const raw = rawRating(6101 + index, conditions, actions, { schemeId, insurerId: 31, riskGroupId: 0, recordType, isMainRiskGroup: true });
+    return { ratingId: 6101 + index, raw };
+  });
+
+type BundleOptions = { unknownType?: boolean; large?: boolean; known?: boolean; ratings?: boolean };
+
 // The bundle of E09 to E13, as the export of the product makes it. With `unknownType`, 14 rules use an action type that
-// the target does not have. `large` gives the bundle of the size of a real one.
-export async function landlordBundle({ unknownType = false, large = false } = {}): Promise<File> {
-  return new File([zipBundle(await landlordFiles({ unknownType, large })).slice()], "assist-bundle.zip", { type: "application/zip" });
+// the target does not have. `large` gives the bundle of the size of a real one. `known` gives its rules the
+// types of dev. `ratings` adds three ratings.
+export async function landlordBundle(options: BundleOptions = {}): Promise<File> {
+  return new File([zipBundle(await landlordFiles(options)).slice()], "assist-bundle.zip", { type: "application/zip" });
 }
 
-export async function landlordFiles({ unknownType = false, large = false } = {}): Promise<Map<string, Uint8Array>> {
+export async function landlordFiles({ unknownType = false, large = false, known = false, ratings = false }: BundleOptions = {}): Promise<Map<string, Uint8Array>> {
   const schemeId = 5120;
   const held = large ? LARGE_LOOKUPS : LOOKUPS.filter(([id]) => id !== 77);
   const set = large ? questionSet(schemeId, held) : questionSet(schemeId);
@@ -159,10 +173,11 @@ export async function landlordFiles({ unknownType = false, large = false } = {})
     bundleId: "b-7f3a91c2",
     source: { environment: "live", schemeId, schemeName: BUNDLE_SCHEME, questionSetVersion: "saved", readAt: "2026-11-25T09:24:00Z" },
     scheme: schemeRecord(scheme(schemeId, BUNDLE_SCHEME), INSURERS.map(({ insurerId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration }) => ({ sourceId: insurerId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration }))),
-    kinds: ["question-set", "rules", "endorsements", "lookups"],
+    kinds: ["question-set", "rules", "endorsements", "lookups", ...(ratings ? (["ratings"] as const) : [])],
+    ...(ratings ? { ratings: ratingsOf(schemeId) } : {}),
     set: without,
     riskGroups: ["Residential let", "Student let", "Commercial unit"],
-    rules: (large ? largeRules(schemeId) : rulesOf(schemeId, 320, unknownType ? 14 : 0)).map((raw) => ({ ruleId: raw.ruleId, insurerId: raw.insurerId as unknown as number, raw })),
+    rules: (large ? largeRules(schemeId, known) : rulesOf(schemeId, 320, unknownType ? 14 : 0)).map((raw) => ({ ruleId: raw.ruleId, insurerId: raw.insurerId as unknown as number, raw })),
     endorsements: endorsements(schemeId, large ? LARGE_ENDORSEMENTS : ENDORSEMENTS),
     lookups: new Map(held.map(([id, name]) => [id, lookup(id, name)])),
     lookupNames: new Map(held),

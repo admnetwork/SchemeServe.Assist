@@ -12,6 +12,9 @@ export type BoardState = {
   at: string;
   // The answers of SchemeServe, by method and path, such as "GET /insurers/".
   answers: Record<string, FetchHandler>;
+  // A SchemeServe that stores what the import writes. It answers each call that `answers` does not have. Each show of the
+  // board makes a new one.
+  target?: () => FetchHandler;
   // What the person does before the picture, in order. Each step waits for its result. Boards share the steps, so that a
   // test can open the longest board only (src/ui/designs.test.tsx).
   steps: readonly (() => Promise<void>)[];

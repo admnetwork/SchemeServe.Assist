@@ -8,7 +8,7 @@ import { showBoard } from "../../test/designs/page";
 
 vi.mock("../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../client/retry")>();
-  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+  return { ...actual, READ_PAUSE_MS: 0, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
 });
 
 let close: (() => void) | undefined;
@@ -23,7 +23,7 @@ afterEach(() => {
 // the other one. Each step waits for its result, so the longer board then checks both.
 function opensOnTheWayTo(id: string, other: string): boolean {
   const [a, b] = [BOARDS[id], BOARDS[other]];
-  return a.environment === b.environment && a.answers === b.answers && a.steps.every((step, index) => step === b.steps[index]);
+  return a.environment === b.environment && a.answers === b.answers && a.target === b.target && a.steps.every((step, index) => step === b.steps[index]);
 }
 
 const ALL = Object.keys(BOARDS);
