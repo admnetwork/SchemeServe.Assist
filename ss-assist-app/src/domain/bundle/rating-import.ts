@@ -156,12 +156,19 @@ export function unmappedRiskGroupWarnings(record: BundleRecord, sourceRiskGroupI
   return unslottedRiskGroupIds(record, sourceRiskGroupIds).map(({ table, row, column, sourceId }) => RATING_IMPORT_TEXT.unmappedRiskGroupId(table, row, column, sourceId));
 }
 
+// Slice 12 Task 16: a built bundle names its scheme by its bundle id, which is text (origin.ts). remapRecord keeps the
+// type of the value, so the target id comes back as digits in text. A rating needs the number.
+function schemeNumber(schemeId: unknown): unknown {
+  return typeof schemeId === "string" && /^[1-9][0-9]*$/.test(schemeId) ? Number(schemeId) : schemeId;
+}
+
 // The post body of one rating record for the target, or each reason that blocks it.
 export function mappedRating(record: BundleRecord, input: MappedRatingInput): MappedRatingResult {
   const remapped = remapRecord(record, input.resolve);
   if (!remapped.ok) return { ok: false, reasons: [...new Set(remapped.blocked.map(blockText))] };
   // The body of a rating record has no rating id (ratings.ts). The parser needs one, and the post body does not use it.
-  const read = parseRatingRead({ ...(remapped.body as object), ratingId: 0 });
+  const mapped = remapped.body as { schemeId?: unknown };
+  const read = parseRatingRead({ ...mapped, schemeId: schemeNumber(mapped.schemeId), ratingId: 0 });
   if (read === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.unreadable] };
 
   const targetOf = (name: string) => (Object.hasOwn(input.questionNames, name) ? input.questionNames[name] : undefined);
