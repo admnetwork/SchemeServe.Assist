@@ -16,8 +16,12 @@ export type LoadedFile = { name: string; arrayBuffer(): Promise<ArrayBuffer> };
 // - same-name: two files with one name.
 // - bad-zip: the zip could not be opened.
 // - unreadable: the browser could not read a file.
+// - rating-files: the files of the ratings that an import gave, and no manifest (slice 19 Task 8, P18).
 // - too-large: the JSON files of the zip are larger than the limit when unzipped.
-export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable" | "too-large";
+export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "bad-zip" | "unreadable" | "too-large" | "rating-files";
+
+// The list that is in each zip of rating files. rating-files-step.ts makes the zip.
+export const RATING_LIST_FILE = "rating-files.csv";
 
 // The most bytes that the JSON files of one zip may hold when unzipped. A zip from an export is below 50 MB
 // (ZIP_MAX_BYTES in shape.ts). The limit stops a zip that unzips to more than the browser can hold.
@@ -50,9 +54,11 @@ async function bytesOf(file: LoadedFile): Promise<Uint8Array | undefined> {
 function unzipJson(bytes: Uint8Array, maxBytes: number): BundleRead {
   let entries: Record<string, Uint8Array>;
   let total = 0;
+  let hasRatingList = false;
   try {
     entries = unzipSync(bytes, {
       filter: ({ name, originalSize }) => {
+        if (baseName(name) === RATING_LIST_FILE) hasRatingList = true;
         if (name.endsWith("/") || name.startsWith("__MACOSX/") || extension(name) !== "json") return false;
         total += originalSize;
         return total <= maxBytes;
@@ -68,6 +74,7 @@ function unzipJson(bytes: Uint8Array, maxBytes: number): BundleRead {
     if (files.has(name)) return { ok: false, refusal: "same-name" };
     files.set(name, data);
   }
+  if (hasRatingList && !files.has(MANIFEST_FILE)) return { ok: false, refusal: "rating-files" };
   return { ok: true, files };
 }
 
@@ -75,6 +82,7 @@ function unzipJson(bytes: Uint8Array, maxBytes: number): BundleRead {
 // It keeps one copy of the bytes of each JSON file. The bytes of a zip go after the unzip.
 export async function readBundleFiles(list: readonly LoadedFile[], { maxZipBytes = ZIP_READ_MAX_BYTES }: ReadOptions = {}): Promise<BundleRead> {
   if (list.length === 0) return { ok: false, refusal: "none" };
+  if (list.some(({ name }) => name === RATING_LIST_FILE) && !list.some(({ name }) => name === MANIFEST_FILE)) return { ok: false, refusal: "rating-files" };
   const kinds = list.map((file) => extension(file.name));
   if (kinds.some((kind) => kind !== "zip" && kind !== "json" && kind !== "md")) return { ok: false, refusal: "kind" };
   if (kinds.includes("zip")) {

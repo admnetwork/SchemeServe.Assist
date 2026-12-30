@@ -13,6 +13,7 @@ export const REFUSAL_TEXT: Readonly<Record<LoadRefusal, string>> = {
   "same-name": "Two files have the same name. Load the files of one export only.",
   "bad-zip": "Assist could not open the zip. Download the bundle again.",
   unreadable: "The browser could not read a file. Try again.",
+  "rating-files": "These are rating files, not a scheme bundle. Upload each one in the admin site of the environment, and not here. rating-files.csv lists each file and its place.",
   "too-large": "This zip is too large. Load the JSON files of the export.",
 };
 

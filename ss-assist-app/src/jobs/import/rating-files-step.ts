@@ -1,6 +1,7 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
 import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
+import { RATING_LIST_FILE } from "../../domain/bundle/read";
 import { planRatings, type PlannedRating, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
@@ -69,7 +70,7 @@ export const RATING_FILES_TEXT = {
   setUnreadable: "Assist could not read the saved question set of the target scheme, so it built no rating file. This step made no write.",
   noScheme: "The import map has no scheme, so Assist built no rating file. This step made no write.",
   mainRating: "Main rating",
-  listName: "rating-files.csv",
+  listName: RATING_LIST_FILE,
   zipName: (environment: string, schemeId: number) => `rating-files-${environment}-scheme-${schemeId}.zip`,
 } as const;
 
