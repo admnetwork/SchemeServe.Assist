@@ -569,6 +569,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         if (view.kind === leave.panel) return undefined;
         return leave.panel === "import" || leave.panel === "build" ? "panel" : "view";
       }
+      case "find":
+      case "case":
+      case "usage":
+      case "personal":
+        return view.kind === leave.to ? undefined : "view";
       default:
         return "view";
     }
@@ -715,7 +720,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
-  // when it ends, and the caller says what it did. byChat: the chat opens no case over work, so the page does not ask. client is the client of the usage job of the request. It gives the open
+  // when it ends, and the caller says what it did. byChat: the chat opens no case over work, so the page does not ask.
+  // client is the client of the usage job of the request. It gives the open
   // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,

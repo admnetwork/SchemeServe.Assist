@@ -239,6 +239,17 @@ describe("an open scheme", () => {
     expect(question()).toBeNull();
   });
 
+  it("does not ask for Sanitise data while its panel shows, and asks when another panel closes it", async () => {
+    await start();
+    await openScheme();
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Text of the document"), { target: { value: "Synthetic words" } });
+    press("Sanitise data");
+    expect(question()).toBeNull();
+    press("Export");
+    expect(title()).toBe("You have a document in Sanitise data. Leave it?");
+  });
+
   it("asks about a pasted text when the panel closes", async () => {
     await start();
     await openScheme();
