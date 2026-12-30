@@ -29,5 +29,24 @@
       "folder": "Passwords",
       "namespace": "arden"
     }
+  },
+  "heavyCommands": {
+    "stage": "block",
+    "maxFiles": 30,
+    "commands": [
+      {"kind": "suite", "command": "vitest", "files": ["*.test.ts", "*.test.tsx", "*.test.mjs"], "unless": ["list", "related", "bench", "--changed"]},
+      {"kind": "suite", "command": "pnpm test", "files": ["*.test.ts", "*.test.tsx", "*.test.mjs"]},
+      {"kind": "suite", "command": "pnpm gate", "ownQueue": true},
+      {"kind": "suite", "command": "gate.sh", "ownQueue": true, "unless": ["--passed"]},
+      {"kind": "typecheck", "command": "tsc", "unless": ["*.ts", "*.tsx"]},
+      {"kind": "typecheck", "command": "pnpm typecheck"},
+      {"kind": "build", "command": "pnpm build"},
+      {"kind": "build", "command": "pnpm build:dev"},
+      {"kind": "build", "command": "vite build"},
+      {"kind": "build", "command": "pnpm copy:workers"},
+      {"kind": "build", "command": "copy-to-workers.sh"},
+      {"kind": "e2e", "command": "pnpm e2e"},
+      {"kind": "e2e", "command": "playwright test", "unless": ["--list"]}
+    ]
   }
 }

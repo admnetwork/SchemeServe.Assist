@@ -14,5 +14,7 @@ Review the current changes (staged or recent commits) across all five axes:
 4. **Security** — Input validated? Secrets safe? Auth checked? (See `docs/security-checklist.md`)
 5. **Performance** — No N+1 queries? No unbounded ops? (See `docs/performance-checklist.md`)
 
+The review does not repeat the broad run of the manager. A review sub-agent does not start the full suite, the build, or an end-to-end run. To prove a finding, run a few named test files.
+
 Label findings with the code-review-and-quality severities: **Critical**, **Required** (no prefix), **Optional**, or **Nit** — these are the labels the `/build` and `/ship` merge gates check for.
 Output a structured review with specific file:line references and fix recommendations.

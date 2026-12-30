@@ -22,6 +22,11 @@
           {
             "type": "command",
             "command": "bash ${CLAUDE_PROJECT_DIR}/.agent/hooks/block-cli.sh"
+          },
+          {
+            "type": "command",
+            "command": "SCRIPT=\"${CLAUDE_PROJECT_DIR}/.agent/hooks/block-heavy.py\"; [ ! -f \"$SCRIPT\" ] || python3 \"$SCRIPT\"",
+            "timeout": 10
           }
         ]
       }
