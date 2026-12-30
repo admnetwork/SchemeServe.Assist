@@ -41,7 +41,7 @@ export function EndorsementExport({ onUnsent, ...options }: EndorsementExportPro
       <p className="compare__lead">{ENDORSEMENT_EXPORT_TEXT.lead}</p>
       <p className="export-panel__flag">{ENDORSEMENT_EXPORT_TEXT.readOnly}</p>
       <div className="export-row">
-        <button type="button" className="small-button" disabled={busy} aria-disabled={busy} onClick={read}>
+        <button type="button" className="primary-button" disabled={busy} aria-disabled={busy} onClick={read}>
           {ENDORSEMENT_EXPORT_TEXT.read}
         </button>
       </div>

@@ -8,6 +8,7 @@ import type { Source, StepState } from "../../domain/proposal";
 import { STATE_TEXT } from "../bundle/import-result";
 import { WRITE_PAUSE_MS } from "../bundle/useImportRun";
 import { liveNote } from "../parts/ConfirmBox";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
@@ -421,7 +422,7 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
           <div className="export-row">
             <button
               type="button"
-              className="small-button"
+              className="primary-button"
               disabled={!review.ready || run.off || state.status === "running"}
               aria-describedby={live === null ? noteId : `${liveId} ${noteId}`}
               onClick={() => {
@@ -506,11 +507,11 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run }:
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over"].filter(Boolean).join(" ");
   return (
     <article className="proposal compare export-panel">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title" tabIndex={-1}>
           Load endorsements into {schemeName}
         </h1>
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{ENDORSEMENT_LOAD_TEXT.lead}</p>
       {!run && <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>}
       {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} />}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
+import { PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -432,12 +433,12 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   ];
   return (
     <article className="proposal manual-form">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}
       {state.kind === "empty" ? (

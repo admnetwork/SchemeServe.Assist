@@ -37,12 +37,15 @@ function Question({ text, yes, no, onYes, onNo }: Ask) {
 const controlIn = (root: HTMLElement | null, name: string) => [...(root?.querySelectorAll<HTMLElement>("[data-control]") ?? [])].find(({ dataset }) => dataset.control === name);
 
 // Gives the focus back to a control. When the change took the control away, the title of its block gets the focus, and at last the title of the page.
+// The title of the panel. In the workspace it is in the band above the panel, in the same section.
+const titleOf = (root: HTMLElement | null) => (root?.closest(".panel--proposal") ?? root)?.querySelector<HTMLElement>("h1");
+
 export function useFocusBack(root: RefObject<HTMLElement | null>) {
   const [goal, setGoal] = useState<{ control: string; block?: string }>();
   useEffect(() => {
     if (goal === undefined) return;
     const title = [...(root.current?.querySelectorAll<HTMLElement>("section[aria-label]") ?? [])].find((one) => one.getAttribute("aria-label") === goal.block)?.querySelector<HTMLElement>("h2[tabindex]");
-    for (const place of [controlIn(root.current, goal.control), title, root.current?.querySelector<HTMLElement>("h1")]) {
+    for (const place of [controlIn(root.current, goal.control), title, titleOf(root.current)]) {
       place?.focus();
       if (place && document.activeElement === place) return;
     }

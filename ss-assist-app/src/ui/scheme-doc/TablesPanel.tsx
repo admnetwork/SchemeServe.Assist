@@ -9,6 +9,7 @@ import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEET
 import { downloadFile } from "../../jobs/download";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -128,12 +129,12 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   const isEmpty = picked.length === 0;
   return (
     <article ref={root} className="proposal export-panel spec" data-clarity-mask="true">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {TABLES_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
         </h1>
         <EnvTag environment={session.identity.environment} />
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{TABLES_TEXT.which}</p>
       {document === undefined && <p>{TABLES_TEXT.lead}</p>}
       <p className="export-panel__flag">{TABLES_TEXT.readOnly}</p>

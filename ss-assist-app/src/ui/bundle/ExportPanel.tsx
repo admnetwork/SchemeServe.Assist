@@ -5,7 +5,7 @@ import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, type BundleShape } from "../../domain/bundle/shape";
 import type { BundleKind } from "../../domain/bundle/types";
-import { EXPORT_KINDS } from "../../jobs/export/useExport";
+import { EXPORT_KINDS, type ExportState } from "../../jobs/export/useExport";
 import { SMALLEST_MEGABYTES, useExportChoices, type ExportChoicesOptions } from "../../jobs/export/useExportChoices";
 import {
   batchText,
@@ -23,8 +23,27 @@ import {
 } from "../../jobs/export/words";
 import { useDebug } from "../debug";
 import { plural } from "../text";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
+import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+
+// The export has a Load only. Act and Apply say so, as in artboards E01 to E06.
+function stagesOf(state: ExportState): Stage[] {
+  const load: Omit<Stage, "name"> =
+    state.status === "ready"
+      ? { status: `${plural(state.plan.sources.length, "read", "reads")} done`, done: true, current: false }
+      : state.status === "reading"
+        ? { status: "reading", done: false, current: true, state: "busy" }
+        : state.status === "failed"
+          ? { status: "stopped", done: false, current: true, state: "stopped" }
+          : { status: "no export yet", done: false, current: true };
+  return [
+    { name: "Load", ...load },
+    { name: "Act", status: "no change asked for", done: false, current: false },
+    { name: "Apply", status: "nothing to apply", done: false, current: false },
+  ];
+}
 
 // The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
 // question set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the
@@ -272,11 +291,12 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
 
   return (
     <article className="proposal compare export-panel">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Export {name}
         </h1>
-      </header>
+        <LoopStrip stages={stagesOf(state)} />
+      </PanelHeader>
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
       <p className="export-panel__flag">{EXPORT_PANEL_TEXT.readOnly}</p>
       <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</p>
@@ -340,7 +360,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
         <div className="export-row">
           <button
             type="button"
-            className="small-button"
+            className="primary-button"
             disabled={readOff}
             aria-disabled={readOff}
             onClick={choices.read}
@@ -631,7 +651,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               <div className="export-row">
                 <button
                   type="button"
-                  className="small-button"
+                  className="primary-button"
                   disabled={downloadOff}
                   aria-disabled={downloadOff}
                   onClick={choices.download}

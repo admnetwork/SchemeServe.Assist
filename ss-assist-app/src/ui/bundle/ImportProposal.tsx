@@ -707,7 +707,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         </p>
       )}
       <div className="export-row">
-        <button type="button" className="small-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={live === null ? confirmNote : `${liveId} ${confirmNote}`} onClick={run?.onConfirm}>
+        <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={live === null ? confirmNote : `${liveId} ${confirmNote}`} onClick={run?.onConfirm}>
           {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
         </button>
       </div>

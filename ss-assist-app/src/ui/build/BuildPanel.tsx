@@ -26,6 +26,7 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
+import { PanelHeader } from "../parts/PanelHeader";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -231,12 +232,12 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
 
   return (
     <article className="proposal compare export-panel">
-      <header className="proposal__header">
+      <PanelHeader hidden={!shown}>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {BUILD_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       {reading && <p className="compare__note">{reading.spec ? BUILD_TEXT.readingSpec : BUILD_TEXT.reading}</p>}
       {firstOnly && <p className="compare__note">{BUILD_TEXT.firstOnly}</p>}
       {pages.state && (

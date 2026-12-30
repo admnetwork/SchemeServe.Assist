@@ -30,6 +30,7 @@ import { EarlierLeftOut, existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, I
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportRunner } from "./useImportRun";
@@ -502,7 +503,7 @@ function BundleSummary({
         </>
       )}
       <div className="export-row">
-        <button type="button" className="small-button" disabled={reading} aria-describedby={nextNoteId} onClick={onMap}>
+        <button type="button" className="primary-button" disabled={reading} aria-describedby={nextNoteId} onClick={onMap}>
           Map to {environment}
         </button>
       </div>
@@ -844,7 +845,7 @@ export function ImportPanel({
         : "not started";
   const stages: Stage[] = [
     { name: "Load", status: loadStatus, done: whole !== undefined, current: !whole },
-    { name: "Act", status: actStatus, done: plan !== undefined, current: whole !== undefined && plan === undefined },
+    { name: "Act", status: actStatus, done: plan !== undefined, current: whole !== undefined && plan === undefined, state: reviewed && reviewed.counts.unresolved + reviewed.counts.choice > 0 ? "blocked" : undefined },
     {
       name: "Apply",
       status:
@@ -861,6 +862,7 @@ export function ImportPanel({
               : "nothing to apply",
       done: runner?.state.status === "finished",
       current: plan !== undefined,
+      state: runner?.state.status === "running" ? "busy" : plan && !ready ? "blocked" : undefined,
     },
   ];
   // The parts that show, in the order of the page. The section list links to each one.
@@ -903,7 +905,7 @@ export function ImportPanel({
 
   return (
     <article className="proposal compare export-panel">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {IMPORT_TEXT.title}
         </h1>
@@ -955,7 +957,7 @@ export function ImportPanel({
             </div>
           </div>
         )}
-      </header>
+      </PanelHeader>
       <nav aria-label={IMPORT_TEXT.sections}>
         <ul className="import-sections">
           {sections.map((key) => (

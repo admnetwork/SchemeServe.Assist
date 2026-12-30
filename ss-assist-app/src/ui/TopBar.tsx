@@ -19,6 +19,8 @@ type TopBarProps = {
   onSignOut?: () => void;
   // Cookie mode only: the time left of the SchemeServe session, such as "Session: 12 min left".
   timeLeft?: string;
+  // The product name does the same as "Start" (slice 19, P8). off is the reason that it does nothing now.
+  home?: { go: () => void; off?: string };
 };
 
 function initials(name: string): string {
@@ -159,12 +161,20 @@ export function TopBar({
   onSelectProposal,
   onSignOut,
   timeLeft,
+  home,
 }: TopBarProps) {
   const { debug, available, setDebug } = useDebug();
   return (
     <header className="top-bar">
       <div className="top-bar__start">
-        <span className="top-bar__product">SchemeServe Assist</span>
+        <img className="top-bar__logo" src={`${import.meta.env.BASE_URL}logo-icon.png`} alt="" height={26} />
+        {home ? (
+          <button type="button" className="top-bar__product" aria-disabled={home.off !== undefined ? true : undefined} title={home.off} onClick={() => home.off === undefined && home.go()}>
+            SchemeServe Assist
+          </button>
+        ) : (
+          <span className="top-bar__product">SchemeServe Assist</span>
+        )}
         {identity && <EnvTag environment={identity.environment} />}
       </div>
       <div className="top-bar__end">

@@ -5,6 +5,7 @@ import type { Session } from "../../client/session";
 import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
 import { downloadFile, type Download } from "../../jobs/download";
 import { EnvTag } from "../EnvTag";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { usageCsv, usageCsvName } from "./usage-csv";
@@ -40,12 +41,12 @@ export function UsagePage(props: UsagePageProps) {
   const { identity } = props.session;
   return (
     <article className="proposal usage">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {USAGE_TEXT.title}
         </h1>
         <EnvTag environment={identity.environment} />
-      </header>
+      </PanelHeader>
       {isAdmSuperUser(identity.accessGroup) ? <UsageReads {...props} /> : <p className="banner banner--stop">{USAGE_TEXT.needsSuperUser}</p>}
     </article>
   );

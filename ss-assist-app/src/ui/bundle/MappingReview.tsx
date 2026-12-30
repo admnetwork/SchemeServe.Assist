@@ -471,7 +471,7 @@ export function MappingReview(props: MappingReviewProps) {
         );
       })}
       <div className="export-row">
-        <button type="button" className="small-button" disabled={!props.onBuild} aria-describedby={nextId} onClick={props.onBuild}>
+        <button type="button" className="primary-button" disabled={!props.onBuild} aria-describedby={nextId} onClick={props.onBuild}>
           Build the proposal
         </button>
       </div>

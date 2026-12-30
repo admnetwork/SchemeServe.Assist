@@ -8,6 +8,7 @@ import { BUILD_TEXT, buildVersion } from "../../domain/scheme-doc/build-layout";
 import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -204,12 +205,12 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   );
   return (
     <article ref={root} className="proposal export-panel spec" data-clarity-mask="true">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {SPEC_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
         </h1>
         <EnvTag environment={session.identity.environment} />
-      </header>
+      </PanelHeader>
       {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">

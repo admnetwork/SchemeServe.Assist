@@ -157,6 +157,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
   // The proposals in the loop of this session, for History. A sign-out or an ended session empties it,
   // so that the first render of the next session does not show the proposals of the earlier session.
   const [history, setHistory] = useState<SessionHistory | undefined>(undefined);
+  const [home, setHome] = useState<{ go: () => void; off?: string } | undefined>(undefined);
   // The Debug switch shows in local dev mode and for a session of Administrators or AdmSuperUsers.
   // Own login opens only in local dev mode, so the Worker's answer decides for both sign-in modes.
   const [debugAvailable, setDebugAvailable] = useState(false);
@@ -263,6 +264,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
         <ReadOnlyProvider readOnly={identity.readOnly}>
           <div className="app app--workspace">
             <TopBar
+              home={home}
               identity={identity}
               userName={user.status === "ready" ? user.name : undefined}
               proposalCount={history?.items.length ?? 0}
@@ -290,6 +292,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               onSessionEnded={() => sessionEnded(view.session)}
               leaveNote={leaveNote}
               onHistory={setHistory}
+              onHome={setHome}
               chat={chat}
               userName={user.status === "ready" ? user.name : undefined}
             />

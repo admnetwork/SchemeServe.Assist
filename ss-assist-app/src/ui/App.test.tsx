@@ -126,7 +126,7 @@ describe("cookie mode", () => {
     });
     render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
     expect(await screen.findByText(/^You are signed in on dev\. Tell me what must happen/)).toBeTruthy();
-    expect(screen.getByText("Nothing read yet.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();

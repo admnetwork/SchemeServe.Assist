@@ -147,7 +147,7 @@ async function startVite() {
 async function growToContent(page, width, height) {
   let now = height;
   for (let turn = 0; turn < 4 && now < MAX_HEIGHT; turn += 1) {
-    const hidden = await page.evaluate(() => Math.max(...[document.scrollingElement, ...document.querySelectorAll(".panel--proposal, .panel__body")].map((box) => box.scrollHeight - box.clientHeight)));
+    const hidden = await page.evaluate(() => Math.max(...[document.scrollingElement, ...document.querySelectorAll(".panel__scroll, .panel__body")].map((box) => box.scrollHeight - box.clientHeight)));
     if (hidden <= 0) return now;
     now = Math.min(MAX_HEIGHT, now + hidden);
     await page.setViewportSize({ width, height: now });

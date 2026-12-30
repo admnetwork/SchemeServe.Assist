@@ -4,6 +4,7 @@ import { changeCount } from "./plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
 import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "./useCompareVersions";
+import { PanelHeader } from "./parts/PanelHeader";
 import { WorkingLine } from "./parts/WorkingLine";
 
 // The compare view of two versions of the question set, in the proposal column. It is not a proposal: it has no
@@ -126,11 +127,11 @@ export function CompareVersions({ name, list, state, picked, onCompare }: Compar
 
   return (
     <article className="proposal compare">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Compare versions of {name}
         </h1>
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{COMPARE_TEXT.lead}</p>
       <p className="compare__note">{COMPARE_TEXT.rates}</p>
       <div className="compare__choices">

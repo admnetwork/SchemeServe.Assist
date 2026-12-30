@@ -118,7 +118,7 @@ import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
 import { LeaveBuild } from "./build/LeaveBuild";
 import { buildIds } from "../domain/build/built-bundle";
-import { SubjectBar } from "./SubjectBar";
+import { START_BUSY, SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
@@ -164,6 +164,8 @@ export type LoopWorkspaceProps = {
   leaveNote?: MutableRefObject<((go: () => void) => void) | null>;
   // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
   onHistory?: (history: SessionHistory) => void;
+  // Gives the product name of the top bar the action of "Start". It does nothing on the first page.
+  onHome?: (home: { go: () => void; off?: string }) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
@@ -181,7 +183,6 @@ export type LoopWorkspaceProps = {
 const TEXT = {
   noSubmission: "No submission yet.",
   notExported: "No export yet.",
-  notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
   synthetic: "The answer sets are made up. They are not a source.",
   specification: "Assist read nothing for a proposal. The product specification makes its own read of the scheme.",
@@ -258,7 +259,7 @@ function ruleIdsOf({ rules, problems }: RulesData): number[] | null {
 const withIssues = (proposal: Proposal, issues: readonly Issue[]): Proposal =>
   issues.length === 0 ? proposal : { ...proposal, action: { ...proposal.action, issues: [...proposal.action.issues, ...issues] } };
 
-export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, onHome, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
   const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
@@ -548,12 +549,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   useEffect(() => {
     if (anyRun) setLeaving(undefined);
   }, [anyRun]);
+  // The heading of the panel in view. It is in the band above the panel, in the same section.
+  const headingInView = () => {
+    const headings = panel.current?.closest("section")?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [];
+    return [...headings].find((item) => item.closest("[hidden]") === null);
+  };
   // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
   const endLeave = () => {
     setLeaving(undefined);
     const from = leaveFrom.current;
     if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
-    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
+    headingInView()?.focus();
   };
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
   useEffect(() => {
@@ -887,7 +893,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
-    panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
+    headingInView()?.focus();
   });
 
   const { subject } = scheme;
@@ -1371,11 +1377,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
   const submissionOff = isSubmissionOff(offFacts);
-  let context = <NothingRead />;
+  const goHome = useRef(onStart);
+  goHome.current = onStart;
+  const homeOff = startShown && startOff;
+  useEffect(() => {
+    onHome?.({ go: () => goHome.current?.(), ...(homeOff ? { off: START_BUSY } : {}) });
+  }, [homeOff, onHome]);
+  // The first page and the import with no bundle read nothing, so they have no Context (slice 19, F9).
+  let context: ReactNode;
   let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
-  // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
+  // Below 1000 the Context of these views collapses to its rail first. The proposals, the case, and the submission keep Context
+  // above the panel, as in artboards A12a and A12b.
   let contextRail: { sources: number; notRead: number } | undefined;
+  const showContext = (sources: readonly Source[], notRead: readonly string[]) => {
+    context = <ContextPart context={{ sources: [...sources], notRead: [...notRead] }} />;
+    contextRail = { sources: sources.length, notRead: notRead.length };
+  };
   if (view.kind === "running") {
+    context = <NothingRead />;
     // An open or a read of the rules can start while the call of a scheme edit is open. Only a run at Act is the edit.
     proposal = <LoopProgress stage={view.stage} title={view.title} startedAt={view.startedAt} progress={view.stage === "Act" ? edit.progress : undefined} />;
   } else if (view.kind === "failed") {
@@ -1384,7 +1403,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   } else if (view.kind === "compare" && scheme.subject && versions.schemeId === scheme.subject.schemeId) {
     // The compare view has no proposal. Context lists the two reads of the last compare.
     const compared = versions.state.status === "compared" ? versions.state.sources : [];
-    context = <ContextPart context={{ sources: compared, notRead: [] }} />;
+    showContext(compared, []);
     proposal = (
       <CompareVersions
         key={versions.schemeId}
@@ -1492,12 +1511,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // The export panel has no proposal. Context lists the reads of the last export of this scheme.
     const exportSubject = scheme.subject;
     const exportState = exporter.stateFor(exportSubject.schemeId);
-    context =
-      exportState.status === "ready" ? (
-        <ContextPart context={{ sources: exportState.plan.sources, notRead: [] }} />
-      ) : (
-        <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
-      );
+    if (exportState.status === "ready") showContext(exportState.plan.sources, []);
+    else showContext([], [TEXT.notExported]);
     proposal = (
       <>
         <ExportPanel
@@ -1527,7 +1542,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // The endorsement load has no proposal yet. Context lists the file and the reads of the scheme.
     const loadSubject = scheme.subject;
     const loadState = endorsementLoader.stateFor(loadSubject.schemeId);
-    context = <ContextPart context={{ sources: loadState.status === "ready" ? loadState.sources : [], notRead: loadState.status === "ready" ? [] : [TEXT.noEndorsementFile] }} />;
+    if (loadState.status === "ready") showContext(loadState.sources, []);
+    else showContext([], [TEXT.noEndorsementFile]);
     proposal = (
       <EndorsementLoad
         key={loadSubject.schemeId}
@@ -1557,42 +1573,37 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       />
     );
   } else if (view.kind === "synthetic" && scheme.subject) {
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
+    showContext([], [TEXT.synthetic]);
     const { schemeId, name, version } = scheme.subject;
     proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: bulkCheckOffReason(offFacts) }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
   } else if (view.kind === "specification" && scheme.subject) {
     // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
+    showContext([], [TEXT.specification]);
     const { schemeId, name, version } = scheme.subject;
     proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.specification} />;
   } else if (view.kind === "tables" && scheme.subject) {
     // Slice 13 Task 46. The key is that of the specification, for the same reason.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.tables] }} />;
+    showContext([], [TEXT.tables]);
     const { schemeId, name, version } = scheme.subject;
     proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.tables} />;
   } else if (view.kind === "personal") {
     // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
+    showContext([], [TEXT.personal]);
     proposal = <FindPersonal session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.personal} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
+    showContext([], [TEXT.usage]);
     proposal = <UsagePage session={session} fetch={fetch} onSessionEnded={onSessionEnded} />;
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
     // target after "Map to".
     const importState = importer.state;
     const mapRead = mapper.read;
-    context =
-      importState.status === "checked" ? (
-        mapRead.status === "ready" ? (
-          <ContextPart context={{ sources: [importSource(importState, environment), ...mapRead.sources], notRead: mapRead.notRead }} />
-        ) : (
-          <ContextPart context={{ sources: [importSource(importState, environment)], notRead: [IMPORT_TEXT.notRead] }} />
-        )
-      ) : (
-        <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
-      );
+    if (importState.status === "checked") {
+      const bundle = importSource(importState, environment);
+      if (mapRead.status === "ready") showContext([bundle, ...mapRead.sources], mapRead.notRead);
+      else showContext([bundle], [IMPORT_TEXT.notRead]);
+    }
     proposal = (
       <>
         {buildOpen && (
@@ -1659,7 +1670,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     );
   } else if (view.kind === "build" && canImport) {
     // The build view reads no environment, so Context names no read of one.
-    context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
+    showContext([], [BUILD_TEXT.notRead]);
     // The build panel is outside this chain, so that it stays while the import panel shows.
     proposal = null;
   } else if (view.kind === "rules" && rules.data) {
@@ -1667,7 +1678,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // A case that the rule test read comes first, as in artboard R06.
     const sources = loadedCase ? [loadedCase.source, ...rules.data.sources] : rules.data.sources;
     const notRead = loadedCase ? [...loadedCase.notRead, ...rules.data.notRead] : rules.data.notRead;
-    context = <ContextPart context={{ sources, notRead }} />;
+    showContext(sources, notRead);
     const data = rules.data;
     // Act: code runs the test in the browser. The conversation gets one line made by code, with counts only.
     // An answer to a question or Change answer gives a change of the choices, and the test runs again at once.
@@ -1690,7 +1701,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
       </NotesScope>
     );
-    contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
     // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.
     // The counts of the consequences block replace the status warnings of part 2 only. ProposalView validates the
@@ -1907,6 +1917,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       <SubjectBar
         session={session}
         fetch={fetch}
+        current={view.kind}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
@@ -1950,12 +1961,12 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
           lastReply={lastReply}
           messageCount={1 + loop.messages.length}
-          context={
+          context={context === undefined ? undefined : (
             // Task 9af: a source card of Context reads its content with the session of this page, on demand.
             <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
               <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
             </SourceReaderProvider>
-          }
+          )}
           contextRail={contextRail}
           proposal={
             <div ref={panel}>

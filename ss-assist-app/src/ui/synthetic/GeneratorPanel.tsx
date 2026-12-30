@@ -7,6 +7,7 @@ import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
 import { EnvTag } from "../EnvTag";
+import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
 import { statusOptions } from "../rules/RuleTest";
@@ -84,12 +85,12 @@ export function GeneratorPanel({ name, version, environment, generator, check, o
   }, [isNew, read]);
   return (
     <article className="proposal export-panel synthetic">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Answer sets for {name}: no proposal open
         </h1>
         <EnvTag environment={environment} />
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{TEXT.lead}</p>
       <p className="compare__note">
         Assist uses the {version} question set. {READING_TEXT}
