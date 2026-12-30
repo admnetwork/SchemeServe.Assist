@@ -27,10 +27,12 @@ const filesOf = (manifest: Manifest, records: readonly BundleRecord[], without: 
 };
 const EMPTY = { status: "empty" as const };
 
-type PageProps = { manifest?: Manifest; records?: readonly BundleRecord[]; mappings?: Mapping[]; start?: [string, MappingChoice][]; isLoaded?: boolean; isMapped?: boolean; without?: string[] };
+const TARGET_READ = { search: { status: "idle" }, read: undefined, find: async () => {}, readScheme: async () => {} };
+
+type PageProps = { manifest?: Manifest; records?: readonly BundleRecord[]; mappings?: Mapping[]; start?: [string, MappingChoice][]; isLoaded?: boolean; isMapped?: boolean; without?: string[]; settingsReadable?: boolean };
 
 // The panel with its choices, as App holds them.
-function Page({ manifest = MANIFEST, records = RECORDS, mappings = MAPPINGS, start = [], isLoaded = true, isMapped = true, without = [] }: PageProps) {
+function Page({ manifest = MANIFEST, records = RECORDS, mappings = MAPPINGS, start = [], isLoaded = true, isMapped = true, without = [], settingsReadable = true }: PageProps) {
   const [checked] = useState(() => ({ status: "checked" as const, files: filesOf(manifest, records, without), check: { problems: [], manifest }, format: undefined, readAt: "2026-12-30T10:00:00Z", ...(without.length > 0 ? { notLoaded: without } : {}) }));
   const [mapping] = useState(() => ({ status: "ready" as const, mappings, target: TARGET, sources: [], notRead: [] }));
   const [choices, setChoices] = useState<ReadonlyMap<string, MappingChoice>>(() => new Map(start));
@@ -56,7 +58,8 @@ function Page({ manifest = MANIFEST, records = RECORDS, mappings = MAPPINGS, sta
       }}
       choices={choices}
       accountId={4471}
-      settingsReadable
+      settingsReadable={settingsReadable}
+      target={TARGET_READ as never}
       runner={runner as never}
       onClose={() => {}}
     />
@@ -207,6 +210,25 @@ describe("The words of a shared line", () => {
   });
 });
 
+describe("The rules of a shared line", () => {
+  const rule = (index: number, isSecond: boolean) => ({ key: `k${index}`, label: `Rule ${index}`, match: "none", choice: "add", priority: 1, sourcePriority: 1, priorityValid: true, near: [], ...(isSecond ? { duplicateOf: 77 } : {}) }) as unknown as RuleMatchRow;
+  const review = (second: readonly number[]) => <RuleMatchReview match={{ rows: [0, 1, 2, 3, 4, 5].map((index) => rule(index, second.includes(index))), unverified: [] } as never} edits={{} as ImportEdits} onEdit={() => {}} />;
+  const names = () => within(screen.getByRole("list", { name: "6 rules have no match" })).getAllByRole("listitem").map((item) => item.getAttribute("aria-label"));
+
+  it("start with those that add a second rule, and keep their order until the line opens again", () => {
+    const view = render(review([3, 5]));
+    fireEvent.click(screen.getByRole("button", { name: "Show 6 rules have no match" }));
+    const first = ["Rule 3", "Rule 5", "Rule 0", "Rule 1", "Rule 2", "Rule 4"];
+    expect(names()).toEqual(first);
+    // A typed priority changes which rules have the same content.
+    view.rerender(review([1]));
+    expect(names()).toEqual(first);
+    fireEvent.click(screen.getByRole("button", { name: "Hide 6 rules have no match" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show 6 rules have no match" }));
+    expect(names()[0]).toBe("Rule 1");
+  });
+});
+
 describe("The choices of a row", () => {
   it("R4: does not offer the match by name that has other columns, after a pick of another lookup", () => {
     render(<Review mappings={[{ ...LOOKUP, state: "choice", target: undefined, candidates: [lookups[0]], otherColumns: [10], reason: "Other columns." }]} />);
@@ -265,6 +287,16 @@ describe("The choices of a row", () => {
     expect(targetIdOf(line("Lookup Synth Flood"))).toBe("11");
   });
 
+  it("counts in the heading of the broken group only what is still broken after a pick", () => {
+    const broken: Mapping = { ...LOOKUP, held: false, columns: undefined, state: "broken", broken: "gone", target: undefined };
+    render(<Review mappings={[broken, { ...broken, key: "lookup-2", sourceId: 6, name: "Synth Fire" }]} />);
+    const heading = () => screen.getByRole("heading", { name: /^Broken on the source too/ }).textContent;
+    expect(heading()).toBe("Broken on the source too 2");
+    fireEvent.change(openRow("Lookup Synth Flood").getByRole("combobox"), { target: { value: "11" } });
+    expect(heading()).toBe("Broken on the source too 1");
+    expect(screen.getByRole("button", { name: "1 broken on the source too" })).toBeTruthy();
+  });
+
   it("O6: says in the folded row that the rows of a reused lookup are not compared", () => {
     render(<Review mappings={[LOOKUP]} />);
     expect(screen.queryByRole("radiogroup")).toBeNull();
@@ -273,6 +305,23 @@ describe("The choices of a row", () => {
 });
 
 describe("The steps of the page", () => {
+  it("keep the bundle open after the choice to leave out its settings, when the step was folded before", async () => {
+    const { manifest, records } = await builtBundle();
+    const props = { manifest, records, mappings: buildMappings(manifest, records, TARGET), settingsReadable: false };
+    const view = render(<Page {...props} isMapped={false} />);
+    fireEvent.click(screen.getByRole("radio", { name: "An existing scheme" }));
+    fireEvent.click(screen.getByRole("button", { name: "Map to dev" }));
+    view.rerender(<Page {...props} />);
+    expect(screen.queryByRole("button", { name: "Map to dev" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "A new scheme" }));
+    const box = screen.getByRole("checkbox", { name: "Create the scheme without its settings" }) as HTMLInputElement;
+    box.focus();
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
+    expect(isHidden(box)).toBe(false);
+    expect(document.activeElement).toBe(box);
+  });
+
   it("R5: give the focus to the heading of the bundle after a load", () => {
     const view = render(<Page isLoaded={false} />);
     screen.getByRole("button", { name: "Choose a file" }).focus();
