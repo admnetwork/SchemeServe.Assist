@@ -10,7 +10,7 @@ import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
 import { useJobs } from "../usage/useJobs";
 import { runParts, stoppedParts, waitingPart, type PartProgress } from "./personal-run";
 
-// The document of the panel "Find personal data" and its run (slice 13 Task 42). The text and the list stay in the React state
+// The document of the panel "Sanitise data" and its run (slice 13 Task 42). The text and the list stay in the React state
 // of the panel. They go when the person removes the document or leaves the panel.
 
 // hasConverted: a file of a bundle was a PDF or a DOCX.

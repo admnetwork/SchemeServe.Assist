@@ -8,6 +8,7 @@ import { conditionRecords, type SectionState, type SpecBuild } from "./spec-buil
 import { hasConditionWords, isRule, type Checklist, type ChecklistItem, type ChecklistSection, type RequiredSetting } from "./spec-checklist";
 import { resolveCondition } from "./spec-condition-text";
 import { emptyWords, isSameList, type EmptyWords } from "./spec-empty-table";
+import { tableConditions } from "./spec-table-condition";
 import { totalOf } from "./spec-totals";
 import type { ConditionRecord } from "./spec-conditions";
 import { optionsCell, personFaultWords, typeWords } from "./spec-fault-words";
@@ -51,7 +52,9 @@ export type Fault =
   // - too-early: the question has two conditions, and one of them is always true when the other one is. SchemeServe joins them with "or", so the
   //   question can show before the person answers the question of the other condition. itemId is the form name when no item matches.
   // - not-asked: the specification asks the question in every case. Code is never certain of this, so it gives notChecked.
-  | (Of & { kind: "condition"; why: "none" | "not-built" | "different" | "too-early" | "not-asked"; asked: string | null; reasons: string[] });
+  // controller is the item of the question that shows a table, when a sentence beside the table names it (spec-table-condition.ts). itemId is then
+  // the form name of the table when no item matches.
+  | (Of & { kind: "condition"; why: "none" | "not-built" | "different" | "too-early" | "not-asked"; asked: string | null; reasons: string[]; controller?: string });
 
 // - reworded: the texts have most of their words in common, or the text is a column of a table about something else.
 // - repeated: more than one question has the text, so code cannot choose.
@@ -707,6 +710,9 @@ function ofDoubt(text: string, item: ChecklistItem, of: Of, canCompare: boolean)
 // Code has no words for the condition, so the person gets the sentence of the question.
 const ofSentence = (text: string, of: Of): Judged => ({ faults: [], notChecked: [{ ...of, what: "condition", text, isWords: true, isSentence: true }] });
 
+// The condition on a tick box has the answer "ticked" (spec-conditions.ts).
+const answerKey = (answer: string) => (answer === "ticked" ? "yes" : optionKey(answer));
+
 function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, items, fieldOf, sections }: Context): Judged {
   const { item, built } = match;
   const own = ownConditions(built, records);
@@ -736,10 +742,8 @@ function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, 
   if (reasons.length > 0) return fault("not-built");
   const controller = asked === null ? undefined : fieldOf.get(asked.itemId);
   if (asked === null || controller === undefined) return notChecked(item.condition ?? item.doubt?.text ?? item.notes ?? NO_WORDS, true);
-  // The condition on a tick box has the answer "ticked" (spec-conditions.ts).
-  const keyOf = (answer: string) => (answer === "ticked" ? "yes" : optionKey(answer));
-  const answers = new Set(conditions.flatMap((record) => record.answers.map(keyOf)));
-  const isSame = conditions.every(({ question, test }) => question === controller.name && test === "is") && answers.size === new Set(asked.answers.map(keyOf)).size && asked.answers.every((answer) => answers.has(keyOf(answer)));
+  const answers = new Set(conditions.flatMap((record) => record.answers.map(answerKey)));
+  const isSame = conditions.every(({ question, test }) => question === controller.name && test === "is") && answers.size === new Set(asked.answers.map(answerKey)).size && asked.answers.every((answer) => answers.has(answerKey(answer)));
   if (!isSame && item.from !== undefined && item.changed?.hasCondition !== true && own.length > 0) return notChecked(item.condition!);
   return isSame ? nothing : fault(own.length > 0 ? "different" : "none");
 }
@@ -862,6 +866,52 @@ function emptyTableLines({ built }: SectionPairs, { emptyTables: empty, records,
   });
 }
 
+// The condition that a sentence beside a table gives (spec-table-condition.ts), and that the build does not have. No row of the checklist has it, so no
+// other check finds it. It is a fault when code can read the condition, when the build has a certain match for its question, and when one table
+// certainly has the rows of the section. Else it is a line. hasFault is true for a table that has a fault of its condition already. unsure has the
+// doubts of the section.
+function lostTableConditions({ section, built, paired }: SectionPairs, { records, items, fieldOf, sections }: Context, hasFault: (name: string) => boolean, unsure: readonly Unsure[]): Judged[] {
+  const tables = built.filter(isTable);
+  if (tables.length === 0) return [];
+  // The conditions of a table, or those of its columns when each of them has one.
+  const conditionsOf = ({ name, field }: BuiltField) => {
+    const own = records.filter(({ target }) => target === name);
+    const ofColumns = ((field as Question).columns ?? []).map(({ formName }) => records.filter(({ target, state }) => state === "built" && target === `${name}_${formName ?? ""}`));
+    return own.length > 0 || ofColumns.some((list) => list.length === 0) ? own : ofColumns.flat();
+  };
+  const withRows = tables.filter(({ name }) => paired.matches.some((match) => match.built.name === name || match.built.table?.formName === name));
+  const [home, other] = withRows.length > 0 ? withRows : tables;
+  // True when leftOutConditions gives the line for a question of the type table with such words. It gives none for a question that is like no
+  // question of the build.
+  const hasLeftOut = (item: ChecklistItem) => {
+    const names = [...paired.matches.filter((match) => match.item === item).map((match) => match.built.name), ...unsure.filter((one) => one.item?.id === item.id).flatMap((one) => one.built.map(({ name }) => name))];
+    const near = nearestOf(item, sections.flatMap((one) => one.built).filter(({ name }) => names.includes(name)));
+    return near.length > 0 && !near.some(({ name, table }) => records.some(({ target }) => target === name || (table !== null && target === table.formName)));
+  };
+  return tableConditions(section, items).flatMap(({ text, shownBy }): Judged[] => {
+    const open = tables.find((one) => conditionsOf(one).length === 0);
+    const line = (table: BuiltField, words: string): Judged[] => (hasFault(table.name) ? [] : [{ faults: [], notChecked: [{ itemId: table.name, name: table.name, what: "condition", text: `${words} "${text}"` }] }]);
+    const found = shownBy === null ? undefined : fieldOf.get(shownBy.itemId);
+    // A question in a row can show another table only when it is in a MultiPage (controlsOf in spec-correct-input.ts).
+    const controller = found === undefined || (found.table !== null && (isInTableControl(found.table) || tables.some(({ name }) => name === found.table?.formName))) ? undefined : found.name;
+    if (shownBy === null || controller === undefined || withRows.length === 0 || other !== undefined) {
+      const hasItem = section.items.some((item) => isTableItem(item) && item.from !== undefined && (item.condition !== null || item.doubt?.canHide === true) && hasLeftOut(item) && plainWords(text).includes(plainWords(item.from.sentence)));
+      return hasItem || open === undefined || tables.some((one) => conditionsOf(one).length > 0) ? [] : line(open, "The build always shows this table. These words of the specification can give a condition for it:");
+    }
+    const answers = shownBy.answers.map(answerKey).sort();
+    const isRight = (one: BuiltField) => {
+      const own = conditionsOf(one);
+      return own.length > 0 && own.every(({ state, question, test }) => state === "built" && question === controller && test === "is") && `${[...new Set(own.flatMap((record) => record.answers.map(answerKey)))].sort()}` === `${answers}`;
+    };
+    if (tables.some(isRight) || hasFault(home!.name)) return [];
+    const own = conditionsOf(home!);
+    const reasons = own.flatMap((record) => (record.state === "not-built" ? [record.reason] : []));
+    if (own.length > 0 && reasons.length === 0) return line(home!, "The build shows this table for another question or for other answers than these words of the specification:");
+    const itemId = paired.matches.find((match) => match.built.name === home!.name)?.item.id ?? home!.name;
+    return [{ faults: [{ itemId, name: home!.name, kind: "condition", why: own.length === 0 ? "none" : "not-built", asked: text, reasons, controller: shownBy.itemId }], notChecked: [] }];
+  });
+}
+
 // The words of the specification for the question. A row of a table has only its text.
 export const insurerWords = ({ text, from }: ChecklistItem): string[] => (from === undefined ? [text] : [from.quote, from.sentence]);
 
@@ -884,7 +934,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   if (state.state === "failed" || state.state === "not-run") return { sectionId, state: "no-result", ...NOTHING };
   // A later sentence can take back the only question of a section. The build must not ask it then.
   const hasTakenBack = section.model?.state === "read" && section.model.refused.some(({ why }) => why === "taken-back");
-  if (section.items.length === 0 && section.notRead.length > 0 && !hasTakenBack) return { sectionId, state: "not-read", ...NOTHING, faults: emptyListFaults(pairs, []), notChecked: emptyTableLines(pairs, context) };
+  if (section.items.length === 0 && section.notRead.length > 0 && !hasTakenBack) return { sectionId, state: "not-read", ...NOTHING, faults: emptyListFaults(pairs, []), notChecked: [...emptyTableLines(pairs, context), ...lostTableConditions(pairs, context, () => false, []).flatMap(({ notChecked }) => notChecked)] };
   const place = new Map(section.items.map(({ id }, index) => [id, index]));
   const matches = [...paired.matches].sort((a, b) => place.get(a.item.id)! - place.get(b.item.id)!);
   const judged = matches.flatMap((match) => {
@@ -897,6 +947,7 @@ function compareSection(pairs: SectionPairs, context: Context): SectionCompariso
   );
   judged.push(...pairs.several.map(compareBoxes));
   const lists = compareLists(pairs, context);
+  judged.push(...lostTableConditions(pairs, context, (name) => judged.some(({ faults }) => faults.some((fault) => fault.kind === "condition" && fault.name === name)), lists.unsure));
   // It is about the build only, so it needs no certain match. A question with another fault of its condition has that one.
   const textOf = (name: string) => context.sections.flatMap(({ built }) => built).find((one) => one.name === name)?.text ?? name;
   const earlyOf = tooEarly(pairs, context).flatMap(({ name, early, late }): Judged[] => {

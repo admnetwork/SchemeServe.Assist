@@ -165,6 +165,14 @@ describe("ratingFilesOf", () => {
 
   // Review O3: a rating whose state differs from the proposal gets a note. A pending rating that is mapped now is the
   // normal path of a new scheme, so it gets no note.
+  it("gives one note for a rating with answer texts that SchemeServe stores as a range, and builds its file", () => {
+    const metres = (value: string, rangeMin: number) => ({ conditions: [item("Answer", "Town", value, 0, { rangeMin, rangeMax: 0 })], actions: [item("SetValue", "Town", "2", 1)] });
+    const { outcome, files } = ratingFilesOf(input([R1, recordOf(rawRating(6105, 7, 0, "Renewal", [metres("1 - 2 metres", 1), metres("5 - 15 miles", 5)]))]));
+    expect(outcome.state).toBe("done");
+    expect(files?.files).toBe(2);
+    expect(outcome.message?.split("\n").slice(1)).toEqual(['Rating 6105 has answers such as "1 - 2 metres", which SchemeServe stores as a range. Check them after the upload.']);
+  });
+
   it("names each rating whose state changed between the proposal and the run", () => {
     const proposed = new Map([
       ["rating:6101", "pending" as const],

@@ -183,6 +183,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] Vitest tests that the capture filter keeps GET replies only, aborts writes, and removes every header.
 - [ ] With `ASSIST_E2E_CORPUS=synthetic,real`, `pnpm e2e` runs the real entries. Without it, `pnpm e2e` does not read `inputs/`.
 - [ ] `git status` shows no file from `inputs/` after a capture and a run.
+- [ ] The live report of case 16837811 covers the four problems in "Findings of 2026-12-30" of the spec. For each one, it says in how many of the N runs the problem occurred.
 - [ ] The live tier result of case 16837811 is recorded in `docs/model-results.md` as counts and decision kinds only, with no client data (spec success criteria 4 and 5).
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs the capture on both cases, then reviews both baselines.
@@ -197,6 +198,9 @@ Note from the Task 29 review: the error text of a failed model call is cleaned o
 
 **Acceptance criteria:**
 - [ ] `pnpm e2e` passes on each new entry offline.
+- [ ] One entry has a wrapped label with the boxes in the middle, on a declaration. It fails when the quote check drops that fact.
+- [ ] One entry has a statement in the negative with a tick for "No". Its baseline states if the answer needs a person.
+- [ ] One entry has a scheme default that does not agree with a fact of the submission. Its baseline states which one goes in the body.
 - [ ] `e2e/corpus/README.md` lists each entry with its layout kind and the slice 5 task that the layout comes from.
 - [ ] No value in an entry comes from a file in `inputs/`.
 

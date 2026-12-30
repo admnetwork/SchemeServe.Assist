@@ -80,6 +80,11 @@ function itemName(idKind: IdKind, item: { name: string; title?: string }): strin
   return idKind === "endorsement" && item.name !== "" ? endorsementLabel(item.name, item.title) : item.name;
 }
 
+// The button that maps an item to a candidate, in the review and beside a block in the proposal.
+export function candidateText(idKind: IdKind, item: TargetItem, environment: EnvironmentName): string {
+  return idKind === "condition-type" || idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${itemName(idKind, item)} (${environment} ${item.id})`;
+}
+
 function rowLabel(mapping: ReviewedMapping): string {
   if (mapping.count !== undefined) return `${KIND_LABEL[mapping.idKind]} ids`;
   const name = mapping.name !== "" ? itemName(mapping.idKind, mapping) : mapping.sourceId === null ? "with no name" : String(mapping.sourceId);
@@ -310,7 +315,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         <div className="export-row">
           {mapping.candidates.map((item) => (
             <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
-              {mapping.idKind === "condition-type" || mapping.idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${itemName(mapping.idKind, item)} (${environment} ${item.id})`}
+              {candidateText(mapping.idKind, item, environment)}
             </button>
           ))}
         </div>

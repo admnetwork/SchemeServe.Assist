@@ -29,8 +29,8 @@ async function search(text: string, items: Items, status = 200) {
   });
   render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} fetch={api.fetch} />);
   await waitFor(() => {
-    if (panel().queryByRole("heading", { name: "Find personal data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Find personal data" }));
-    panel().getByRole("heading", { name: "Find personal data" });
+    if (panel().queryByRole("heading", { name: "Sanitise data" }) === null) fireEvent.click(screen.getByRole("button", { name: "Sanitise data" }));
+    panel().getByRole("heading", { name: "Sanitise data" });
   });
   fireEvent.change(panel().getByLabelText("Text of the document"), { target: { value: text } });
   press("Use this text");

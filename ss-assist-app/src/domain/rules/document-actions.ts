@@ -18,3 +18,11 @@ export const DOCUMENT_NAME = "DocumentName";
 export function isDocumentAction(action: RuleAction): action is RuleAction & { actionTypeName: string } {
   return action.actionTypeName !== null && DOCUMENT_ACTION_TYPES.has(action.actionTypeName);
 }
+
+// The items whose name is the document name of a rule. An exact name wins. With none, a space at the end of either name
+// does not count: a person cannot see it, and SQL Server ignores it in a comparison. A space inside the name and the
+// case still count. No source of the run-time match of DocumentName is known.
+export function byDocumentName<T extends { name: string | null }>(items: readonly T[], name: string): T[] {
+  const exact = items.filter((item) => item.name === name);
+  return exact.length > 0 ? exact : items.filter((item) => item.name !== null && item.name.trimEnd() === name.trimEnd());
+}

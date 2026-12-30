@@ -5,6 +5,7 @@ import { acturisBundle } from "../../../test/acturis-bundle";
 import { baseSet, makeUnits } from "../../../test/acturis-units";
 import { buildFromUnits } from "../../domain/build/acturis-build";
 import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
+import { boundSession } from "../../../test/bound-session";
 import { cookieLiveSession } from "../../../test/live-sessions";
 import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
@@ -1698,6 +1699,34 @@ describe("importRuns: the rules (Task 11)", () => {
     expect(stateOf("rules:rules-1.json")?.state).toBe("outcome unknown");
     expect(rulePosts(core)).toHaveLength(1);
     expect(entryOf(map, mappingKey("rule", 42))).toBeUndefined();
+  });
+
+  // 2026-12-30: the token expired during a create, and the text did not say what to do.
+  it("says that a new Confirm continues, when the sign-in expired during a create and Assist found no new rule, and it does", async () => {
+    let posts = 0;
+    const session: Session = boundSession();
+    session.refresh = async () => true;
+    const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && ++posts === 1 ? json(401, {}) : undefined), { session });
+    const first = await run(core);
+    expect(first.stateOf("rules:rules-1.json")?.message).toContain("The sign-in expired during the call. It is valid again now.");
+    expect(first.stateOf("rules:rules-1.json")?.message).toContain("A new Confirm continues the run.");
+    const second = await run(core, setup(), first.map);
+    expect(second.stateOf("rules:rules-1.json")?.state).toBe("done");
+    expect(core.rules.size).toBe(3);
+  });
+
+  it("does not say that a new Confirm continues, when Assist cannot tell if the create landed", async () => {
+    let posted = false;
+    const session: Session = boundSession();
+    session.refresh = async () => true;
+    const core = fakeCore((method, path) => {
+      if (path !== "/rules/") return undefined;
+      if (method === "POST") posted = true;
+      return posted ? json(method === "POST" ? 401 : 500, {}) : undefined;
+    }, { session });
+    const { stateOf } = await run(core);
+    expect(stateOf("rules:rules-1.json")?.message).toContain("The sign-in expired during the call.");
+    expect(stateOf("rules:rules-1.json")?.message).not.toContain("A new Confirm");
   });
 
   it("stops before a create when the new scheme has a rule of the same content that the import map does not have", async () => {

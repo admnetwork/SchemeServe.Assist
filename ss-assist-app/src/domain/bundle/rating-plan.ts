@@ -1,6 +1,6 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
-import { ratingCsv } from "./rating-csv";
+import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
@@ -68,7 +68,9 @@ export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces
 
 export type RatingMapping =
   | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: PlannedStrip & { body: RatingBody } }
-  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip }
+  // fileReasons: why a rating file cannot hold the rating (ratingCsv). These checks need no target id, so the plan knows
+  // them before the run. answerText: an answer text that SchemeServe stores as a range (answerTextOf).
+  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip; fileReasons?: string[]; answerText?: string }
   | { state: "blocked"; reasons: string[] };
 
 // Slice 12 Task 10d: the strip of a rating in the plan, with the warnings of the post body.
@@ -174,7 +176,8 @@ export const RATING_POST_RULE_TEXT = {
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.
 // - files: a rating file holds the rating. `reason` says why Assist does not post it.
-// - not moved: Assist does not post the mapped rating, and a rating file cannot hold it. Confirm does not move it.
+// - not moved: Assist does not post the rating, and a rating file cannot hold it. Confirm does not move it. A pending
+//   rating can have this route too: the run never posts a rating that the proposal does not post (rating-post-step.ts).
 // - blocked: a check blocks the rating, so neither route moves it.
 // - pending: the run maps the rating. Its route is known at run time only.
 export type RatingRoute =
@@ -184,12 +187,20 @@ export type RatingRoute =
   | { route: "blocked"; reasons: string[] }
   | { route: "pending" };
 
+// The reasons why a rating file cannot hold the rating. Empty when a file can hold it, or when a check blocks the rating.
+export function fileReasonsOf(mapping: RatingMapping): readonly string[] {
+  if (mapping.state === "blocked") return [];
+  if (mapping.state === "pending") return mapping.fileReasons ?? [];
+  const file = ratingCsv(mapping.body);
+  return file.ok ? [] : file.reasons;
+}
+
 export function ratingRoute({ mapping, post }: Pick<PlannedRating, "mapping" | "post">): RatingRoute {
   if (mapping.state === "blocked") return { route: "blocked", reasons: mapping.reasons };
   if (post.post) return { route: "post" };
-  if (mapping.state === "pending") return { route: "pending" };
-  const file = ratingCsv(mapping.body);
-  return file.ok ? { route: "files", reason: post.reason } : { route: "not moved", reasons: [post.reason, ...file.reasons] };
+  const reasons = fileReasonsOf(mapping);
+  if (reasons.length > 0) return { route: "not moved", reasons: [post.reason, ...reasons] };
+  return mapping.state === "pending" ? { route: "pending" } : { route: "files", reason: post.reason };
 }
 
 // The count of each route. Confirm moves neither a rating that is not moved nor a blocked rating.
@@ -404,9 +415,18 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const strip = firstPremium && stripNames !== undefined ? stripOf(result.body, stripNames, key, unmapped) : undefined;
     const kept = strip !== undefined && strip.tables.length > 0 && (input.kept?.(key) ?? false) ? ({ kept: true } as const) : {};
     if (waitsFor.length > 0) {
-      if (!strip) return { mapping: { state: "pending", waitsFor, ...warned } };
+      const file = ratingCsv(result.body);
+      const answerText = answerTextOf(result.body);
+      const pending = {
+        state: "pending" as const,
+        waitsFor,
+        ...warned,
+        ...(file.ok ? {} : { fileReasons: file.reasons.map(restored) }),
+        ...(answerText === undefined ? {} : { answerText }),
+      };
+      if (!strip) return { mapping: pending };
       const { body: _body, ...view } = strip;
-      return { mapping: { state: "pending", waitsFor, ...warned, strip: restoredStrip(view, restored) }, ...kept };
+      return { mapping: { ...pending, strip: restoredStrip(view, restored) }, ...kept };
     }
     return { mapping: { state: "mapped", body: result.body, ...warned, ...(strip ? { strip } : {}) }, ...kept };
   };

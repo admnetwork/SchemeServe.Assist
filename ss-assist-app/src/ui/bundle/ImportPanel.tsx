@@ -25,7 +25,7 @@ import type { TargetChooser } from "./useTargetScheme";
 import { bundleRecords, existingTargetReview, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
-import { existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText } from "./ImportProposal";
+import { EarlierLeftOut, existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText, type EarlierLeftOutProps } from "./ImportProposal";
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import type { MappingRead } from "./useMapping";
@@ -370,6 +370,8 @@ type MapProps = {
   // Slice 2a Task 13: the edits that browser storage kept for this bundle, and the keep of each new edit.
   keptEdits?: ImportEdits;
   onEdits?: (edits: ImportEdits) => void;
+  // The units of the kept edits that the person left out in an earlier session (useMapping.ts).
+  earlierLeftOut?: readonly string[];
 };
 
 // Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
@@ -593,6 +595,8 @@ export type ImportPanelProps = {
   closeOff?: boolean;
 } & MapProps;
 
+const NONE_EARLIER: readonly string[] = [];
+
 export function ImportPanel({
   environment,
   readOnly,
@@ -611,6 +615,7 @@ export function ImportPanel({
   target,
   keptEdits,
   onEdits,
+  earlierLeftOut = NONE_EARLIER,
   onClose,
   closeOff = false,
 }: ImportPanelProps) {
@@ -771,6 +776,7 @@ export function ImportPanel({
           environment,
           targetInsurers,
           edits: { ...(targetScheme ? questionNamesFit(next, targetScheme.schemeId) : next), onlyLoaded, withoutSettings: settingsChosen },
+          earlierLeftOut,
           settingsReadable,
           ...(map ? { map } : {}),
           ...(schemeInsurers ? { schemeInsurers } : {}),
@@ -780,8 +786,20 @@ export function ImportPanel({
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
+    [built, edits, earlierLeftOut, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
   );
+  // The units that are still left out from an earlier session. With a proposal, only the units that it leaves out because
+  // of that choice. A unit that it does not list, such as one of a batch that is not loaded, stays left out. A page that
+  // the import never adds to an existing scheme does not count, because the button cannot bring it back.
+  const earlierKeys = earlierLeftOut.filter((key) => edits.leftOutUnits.includes(key) && (!plan || plan.leftOut.some((unit) => unit.key === key && unit.by === "you")));
+  const earlier: EarlierLeftOutProps | undefined =
+    earlierKeys.length > 0
+      ? {
+          count: earlierKeys.length,
+          disabled: runner?.state.status === "running",
+          onPutBack: () => setEdits({ ...edits, leftOutUnits: edits.leftOutUnits.filter((key) => !earlierKeys.includes(key)) }),
+        }
+      : undefined;
   // Slice 10 Task 7: read by id each target rule that the rule match names, before the proposal is ready (R9).
   const unverified = plan?.ruleMatch?.unverified;
   const unverifiedKey = unverified?.join(",") ?? "";
@@ -1103,7 +1121,10 @@ export function ImportPanel({
             targetInsurers={targetInsurers}
             edits={edits}
             onEdit={setEdits}
+            {...(review ? { mappings: review.mappings } : {})}
+            onChoose={onChoose}
             mapApart
+            {...(earlier ? { earlier } : {})}
             {...(runner && whole && review && proposal && mapping.status === "ready"
               ? {
                   run: {
@@ -1137,6 +1158,7 @@ export function ImportPanel({
         ) : (
           <p className="compare__note">{IMPORT_TEXT.mapBefore(environment)}</p>
         )}
+        {earlier && <EarlierLeftOut {...earlier} />}
       </section>
       {checked?.check.manifest && onLoadMap && (
         <div id={sectionId("mapFile")} className="import-section">

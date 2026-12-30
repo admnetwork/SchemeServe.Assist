@@ -18,6 +18,8 @@ export function failureText(kind: StepFailureKind, status: number | undefined, i
   if (kind === "incomplete") return "SchemeServe sent the list in parts that do not agree.";
   if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
   if (kind === "read-only") return "This session cannot write on this environment.";
+  // The session has a new token at this point (client/api.ts). The session log has the line of the call.
+  if (kind === "unauthorized-after-send") return "The sign-in expired during the call. It is valid again now.";
   // The caller gives its own reason for a dropped read.
   if (kind === "dropped") return "";
   return `The call failed (${kind}).`;

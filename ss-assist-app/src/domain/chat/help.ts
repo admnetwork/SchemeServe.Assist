@@ -144,7 +144,7 @@ const TEXTS = {
   },
   "personal-data": {
     what: "A search for personal data in a document.",
-    where: '"Find personal data" at the top.',
+    where: '"Sanitise data" at the top.',
     // privacy/FindPersonal.tsx: the button "Send the original text and find".
     person: "The person starts the search. It sends the original text of the document to the model.",
     tools: [],

@@ -1,4 +1,5 @@
 import type { EnvironmentName } from "../environments";
+import type { IdKind } from "./types";
 
 // The condition and action types of each environment, for the mapping review. Plan:
 // docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 7, and "Id switching, for every task".
@@ -86,6 +87,23 @@ const DEV_ROWS: readonly (readonly [number, string, 0 | 1])[] = [
 ];
 
 export const DEV_TYPE_TABLE: readonly TargetType[] = DEV_ROWS.map(([id, name, type]) => ({ id, name, kind: type === 0 ? "condition-type" : "action-type" }));
+
+// The types that SchemeServe renamed from Group to Tag. The id and the parameter names are the same on both sides:
+// "Has Group" and "Has Tag" both take TypeToCheck and GroupToCheckFor, and each action takes GroupName. Core lists
+// HasGroup and HasTag with one description (RatingsApi/BLL/DraftRatingsService.cs:286-287). The old names are in
+// docs/schemeserve-rules/02-SchemeServe-Build-Configuration-Standards-v23.md, "Rule Condition Type IDs" and "Rule Action
+// Type IDs". An environment can have either name.
+const RENAMED_TYPES: readonly [kind: TargetType["kind"], id: number, names: readonly [string, string]][] = [
+  ["condition-type", 64, ["Has Group", "Has Tag"]],
+  ["action-type", 67, ["Add Client Group", "Add Client Tag"]],
+  ["action-type", 68, ["Add Policy Group", "Add Policy Tag"]],
+  ["action-type", 69, ["Add Agent Group", "Add Agent Tag"]],
+];
+
+// True when the two names are the old and the new name of the type.
+export function renamedType(kind: IdKind, id: number, a: string, b: string): boolean {
+  return RENAMED_TYPES.some(([ofKind, ofId, names]) => ofKind === kind && ofId === id && a !== b && names.includes(a) && names.includes(b));
+}
 
 // The type table of an environment, or undefined when Assist does not know it yet. Only dev is known.
 export function typeTableOf(environment: EnvironmentName): readonly TargetType[] | undefined {

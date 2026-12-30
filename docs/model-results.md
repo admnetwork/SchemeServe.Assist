@@ -2239,3 +2239,24 @@ The file now gives the system ID of a question of another section that a conditi
 - So the correction is in the build of slice 11: the call of a section must see each question that its conditions test. The work on it started on 2026-12-27.
 
 The folders in `inputs/eval-runs/` are `2026-12-27-round-trip-4` and `2026-12-27-round-trip-5`.
+
+### Three round trips with a correction for a table
+
+The code of slice 11 now finds the lost condition of a table, and a correction call brings it back. The scheme is the one of runs 4 and 5.
+
+| Measure | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Questions found | 45 of 45 | 45 of 45 | 45 of 45 |
+| Triggers built | 12 of 14 | 12 of 14 | 12 of 14 |
+| Triggers that the build lost | 0 | 0 | 0 |
+| Triggers that the file does not have | 2 | 2 | 2 |
+| Correction calls | 1 | 2 | 1 |
+| Time from the first call to the last reply | 104 s | 101 s | 121 s |
+
+- Each correction call took 3 to 6 s.
+- In each run, a correction brought back the condition of `RepairWarranty`. The condition of the table `Losses` was lost in run 2 only, so one real call proves the new check for a table.
+- Run 1 changed the text of the table "Losses" to "Losses in the last five years".
+
+**The other way, which we left out:** code can add the needed section to the plan. The call of a section then sees the question of its condition. The estimate from the times of the third to the fifth round trip is 65 to 100 s more for a build. It also stops a section when the section that it needs fails. The corrections brought back each condition, so the build does not wait. Look at this decision again when a real build loses a condition after the corrections.
+
+The folders in `inputs/eval-runs/` are `2026-12-27-rt-corr-1` to `-3`.

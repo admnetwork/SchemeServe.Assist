@@ -106,6 +106,14 @@ const HEADER_SAFE = /^[\x20-\x7e]+$/;
 // The time limit of a write. A read has none. A save that never answers would keep the result "running" for ever.
 export const WRITE_TIMEOUT_MS = 120_000;
 
+// Before a write, the token must have the time limit of the write and this much more left. Core also uses the token after
+// the write landed, for its calls to other services. The extra time covers an early refresh that fails (auth.ts).
+const TOKEN_SPARE_MS = 60_000;
+
+function writeTimeoutMs(body: unknown): number {
+  return body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS;
+}
+
 // The header that Core uses as the CorrelationId of its Arden record of a call (SchemeServe.Core.Common/Constants.cs:8).
 export const CORRELATION_HEADER = "x-ss-correlationid";
 // The one switch of the header. Set it to false when a gateway refuses the header in a preflight.
@@ -221,6 +229,15 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
     if (!canSend(identity, method, route)) return refuse("read-only");
     if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return refuse("bad-path");
 
+    // A write is never sent twice, so a write must not go with a token that is near its end. A GET can go again after a 401.
+    const early = method === "GET" ? undefined : session.refreshEarly?.(writeTimeoutMs(body) + TOKEN_SPARE_MS);
+    if (early) {
+      await early;
+      // The session ended during the refresh. SchemeServe did not get the write.
+      if (session.current() === undefined) return refuse("signed-out");
+      session.assertCurrent(identity);
+    }
+
     const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
     if (first.kind !== "unauthorized") return first.result;
@@ -288,7 +305,7 @@ export function createApiClient(session: Session, options: ApiClientOptions = {}
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
     if (correlationId !== undefined) headers[CORRELATION_HEADER] = correlationId;
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
-    if (method !== "GET") init.signal = AbortSignal.timeout(body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS);
+    if (method !== "GET") init.signal = AbortSignal.timeout(writeTimeoutMs(body));
     if (body instanceof RawFile) {
       headers["content-type"] = "application/octet-stream";
       headers["file-name"] = body.name;

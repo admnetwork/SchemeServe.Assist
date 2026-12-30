@@ -8,6 +8,7 @@ import type { LeftOutCondition } from "../../domain/build/spec-compare";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { skippedParts, type SkippedParts } from "../../domain/build/spec-rerun";
+import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { acceptedOf, isLastRun, progressOf } from "../../domain/build/spec-suggest";
@@ -25,7 +26,7 @@ import { SpecWords, SpecWordsProvider } from "./SpecWords";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
-import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, type Line } from "./SpecCorrection";
+import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, typeWords, type Line } from "./SpecCorrection";
 import type { ModelProgress } from "../parts/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
@@ -94,6 +95,7 @@ export const SPEC_BUILD_TEXT = {
   toSection: (title: string) => `Go to the section "${title}"`,
   partsNotChecked: "Assist has a fault, so it did not list the parts of the build that it cannot check. Compare the build with the specification.",
   conditionsNotChecked: "Assist has a fault, so it did not check which conditions of the specification the build does not have. Compare the conditions with the specification.",
+  oldNote: "A correction changed this after the model gave the note above, so the note can be out of date. The build has this now:",
   changedLater: `Assist also changed this section. See "${CORRECTION_TEXT.changed}".`,
   unreadable: "The model gave a reply that Assist cannot read.",
   empty: "The model built no part of the section, and it gave no reason.",
@@ -506,6 +508,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
                         set={build.set}
                         withOptions={given}
                         changedLater={changed.has(state.sectionId)}
+                        nowTexts={running.includes(state.sectionId) ? [] : oldNoteTexts(state, spec.corrections)}
                         openConditions={conditions.filter((record) => record.sectionId === state.sectionId && record.state === "not-built")}
                         running={running.includes(state.sectionId)}
                         notes={<SectionNotes spec={spec} state={state} running={running.includes(state.sectionId)} titleOf={(sectionId) => byId.get(sectionId)?.title ?? sectionId} />}
@@ -531,12 +534,33 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
   );
 }
 
-type RowProps = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; firstStays: string | undefined; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+// What the build has now for a question that the old note of a section names.
+function nowTexts({ text, shows, required, type, options = [], isRemoved }: NowInBuild): string[] {
+  if (isRemoved) return [`The build does not have "${text}".`];
+  return [
+    ...(type === undefined ? [] : [`"${text}" has ${typeWords(type)} as its answer${options.length === 0 ? "" : `, with the answers ${options.join(", ")}`}.`]),
+    ...(shows === undefined ? [] : [shows === null ? `"${text}" always shows.` : `"${text}" shows only when ${shows}.`]),
+    ...(required === undefined ? [] : [`"${text}" is ${required ? "required" : "optional"}.`]),
+  ];
+}
+// The lines for the note of a section. A fault of this check must not hide the row. The row also has the general line (changedLater),
+// because a note can name a question in words that code does not find.
+function oldNoteTexts(state: SectionState, corrections: SpecBuildState["corrections"]): string[] {
+  const note = state.state === "built" ? state.notBuilt : state.state === "not-built" ? state.reason : null;
+  if (note === null || corrections === undefined) return [];
+  try {
+    return nowInBuild(note, state.sectionId, corrections).flatMap(nowTexts);
+  } catch {
+    return [];
+  }
+}
+
+type RowProps = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; nowTexts: readonly string[]; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; firstStays: string | undefined; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
 // withOptions has the names of the questions with options of the person.
 // given is the reason of the person for a section that the build leaves out. A section that is built in full keeps its result, so it has
 // no "Run again". firstStays says why the last "Run again" of a section that is built in part changed nothing. cannotRun turns "Run again" off, and notes then says why.
-function SectionRow({ section, state, asked, leftOut, set, withOptions, changedLater, openConditions, running, notes, off, cannotRun, firstStays, given, onReason, onRunAgain }: RowProps) {
+function SectionRow({ section, state, asked, leftOut, set, withOptions, changedLater, nowTexts: now, openConditions, running, notes, off, cannotRun, firstStays, given, onReason, onRunAgain }: RowProps) {
   const reason = useRef<HTMLInputElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The form and the button replace each other, so the focus goes to the one that comes.
@@ -576,6 +600,7 @@ function SectionRow({ section, state, asked, leftOut, set, withOptions, changedL
           <AssistSays text={state.notBuilt} shortFor={title} />
         </>
       )}
+      {hasNote && now.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.oldNote} texts={now} />}
       {hasNote && changedLater && <p className="compare__note">{SPEC_BUILD_TEXT.changedLater}</p>}
       {!running &&
         refusedTexts(state).map((text) => (

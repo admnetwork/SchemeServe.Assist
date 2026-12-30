@@ -1592,6 +1592,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           onChoose={mapper.choose}
           {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
           onEdits={mapper.keepEdits}
+          earlierLeftOut={mapper.earlierLeftOut}
           accountId={session.identity.accountId}
           onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
           runner={importRun}

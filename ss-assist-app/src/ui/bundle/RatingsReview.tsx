@@ -1,7 +1,7 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
-import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv } from "../../domain/bundle/rating-csv";
+import { fileReasonsOf, RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import { indexStripKey } from "../../domain/bundle/rating-strip";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
@@ -15,7 +15,7 @@ import { plural } from "../text";
 // the rating files when the import runs. Slice 12 Task 10: each row says if the import posts the rating (the post rule of
 // the plan), or why it goes in the rating files. A mapped rating that a rating file cannot hold shows the reasons of the
 // file builder. A mapped or pending rating with warnings shows each warning. A warning changes no state and no post.
-// Slice 12 Task 10b: each row shows one route (ratingRoute). A mapped rating that neither the post nor a file can move
+// Slice 12 Task 10b: each row shows one route (ratingRoute). A mapped or pending rating that neither the post nor a file can move
 // shows the state "not moved". The group note and the replace text count only the ratings that Assist posts.
 // Slice 12 Task 10d: a First Premium rating with a strip (rating-strip.ts) shows each historic table that the post strips,
 // with its missing names, and each GetCover that the post changes to Cover. Keep turns the strip of the historic tables
@@ -36,6 +36,8 @@ export const RATINGS_REVIEW_TEXT = {
   post: "Assist posts this rating when the import runs. If the live ratings of its group change before the post, Assist does not post it.",
   toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
   noFile: (reasons: readonly string[]) => `A rating file cannot hold this rating, so Assist gives no file for it. ${reasons.join(" ")}`,
+  // For a rating that the import posts and that a rating file cannot hold.
+  postOnly: (reasons: readonly string[]) => `A rating file cannot hold this rating, so only the post can move it. ${reasons.join(" ")}`,
   counts: (total: number, mapped: number, notMoved: number, pending: number, blocked: number) =>
     `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${notMoved} not moved, ${pending} pending, ${blocked} blocked.`,
   notMovedState: "not moved",
@@ -159,18 +161,31 @@ function TargetFacts({ rating, environment, posted }: { rating: PlannedRating; e
 function PostFacts({ rating }: { rating: PlannedRating }) {
   const { mapping, post } = rating;
   if (mapping.state === "blocked") return null;
-  if (post.post) return <p className="compare__note">{RATINGS_REVIEW_TEXT.post}</p>;
-  const file = mapping.state === "mapped" ? ratingCsv(mapping.body) : undefined;
-  if (file && !file.ok) {
+  const fileReasons = fileReasonsOf(mapping);
+  if (post.post) {
+    return (
+      <>
+        <p className="compare__note">{RATINGS_REVIEW_TEXT.post}</p>
+        {fileReasons.length > 0 && <p className="compare__note">{RATINGS_REVIEW_TEXT.postOnly(fileReasons)}</p>}
+      </>
+    );
+  }
+  if (fileReasons.length > 0) {
     return (
       <>
         <p className="error">{RATINGS_REVIEW_TEXT.notMoved}</p>
         <p className="compare__note">{post.reason}</p>
-        <p className="error">{RATINGS_REVIEW_TEXT.noFile(file.reasons)}</p>
+        <p className="error">{RATINGS_REVIEW_TEXT.noFile(fileReasons)}</p>
       </>
     );
   }
-  return <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>;
+  const answerText = mapping.state === "mapped" ? answerTextOf(mapping.body) : mapping.answerText;
+  return (
+    <>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>
+      {answerText !== undefined && <p className="compare__note">{RATING_CSV_TEXT.answerText("This rating", answerText)}</p>}
+    </>
+  );
 }
 
 // Task 10d: the strip of the rating, with the person's choices. onKeep turns the strip of the historic tables off (true) or
@@ -269,7 +284,7 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
       {/* The post rule posts one rating of a group today, so this note shows only if the rule changes after R21. */}
       {rating.post.post && posted > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(posted)}</p>}
       {mapping.state === "mapped" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
-      {mapping.state === "pending" && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
+      {mapping.state === "pending" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
       {warnings.length > 0 && (
         <>
           <p className="compare__note">{warningText(rating)}</p>
@@ -308,9 +323,9 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
 
 export function RatingsReview({ ratings, environment, targetInsurers, edits, onEdit }: RatingsReviewProps) {
   if (ratings.length === 0) return null;
-  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter(({ mapping }) => mapping.state === state).length;
+  // Each rating counts once: a rating that is not moved counts apart from its state.
+  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter((rating) => rating.mapping.state === state && ratingRoute(rating).route !== "not moved").length;
   const routes = ratingRouteCounts(ratings);
-  const notMoved = routes.notMoved;
   // The count of the ratings that Assist posts, for each group.
   const posted = new Map<string, number>();
   for (const { group, post } of ratings) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
@@ -324,7 +339,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
       <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved + routes.blocked)}</p>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped") - notMoved, notMoved, count("pending"), count("blocked"))}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), routes.notMoved, count("pending"), count("blocked"))}</p>
       {expired.length > 0 && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={() => leaveOut(expired)}>

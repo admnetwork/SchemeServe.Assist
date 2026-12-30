@@ -256,6 +256,48 @@ describe("The ratings step in the import proposal", () => {
     expect(RATINGS_REVIEW_TEXT.routes(1, 1, 2)).toContain('the ratings that show "not moved" or "blocked"');
   });
 
+  it("shows a pending rating that neither the post nor a file can move as not moved, with the reasons, and counts it once", () => {
+    const renewal = RATING_POST_RULE_TEXT.recordType("Renewal");
+    const waitsFor = ["Risk group Buildings"];
+    renderWith([
+      makeRating(6101, { recordType: "Renewal", mapping: { state: "pending", waitsFor, fileReasons: ["Range reason."] }, post: { post: false, reason: renewal } }),
+      makeRating(6102, { recordType: "Renewal", mapping: { state: "pending", waitsFor }, post: { post: false, reason: renewal } }),
+    ]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMovedState)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.notMoved)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.noFile(["Range reason."]))).toBeTruthy();
+    expect(row.queryByText(/goes in the rating files/)).toBeNull();
+    expect(rowOf("Rating 6102").getByText("pending")).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(2, 0, 1, 1, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 0, 1))).toBeTruthy();
+  });
+
+  it("shows one note for a rating of the files, or a pending one, with answer texts that SchemeServe stores as a range", () => {
+    const renewal = { post: { post: false as const, reason: RATING_POST_RULE_TEXT.recordType("Renewal") }, recordType: "Renewal" };
+    const condition = (value: string, rangeMin: number) => ({ conditions: [{ name: "Answer", parameter: "Town", value, columnIndex: 0, rangeMin, rangeMax: 0 }], actions: [] });
+    const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "Renewal", tables: [{ rows: [condition("1 - 2 metres", 1), condition("5 - 15 miles", 5)] }] };
+    renderWith([
+      makeRating(6101, { ...renewal, mapping: { state: "mapped", body } }),
+      makeRating(6102, { ...renewal, mapping: { state: "pending", waitsFor: ["Risk group Buildings"], answerText: "5 - 15 miles" } }),
+      makeRating(6103, { mapping: { state: "mapped", body } }),
+      makeRating(6104, renewal),
+    ]);
+    const note = 'This rating has answers such as "1 - 2 metres", which SchemeServe stores as a range. Check them after the upload.';
+    expect(rowOf("Rating 6101").getAllByText(note)).toHaveLength(1);
+    expect(rowOf("Rating 6102").getByText(note.replace("1 - 2 metres", "5 - 15 miles"))).toBeTruthy();
+    for (const label of ["Rating 6103", "Rating 6104"]) expect(rowOf(label).queryByText(/stores as a range/)).toBeNull();
+  });
+
+  it("says that a rating of the post has no rating file to fall back on, and does not say that it cannot move", () => {
+    renderWith([makeRating(6101, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], fileReasons: ["Range reason."] } }), makeRating(6102)]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
+    expect(row.getByText(RATINGS_REVIEW_TEXT.postOnly(["Range reason."]))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.notMoved)).toBeNull();
+    expect(rowOf("Rating 6102").queryByText(/only the post can move/)).toBeNull();
+  });
+
   // Slice 12 Task 10e: the value text of a range condition holds the range, so a rating file can hold the rating.
   it("shows a rating whose ranges equal their value text as a rating that goes in the rating files, and counts it", () => {
     const matched: RatingBody = {

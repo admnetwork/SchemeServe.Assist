@@ -175,6 +175,36 @@ describe("useMapping, the kept choices of an import", () => {
     expect(again.result.current.keptEdits?.schemeName).toBe("Synth Home 2027");
   });
 
+  // 2026-12-30: a person did not know why six units were left out. The choice came from an earlier session.
+  it("names the units that the person left out in an earlier session, and not the units of this session", async () => {
+    readColumns.mockImplementation((_api, id) => columnsOf(id));
+    const storage = fakeStorage();
+    const first = await mapped(storage);
+    act(() => first.result.current.keepEdits({ ...NO_EDITS, leftOutUnits: ["u-1", "u-2"] }));
+    expect(first.result.current.earlierLeftOut).toEqual([]);
+    // A second map in the same session.
+    await act(async () => {
+      await first.result.current.map(first.manifest, first.files, "dev");
+    });
+    expect(first.result.current.keptEdits?.leftOutUnits).toEqual(["u-1", "u-2"]);
+    expect(first.result.current.earlierLeftOut).toEqual([]);
+    first.unmount();
+
+    const again = await mapped(storage);
+    expect(again.result.current.keptEdits?.leftOutUnits).toEqual(["u-1", "u-2"]);
+    expect(again.result.current.earlierLeftOut).toEqual(["u-1", "u-2"]);
+    // The person puts one back and leaves it out again: it is now a choice of this session.
+    act(() => again.result.current.keepEdits({ ...NO_EDITS, leftOutUnits: ["u-2"] }));
+    act(() => again.result.current.keepEdits({ ...NO_EDITS, leftOutUnits: ["u-2", "u-1"] }));
+    expect(again.result.current.earlierLeftOut).toEqual(["u-2"]);
+    await act(async () => {
+      await again.result.current.map(again.manifest, again.files, "dev");
+    });
+    expect(again.result.current.earlierLeftOut).toEqual(["u-2"]);
+    act(() => again.result.current.clear());
+    expect(again.result.current.earlierLeftOut).toEqual([]);
+  });
+
   it("does not bring the choices to another environment", async () => {
     readColumns.mockImplementation((_api, id) => columnsOf(id));
     const storage = fakeStorage();

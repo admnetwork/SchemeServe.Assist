@@ -556,3 +556,21 @@ it("shows a question that asks the person for a fact of the insurer in the parts
   expect(own[0]).toContain("The broker gives the amount.");
   expect(screen.queryByRole("list", { name: CORRECTION_TEXT.open })).toBeNull();
 });
+
+it("says that a note is from before a correction, and what the build has now", async () => {
+  const old = "The condition on K2 (Firm) is not built, because the set has no question for the alarm.";
+  FIRST.notBuilt = old as never;
+  SECOND.notBuilt = "A rule is not a question." as never;
+  try {
+    await build(good);
+    await finished();
+  } finally {
+    FIRST.notBuilt = null;
+    SECOND.notBuilt = null;
+  }
+  expect(noteOf("1. Kennel").getByText(old)).toBeTruthy();
+  const now = within(noteOf("1. Kennel").getByRole("list", { name: SPEC_BUILD_TEXT.oldNote })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(now).toEqual(['"Monitoring firm" shows only when "Alarm type" is Monitored.', '"Monitoring firm" is required.']);
+  expect(noteOf("1. Kennel").getByText(SPEC_BUILD_TEXT.changedLater)).toBeTruthy();
+  expect(noteOf("2. Alarm").queryByRole("list", { name: SPEC_BUILD_TEXT.oldNote })).toBeNull();
+});

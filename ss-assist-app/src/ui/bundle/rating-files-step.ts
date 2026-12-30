@@ -1,6 +1,6 @@
 import type { RatingBody } from "../../domain/change/rating-names";
 import type { QuestionTargets } from "../../domain/bundle/question-map";
-import { ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv, ratingFileList, ratingFileListCsv } from "../../domain/bundle/rating-csv";
 import { planRatings, type PlannedRating, type RatingMapping } from "../../domain/bundle/rating-plan";
 import type { Resolve } from "../../domain/bundle/remap";
 import { setNamesOf } from "../../domain/bundle/target-scheme";
@@ -111,8 +111,11 @@ export function ratingFilesOf(input: RatingFilesInput): { outcome: StepOutcome; 
     else if (mapping.state === "blocked") notes.push(RATING_FILES_TEXT.blocked(label, mapping.reasons));
     else {
       const file = ratingCsv(mapping.body);
-      if (file.ok) built.push({ body: mapping.body, csv: file.csv });
-      else {
+      if (file.ok) {
+        built.push({ body: mapping.body, csv: file.csv });
+        const answerText = answerTextOf(mapping.body);
+        if (answerText !== undefined) notes.push(RATING_CSV_TEXT.answerText(label, answerText));
+      } else {
         state = REFUSED;
         notes.push(RATING_FILES_TEXT.refused(label, file.reasons));
       }

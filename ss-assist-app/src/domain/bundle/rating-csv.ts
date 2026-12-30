@@ -22,7 +22,8 @@ import { csvReasons } from "./rating-import";
 //   and rangeMax (RA/Models/Rating.cs:132-133). Core's writer and reader hold only the value (RA/BLL/RatingsService.cs:
 //   290-298, :383-386). The value text of a range condition holds the range, such as "1-999" (slice 12 Task 10e). So a
 //   file can hold the condition when its value text is "<min>-<max>" and the two numbers equal the range. The file
-//   writes the value text as it is.
+//   writes the value text as it is. An answer text with a dash, such as "1 - 2 metres", can also go in a file
+//   (answerGivesRange).
 // rebuildLimits blocks a table with no row before the builder, in mappedRating. An empty value gives a warning only (slice
 // 12 Task 10c), so it reaches the builder. The builder writes a null value as an empty cell, as Core's writer does.
 
@@ -54,6 +55,12 @@ export const RATING_CSV_TEXT = {
     `Row ${row} of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold it.`,
   range: (table: number, row: number, column: number, value: string | null, rangeMin: number, rangeMax: number) =>
     `Column ${column} of row ${row} of table ${table} has the value "${value ?? ""}" and the range ${rangeMin} to ${rangeMax}. A rating file holds only the value, so the value must give the range as "${rangeMin}-${rangeMax}". A rating file cannot hold this rating.`,
+  // For a value that is not a range, or a range whose maximum is less than its minimum, such as 1 to 0. No value of the
+  // form "<min>-<max>" can help then.
+  rangeLost: (table: number, row: number, column: number, value: string | null, rangeMin: number, rangeMax: number) =>
+    `Column ${column} of row ${row} of table ${table} has the value "${value ?? ""}" and the range ${rangeMin} to ${rangeMax}. A rating file holds only the value, and the value does not give this range. A rating file cannot hold this rating.`,
+  // One note for each rating (answerTextOf), in the proposal and in the result of the files.
+  answerText: (rating: string, value: string) => `${rating} has answers such as "${value}", which SchemeServe stores as a range. Check them after the upload.`,
   emptyHeader: (table: number) => `The header of table ${table} has an empty first cell. The rating file reader drops such a row, so a rating file cannot hold the table.`,
 } as const;
 
@@ -128,7 +135,23 @@ function rangeText(value: number | undefined): string | undefined {
 // such as "-5-10". The first "-" after the minimum is the separator, and a maximum can be negative too.
 const RANGE_VALUE = /^\s*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*$/;
 
+// An answer text with a number, a dash, and a text that is not a number, such as "1 - 2 metres". The text after the dash
+// must have a character that no number has, so "1 - 2,000" is not such a text.
+const ANSWER_WITH_DASH = /^\s*(-?\d+(?:\.\d+)?)\s*-.*[^\d\s.,+-]/;
+
+// In an import to dev on 2026-12-30, "1 - 2 metres" had the range 1 to 0, and "5 - 15 miles" had the range 5 to 0. So
+// SchemeServe seems to read the number before the dash as the minimum, and to store 0 when the text after the dash is not
+// a number. This is an inference from that data. The upload code is not in Core. The file holds the same value text, so
+// an upload should give the same range again.
+function answerGivesRange(item: RatingItemBody): boolean {
+  if (!item.rangeMin && !item.rangeMax) return false;
+  const answer = ANSWER_WITH_DASH.exec(item.value ?? "");
+  const min = rangeText(item.rangeMin);
+  return answer !== null && min !== undefined && rangeText(item.rangeMax) === "0" && decimalText(answer[1]) === min;
+}
+
 function valueGivesRange(item: RatingItemBody): boolean {
+  if (answerGivesRange(item)) return true;
   const match = RANGE_VALUE.exec(item.value ?? "");
   if (!match) return false;
   const min = rangeText(item.rangeMin);
@@ -144,11 +167,19 @@ function rangeReason(body: RatingBody): string | undefined {
       for (const item of [...row.conditions].sort((a, b) => a.columnIndex - b.columnIndex)) {
         if (!item.rangeMin && !item.rangeMax) continue;
         if (valueGivesRange(item)) continue;
-        return RATING_CSV_TEXT.range(tableIndex + 1, rowIndex + 1, item.columnIndex + 1, item.value, item.rangeMin ?? 0, item.rangeMax ?? 0);
+        const [min, max] = [item.rangeMin ?? 0, item.rangeMax ?? 0];
+        const reason = max < min || ANSWER_WITH_DASH.test(item.value ?? "") ? RATING_CSV_TEXT.rangeLost : RATING_CSV_TEXT.range;
+        return reason(tableIndex + 1, rowIndex + 1, item.columnIndex + 1, item.value, min, max);
       }
     }
   }
   return undefined;
+}
+
+// The first answer text of the rating that SchemeServe stores as a range (answerGivesRange), or undefined.
+export function answerTextOf(body: RatingBody): string | undefined {
+  const items = body.tables.flatMap(({ rows }) => rows.flatMap(({ conditions }) => conditions));
+  return items.find(answerGivesRange)?.value ?? undefined;
 }
 
 // One rating file from one mapped rating, or each reason that a file cannot hold the rating.

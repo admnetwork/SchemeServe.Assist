@@ -370,6 +370,7 @@ On 2026-12-04 Nic added slice 14, usage and cost logging, for the CTO's request.
 On 2026-12-14 Nic added slice 15, the system id change, because scheme builders change system ids often.
 On 2026-12-24 Nic added slice 16, payments. On the same day he approved the spec and the plan of slice 13.
 On 2026-12-26 Nic put slice 18 before the rating generator of slice 12 part B, because the rules inform the ratings.
+On 2026-12-30 Nic added slice 19. V1 matches its designs first, with the logic split from the view. The V2 build from a specification comes after it, as its own slice.
 Each slice ends with a feature that Nic can use in the UI on dev.
 Scheme work and case work alternate, so the product joins up early.
 
@@ -394,6 +395,7 @@ Scheme work and case work alternate, so the product joins up early.
 | 16. Payments | An own provider layer in place of Spreedly, with Opayo and Stripe behind it, and a first test payment on dev. See [the idea](specs/idea/slice-16-payments.md). | Nic added it on 2026-12-24. A broker can have to prove a payment before a case goes on cover. It has no spec yet. |
 | 17. Faster export and import | An export that can leave out old rules, continues after a failure, and finds the fastest safe pace. An import that writes only the difference to a scheme that exists. See [the idea](specs/idea/slice-17-faster-export-import.md). | Nic asked for the stub on 2026-12-24. It has no spec yet. |
 | 18. Rules, warnings, and endorsements from a specification | The referral rules, decline rules, warnings, and endorsements of a specification, on top of the question set of slice 11. See [the spec](specs/doing/slice-18-rules-from-specification.md). | Nic expected them in the build on 2026-12-25. It comes before slice 12 part B. Nic approved the spec on 2026-12-26. |
+| 19. V1 matches its designs | Match each panel of the current UI to its accepted design, from the recorded test loop. Before each match, move the logic out of the view, so that a second UI can use it. See [the spec](specs/doing/slice-19-v1-design-match.md). | Nic asked for it on 2026-12-30. The panels are far from the designs, and V2 needs the logic apart from the view. |
 | Maybe. Page and risk group edit modes | Edit pages and risk groups in place, as the Mono question set editor does. See [Question Set Editor Review](question-set-editor-review.md). | Only if time allows. Nic's choice on 2026-11-26. |
 
 ### The result of slice 13

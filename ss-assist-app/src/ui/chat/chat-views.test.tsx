@@ -556,7 +556,7 @@ describe("the panel for personal data (slice 13 Task 42)", () => {
     const api = server([ask("c1", "show_rules"), [say("I wait."), done()]]);
     await start(api);
     await openScheme();
-    press("Find personal data");
+    press("Sanitise data");
     fireEvent.change(await panel().findByLabelText("Text of the document"), { target: { value: "Jane Testley runs the shop." } });
     fireEvent.click(panel().getByRole("button", { name: "Use this text" }));
     await send("Show the rules");

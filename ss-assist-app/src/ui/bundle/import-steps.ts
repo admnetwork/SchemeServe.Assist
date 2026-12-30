@@ -260,6 +260,12 @@ function createFailure(result: Exclude<CreateResult, { ok: true }>): string {
   return result.kind === "invalid" ? failureText("invalid", 400, result.issues) : failureText(result.kind, result.status);
 }
 
+// The next action after a sign-in that expired during a write. A caller adds it only when a new run can continue: Assist
+// found no new item on the target, or the import map has the one new item. A new run then does not stop on it.
+function nextConfirm(kind: string): string {
+  return kind === "unauthorized-after-send" ? " A new Confirm continues the run." : "";
+}
+
 // Core's 400 after the create of a lookup of more than 250,000 rows (DataLookupsApi/BLL/DataLookupService.cs:145-149).
 const ROWS_MESSAGE = "More than 250000 rows";
 
@@ -555,7 +561,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const added = after.ids.filter((id) => !before.ids.includes(id));
     if (added.length === 1) return { kind: "found", id: added[0], result, reason };
     if (added.length > 1) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} The target now has ${added.length} new items of this name (id ${added.join(", ")}).` } };
-    return { kind: "stop", stop: { state: result.kind === "invalid" ? "failed" : "outcome unknown", reason: `${reason} Assist found no new item of this name on the target.` } };
+    return { kind: "stop", stop: { state: result.kind === "invalid" ? "failed" : "outcome unknown", reason: `${reason} Assist found no new item of this name on the target.${nextConfirm(result.kind)}` } };
   };
 
   // The records of a step: the units of its batch and kind that the plan keeps.
@@ -744,7 +750,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         });
       }
       if (after.ids.length > 1) return tally.outcome({ state: "outcome unknown", reason: `${reason} The target now has ${after.ids.length} schemes of this name (id ${after.ids.join(", ")}).` });
-      return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.` });
+      return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.${nextConfirm(result.kind)}` });
     }
     keep({ key: schemeKey, idKind: "scheme", sourceId: sourceSchemeId(manifest), name: plan.schemeName, targetId: result.data.id, how: "created" });
     tally.exists.push(`${plan.schemeName} (id ${result.data.id})`);
@@ -805,7 +811,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const createFromFile = async (): Promise<CreateResult> => {
       const sent = await uploadFile(writes, { name: uploadFileName(`assist-lookup-${item.name}.json`), content: new Blob([bytes as BlobPart]), timeoutMs: LOOKUP_UPLOAD_TIMEOUT_MS });
       if (!sent.ok) {
-        notCreated = STEP_TEXT.uploadFailed(label, failureText(sent.kind, "status" in sent ? sent.status : undefined));
+        notCreated = `${STEP_TEXT.uploadFailed(label, failureText(sent.kind, "status" in sent ? sent.status : undefined))}${nextConfirm(sent.kind)}`;
         return sent;
       }
       upload = sent.data;
@@ -966,11 +972,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           const id = added[0].endorsementLibId as number;
           keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: id, how: "created" });
           tally.exists.push(`${identifier} (id ${id})`);
-          return tally.outcome({ state: "outcome unknown", reason: `${reason} An endorsement ${identifier} is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} An endorsement ${identifier} is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.${nextConfirm(result.kind)}` });
         }
         return tally.outcome({
           state: "outcome unknown",
-          reason: `${reason} ${added.length === 0 ? `Assist found no endorsement ${identifier} on the new scheme that the map does not have.` : `The new scheme has ${added.length} such endorsements.`} Assist did not create ${identifier} or any later endorsement of this step.`,
+          reason: `${reason} ${added.length === 0 ? `Assist found no endorsement ${identifier} on the new scheme that the map does not have.` : `The new scheme has ${added.length} such endorsements.`} Assist did not create ${identifier} or any later endorsement of this step.${added.length === 0 ? nextConfirm(result.kind) : ""}`,
         });
       }
       keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: result.data.id, how: "created" });
@@ -1039,7 +1045,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       // FileUploadsApi sets no request size limit (FileUploadsApi/Startup.cs:33-41) and checks no size
       // (BLL/FileUploadsService.cs:69-70, :198-210). So a 413 comes from a server in front of Core, before Core runs.
       if (sent.kind === "http" && sent.status === 413) return { ok: false, stop: { state: "failed", reason: STEP_TEXT.fileTooLarge(label, bytes.byteLength, created) } };
-      const after = created ? "The template is on the target with no file. Run the import again to upload the file." : "The template was not created.";
+      const after = created ? "The template is on the target with no file. Run the import again to upload the file." : `The template was not created.${nextConfirm(sent.kind)}`;
       return { ok: false, stop: { state: "failed", reason: `SchemeServe did not confirm the upload of the file of ${label}. ${failureText(sent.kind, "status" in sent ? sent.status : undefined)} ${after}` } };
     };
 
@@ -1137,7 +1143,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           tally.exists.push(`${name} (id ${id})`);
           return tally.outcome({ state: "outcome unknown", reason: `${reason} A template ${name} is now on the new scheme, id ${id}. Assist added it to the import map and did not attach the file. Run the import again to attach the file. ${unused}` });
         }
-        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step. ${unused}` });
+        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step.${added.length === 0 ? nextConfirm(created.kind) : ""} ${unused}` });
       }
       keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: created.data.id, how: "created" });
       mapped.add(created.data.id);
@@ -1504,11 +1510,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           const id = added[0].id;
           keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: id, how: "created" });
           tally.exists.push(`${shown} (id ${id})`);
-          return tally.outcome({ state: "outcome unknown", reason: `${reason} A rule with this content is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} A rule with this content is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.${nextConfirm(result.kind)}` });
         }
         return tally.outcome({
           state: "outcome unknown",
-          reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.`,
+          reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.${added.length === 0 ? nextConfirm(result.kind) : ""}`,
         });
       }
       const stored = keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: result.data.id, how: "created" });

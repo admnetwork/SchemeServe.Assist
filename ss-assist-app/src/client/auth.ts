@@ -1,5 +1,5 @@
 import { canSend } from "./allowlist";
-import { identityClaims, isAccountId, isFullToken } from "./claims";
+import { identityClaims, isAccountId, isFullToken, tokenLifetimeMs } from "./claims";
 import { ENVIRONMENTS, isEnvironmentName, type EnvironmentName } from "./environments";
 import { openSession, type Session } from "./session";
 import { loggedFetch } from "./session-log";
@@ -28,7 +28,18 @@ export type OwnSession = Session & { refresh(used: string | undefined): Promise<
 
 export type SignInResult = { ok: true; session: OwnSession } | { ok: false; kind: SignInFailure };
 
-type Tokens = { access: string; refresh: string; expiry: string | undefined };
+// receivedAt is the browser time when the token arrived. lifetimeMs counts from it (tokenLifetimeMs in claims.ts).
+type Tokens = { access: string; refresh: string; expiry: string | undefined; receivedAt: number; lifetimeMs: number | undefined };
+
+// "failed": no answer that Assist can use, such as a network failure or a status 500. "ended": the session is over.
+type Renewal = "renewed" | "failed" | "ended";
+
+// An early refresh never replaces a token that is younger than this. A browser clock that is hours fast gives a lifetime
+// of 0 or less, and each write would then refresh.
+const EARLY_REFRESH_MIN_AGE_MS = 60_000;
+
+// The time limit of an early refresh. The write waits for it, and the current token must stay valid for the write.
+const EARLY_REFRESH_TIMEOUT_MS = 30_000;
 
 type TokenAnswer =
   | { ok: true; tokens: Tokens; userId: number; accountId: number; accessGroup?: string }
@@ -74,9 +85,10 @@ async function requestToken(send: FetchLike, url: string, init: RequestInit): Pr
   const ids = identityClaims(access);
   if (ids === undefined) return { ok: false, kind: "unexpected" };
   if (!isFullToken(access)) return { ok: false, kind: "limited-token" };
+  const receivedAt = Date.now();
   return {
     ok: true,
-    tokens: { access, refresh, expiry: typeof expiry === "string" ? expiry : undefined },
+    tokens: { access, refresh, expiry: typeof expiry === "string" ? expiry : undefined, receivedAt, lifetimeMs: tokenLifetimeMs(access, receivedAt) },
     userId: ids.userId,
     accountId: ids.accountId,
     accessGroup: ids.accessGroup,
@@ -121,7 +133,7 @@ function ownSession(
   const { base } = state.identity;
   // The tokens live only here. Nothing writes them to storage.
   let tokens: Tokens | undefined = first;
-  let pending: Promise<boolean> | undefined;
+  let pending: Promise<Renewal> | undefined;
 
   function signOut(): void {
     tokens = undefined;
@@ -132,27 +144,30 @@ function ownSession(
   // Core reads the refresh token from the body and the access token from Authorization.
   // SchemeServe.AuthApi/Controllers/AuthorisationController.cs:164-183
   // SchemeServe.BaseApi/Auth/Models/RefreshTokenRequest.cs:5
-  async function renew(held: Tokens): Promise<boolean> {
+  async function renew(held: Tokens, signal?: AbortSignal): Promise<Renewal> {
     const answer = await requestToken(loggedFetch(session, send), `${base}/auth/refresh`, {
       headers: { ...JSON_HEADERS, authorization: `Bearer ${held.access}` },
       body: JSON.stringify({ RefreshToken: held.refresh }),
+      ...(signal ? { signal } : {}),
     });
     // The session ended or changed while the request was open. Drop the answer.
-    if (tokens !== held) return false;
+    if (tokens !== held) return "ended";
+    // The caller decides what a failure means, because the token of an early refresh is still valid.
+    if (!answer.ok && (answer.kind === "network" || answer.kind === "unexpected")) return "failed";
     if (!answer.ok || answer.userId !== userId || answer.accountId !== accountId) {
       signOut();
-      return false;
+      return "ended";
     }
     tokens = answer.tokens;
-    return true;
+    return "renewed";
   }
 
-  function refresh(used: string | undefined): Promise<boolean> {
-    if (tokens === undefined) return Promise.resolve(false);
-    // Another caller already got a newer token.
-    if (used !== tokens.access) return Promise.resolve(true);
+  // All callers share one open refresh, so that calls at the same time send one request and get the same new token.
+  // Core takes a refresh token more than one time until it expires, so a refresh whose answer was lost can go again.
+  // SchemeServe.BaseApi/Auth/DAL/RefreshTokenData.cs:31-61
+  function share(held: Tokens, signal?: () => AbortSignal): Promise<Renewal> {
     if (pending === undefined) {
-      const run = renew(tokens).finally(() => {
+      const run = renew(held, signal?.()).finally(() => {
         if (pending === run) pending = undefined;
       });
       pending = run;
@@ -160,11 +175,31 @@ function ownSession(
     return pending;
   }
 
+  async function refresh(used: string | undefined): Promise<boolean> {
+    const held = tokens;
+    if (held === undefined) return false;
+    // Another caller already got a newer token.
+    if (used !== held.access) return true;
+    const outcome = await share(held);
+    // SchemeServe refused the token that the session holds, so the session cannot continue without a new one.
+    if (outcome === "failed" && tokens === held) signOut();
+    return outcome === "renewed";
+  }
+
+  // A failure keeps the session, because the current token is still valid. A refused refresh ends it in renew.
+  function refreshEarly(neededMs: number): Promise<void> | undefined {
+    const held = tokens;
+    if (held?.lifetimeMs === undefined) return undefined;
+    if (Date.now() - held.receivedAt < Math.max(held.lifetimeMs - neededMs, EARLY_REFRESH_MIN_AGE_MS)) return undefined;
+    return share(held, () => AbortSignal.timeout(EARLY_REFRESH_TIMEOUT_MS)).then(() => undefined);
+  }
+
   const session: OwnSession = {
     identity: state.identity,
     current: state.current,
     assertCurrent: state.assertCurrent,
     refresh,
+    refreshEarly,
     signOut,
   };
   bindToken(session, () => tokens?.access);

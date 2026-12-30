@@ -36,6 +36,9 @@ export interface Session {
   // Get a new access token. `used` is the token that got the 401.
   // Return true when a token newer than `used` is ready. Return false when the session ended.
   refresh?(used: string | undefined): Promise<boolean>;
+  // Own mode only: get a new access token when the current one has less than `neededMs` left. Undefined when no refresh is
+  // necessary. The session can be over after the promise ends, so the caller checks current() again.
+  refreshEarly?(neededMs: number): Promise<void> | undefined;
   // Cookie mode only: the expiry of the token in milliseconds since 1970, or undefined when the token has no valid
   // exp claim or the session ended. Own mode does not give it.
   expiresAt?(): number | undefined;

@@ -332,6 +332,20 @@ describe("buildMappings", () => {
     expect(large.reason).toMatch(/could not read/);
   });
 
+  it("maps a type that SchemeServe renamed from Group to Tag with no confirmation, in both directions, and says so", () => {
+    const typed = (idKind: "condition-type" | "action-type", id: number, name: string, onTarget: string) => {
+      const manifest = { ...manifestOf(), references: [{ kind: idKind, sourceId: id, name, held: false }] };
+      return find(buildMappings(manifest, [], targetOf({ types: [{ id, name: onTarget, kind: idKind }] })), idKind, id);
+    };
+    const policy = typed("action-type", 68, "Add Policy Group", "Add Policy Tag");
+    expect(policy).toMatchObject({ state: "matched", target: { id: 68, name: "Add Policy Tag" } });
+    expect(policy.reason).toMatch(/renamed this type/);
+    expect(typed("condition-type", 64, "Has Group", "Has Tag").state).toBe("matched");
+    expect(typed("condition-type", 64, "Has Tag", "Has Group").state).toBe("matched");
+    // Another name of the same id still needs the person.
+    expect(typed("action-type", 68, "Add Something", "Add Policy Tag").state).toBe("choice");
+  });
+
   it("maps a condition or action type to the same id, and checks the name against the dev table", () => {
     const answer = find(mappings, "condition-type", 4);
     expect(answer.state).toBe("matched");
