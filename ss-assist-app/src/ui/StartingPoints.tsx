@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { JobIcon } from "./icons";
 
 // The empty proposal column, from the Main artboard. "Update rules" opens the rules view of a scheme. "Quote a case from
 // a submission" opens the submission drop of a scheme. The other cards stay inactive until a later slice.
@@ -6,26 +7,31 @@ import { Fragment } from "react";
 const STARTING_POINTS = [
   {
     title: "Change a scheme",
+    icon: "pencil",
     example: "“Add a question on the Business activities page of Tradesman Liability.”",
     reads: "Reads the scheme and its triggers",
   },
   {
     title: "Update rules",
+    icon: "list",
     example: "See every rule of a scheme in run order, its warnings, and test the rules on a case.",
     reads: "Reads the rules, the insurers, the Published set, the endorsement library, and the document templates",
   },
   {
     title: "Copy a scheme between environments",
+    icon: "compare",
     example: "“Copy Marine Cargo Annual from live to dev.”",
     reads: "Reads the source, read only",
   },
   {
     title: "Quote a case from a submission",
+    icon: "page",
     example: "“Quote this broker presentation on Tradesman Liability.”",
     reads: "Reads the attachment and the scheme",
   },
   {
     title: "Renew a policy",
+    icon: "again",
     example: "“Renew Marlowe Joinery, they had a claim in March.”",
     reads: "Reads the case, answers and claims",
   },
@@ -51,6 +57,7 @@ const SUBMISSION_TITLE = "Quote a case from a submission";
 // a session that can write.
 const IMPORT_POINT = {
   title: "Import a scheme bundle",
+  icon: "down",
   example: "Starts with no scheme open.",
   reads: "Reads the files of an export in the browser",
 } as const;
@@ -60,6 +67,7 @@ const IMPORT_POINT = {
 // the import point: no scheme open, in a session that can write.
 const BUILD_POINT = {
   title: "Build from a source",
+  icon: "table",
   example: "Drop an Acturis workbook or a written specification. Starts with no scheme open.",
   reads: "Reads the source, and builds a new question set for review",
 } as const;
@@ -73,6 +81,7 @@ const BUILD_AFTER = "Change a scheme";
 export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: StartProps) {
   const buildCard = onBuild && (
     <button type="button" className="card starting-point" onClick={onBuild}>
+      <JobIcon name={BUILD_POINT.icon} size={20} className="starting-point__icon" />
       <span className="starting-point__title">{BUILD_POINT.title}</span>
       <span className="starting-point__example">{BUILD_POINT.example}</span>
       <span className="starting-point__reads">{BUILD_POINT.reads}</span>
@@ -86,6 +95,7 @@ export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: Sta
         return (
           <Fragment key={point.title}>
             <button type="button" className="card starting-point" disabled={!active} onClick={onPick}>
+              <JobIcon name={point.icon} size={20} className="starting-point__icon" />
               <span className="starting-point__title">{point.title}</span>
               <span className="starting-point__example">{point.example}</span>
               <span className="starting-point__reads">{point.reads}</span>
@@ -97,6 +107,7 @@ export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: Sta
       })}
       {onImport && (
         <button type="button" className="card starting-point" onClick={onImport}>
+          <JobIcon name={IMPORT_POINT.icon} size={20} className="starting-point__icon" />
           <span className="starting-point__title">{IMPORT_POINT.title}</span>
           <span className="starting-point__example">{IMPORT_POINT.example}</span>
           <span className="starting-point__reads">{IMPORT_POINT.reads}</span>
@@ -116,7 +127,7 @@ export function EmptyProposal({ onRules, onSubmission, onImport, onBuild }: Star
         </p>
       </div>
       <StartingPoints onRules={onRules} onSubmission={onSubmission} onImport={onImport} onBuild={onBuild} />
-      <div className="card loop-card">
+      <div className="loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">
           {LOOP.map((item) => (

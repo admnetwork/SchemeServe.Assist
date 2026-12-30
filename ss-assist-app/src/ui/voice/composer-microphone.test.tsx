@@ -79,11 +79,12 @@ describe("the microphone of the composer", () => {
     expect(microphone()).toBeNull();
   });
 
-  it("stands left of Send, and its line stands left in the line below the box", async () => {
+  it("stands with the controls at the left, before Send, and its line stands left in the line below the box", async () => {
     giveMicrophone();
     localStorage.setItem(DATA, storedChoice("real"));
     await start();
-    expect(screen.getByRole("button", { name: "Send" }).previousElementSibling).toBe(microphone());
+    const actions = [...(screen.getByRole("button", { name: "Send" }).parentElement as HTMLElement).children];
+    expect(actions.map((item) => item === microphone() || item.className)).toEqual(["segmented", true, "spacer", "primary-button primary-button--small"]);
     const foot = screen.getByRole("button", { name: "Personal data: real data" }).parentElement as HTMLElement;
     const usual = foot.textContent;
     fireEvent.click(microphone() as HTMLButtonElement);
