@@ -74,8 +74,12 @@ describe("two conditions on the rows of a table", () => {
     expect(faultsOf(test("Kennels_Roof", "is", "Thatch"), { ...test("Kennels_Value", "more-than", "5"), measure: "total" })).toEqual([RULE_FAULT.twoTables]);
   });
 
-  it("permits them for a warning, because it becomes a trigger", () => {
-    expect(faults(ruleResult([[test("Loose_Roof", "is", "Thatch"), test("Claims_HeatedYN", "is", "Yes")], [test("Loose_Built", "less-than", "1900")]], { kind: "warning" }))).toEqual([]);
+  it("permits a table with no key column for a warning, because a trigger reads the row of its own question", () => {
+    expect(faults(ruleResult([[test("Loose_Roof", "is", "Thatch"), test("Loose_HeatedYN", "is", "Yes")], [test("Loose_Built", "less-than", "1900")]], { kind: "warning" }))).toEqual([]);
+  });
+
+  it("refuses the rows of two tables for a warning, because a trigger cannot test a row of another table", () => {
+    expect(faults(ruleResult([[test("Kennels_Roof", "is", "Thatch"), test("Claims_HeatedYN", "is", "Yes")]], { kind: "warning" }))).toEqual([RULE_FAULT.twoTables]);
   });
 
   it("builds them for a table with a key column, and beside a question of the policy", () => {
@@ -96,6 +100,22 @@ describe("a test that a box has no tick", () => {
     expect(faults(ruleResult([[untickedCover, test("truthyn", "is", "Yes")]]), own)).toEqual([]);
     expect(faults(ruleResult([[test("FireCover", "is", "ticked")]]), own)).toEqual([]);
     expect(faults(ruleResult([[untickedCover]]))).toEqual([]);
+  });
+
+  it("needs both questions of a trigger with two conditions, but only one of two triggers", () => {
+    const withTriggers = (...questionTriggers: QuestionSet["questionPages"][number]["questionTriggers"]): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === 0 ? { ...item, questionTriggers } : item)) });
+    const [truth, vet] = [test("TruthYN", "is", "Yes"), test("VetYN", "is", "Yes")];
+    const both = withTriggers(show("FireCover", shownBy("TruthYN"), shownBy("VetYN")));
+    const fault = [RULE_FAULT.hiddenTick("FireCover", ["TruthYN and VetYN"])];
+    for (const more of [[], [truth], [vet]]) expect(faults(ruleResult([[untickedCover, ...more]]), both)).toEqual(fault);
+    expect(faults(ruleResult([[untickedCover, truth, vet]]), both)).toEqual([]);
+
+    const either = withTriggers(show("FireCover", shownBy("TruthYN")), show("FireCover", shownBy("VetYN")));
+    expect(faults(ruleResult([[untickedCover]]), either)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN", "VetYN"])]);
+    expect(faults(ruleResult([[untickedCover, vet]]), either)).toEqual([]);
+    const mixed = withTriggers(show("FireCover", shownBy("TruthYN"), shownBy("VetYN")), show("FireCover", shownBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, truth]]), mixed)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN and VetYN", "FenceYN"])]);
+    expect(faults(ruleResult([[untickedCover, test("FenceYN", "is", "Yes")]]), mixed)).toEqual([]);
   });
 
   it("is refused also when a trigger can hide the column, its table, or its page", () => {
