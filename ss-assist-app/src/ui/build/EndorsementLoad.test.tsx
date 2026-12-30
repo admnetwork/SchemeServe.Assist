@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { leaveWork } from "../../../test/leave-work";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
@@ -154,6 +155,35 @@ describe("EndorsementLoad", () => {
 
     fireEvent.click(row("Section 4, DUP01").getByRole("button", { name: "Put back" }));
     expect(row("Section 4, DUP01").getByText(ENDORSEMENT_LOAD_TEXT.marks.duplicate)).toBeTruthy();
+  });
+
+  it("asks before the other form of a row drops typed text, and not for a form with none", () => {
+    show();
+    const first = row("Section 1, NEW01");
+    const press = (name: string) => fireEvent.click(first.getByRole("button", { name }));
+    const question = () => screen.queryByRole("alertdialog");
+    press("Edit");
+    press("Leave out");
+    expect(question()).toBeNull();
+    fireEvent.change(first.getByLabelText("Reason to leave out"), { target: { value: "Old." } });
+    press("Leave out");
+    expect(question()).toBeNull();
+    press("Edit");
+    expect(question()?.textContent).toContain("You have a reason that you did not use. Remove it?");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(first.getByLabelText<HTMLInputElement>("Reason to leave out").value).toBe("Old.");
+    press("Edit");
+    leaveWork();
+    fireEvent.change(first.getByLabelText("Title"), { target: { value: "Flood exclusion, revised" } });
+    press("Edit");
+    expect(question()).toBeNull();
+    press("Leave out");
+    expect(question()?.textContent).toContain("You have an edit that you did not apply. Remove it?");
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(first.getByLabelText<HTMLInputElement>("Title").value).toBe("Flood exclusion, revised");
+    press("Leave out");
+    leaveWork();
+    expect(first.getByLabelText<HTMLInputElement>("Reason to leave out").value).toBe("");
   });
 
   it("offers only Leave out on an unreadable row", () => {

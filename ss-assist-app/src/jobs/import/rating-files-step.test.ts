@@ -8,7 +8,7 @@ import { ratingRecord } from "../../domain/bundle/ratings";
 import type { Resolve } from "../../domain/bundle/remap";
 import type { BundleRecord, ManifestRating } from "../../domain/bundle/types";
 import { question, setWithPages, validSet } from "../../../test/question-set-builder";
-import { RATING_FILES_TEXT, ratingFilesOf, type RatingFilesInput } from "./rating-files-step";
+import { mergeRatingFiles, RATING_FILES_TEXT, ratingFilesOf, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
 
 // The rating files of the ratings step, slice 12 Task 9. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 9. Spec:
 // docs/specs/doing/slice-12-ratings.md, "Part A, Interim: mapped CSV files". Each rating is a synthetic read of
@@ -221,5 +221,43 @@ describe("ratingFilesOf", () => {
     const { outcome, files } = ratingFilesOf(input([colon]));
     expect(files).toBeUndefined();
     expect(outcome.message).toContain(RATING_FILES_TEXT.refused("Rating 6106", [RATING_IMPORT_TEXT.colon("Answer", "Town|a:b")]));
+  });
+});
+
+// Slice 19 Task 24: a second Confirm of an import keeps the files of the run before it.
+describe("mergeRatingFiles", () => {
+  const filesOf = (ratings: Parameters<typeof input>[0]) => ratingFilesOf(input(ratings)).files!;
+  const inZip = (files: RatingFiles) => unzipSync(files.bytes);
+  const listOf = (files: RatingFiles) => text(inZip(files)[RATING_FILES_TEXT.listName]).split("\r\n").filter(Boolean);
+
+  it("gives the files of both runs in one zip, with one list", () => {
+    const [first, second] = [filesOf([R1]), filesOf([R2])];
+    const both = mergeRatingFiles(first, second);
+    expect(both.files).toBe(2);
+    expect(both.name).toBe(first.name);
+    const names = both.parts.map(({ entry }) => entry.fileName);
+    expect(Object.keys(inZip(both)).sort()).toEqual([...names, RATING_FILES_TEXT.listName].sort());
+    expect(listOf(both)).toEqual([...listOf(first), listOf(second)[1]]);
+    for (const { entry, bytes } of [...first.parts, ...second.parts]) expect(inZip(both)[entry.fileName]).toEqual(bytes);
+  });
+
+  it("keeps both files when a later run gives another file for the same rating", () => {
+    const first = filesOf([R1]);
+    const [{ entry, bytes }] = first.parts;
+    const changed = { ...first, parts: [{ entry, bytes: new Uint8Array([...bytes, 32]) }] };
+    const both = mergeRatingFiles(first, changed);
+    const second = entry.fileName.replace(".csv", "-2.csv");
+    expect(both.files).toBe(2);
+    expect(inZip(both)[entry.fileName]).toEqual(bytes);
+    expect(inZip(both)[second]).toEqual(changed.parts[0].bytes);
+    expect(listOf(both)[2]).toContain(`"${second}"`);
+    // The same run again adds no third file.
+    expect(mergeRatingFiles(both, changed).files).toBe(2);
+  });
+
+  it("gives one file when a later run gives the same file again", () => {
+    const files = filesOf([R1, R2]);
+    expect(mergeRatingFiles(files, files).files).toBe(2);
+    expect(mergeRatingFiles(undefined, files)).toBe(files);
   });
 });

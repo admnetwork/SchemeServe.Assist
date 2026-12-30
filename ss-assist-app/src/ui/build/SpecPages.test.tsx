@@ -180,6 +180,7 @@ it("stops the read when a new file comes, and ends its job", async () => {
   press(SPEC_PAGES_TEXT.read(3));
   await waitFor(() => expect(read).toEqual([2, 3]));
   drop(new File(["1. Boat\nAsk the name of the boat."], "boat.txt"));
+  expect(screen.getByRole("alertdialog", { name: "You have a document that Assist reads now. Replace it?" })).toBeTruthy();
   leaveWork();
   const view = await holds();
   held.resolve(await good(2));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeImportQuestion, dropQuestion, leaveQuestion, removeSubmissionQuestion, type Exit, type InProgress } from "./leave";
+import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, removeSubmissionQuestion, type Exit, type InProgress } from "./leave";
 
 // The question before a click drops work in progress (slice 19 Task 24).
 
@@ -23,6 +23,7 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["tables", { tables: true }, "panel", "export tables that you did not download"],
   ["build", { build: { sections: 3, changes: 0 } }, "view", "a build with 3 sections"],
   ["build", { build: { sections: 0, changes: 0, running: true } }, "view", "a build that runs now"],
+  ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["status", { status: 3 }, "scheme", "proposal 3 that you did not confirm"],
@@ -106,5 +107,23 @@ describe("the words", () => {
     expect(files.lines).toHaveLength(2);
     expect(removeSubmissionQuestion({ form: false, answers: 0 })).toBeUndefined();
     expect(removeSubmissionQuestion({ form: true, answers: 1 })).toMatchObject({ title: "You have a quote form with 1 answer. Remove it?", leave: "Yes, remove the form" });
+  });
+});
+
+// The follow-up of Task 24: a load over a result, and the form of an endorsement row.
+describe("the words of a load and of a form", () => {
+  it("asks before a load only when a result or rating files wait", () => {
+    expect(loadImportQuestion({ choices: 4, notKept: [] })).toBeUndefined();
+    expect(loadImportQuestion({ choices: 4, notKept: [], run: "complete" })).toMatchObject({ title: "You have the result of an import. Load a bundle?", leave: "Yes, load a bundle" });
+    expect(loadImportQuestion({ choices: 0, notKept: [], run: "open" })!.title).toBe("You have the result of an import that is not complete. Load a bundle?");
+    const files = loadImportQuestion({ choices: 0, notKept: [], run: "complete", ratingFiles: 2 })!;
+    expect(files.title).toBe("You have the result of an import and 2 rating files that you did not download. Load a bundle?");
+    expect(files.lines).toHaveLength(2);
+    expect(files.lines[1]).toMatch(/A later batch of the same bundle keeps the files\./);
+  });
+
+  it("names what the open form of an endorsement holds", () => {
+    expect(dropFormQuestion("edit")).toMatchObject({ title: "You have an edit that you did not apply. Remove it?", leave: "Yes, remove it" });
+    expect(dropFormQuestion("leave").title).toBe("You have a reason that you did not use. Remove it?");
   });
 });

@@ -547,12 +547,33 @@ describe("the job of a case request", () => {
     await send("First");
     await heading(`Proposal 2: Set case ${CASE_ID} to User Saved`);
     await send("Second");
+    await screen.findByRole("alertdialog", { name: "You have proposal 2 that you did not confirm. Replace it?" });
+    leaveWork();
     await heading(`Proposal 3: Set case ${CASE_ID} to Lapsed`);
     await ended(api, 1);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     leaveWork();
     await ended(api, 2);
     expect(summariesOf(api).map(({ jobId, outcome }) => [jobId, outcome])).toEqual(actJobs(api).map((id) => [id, "not-confirmed"]));
+  });
+
+  it("keeps the proposal and its job when the person stays, or asks for the same status again", async () => {
+    const api = server();
+    await findCase(api);
+    api.acts.push(propose(), propose("Lapsed"), propose());
+    await send("First");
+    await heading(`Proposal 2: Set case ${CASE_ID} to User Saved`);
+    await send("Second");
+    await screen.findByRole("alertdialog", { name: "You have proposal 2 that you did not confirm. Replace it?" });
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    await within(screen.getByRole("log")).findByText("I kept proposal 2. Nothing changed.");
+    await ended(api, 1);
+    await send("Third");
+    await within(screen.getByRole("log")).findByText(`Proposal 2 sets case ${CASE_ID} to User Saved already. It waits for your Confirm. Nothing changed.`);
+    await ended(api, 2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The job of the open proposal is the first one, and it did not end.
+    expect(summariesOf(api).map(({ jobId }) => jobId)).toEqual(actJobs(api).slice(1));
   });
 
   it("keeps the job of a status write in progress when a later request gives a proposal", async () => {

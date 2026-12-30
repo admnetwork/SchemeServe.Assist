@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { unzipSync } from "fflate";
 import { afterEach, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
@@ -210,6 +211,15 @@ const question = () => screen.queryByRole("alertdialog");
 const title = () => question() && within(question()!).getByRole("heading").textContent;
 const pressBar = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
+// The rating files of one run, with synthetic bytes.
+function ratingFiles(...names: string[]): RatingFiles {
+  const parts = names.map((fileName) => ({
+    entry: { fileName, schemeId: 1, insurerId: 2, riskGroupId: 0, recordType: "Renewal", effectiveFromDate: null, effectiveToDate: null, insurerName: null, riskGroupName: null },
+    bytes: new TextEncoder().encode(fileName),
+  }));
+  return { name: "rating-files.zip", bytes: new Uint8Array([1]), files: names.length, parts };
+}
+
 async function readyToRun(core: ReturnType<typeof fakeCore>) {
   await openPage(core);
   await load();
@@ -220,7 +230,7 @@ async function readyToRun(core: ReturnType<typeof fakeCore>) {
 }
 
 it("asks before a finished import goes with rating files that the person did not download, on each way out", async () => {
-  made.files = { name: "rating-files.zip", bytes: new Uint8Array([1]), files: 2 };
+  made.files = ratingFiles("a.csv", "b.csv");
   Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   await readyToRun(fakeCore());
@@ -265,4 +275,54 @@ it("does not ask for Open or find during a run, because the import stays", async
   expect(heading(BUNDLE)).toBeTruthy();
   wait.resolve();
   await panel().findByRole("list", { name: "Result" }, { timeout: 15000 });
+}, 60000);
+
+it("keeps the rating files of the first Confirm when a second Confirm gives more, and starts again after a download", async () => {
+  const saved: Blob[] = [];
+  Object.assign(URL, { createObjectURL: (blob: Blob) => `blob:${saved.push(blob)}`, revokeObjectURL: () => undefined });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  made.files = ratingFiles("a.csv", "b.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  const again = async () => {
+    press(/^Confirm \d+ steps on dev$/);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false), { timeout: 15000 });
+  };
+  made.files = ratingFiles("c.csv");
+  await again();
+  pressBar("Start");
+  expect(title()).toBe("You have 3 rating files that you did not download. Leave them?");
+  pressBar("Stay here");
+  // A run with no rating file keeps them too.
+  made.files = undefined;
+  await again();
+  press("Download the rating files");
+  expect(Object.keys(unzipSync(new Uint8Array(await new Response(saved.at(-1)!).arrayBuffer()))).sort()).toEqual(["a.csv", "b.csv", "c.csv", "rating-files.csv"]);
+  // The person has the files, so the next run starts a new zip.
+  made.files = ratingFiles("d.csv");
+  await again();
+  pressBar("Start");
+  expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
+  pressBar("Stay here");
+}, 60000);
+
+it("asks before a new bundle closes the result of an import and its rating files", async () => {
+  made.files = ratingFiles("a.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
+  const files = [...(await planFiles())].map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" }));
+  const loadAgain = () => fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files } });
+  loadAgain();
+  expect(title()).toMatch(/ and 1 rating file that you did not download\. Load a bundle\?$/);
+  pressBar("Stay here");
+  expect(panel().getByRole("list", { name: "Result" })).toBeTruthy();
+  loadAgain();
+  leaveWork();
+  await waitFor(() => expect(panel().queryByRole("list", { name: "Result" })).toBeNull());
+  await panel().findByRole("heading", { name: BUNDLE });
+  // The files of the same bundle stay until the next run.
+  pressBar("Start");
+  expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
 }, 60000);
