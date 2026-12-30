@@ -159,6 +159,7 @@ After fixing, verify the complete scenario:
 # Run the specific test
 <test-command> -- -t "specific test"
 
+# Only the main session does the next two steps. A sub-agent runs the tests of the files that it changed, by name.
 # Run the full test suite (check for regressions). Other sessions share this machine, so it goes in the queue.
 .agent/tools/run-heavy.sh -- <test-command>
 
@@ -294,7 +295,7 @@ After fixing a bug:
 - [ ] Root cause is identified and documented
 - [ ] Fix addresses the root cause, not just symptoms
 - [ ] A regression test exists that fails without the fix
-- [ ] All existing tests pass
+- [ ] All existing tests pass (a sub-agent: the tests of the changed files, and a report that the full suite did not run)
 - [ ] Build succeeds
 - [ ] The original bug scenario is verified end-to-end
 

@@ -11,7 +11,7 @@ import { applyFilter, checkViewRequest, parseViewRequest, type TestRequest, type
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import { failureReason } from "../text";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { ACT_ROUTE, type Loop } from "../useLoop";
 import {
   filterReply,

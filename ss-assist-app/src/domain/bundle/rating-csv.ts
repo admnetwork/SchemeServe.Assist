@@ -42,6 +42,8 @@ export type RatingFileEntry = {
   // know the name.
   insurerName: string | null;
   riskGroupName: string | null;
+  // What the person must check before the upload. Most files have none.
+  check?: string;
 };
 
 // The names of the target insurers and risk groups, by target id. Undefined when the caller does not know the name.
@@ -201,13 +203,13 @@ function safePart(text: string): string {
 }
 
 // The date of the effective start date, such as 2026-01-01.
-function startPart(effectiveFromDate: string | undefined): string {
-  const date = effectiveFromDate === undefined ? undefined : /^\d{4}-\d{2}-\d{2}/.exec(effectiveFromDate)?.[0];
+function startPart(effectiveFromDate: string | null | undefined): string {
+  const date = effectiveFromDate == null ? undefined : /^\d{4}-\d{2}-\d{2}/.exec(effectiveFromDate)?.[0];
   return date ?? "no-start-date";
 }
 
 // The file name of a rating: target scheme, insurer, risk group, record type, and effective start date.
-export function ratingFileName(body: RatingBody): string {
+export function ratingFileName(body: Pick<RatingBody, "schemeId" | "insurerId" | "riskGroupId" | "recordType"> & { effectiveFromDate?: string | null }): string {
   return `rating-scheme${body.schemeId}-insurer${body.insurerId}-riskgroup${body.riskGroupId}-${safePart(body.recordType)}-${startPart(body.effectiveFromDate)}.csv`;
 }
 
@@ -235,8 +237,10 @@ export function ratingFileList(bodies: readonly RatingBody[], names?: RatingFile
 
 const LIST_HEADER = ["File", "Scheme", "Insurer", "Insurer name", "Risk group", "Risk group name", "Record type", "Effective from", "Effective to"];
 
-// The list of files as CSV text: a header row, then one row for each file. Each cell is quoted.
+// The list of files as CSV text: a header row, then one row for each file. Each cell is quoted. The column "Check" is there only
+// when a file needs a check.
 export function ratingFileListCsv(entries: readonly RatingFileEntry[]): string {
+  const hasCheck = entries.some(({ check }) => check !== undefined);
   const rows = entries.map((entry) => [
     entry.fileName,
     String(entry.schemeId),
@@ -247,6 +251,7 @@ export function ratingFileListCsv(entries: readonly RatingFileEntry[]): string {
     entry.recordType,
     entry.effectiveFromDate ?? "",
     entry.effectiveToDate ?? "",
+    ...(hasCheck ? [entry.check ?? ""] : []),
   ]);
-  return [LIST_HEADER, ...rows].map((cells) => cells.map(quoted).join(",") + LINE_END).join("");
+  return [[...LIST_HEADER, ...(hasCheck ? ["Check"] : [])], ...rows].map((cells) => cells.map(quoted).join(",") + LINE_END).join("");
 }

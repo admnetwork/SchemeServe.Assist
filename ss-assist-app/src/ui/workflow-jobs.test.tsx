@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import answersRaw from "../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { lockRoutes, lockUrls } from "../../test/edit-lock-double";
@@ -9,7 +10,8 @@ import { jobIdOf, jobIdsOf, summariesOf } from "../../test/usage-jobs";
 import type { OneChange } from "../domain/change/one-change";
 import type { Proposal, Source } from "../domain/proposal";
 import { App } from "./App";
-import { USAGE_ROUTE } from "./usage/job";
+import { STATUS_CHANGE_TEXT } from "./case/useStatusChange";
+import { USAGE_ROUTE } from "../jobs/usage/job";
 
 // Slice 14 Task 13: the usage jobs of the scheme edit, the rules requests, and the case requests, in the
 // whole app. One request in words is one job. All names and values are synthetic.
@@ -270,6 +272,7 @@ describe("the job of a scheme edit", () => {
     await ended(api, 1);
     expect(summariesOf(api)).toMatchObject([{ jobId: actJobs(api)[0], outcome: "not-confirmed" }]);
     fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    leaveWork();
     await ended(api, 2);
     expect(summariesOf(api)[1]).toMatchObject({ jobId: actJobs(api)[1], outcome: "not-confirmed" });
   });
@@ -546,10 +549,45 @@ describe("the job of a case request", () => {
     await heading(`Proposal 2: Set case ${CASE_ID} to User Saved`);
     await send("Second");
     await heading(`Proposal 3: Set case ${CASE_ID} to Lapsed`);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await within(screen.getByRole("log")).findByText(STATUS_CHANGE_TEXT.replaces(2))).toBeTruthy();
     await ended(api, 1);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await ended(api, 2);
     expect(summariesOf(api).map(({ jobId, outcome }) => [jobId, outcome])).toEqual(actJobs(api).map((id) => [id, "not-confirmed"]));
+  });
+
+  it("keeps the proposal and its job when the person asks for the same status again", async () => {
+    const api = server();
+    await findCase(api);
+    api.acts.push(propose(), propose());
+    await send("First");
+    await heading(`Proposal 2: Set case ${CASE_ID} to User Saved`);
+    await send("Second");
+    await within(screen.getByRole("log")).findByText(`Proposal 2 sets case ${CASE_ID} to User Saved already. It waits for your Confirm. Nothing changed.`);
+    await ended(api, 1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The job of the open proposal is the first one, and it did not end.
+    expect(summariesOf(api).map(({ jobId }) => jobId)).toEqual(actJobs(api).slice(1));
+  });
+
+  it("says that the person stayed when a request needs a case on another scheme", async () => {
+    const api = server({ [`${DEV}${CASE_PATH}`]: () => json(200, { ...caseRecord("Quotation"), schemeId: OTHER_SCHEME_ID }) });
+    await start(api);
+    await openScheme();
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    press("Add a submission");
+    press("Paste text");
+    fireEvent.change(within(screen.getByRole("region", { name: "Proposal" })).getByRole("textbox"), { target: { value: "Synthetic words" } });
+    press("Use this text");
+    await screen.findByRole("button", { name: "Remove the submission" });
+    press("Open or find");
+    api.acts.push(propose());
+    await send("First");
+    fireEvent.click(await screen.findByRole("button", { name: "Stay here" }));
+    expect(await within(screen.getByRole("log")).findByText(`You stayed, so I did not open case ${CASE_ID}. I built no proposal. Nothing changed.`)).toBeTruthy();
+    expect(within(screen.getByRole("log")).queryByText(/Send the request again/)).toBeNull();
   });
 
   it("keeps the job of a status write in progress when a later request gives a proposal", async () => {

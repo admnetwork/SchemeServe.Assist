@@ -46,6 +46,8 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
     if (chatBusy && document.activeElement === sendButton.current) input.current?.focus();
   }, [chatBusy]);
 
+  const microphone = voice && <MicrophoneButton {...voice} input={input} />;
+
   function submit() {
     if (canSend) onSend(draft);
   }
@@ -78,8 +80,14 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
           onKeyDown={keyDown}
         />
         <div className="composer__actions">
-          {chat ? <ChatControls chat={chat} composerBusy={busy} input={input} /> : <span className="spacer" />}
-          {voice && <MicrophoneButton {...voice} input={input} />}
+          {chat ? (
+            <ChatControls chat={chat} composerBusy={busy} input={input} microphone={microphone} />
+          ) : (
+            <>
+              {microphone}
+              <span className="spacer" />
+            </>
+          )}
           <button ref={sendButton} type="submit" className="primary-button primary-button--small" disabled={!canSend}>
             Send
           </button>

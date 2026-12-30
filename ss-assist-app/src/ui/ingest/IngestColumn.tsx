@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
+import type { Submission } from "../../domain/ingest/submission";
+import { markdownDocument } from "../../domain/office/file-document";
 import { Banner } from "../parts/Banner";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { removeSubmissionQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
@@ -15,7 +22,7 @@ import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunVi
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
-import type { QuoteWrite } from "./useQuoteWrite";
+import { isQuoteWritten, type QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
 import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
@@ -348,6 +355,17 @@ function applyStatus(quote: QuoteWrite | undefined): string {
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
+// The Markdown file of the person, also while the model reads it (slice 19 Task 25). "Sanitise data" has its own View.
+function SubmissionView({ submission }: { submission: Submission | null }) {
+  if (submission?.kind !== "markdown") return null;
+  const { name, text } = submission;
+  return (
+    <div className="export-row">
+      <ViewButton label={`${FILE_VIEWER_TEXT.view} ${name}`} file={() => markdownDocument(name, text, "submission")} />
+    </div>
+  );
+}
+
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
@@ -360,16 +378,17 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   // A button that goes away on a press moves the focus to the title.
   const mapOffId = useId();
   const title = useRef<HTMLHeadingElement>(null);
-  const focusTitle = useRef(false);
+  const toTitle = useRef(false);
   useEffect(() => {
-    if (!focusTitle.current) return;
-    focusTitle.current = false;
-    title.current?.focus();
+    if (!toTitle.current) return;
+    toTitle.current = false;
+    focusTitle(title.current);
   });
   const thenTitle = (action: () => void) => () => {
-    focusTitle.current = true;
+    toTitle.current = true;
     action();
   };
+  const leaving = useLeave();
   // A quote that the person confirmed needs no new check.
   const outdated = ingest.outdated && quote?.confirmed !== true;
   const checkArea = (
@@ -432,12 +451,12 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   ];
   return (
     <article className="proposal manual-form">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}
       {state.kind === "empty" ? (
@@ -456,6 +475,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         />
       ) : (
         <>
+          {state.kind !== "cleaning" && "submission" in state && <SubmissionView submission={state.submission} />}
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "cleaning" && clean}
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}
@@ -527,7 +547,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={thenTitle(ingest.clear)}>
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
@@ -541,6 +561,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             )}
           </Part>
           {quote?.confirmed === true && <QuoteResultPart write={quote} />}
+          <LeaveBox leaving={leaving} />
         </>
       )}
     </article>

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { QuestionSetVersion } from "../client/schemes";
+import { JobIcon } from "./icons";
 import { VERSIONS, type SchemeChoice } from "./FindScheme";
 
 type SchemeChipProps = {
@@ -17,6 +18,10 @@ export function SchemeChip({ subject, failed = false, versionsOff, onVersion }: 
   const failedId = useId();
   return (
     <div role="group" aria-label="Open scheme" className="subject-chip">
+      <span className="subject-chip__kind">
+        <JobIcon name="layers" />
+        Scheme
+      </span>
       <span className={subject.name ? "subject-chip__name" : "subject-chip__name subject-bar__empty"}>{subject.name || "No name"}</span>
       <span className="mono subject-chip__id">{subject.schemeId}</span>
       {failed && (

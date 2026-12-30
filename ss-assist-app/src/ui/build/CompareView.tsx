@@ -7,7 +7,8 @@ import type { BuiltFileKind, BuiltOrigin, IdKind, Unmoved, UnmovedItem } from ".
 import { isBlank } from "../../domain/question-set/blank";
 import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../../domain/question-set/calculation-page";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { ProblemRows, REFUSAL_TEXT } from "../bundle/ImportPanel";
+import { REFUSAL_TEXT } from "../../jobs/import/problem-words";
+import { ProblemRows } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
 import { FIELD_LABELS } from "../plain-values";
 import { Disclosure } from "./choice-parts";

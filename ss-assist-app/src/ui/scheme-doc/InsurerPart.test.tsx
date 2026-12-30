@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -240,6 +241,22 @@ describe("the files", () => {
     press(SPEC_TEXT.docx);
     expect((await screen.findByRole("alert")).textContent).toContain("insurer “Quillon”");
     expect(files).toEqual([]);
+  });
+
+  // Slice 19 Task 25.
+  it("does not show in the viewer when the text has a name that no list showed, and waits as the download does", async () => {
+    await openFor();
+    const view = () => screen.getByRole("button", { name: "View Markdown" }) as HTMLButtonElement;
+    expect([isOff(), view().disabled]).toEqual([true, true]);
+    choose(INSURER_TEXT.values.no);
+    tick();
+    vi.mocked(check.notShown).mockReturnValueOnce(["insurer “Quillon”"]);
+    fireEvent.click(view());
+    expect((await screen.findByRole("alert")).textContent).toContain("insurer “Quillon”");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const shown = await viewFile("View Markdown");
+    expect(files).toEqual([]);
+    expect(shown).toEqual(await download(SPEC_TEXT.markdown));
   });
 });
 

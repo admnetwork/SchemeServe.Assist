@@ -43,7 +43,7 @@ Assist then keeps only the live children. A child with `deletedById` above 0 or 
 Two parts of Assist read rules by id:
 
 1. **Scheme export.** The export reads the list once, then reads each rule by id, one at a time.
-   See `ss-assist-app/src/ui/bundle/useExport.ts:392-410`. The read by id is at line 405.
+   See `ss-assist-app/src/jobs/export/useExport.ts:454-475`. The read by id is at line 467.
 2. **The two document rules check.** The rules view finds the candidate pairs of the check "Two document rules that can both fire at one status".
    It reads each rule of a candidate pair by id, with at most 4 reads at one time.
    A pair passes only when the read by id shows that the deciding conditions are live.

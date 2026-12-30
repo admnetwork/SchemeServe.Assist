@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";

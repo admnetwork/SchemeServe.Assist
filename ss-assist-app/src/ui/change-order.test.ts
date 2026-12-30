@@ -3,7 +3,7 @@ import type { OneChange } from "../domain/change/one-change";
 import type { QuestionSet } from "../domain/question-set/types";
 import { droppedText, holdDecision, ORDER_TEXT, orderNote, runDecision, saveDropReason, savedDetail } from "./change-order";
 import type { PlainChange, PlainItem } from "./plain-change";
-import { RUNNER_TEXT } from "./useConfirm";
+import { RUNNER_TEXT } from "../jobs/useConfirm";
 
 // The plain words for changes in order. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 

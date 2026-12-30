@@ -1,13 +1,17 @@
 // The reader of the small part of Markdown that a chat reply can use: paragraphs, headings, lists, bold text, code,
 // tables, and rules (slice 13 Task 10). It gives data, and Markdown.tsx makes the elements. Each other mark stays as text, such as
 // a link, an image, or HTML. Each function reads the text one time, so a long reply cannot make it slow.
+// The file viewer uses the same blocks (slice 19 Task 25). isFile is then true, and a quote is a block too.
 
-export type Inline = string | { code: string } | { bold: Inline[] };
+export type Inline = string | { code: string } | { bold: Inline[] } | { italic: Inline[] };
 
 export type ListBlock = { kind: "list"; ordered: boolean; from: number; items: { parts: (string | ListBlock)[] }[] };
 
 export type Block =
-  | { kind: "paragraph" | "heading" | "code"; text: string }
+  | { kind: "paragraph" | "code"; text: string }
+  | { kind: "heading"; level: number; text: string }
+  // Of a file only.
+  | { kind: "quote"; blocks: Block[] }
   // A line across the reply, from a line such as "---".
   | { kind: "rule" }
   // rows holds the source line of each row. See cellsOf.
@@ -17,9 +21,16 @@ export type Block =
 // The most levels of a list. A deeper item goes in the last level.
 const MAX_DEPTH = 8;
 
+// The most quotes inside each other. A deeper mark stays as text.
+const MAX_QUOTES = 4;
+
+// The most columns of a table in a file. The browser needs very much time for the layout of a table with thousands of columns.
+export const MAX_COLUMNS = 100;
+
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
-const HEADING = /^ {0,3}#{1,6}\s+(\S.*)$/;
+const HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s(.*)$/;
+const QUOTE = /^ {0,3}> ?/;
 const DASHES = /^:?-+:?$/;
 
 // A real value in place of a label (slice 13 Task 12). Each mark of it goes to a private character, so that this reader never
@@ -62,6 +73,19 @@ export function cellsOf(line: string): string[] {
     } else cells[cells.length - 1] += text[at];
   }
   return cells.map((cell) => cell.trim());
+}
+
+// The number of the columns that a table of a file shows. A row shows no cell after them.
+export const columnsOf = (head: readonly string[]): number => Math.min(head.length, MAX_COLUMNS);
+
+// True when a table of a file has a cell that does not show.
+export function leavesCellsOut(blocks: readonly Block[]): boolean {
+  return blocks.some((block) => {
+    if (block.kind === "quote") return leavesCellsOut(block.blocks);
+    if (block.kind !== "table") return false;
+    const columns = columnsOf(block.head);
+    return block.head.length > columns || block.rows.some((line) => cellsOf(line).length > columns);
+  });
 }
 
 type Fence = { mark: string; info: string };
@@ -141,15 +165,22 @@ function listAt(lines: readonly string[], start: number, open: boolean): { block
   return { block, end: at };
 }
 
-// The blocks of some lines, each with the line where it starts.
-function blocksOf(lines: readonly string[], open: boolean): { block: Block; line: number }[] {
+// The blocks of some lines, each with the line where it starts. quotes is the number of the quotes that a line can still open.
+function blocksOf(lines: readonly string[], open: boolean, quotes = 0): { block: Block; line: number }[] {
   const found: { block: Block; line: number }[] = [];
+  const isQuote = (line: string): boolean => quotes > 0 && QUOTE.test(line);
   let at = 0;
   while (at < lines.length) {
     const start = at;
     const line = lines[at];
     if (isBlank(line)) {
       at += 1;
+      continue;
+    }
+    if (isQuote(line)) {
+      const quoted: string[] = [];
+      for (; at < lines.length && QUOTE.test(lines[at]); at += 1) quoted.push(lines[at].replace(QUOTE, ""));
+      found.push({ block: { kind: "quote", blocks: blocksOf(quoted, open, quotes - 1).map(({ block }) => block) }, line: start });
       continue;
     }
     const fence = fenceOf(line);
@@ -169,7 +200,7 @@ function blocksOf(lines: readonly string[], open: boolean): { block: Block; line
     const heading = HEADING.exec(line);
     if (heading) {
       at += 1;
-      found.push({ block: { kind: "heading", text: heading[1] }, line: start });
+      found.push({ block: { kind: "heading", level: heading[1].length, text: heading[2] }, line: start });
       continue;
     }
     const table = tableAt(lines, at, open);
@@ -195,7 +226,7 @@ function blocksOf(lines: readonly string[], open: boolean): { block: Block; line
       const next = lines[at];
       const item = ITEM.exec(next);
       // A number other than 1 does not start a list inside a paragraph, such as a year at the start of a line.
-      if (isBlank(next) || isRule(next) || fenceOf(next) || HEADING.test(next) || (item && (!/\d/.test(item[2]) || Number.parseInt(item[2], 10) === 1)) || tableAt(lines, at, open)) break;
+      if (isBlank(next) || isQuote(next) || isRule(next) || fenceOf(next) || HEADING.test(next) || (item && (!/\d/.test(item[2]) || Number.parseInt(item[2], 10) === 1)) || tableAt(lines, at, open)) break;
       text.push(next.trim());
     }
     found.push({ block: { kind: "paragraph", text: text.join("\n") }, line: start });
@@ -206,8 +237,8 @@ function blocksOf(lines: readonly string[], open: boolean): { block: Block; line
 const linesOf = (text: string): string[] => text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 
 // open is true while more text can come.
-export function readBlocks(text: string, open: boolean): Block[] {
-  return blocksOf(linesOf(text), open).map(({ block }) => block);
+export function readBlocks(text: string, open: boolean, isFile = false): Block[] {
+  return blocksOf(linesOf(text), open, isFile ? MAX_QUOTES : 0).map(({ block }) => block);
 }
 
 // The blocks of a text that grows. More text cannot change the first kept blocks. restAt is the place in the text after them.

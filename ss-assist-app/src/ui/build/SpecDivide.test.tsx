@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { openAct } from "../../../test/act-stream";
 import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -9,7 +10,7 @@ import { actPhaseLine } from "../../domain/act-stream";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { specSections } from "../../domain/build/spec-sections";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
@@ -155,6 +156,7 @@ describe("a specification with no heading", () => {
     fireEvent.click(button(SPEC_PLAN_TEXT.make));
     await waitFor(() => expect(api.calls).toHaveLength(1));
     fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "other.txt")] } });
+    leaveWork();
     await screen.findByText(/^4 sections,/);
     late.resolve(startsReply(STARTS));
     await waitFor(() => expect(status()).toBe(SPEC_BUILD_TEXT.noPlan));

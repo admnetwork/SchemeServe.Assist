@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { lockRoutes } from "../../../test/edit-lock-double";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
@@ -294,6 +295,7 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     await openForm(api);
     await answerForm();
     fireEvent.click(panel().getByRole("button", { name: "Remove the form" }));
+    leaveWork();
     fireEvent.click(await panel().findByLabelText("Answer the required questions by hand"));
     const file = new File(["Synthetic submission text."], "synthetic.md", { type: "text/markdown" });
     fireEvent.change(panel().getByLabelText("Submission file"), { target: { files: [file] } });
@@ -328,6 +330,7 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     expect(within(panel().getByRole("status", { name: "Validation check" })).getByText("Valid")).toBeTruthy();
     // With the form removed, the button is on again and has no reason.
     fireEvent.click(panel().getByRole("button", { name: "Remove the form" }));
+    leaveWork();
     backToPublish();
     expect(getQuote()!.disabled).toBe(false);
     expect(getQuote()!.getAttribute("aria-describedby")).toBeNull();
@@ -376,6 +379,7 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     const remove = panel().getByRole("button", { name: "Remove the form" });
     remove.focus();
     fireEvent.click(remove);
+    leaveWork();
     expect(document.activeElement).toBe(panel().getByRole("heading", { name: "Quote from a submission: no proposal open" }));
   });
 

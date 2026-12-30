@@ -51,7 +51,7 @@ import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import type { JobContext } from "../../domain/usage/job-context";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
@@ -1858,6 +1858,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     convert,
     jobs,
     beginWrite,
+    // The answers and the marks of the person. A quote request gives its own answers, so they do not count.
+    ownAnswers: [...draftState.values()].filter(({ source }) => source !== "request").length + notNeeded.size + leftOut.size + declined.size,
     quote,
     schemeId,
   };

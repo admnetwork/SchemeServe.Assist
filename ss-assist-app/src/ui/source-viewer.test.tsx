@@ -282,13 +282,13 @@ describe("the task 9af review points", () => {
     );
     const row = card("Synthetic lookup");
     const show = within(row).getByRole("button", { name: "Show Synthetic lookup" });
-    expect(show.textContent).toBe("Show");
+    expect(show.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(show);
     expect(within(row).getByRole("status").textContent).toContain("Reading");
     await within(row).findByRole("table", { name: "Synthetic lookup" });
     expect(within(row).getByRole("status").textContent).toContain("Rows 1 to 50 of 120.");
     const hide = within(row).getByRole("button", { name: "Hide Synthetic lookup" });
-    expect(hide.textContent).toBe("Hide");
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("names the list table with the source name", async () => {

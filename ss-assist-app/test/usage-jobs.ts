@@ -1,7 +1,7 @@
 import { CORRELATION_HEADER } from "../src/client/api";
 import type { JobSummaryBody } from "../src/domain/usage/event";
 import { JOB_HEADER, parseJobContext } from "../src/domain/usage/job-context";
-import { USAGE_ROUTE } from "../src/ui/usage/job";
+import { USAGE_ROUTE } from "../src/jobs/usage/job";
 import { header, type FetchCall } from "./fake-fetch";
 
 // The usage jobs in the calls of a fake fetch (slice 14 Task 13).

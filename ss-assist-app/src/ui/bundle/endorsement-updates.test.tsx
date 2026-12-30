@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRow } from "../../../test/review-rows";
 import { MANIFEST, OFFSET, RECORDS, TARGET } from "../../../test/import-plan";
 import { existingPlan, TARGET_SCHEME } from "../../../test/target-scheme";
 import { withEndorsementMatches } from "../../domain/bundle/endorsement-update";
@@ -98,7 +99,7 @@ describe("The mapping review: a matched endorsement", () => {
     const review = withEndorsementMatches(reviewMappings(buildMappings(MANIFEST, RECORDS_TEXT, TARGET), new Map(), TARGET), RECORDS_TEXT, SCHEME);
     render(<MappingReview schemeName="Synth Home" sourceEnvironment="labs" environment="dev" review={review} insurers={TARGET.insurers} lookups={TARGET.lookups} onChoose={() => {}} />);
     expect(review.mappings.find(({ key }) => key === mappingKey("endorsement", 21))?.state).toBe("matched");
-    const row = within(screen.getByRole("listitem", { name: "Endorsement END1: New synth title" }));
+    const row = openRow("Endorsement END1: New synth title");
     expect(row.getByText("END1: Old synth title")).toBeTruthy();
   });
 });

@@ -8,7 +8,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { SEARCH_SIZE } from "../../client/schemes";
 import { ownLiveSession } from "../../../test/live-sessions";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 

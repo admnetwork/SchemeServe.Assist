@@ -7,7 +7,7 @@ import { makeProposal, makeStep } from "../../test/make-proposal";
 import { ContextPart } from "./ContextPart";
 import { DebugProvider } from "./debug";
 import { ProposalView, type SessionItem } from "./Proposal";
-import type { ConfirmProgress } from "./useConfirm";
+import type { ConfirmProgress } from "../jobs/useConfirm";
 import { validSet } from "../../test/question-set-builder";
 import { checkIssues, runChecks } from "../domain/checks/run-checks";
 import { failed, notEvaluated, passed, type CheckInput } from "../domain/checks/types";

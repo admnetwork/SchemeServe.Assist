@@ -12,7 +12,7 @@ import { ratingStep } from "./rating-step";
 import { ruleStep } from "./rule-step";
 import { createEditLock, publishStep } from "./save-step";
 import { textStep } from "./text-step";
-import { RUNNER_TEXT, type StepOutcome } from "./useConfirm";
+import { RUNNER_TEXT, type StepOutcome } from "../jobs/useConfirm";
 
 // The continue of a write that stopped, slice 15 Task 12. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
 // Task 12. Spec: docs/specs/doing/slice-15-system-id-change.md, "The write".

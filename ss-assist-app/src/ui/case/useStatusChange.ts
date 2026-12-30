@@ -9,8 +9,8 @@ import type { Method } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { JobContext } from "../../domain/usage/job-context";
-import { changeMade, type Jobs } from "../usage/job";
-import type { ConfirmRun, StepFn } from "../useConfirm";
+import { changeMade, type Jobs } from "../../jobs/usage/job";
+import type { ConfirmRun, StepFn } from "../../jobs/useConfirm";
 import type { FromChat, Loop } from "../useLoop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
@@ -26,6 +26,8 @@ import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 export const STATUS_CHANGE_TEXT = {
   noStatus: "Assist cannot read the status of the record, so it cannot judge the change.",
   noStatusReason: "The record that the case open read holds no status text.",
+  // The conversation line after a pick that replaces a proposal.
+  replaces: (number: number) => `The new status replaces proposal ${number}, which you did not confirm. Nothing changed in SchemeServe.`,
   replaced: "A later pick replaced this proposal. Pick the status again in the case view.",
   readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
 } as const;
@@ -85,6 +87,8 @@ type StatusChangeOptions = {
   openCase: OpenCase | undefined;
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;
+  // True while Assist reads a case. The case that was open can come back after it.
+  isReading: boolean;
   // Reads the open case again after a run, with the client of its job.
   // It gives the case, or undefined when it does not open.
   readCaseAgain: (caseId: number, client: ApiClient | undefined) => Promise<OpenCase | undefined>;
@@ -92,7 +96,7 @@ type StatusChangeOptions = {
   pickAgain: (target: TargetStatus, again: AgainPick) => void;
 };
 
-export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, readCaseAgain, pickAgain }: StatusChangeOptions) {
+export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, isOpen, isReading, readCaseAgain, pickAgain }: StatusChangeOptions) {
   const picks = useRef(new Map<string, StatusPick>());
   const lastPick = useRef<string | null>(null);
   const nextPick = useRef(1);
@@ -164,7 +168,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
   useEffect(() => {
     const id = lastPick.current;
     const item = id === null || writing.current.has(id) ? undefined : picks.current.get(id);
-    if (item && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
+    if (item && !isReading && !isOpen(item.openId)) jobs.end(item.job, "not-confirmed");
   });
 
   const isStatusProposal = useCallback((id: string) => picks.current.has(id), []);
@@ -198,6 +202,9 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
     const id = lastPick.current;
     return id !== null && blockReason(id) === undefined ? id : undefined;
   }, [blockReason]);
+
+  // The status of a proposal of this hook.
+  const targetOf = useCallback((id: string): TargetStatus | undefined => picks.current.get(id)?.target, []);
 
   // The one step function of the proposal. The runner calls it after Confirm only.
   const stepRuns = useCallback(
@@ -255,5 +262,5 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
     [jobs, loop, readCaseAgain],
   );
 
-  return { pick, isStatusProposal, checkInput, blockReason, openProposal, stepRuns, afterRun, details };
+  return { pick, isStatusProposal, checkInput, blockReason, openProposal, targetOf, stepRuns, afterRun, details };
 }

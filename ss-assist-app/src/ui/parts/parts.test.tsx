@@ -10,7 +10,7 @@ import { ReadOnlyProvider } from "../read-only";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
 import { SchemeSourceRow } from "./SchemeSourceRow";
-import { NotReadRow, SourceRow } from "./SourceRow";
+import { NotReadCard, SourceRow } from "./SourceRow";
 
 afterEach(cleanup);
 
@@ -114,8 +114,8 @@ describe("SourceRow", () => {
     expect(screen.getByText("FirstName")).toBeTruthy();
   });
 
-  it("shows a not read row", () => {
-    render(<NotReadRow text="Rules: 212 rules not read." />);
+  it("shows the not read card", () => {
+    render(<NotReadCard lines={["Rules: 212 rules not read."]} />);
     expect(screen.getByText("Not read")).toBeTruthy();
     expect(screen.getByText("Rules: 212 rules not read.")).toBeTruthy();
   });

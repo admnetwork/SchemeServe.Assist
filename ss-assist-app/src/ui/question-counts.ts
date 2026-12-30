@@ -1,10 +1,5 @@
-import type { QuestionPage, QuestionSet } from "../domain/question-set/types";
-
-// A page that SchemeServe generates: the calculation page or the underwriting page.
-// The admin screen does not show these pages, so the tree shows them only with Debug on.
-export function isCorePage(page: QuestionPage): boolean {
-  return page.isCalculationPage || page.isUnwritingPage;
-}
+import { isCorePage } from "../domain/question-set/core-page";
+import type { QuestionSet } from "../domain/question-set/types";
 
 // "4 questions", "1 question".
 export function questionCount(count: number): string {

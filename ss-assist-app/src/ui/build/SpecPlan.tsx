@@ -7,6 +7,8 @@ import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
 import type { UnclearItems } from "../../domain/build/spec-item-needs";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { isMarkdownName, markdownDocument } from "../../domain/office/file-document";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -79,7 +81,7 @@ export const SPEC_PLAN_TEXT = {
 } as const;
 
 // division is absent for a specification with headings, and before the call that finds the sections.
-export function SpecReadView({ source: { read }, division }: { source: SpecSource; division?: SpecDivision }) {
+export function SpecReadView({ source: { file, read }, division }: { source: SpecSource; division?: SpecDivision }) {
   const id = useId();
   const { text, startOnly, unread, pictures = [] } = read;
   const sections = division?.sections ?? read.sections;
@@ -90,6 +92,11 @@ export function SpecReadView({ source: { read }, division }: { source: SpecSourc
         {SPEC_PLAN_TEXT.readTitle}
       </h2>
       <p className="compare__note">{SPEC_PLAN_TEXT.sections(sections.length, text.length)}</p>
+      {isMarkdownName(file) && (
+        <div className="export-row">
+          <ViewButton label={`${FILE_VIEWER_TEXT.view} ${file}`} file={() => markdownDocument(file, text, "build-specification")} />
+        </div>
+      )}
       {startOnly && <p className="banner banner--unknown-outcome">{note}</p>}
       {unread.length > 0 && (
         <div className="error" role="alert">

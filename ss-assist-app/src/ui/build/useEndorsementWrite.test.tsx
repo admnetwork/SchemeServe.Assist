@@ -8,7 +8,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { pacedReads } from "../../client/retry";
 import type { Session } from "../../client/session";
 import type { LoadReview } from "../../domain/build/endorsements/load";
-import type { useConfirm } from "../useConfirm";
+import type { useConfirm } from "../../jobs/useConfirm";
 import { ENDORSEMENT_RUN_TEXT, useEndorsementWrite } from "./useEndorsementWrite";
 
 // The run of an endorsement load, slice 11 Task 4 review: an unexpected error does not unlock the load. Synthetic data.

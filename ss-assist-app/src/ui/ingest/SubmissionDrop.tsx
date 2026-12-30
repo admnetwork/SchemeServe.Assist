@@ -17,7 +17,7 @@ import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
-import { openJob, type Jobs } from "../usage/job";
+import { openJob, type Jobs } from "../../jobs/usage/job";
 import { CLEAN_TEXT } from "./clean-rule";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
@@ -204,7 +204,9 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
-  useUnsent(converting || pasted.trim() !== "", onUnsent);
+  // A file is quick to add again, so only a text needs a question before a leave.
+  const hasText = pasted.trim() !== "";
+  useUnsent(converting || hasText, onUnsent, hasText ? 1 : 0);
   const [mode, setMode] = useState<ReadMode>("model");
   const [chosen, setChosen] = useState<Purpose>("new-business");
   const adjustOffered = adjustment?.offered === true;

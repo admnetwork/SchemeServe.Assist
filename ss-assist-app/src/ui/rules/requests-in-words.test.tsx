@@ -7,7 +7,7 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { SEARCH_SIZE } from "../../client/schemes";
 import { RULES_REQUEST_CONTEXT_KEYS } from "../../domain/rules/request-context";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { App } from "../App";
 import { pickProposal } from "../../../test/history";
 

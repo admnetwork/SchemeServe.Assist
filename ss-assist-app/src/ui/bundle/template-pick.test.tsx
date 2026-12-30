@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRow } from "../../../test/review-rows";
 import { OFFSET, TARGET } from "../../../test/import-plan";
 import { mappingKey, type MappingChoice, type ReviewedMapping } from "../../domain/bundle/mapping";
 import { TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
@@ -70,6 +71,7 @@ describe("The mapping review: a template in place of one that the bundle does no
   it("shows the picked template of the target scheme, and Undo", () => {
     const onChoose = vi.fn();
     renderRow({ ...UNHELD, state: "matched", target: SCHEME_ITEM.choice.kind === "use" ? SCHEME_ITEM.choice.target : undefined, choice: SCHEME_ITEM.choice, chosen: true }, [SCHEME_ITEM], onChoose);
+    openRow("Template 777");
     expect((screen.getByRole("combobox", { name: /Template on dev/ }) as HTMLSelectElement).value).toBe(SCHEME_ITEM.value);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(onChoose).toHaveBeenCalledWith(KEY_777, undefined);

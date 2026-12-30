@@ -1,7 +1,7 @@
 import type { ApiClient } from "../../client/api";
 import type { RecordResult, RecordWrite } from "../../domain/change/write-steps";
 import { applyNoteMoves, type NoteMove } from "../../domain/notes/move";
-import type { StepOutcome } from "../useConfirm";
+import type { StepOutcome } from "../../jobs/useConfirm";
 import { changeNotes, SAVE_NOTE_TEXT, type NotesFile } from "./save-note";
 
 // The step that moves the notes after a change of system ids (slice 13 Task 29). It runs after the save of the question set.
@@ -32,7 +32,6 @@ export const MOVE_NOTES_TEXT = {
   fileUse:
     "SchemeServe can have other notes than Assist sent. The file has all notes as Assist sent them. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   fileClose: "Throw away the file",
-  fileKeep: "Keep the file",
   // The note editor, while the move is not done.
   finishFirst: "A write of this scheme did not move the notes yet. Continue it, leave its notes as they are, or dismiss it. Then save this note.",
   noteSaves: "Assist saves a note now. Wait for the result.",

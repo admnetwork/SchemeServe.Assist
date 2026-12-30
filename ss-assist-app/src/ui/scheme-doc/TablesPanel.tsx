@@ -6,17 +6,19 @@ import { VERSION_TEXT, type Specification } from "../../domain/scheme-doc/docume
 import { XLSX_MIME } from "../../domain/office/xlsx-write";
 import { notShown, xlsxTexts } from "../../domain/scheme-doc/other-insurer-check";
 import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEETS, tablesVersion, tableTexts, tablesXlsx, type SchemeTables, type TableSheet } from "../../domain/scheme-doc/tables";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, type ChoiceTexts } from "./InsurerPart";
 import "./specification.css";
 import { SPEC_TEXT } from "./SpecificationPanel";
-import { SPEC_ERROR, useSpecification, type FileState, type SpecificationOff } from "./useSpecification";
+import { SPEC_ERROR, useSpecification, type FileState } from "./useSpecification";
 import { useInsurerOutput, useOutputFile, type InsurerOutput } from "./useInsurerVersion";
 
 // The scheme tables of the open scheme as one Excel file (slice 13 Task 46). The read is that of the product specification. The choices, the
@@ -95,7 +97,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   const isReading = state.status === "reading";
   useUnsent(isReading || (document !== undefined && !isDownloaded), onUnsent);
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
   useEffect(() => {
@@ -127,12 +129,12 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
   const isEmpty = picked.length === 0;
   return (
     <article ref={root} className="proposal export-panel spec" data-clarity-mask="true">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {TABLES_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
         </h1>
         <EnvTag environment={session.identity.environment} />
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{TABLES_TEXT.which}</p>
       {document === undefined && <p>{TABLES_TEXT.lead}</p>}
       <p className="export-panel__flag">{TABLES_TEXT.readOnly}</p>

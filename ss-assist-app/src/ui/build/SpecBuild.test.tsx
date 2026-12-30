@@ -2,6 +2,8 @@
 import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
+import { leaveWork } from "../../../test/leave-work";
 import { referenceSet } from "../../../test/acturis-reference";
 import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -11,7 +13,7 @@ import { PLAN, REPLIES, SPEC, addColumns, addPage, addQuestion, modelFailure, pl
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { checkBundle } from "../../domain/bundle/check";
 import { actPhaseLine } from "../../domain/act-stream";
-import { PHASE_TEXT } from "../parts/model-progress";
+import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
@@ -377,6 +379,7 @@ describe("a late reply", () => {
   it("changes nothing after a new file", async () => {
     const { api, resolve, signal } = await inFlight();
     drop("1. Other\nAsk.\n", "other.txt");
+    leaveWork();
     await screen.findByText(/^1 sections?,/);
     expect(signal.aborted).toBe(true);
     await resolve();
@@ -543,6 +546,7 @@ describe("the read", () => {
     await finished();
     fireEvent.change(screen.getByRole("textbox", { name: STEP_TEXT.name }), { target: { value: "My name" } });
     fireEvent.change(screen.getByLabelText(label), { target: { files: [new File([text], name)] } });
+    leaveWork();
     expect((await screen.findByRole("alert")).textContent).toContain(BUILD_TEXT.kept);
     expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: STEP_TEXT.name }).value).toBe("My name");
@@ -597,6 +601,15 @@ it("shows only a page with no question that the build started from", async () =>
 it("lists each page of a PDF that Assist could not read", () => {
   render(<SpecReadView source={{ file: "synth.pdf", read: { ok: true, kind: "pdf", text: SPEC, sections: [], startOnly: false, unread: [{ page: 7, reason: "no-text", detail: "The page has no text layer." }] } }} />);
   expect(screen.getByRole("alert").textContent).toContain(`${SPEC_PLAN_TEXT.unread}Page 7: The page has no text layer.`);
+});
+
+// Slice 19 Task 25.
+it("shows a Markdown specification in the viewer, and no other kind", async () => {
+  const read = { ok: true as const, kind: "text" as const, text: SPEC, sections: [], startOnly: false, unread: [] };
+  const { rerender } = render(<SpecReadView source={{ file: "synth.md", read }} />);
+  expect(await viewFile("View synth.md")).toEqual({ name: "synth.md", text: SPEC });
+  rerender(<SpecReadView source={{ file: "synth.txt", read }} />);
+  expect(screen.queryByRole("button", { name: /^View/ })).toBeNull();
 });
 
 describe("the status and the notes of a section", () => {

@@ -8,6 +8,7 @@ describe("import checker", () => {
   it.each([
     'import { x } from "../client/api";',
     'export * from "../ui/App";',
+    'import { OFF_TEXT } from "../jobs/off";',
     'const m = import("../worker/index");',
     "const m = import(`../client/x`);",
     'import { a } from "../client.ts";',
@@ -45,7 +46,7 @@ describe("domain imports", () => {
     );
   });
 
-  it("imports nothing from client, worker, or ui", () => {
+  it("imports nothing from client, worker, ui, or jobs", () => {
     const bad = Object.entries(files).flatMap(([file, source]) => violations(file, source));
     expect(bad).toEqual([]);
   });

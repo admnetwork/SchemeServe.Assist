@@ -90,8 +90,8 @@ Each task follows this structure:
 - [ ] [Specific, testable condition]
 
 **Verification:**
-- [ ] Tests pass: `<test-command>` (see `CLAUDE.md` → Common Commands)
-- [ ] Build succeeds: `<build-command>` (see `CLAUDE.md` → Common Commands)
+- [ ] Tests of the task pass, by name: `<test-command> <file>` (see `CLAUDE.md` → Common Commands)
+- [ ] The manager, after the join: the full suite and the build pass: `<test-command>`, `<build-command>` (see `CLAUDE.md` → Common Commands)
 - [ ] Manual check: [description of what to verify]
 
 **Dependencies:** [Task numbers this depends on, or "None"]

@@ -4,7 +4,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import { changeName } from "./planned-changes";
 import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
 import { questionName } from "./plain-values";
-import { RUNNER_TEXT } from "./useConfirm";
+import { RUNNER_TEXT } from "../jobs/useConfirm";
 
 // The plain words for changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in
 // order". Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.

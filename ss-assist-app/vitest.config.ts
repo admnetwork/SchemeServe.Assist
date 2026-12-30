@@ -16,6 +16,7 @@ export default defineConfig({
     // rules-search.test.tsx reads tokens.css and rules-view.css as text to check the focus ring of each control.
     // layout.test.tsx reads layout.css as text to check the workspace height and the divider handle.
     // usage-entry.test.tsx reads usage.css as text to check the scroll area of a wide table and the colours.
-    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/, /layout\.css/, /usage\.css/] },
+    // export-match.test.tsx reads export.css as text to check the alignment of the numbers in each table.
+    css: { include: [/parts\.css/, /rules\.css/, /tokens\.css/, /rules-view\.css/, /layout\.css/, /usage\.css/, /export\.css/] },
   },
 });

@@ -4,8 +4,8 @@ import { syntheticBundle } from "../../../test/bundle";
 import { checkBundle } from "../../domain/bundle/check";
 import { manifestFormat } from "../../domain/bundle/read";
 import type { BundleProblem } from "../../domain/bundle/types";
-import { problemView } from "./ImportPanel";
-import type { ImportChecked } from "./useImport";
+import { problemView } from "../../jobs/import/problem-words";
+import type { ImportChecked } from "../../jobs/import/useImport";
 
 // Slice 11 Task 15: a built bundle has no scheme to export again, so each problem says to build it again.
 

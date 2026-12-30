@@ -6,6 +6,7 @@ import { validateProposal } from "../domain/validate-proposal";
 import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
 import type { PlannedChanges } from "./planned-changes";
 import type { ChatReply } from "./chat/chat-reply";
+import { clockTime } from "./clock";
 
 // The state of the session in the page: the messages, the draft, the proposals, and the open view. Each request loop reports here.
 // The state lives in memory only. Nothing here writes to browser storage.
@@ -27,6 +28,8 @@ export type Message = {
   id: number;
   speaker: "you" | "assist";
   text: string;
+  // The time of the message in the clock of the browser, as "09:02".
+  at?: string;
   // An Assist reply that links to a proposal of this session.
   proposalId?: string;
   // An Assist reply to a request that a model read. The conversation shows the model badge with it.
@@ -161,7 +164,7 @@ export function useLoop({ session }: LoopOptions) {
 
   const say = useCallback((speaker: Message["speaker"], text: string, proposalId?: string, method?: Method, quote?: string, fold?: string) => {
     const id = nextMessage.current++;
-    const message: Message = { id, speaker, text, proposalId };
+    const message: Message = { id, speaker, text, proposalId, at: clockTime() };
     if (method) message.method = method;
     if (quote !== undefined) message.quote = quote;
     if (fold !== undefined) message.fold = fold;
@@ -171,7 +174,7 @@ export function useLoop({ session }: LoopOptions) {
   // The messages of a chat turn: the text of the person, or the reply of Assist.
   const addChat = useCallback((entry: string | ChatReply) => {
     const id = nextMessage.current++;
-    const message: Message = typeof entry === "string" ? { id, speaker: "you", text: entry, chat: "you" } : { id, speaker: "assist", text: "", chat: entry };
+    const message: Message = typeof entry === "string" ? { id, speaker: "you", text: entry, chat: "you", at: clockTime() } : { id, speaker: "assist", text: "", chat: entry, at: clockTime() };
     setMessages((current) => [...current, message]);
   }, []);
 

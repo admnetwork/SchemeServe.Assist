@@ -92,7 +92,7 @@ export function useEndorsementLoad({ session, queue, onSessionEnded, schemeId: o
         { id: "endorsement-library", name: "Endorsement library", environment, path: endorsementLibraryPath(schemeId), readAt: libraryAt, size: { endorsements: libraryItems.length }, note: "Identifiers and insurer ids only." },
         { id: "endorsement-insurers", name: "Insurers of the scheme", environment, path: `/insurers/?Schemes=${schemeId}`, readAt: insurersAt, size: { insurers: target.insurers.length } },
       ];
-      return { status: "ready", loadId, fileName: file.name, read: fileRead, target, sources };
+      return { status: "ready", loadId, fileName: file.name, text, read: fileRead, target, sources };
     },
     [queue],
   );

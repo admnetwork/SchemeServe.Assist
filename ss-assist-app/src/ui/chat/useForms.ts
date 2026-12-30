@@ -77,6 +77,8 @@ export function useForms(hidesNow: () => boolean, { schemeId, caseId, caseShared
   return {
     feedback: { comment, setComment, open: feedbackOpen, setOpen: setFeedbackOpen },
     report: { words: report.words, setWords, byChat: report.draft !== undefined, hidden: report.hidden === true, older: report.older === true, open: reportOpen, setOpen: setReportOpen },
+    // True while a form has words of the person. They go with the page.
+    hasOwnWords: comment.trim() !== "" || isOwn(report),
     byTool,
     startAgain,
   };

@@ -1,12 +1,13 @@
 import { builtinModules } from "node:module";
 import ts from "typescript";
 
-// Two checks of the source text of src/:
-// - violations: find imports in a src/domain file that reach client, worker, or ui.
+// Three checks of the source text of src/:
+// - violations: find imports in a src/domain file that reach client, worker, ui, or jobs.
+// - tokenViolations: find a use of token-access in src/ui or src/jobs (src/client/token-access.test.ts).
 // - nodeViolations: find Node in any source file of src/ (src/node-free.test.ts).
 // Each returns one message for each find. An empty list means the file is clean.
 
-const FORBIDDEN = ["src/client", "src/worker", "src/ui"];
+const FORBIDDEN = ["src/client", "src/worker", "src/ui", "src/jobs"];
 
 // A string literal: double quotes, single quotes, or a template literal.
 const LITERAL = /^\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`)/;
@@ -93,6 +94,11 @@ export function violations(file: string, source: string): string[] {
   }
 
   return found;
+}
+
+// Finds each file that names token-access. Only src/client may use it.
+export function tokenViolations(files: Readonly<Record<string, string>>): string[] {
+  return Object.keys(files).filter((file) => /token-access/.test(files[file]!));
 }
 
 // The Node built-in modules, without the "node:" prefix. A subpath such as "fs/promises" counts as its module.

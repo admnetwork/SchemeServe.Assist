@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { readEndorsementFile } from "../../domain/build/endorsements/file";
 import { App } from "../App";
@@ -140,6 +141,14 @@ async function textOf(blob: Blob): Promise<string> {
 }
 
 describe("Export endorsements", () => {
+  // Slice 19, X10: the note of the bundle export is in the same view, so it does not come again here.
+  it("shows below the bundle export, with one note that the export only reads", async () => {
+    await start(LIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await panel().findByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.read });
+    expect(screen.getAllByText("Export only reads. It writes nothing to SchemeServe.")).toHaveLength(1);
+  });
+
   it("gives the file of every endorsement of the scheme on live, with reads only", async () => {
     const api = await start(LIVE);
     await readEndorsements();
@@ -151,6 +160,7 @@ describe("Export endorsements", () => {
 
     expect(downloads.map((item) => item.name)).toEqual([`endorsements-live-${SCHEME_ID}.md`]);
     const text = await textOf(downloads[0].blob);
+    expect(await viewFile("View endorsements")).toEqual({ name: downloads[0].name, text });
     expect(text).toContain("- Insurer: Any insurer");
     expect(text).not.toMatch(/endorsementLibId|insurerId|schemeId/);
     const file = readEndorsementFile(text);
