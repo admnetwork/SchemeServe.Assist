@@ -14,8 +14,9 @@ import { startRecorder, type Recorder } from "../recorder/server";
 // The committed recordings of the synthetic corpus (slice 5 Task 30). pnpm e2e:live <entry-id> --update-recordings
 // copies them from a live run whose signature matches the baseline. These tests check, offline:
 // - each file is a recording of version 1 whose request still gives its stored hash, with no header, token, or account;
-// - the extract-facts recording holds the system prompt of today's code and the reviewed transcript, so the replay of
-//   pnpm e2e matches the code of this commit;
+// - the recordings hold the system prompts of this commit, and the extract-facts and map-submission recordings hold the
+//   reviewed transcript. The tests do not compare the settings (model, schema, effort, and other fields). So a recording can
+//   pass here and still be stale in pnpm e2e;
 // - a change to one rule of the extract-facts prompt gives "stale recording" and names the system prompt (spec success
 //   criterion 3).
 
