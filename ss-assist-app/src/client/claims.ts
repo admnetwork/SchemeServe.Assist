@@ -44,6 +44,23 @@ export function identityClaims(token: string): { userId: number; accountId: numb
   return typeof accessGroup === "string" ? { userId, accountId, accessGroup } : { userId, accountId };
 }
 
+// The lifetime of an access token in Core: AccessTokenExpiryMinutes.
+// SchemeServe.BaseApi/appsettings.base.json:47
+const ACCESS_TOKEN_LIFETIME_MS = 15 * 60_000;
+
+// The lifetime of a token, counted from the moment that the browser received it. Undefined when the token has no exp.
+// With an iat or an nbf claim, the lifetime is exp minus that claim, so the browser clock has no effect.
+// Core writes exp only (SchemeServe.BaseApi/Auth/Services/JwtTokenService.cs:320-326). The lifetime is then exp minus
+// the browser time, and never more than the lifetime in Core's settings. So a slow browser clock cannot give a
+// lifetime that is too long. A fast browser clock gives a shorter lifetime, and thus an earlier refresh.
+export function tokenLifetimeMs(token: string, receivedAt: number): number | undefined {
+  const { exp, iat, nbf } = claimsOf(token) ?? {};
+  if (typeof exp !== "number") return undefined;
+  const start = iat ?? nbf;
+  if (typeof start === "number" && start < exp) return (exp - start) * 1000;
+  return Math.min(exp * 1000 - receivedAt, ACCESS_TOKEN_LIFETIME_MS);
+}
+
 // The groups that may open Assist. The same list as ALLOWED_GROUPS in src/worker/access.ts, which decides on the
 // server.
 const ASSIST_GROUPS: readonly string[] = ["Administrators", "AdmSuperUsers"];
