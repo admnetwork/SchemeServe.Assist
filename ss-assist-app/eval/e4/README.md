@@ -391,7 +391,7 @@ The output folder gets three files:
 
 - `e4-rules.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
 - `e4-rules-set.json` holds the question set.
-- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words. In the five tables, only a row with the state `done` counts as a row with a result. The text names each other row.
+- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words. In the five tables, only a row with the state `done` counts as a row with a result. The text names each other row. A narrower rule that is fully inside a wider one is no item. The text names it beside the wider rule.
 
 After a change of the code, read the saved replies again with `pnpm eval:e4:rules --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report. When the change gives other units or groups, the replies do not fit, and a new run is necessary.
 

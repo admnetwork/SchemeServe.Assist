@@ -18,7 +18,7 @@ import type { ResultKind, RuleResultCondition } from "../../src/domain/build/rul
 import type { SpecUnit } from "../../src/domain/build/rules/units";
 import type { SpecSection } from "../../src/domain/build/spec-sections";
 import type { QuestionSet } from "../../src/domain/question-set/types";
-import { questionTextIndex } from "../../src/domain/rules/question-text";
+import { ruleTexts } from "../../src/domain/build/rules/review-signs";
 import { ruleSummary, wordsText } from "../../src/domain/rules/words";
 import { recordOutcome, runMatch } from "../../src/ui/build/match-run";
 import { rulesCall } from "../../src/ui/build/rule-calls";
@@ -144,8 +144,8 @@ const TABLES: readonly { name: string; section: string; kind: ResultKind }[] = [
 export type UnitReport = { unitId: string; label: string; section: string; state: MatchedUnit["state"]; kinds: ResultKind[]; untested: string[]; why: string[] };
 // withUntested counts the rows with a result that names a fact that no question tests.
 export type TableReport = { name: string; withResult: number; withUntested: number; rows: UnitReport[] };
-// words has one text for each rule. levels is empty when the specification gives no authority level.
-export type ItemReport = { id: string; kind: ResultKind; reason: string | null; endorsement: string | null; levels: number[]; untested: string[]; needsDecision: boolean; isCompared: boolean; words: string[]; sources: { unitId: string; label: string; section: string; quote: string }[] };
+// words has one text for each rule. covers has the narrower rules that are inside this one, and that are no item. levels is empty when the specification gives no authority level.
+export type ItemReport = { id: string; kind: ResultKind; reason: string | null; endorsement: string | null; levels: number[]; untested: string[]; needsDecision: boolean; isCompared: boolean; words: string[]; sources: { unitId: string; label: string; section: string; quote: string }[]; covers: { unitId: string; label: string; section: string }[] };
 export type PairReport = { kind: ItemPair["kind"]; items: { id: string; labels: string[]; words: string[] }[] };
 
 export type RulesReport = {
@@ -205,11 +205,11 @@ function tableReport(units: readonly MatchedUnit[], { name, section, kind }: (ty
 }
 
 function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit[], set: QuestionSet): ItemReport[] {
-  const texts = questionTextIndex(set, (text) => text);
+  const texts = ruleTexts(set, (text) => text);
   const unitOf = new Map(units.map((one) => [one.unit.id, one]));
   // The person chooses a missing level in the review. The words have no level, so this one shows nowhere.
   const built = ruleItems(items, { set, authorityLevel: 10 });
-  return items.map(({ id, result, levels, untested, needsDecision, isCompared, sources }, index) => {
+  return items.map(({ id, result, levels, untested, needsDecision, isCompared, sources, covers }, index) => {
     const found = sources.map((source) => ({ source, own: unitOf.get(source.unitId)! })).map(({ source, own }) => ({ unit: own.unit, given: own.results.find((one) => one.result === source.result)!.given }));
     const rules = built[index]!.rules.map(({ rule }) => {
       const words = ruleSummary(rule, texts);
@@ -217,7 +217,7 @@ function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit
     });
     // A warning has no rule record, so it has the conditions of the model.
     const words = result.kind === "warning" ? [givenText(found[0]!.given)] : rules;
-    return { id, kind: result.kind, reason: result.reason, endorsement: result.endorsement, levels, untested, needsDecision, isCompared, words, sources: found.map(({ unit, given }) => ({ unitId: unit.id, label: labelOf(unit), section: unit.sectionTitle, quote: given.quote })) };
+    return { id, kind: result.kind, reason: result.reason, endorsement: result.endorsement, levels, untested, needsDecision, isCompared, words, sources: found.map(({ unit, given }) => ({ unitId: unit.id, label: labelOf(unit), section: unit.sectionTitle, quote: given.quote })), covers: covers.map(({ unitId }) => unitOf.get(unitId)!.unit).map((unit) => ({ unitId: unit.id, label: labelOf(unit), section: unit.sectionTitle })) };
   });
 }
 
@@ -293,6 +293,8 @@ export function rulesText(report: RulesReport): string {
     ...lost(otherLost, false),
     `Units with a line that no result uses: ${openLines.length}`,
     `Items: ${items.length}. ${items.filter(({ needsDecision }) => needsDecision).length} need a decision. ${others.length} come only from text outside these tables${kinds.length === 0 ? "" : ` (${kinds.join(", ")})`}.`,
+    `Rules inside a wider rule: ${items.reduce((sum, { covers }) => sum + covers.length, 0)}`,
+    ...items.filter(({ covers }) => covers.length > 0).map(({ sources, covers }) => `  ${sources.map(({ label }) => label).join(" + ")} covers ${covers.map(({ label }) => label).join(", ")}`),
     `Pairs: ${pairs.length}`,
     ...pairs.flatMap(({ kind, items: two }) => [`  ${kind}: ${two.map(({ labels }) => labels.join(" + ")).join(" and ")}`, ...two.flatMap(({ words }) => words.map((text) => `    - ${text}`))]),
     `Endorsement records: ${endorsements.built.length} built, ${endorsements.built.filter(({ needsWording }) => needsWording).length} of them need the wording, ${endorsements.refused.length} refused`,
