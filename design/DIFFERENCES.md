@@ -195,7 +195,7 @@ Some rows describe an early task of slice 7, and V1 now does more. These parts a
 | `E03` | All endorsements as check boxes in the Cut card. | Real schemes have more than 1,000 endorsements. The endorsements are in a closed list under the lookups, with a count of the cleared ones. The lookups show their row count and size, largest first (slice 7 Task 5b). |
 | `E03`, `E04` | Every batch in the plan table. | The table shows the first 10 batches and a control for the rest. A real scheme gave 20 batches. |
 | `E03` | No historic items. | The Cut card has a "Historic items" group, from slice 7 Task 5a, which came after the handoff. |
-| `E06` | `summary.md` open beside the panel in a text editor. | The browser saves the file. Assist does not show it. |
+| `E06` | `summary.md` open beside the panel in a text editor. | The browser saves the file. `View summary` also shows it in Assist, formatted and as source (Nic, 2026-12-30, plan Task 25). |
 | `E02` | A Stop control, a time estimate, and a notice when the read ends out of view. | The designer named these as not asked for. They are not built. |
 | `E07`, `E08` | "Load an import map", and "A later batch can load with the manifest alone." | Not built in slice 7 Task 6. A later batch and the import map come in Task 12. Until then, every batch file that the manifest lists must load. |
 | `E07` | A greeting about the import when the panel opens. | The greeting stays the general one. Assist adds one line to the conversation after each check. |

@@ -143,6 +143,21 @@ Match the proposal, the progress, and the result to `E12` to `E16`.
 
 **Checkpoint:** Nic compares the export and the import with the artboards. We adjust the loop before the next phase.
 
+#### Task 25: Show a Markdown file formatted and as source
+
+Nic asked for this on 2026-12-30. The experiment had it (`public/doc.js` and `DocViewer`). Carry over the design, not the code.
+
+Make one shared viewer. It opens a Markdown file that Assist made or read. It has two tabs, `Formatted` and `Source`. Use the safe renderer of the chat. Do not add a dependency.
+
+- [ ] `View summary` on the finished export opens `summary.md`. The download does not change.
+- [ ] Each Markdown file that Assist makes has `View` beside its download. Task 9 adds the import result.
+- [ ] A Markdown file that the person loads also has `View`.
+- [ ] Raw HTML, an image, and a link show as plain text. The viewer makes no request.
+- [ ] `Source` shows the exact text of the download. A long text shows its first part, and the viewer says so.
+- [ ] The viewer stores nothing. It has the Clarity mask. `Escape` closes it, and the focus goes back to its button.
+
+**Dependencies:** Task 6. **Size:** M.
+
 ## Phase 3: Submission and quote
 
 #### Task 10: List the differences of the submission and the quote
