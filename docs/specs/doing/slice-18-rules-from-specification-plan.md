@@ -72,8 +72,8 @@ In a specification with no headings, a model finds the sections, so a unit can d
 
 Notes for the later tasks:
 
-- `untested` in a result holds what no question can test, such as an agreement or a missing question. Such a result has no fault, and Tasks 7 and 8 ask the person.
-- When the specification gives no authority level, the result has none. `ruleItems` then takes the level that the person chose, so Task 8 must ask for it.
+- `untested` in a result holds what no question can test, such as an agreement or a missing question. Such a result has no fault, and Tasks 7 and 8a ask the person.
+- When the specification gives no authority level, the result has none. `ruleItems` then takes the level that the person chose, so Task 8a must ask for it.
 - Give `ruleItems` all units in one call, with the set that the bundle holds. The reasons are different only in one call, and the total of a column names the place of the column.
 - Task 9 must call `withSchemeId` with the bundle id. Without it, the import finds no scheme for the rule.
 - The priority of a rule is its place in the list, from 1. In Task 11, the rule that removes endorsements must come before all of them.
@@ -138,10 +138,10 @@ Measure effort `high` against `max` for the match call, with the quality and the
 Notes from Task 6:
 
 - Compare the results, and not the units, because a unit can have more than one. `matchedUnits` gives them, each with its quote.
-- A result can use a hidden question and not have the condition that shows it. `shownWhen` has the data. Task 8 shows a sign for it, so keep the unit of each result.
+- A result can use a hidden question and not have the condition that shows it. `shownWhen` has the data. Task 8a gives a sign for it, so keep the unit of each result.
 - The table of the endorsements and section 8.1 can both give the same trigger. These are also two sources of one item.
 
-Notes for Task 8:
+Notes for Task 8a:
 
 - Call `compareUnits` with the result of `matchedUnits` and the same set. The header of `compare.ts` says what is the same, what disagrees, and what code does not find.
 - Give its `items` to `ruleItems` as they are. Do not give it the single results, because the two sources of an item then give two rules.
@@ -160,31 +160,76 @@ Notes for Task 8:
 
 **Dependencies:** Task 5. **Size:** M.
 
-### Task 8: The review
+### Task 8a: The logic of the review
 
-`RulesReview.tsx` shows the list, with the decisions first.
+`rules/review.ts` holds the state of the review, and `useRulesReview.ts` joins it with the match calls. It has no view.
 
-- [ ] Each item shows the rule in words, the quote, and the state.
-- [ ] The person can accept, leave out, set back, change the insurer, and choose for a conflict.
+- [x] Each item has the rule in words, the quotes with their unit and section, and the state.
+- [x] The person can accept, leave out, set back, change the insurer, set the level, choose for a pair, and divide an item.
+- [x] After the person accepts a suggested question, Assist calls only the units of that item again.
+- [x] The counts add up at all times. A test proves it with random actions.
+- [x] A total shows the name of its column, not the index.
+- [x] An option that reads as a formula or a date, such as "1-5" or "Grade II*", has a mark.
+- [x] A choice does not move to another result. When a new call or a new set changes the result, Assist asks again.
+- [x] Items that need a decision come first, and the order stays the same while the person works.
+
+How it works:
+
+- `review-items.ts` makes the items, `review-choice.ts` holds the choices, and `review-signs.ts` has the words and the signs.
+- **The count of a unit.** A unit counts one time. The order of the states is: decision, not built, built, left out. The unit has the first of these states that one of its items has. A unit with no rule counts as not built, and `noRule` says how many there are.
+- An item with no decision goes in the bundle with no accept. The person presses `Confirm` for the import after the review.
+- `accept` builds a rule with no exception for its `untested` text. A rule with no condition cannot be accepted, because it has no rule.
+- A referral with no level needs a decision. The person can set one level for all of them.
+- When the person leaves out the side of a pair that they kept, the other side needs a decision again.
+- When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Set back" does not.
+- A later accept ends an earlier choice for a pair that left the item out. When the pair comes back, Assist asks again.
+- An accept of a fault, a warning, or a refused row closes `changed` only. The item stays not built.
+- A choice belongs to a source and the content of its result. The old choice applies again when the old result comes back.
+- `askAgain` in `useRuleMatch.ts` puts the units in a new group. The call names the new question, and a new result takes the place of the one with `untested`.
+- A trigger needs a decision when its endorsement has no record, or when the person left out that record.
+- The hidden sign shows when code cannot prove that the rule has the condition. So it can show too often.
+- No source has the formula grammar of the rule engine. The mark for a formula is our choice of signs and dates.
+
+Notes for Task 9:
+
+- `accepted.rules` is the input of `ruleItems`, with the level, the insurer, and the identifier of the record. `accepted.endorsements` has the records.
+- `open` names each item that blocks the hand over. It includes the units that wait and the units whose call failed.
+- `accepted.rules` also has the triggers of endorsements. Task 11 makes the rule that removes them, so decide here if a trigger goes in the bundle before that.
+
+Notes for Task 13:
+
+- A pair of two warnings, such as one trigger with two texts, is not in `pairs`, because Assist builds no warning yet.
+
+**Dependencies:** Tasks 6, 7, and 10. **Size:** L.
+
+### Task 8b: The view of the review
+
+`RulesReview.tsx` shows what `useRulesReview` gives, with the decisions first.
+
+- [ ] The list shows each item with its rule in words, the quote, and the state.
+- [ ] The person can use each action of Task 8a in the view.
 - [ ] A missing question opens the suggestion of slice 11 Task 34.
-- [ ] The counts add up at all times.
-- [ ] A total shows the name of its column, not the index.
-- [ ] An option that reads as a formula or a date, such as "1-5" or "Grade II*", has a mark. The person then looks at that rule in the first build.
+- [ ] The view shows the counts and each sign.
 
 Notes from Task 6:
 
 - Start the match call after the corrections of the build. A correction can move a question to a table, and its form name then changes.
 - `SpecWords.tsx` of slice 11 shows the words of the specification for a line. Use it for a rule too.
-- A section from a scanned page says that its text comes from a picture. Show that sign beside a rule of that section.
-- `useRuleMatch` gives each unit with its state: `done`, `not-built`, `failed`, or `waiting`. `matchCounts` adds up to the number of units. These are counts of units, and an item of the review is one result.
-- A unit can be `not-built` and also have good results. Show both.
-- The person must be able to accept a unit that is `not-built` with an empty `wrong` list. Code could not read a result there, and no new result took its place.
-- A group can fail as `too-large`. The view needs its own words for it, because "Run again" fails again.
-- Show `openLines` with the text "No rule uses these lines". Also show each unit with no result in the closed list. A table of a PDF can be there as one unit.
-- Show a sign when a result uses a hidden question and does not have the condition that shows it. `shownWhen` has the data. `checkResult` finds this only for a tick box with "is-not".
-- `untested` and a fault of the kind `question` lead to the suggestion. After the person accepts a question, the results of the other units stay. A unit with `untested` is `done`, so "Run again" of its group does not call it. This task must add that call.
+- A group can fail as `too-large`. The view needs its own words for it, because "Run again" fails again. The person can leave out its units.
+- Show `openLines` with the text "No rule uses these lines". Also show each unit of `noRule` in the closed list. A table of a PDF can be there as one unit.
 
-**Dependencies:** Tasks 6 and 7. **Size:** L.
+Notes from Task 8a:
+
+- Give the hook the set with the accepted suggestions, `suggest` and `accept` of `useSpecBuild`, and the added questions of its result.
+- `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
+- `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
+- For a pair, show both rules in words and one decision.
+- A rule that was built and becomes a fault after a change of the set must be clear in the view. It is not built, and it does not block the hand over when the person made no choice for it.
+- Show `notBuilt - noRule` and `noRule` as two numbers.
+- For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
+- A unit with `missing` needs a decision. The person reads its text and accepts it, or runs the group again.
+
+**Dependencies:** Task 8a. **Size:** M.
 
 ### Task 9: Rules in the built bundle
 
@@ -200,7 +245,7 @@ Notes from Task 6:
 - Give `ruleItems` one source for each accepted result. Two sources can then have the same `unitId`, so do not use it as the key of an item.
 - Block the hand over also while a unit is `waiting` or `failed`, because its rules are not known.
 
-**Dependencies:** Tasks 5, 8, and 10. **Size:** M.
+**Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 
 ### Checkpoint 2: Nic tests
 
@@ -229,7 +274,7 @@ How it works:
 - A trigger table can repeat the identifier of an endorsement in another table. A row goes to `unread` only when it has no wording and no other title.
 - A row with text and no title can go on from the row above it. Code refuses it, and gives the row above a warning and the mark.
 
-Notes for Task 8:
+Notes for Task 8a:
 
 - Show `needsWording` and `warnings` of each record, and `reasons` of each refused row. The mark is beside the record and not in it.
 - `unread` has the other texts of the sections about endorsements, and the other rows of a table whose header names an endorsement.
@@ -284,7 +329,7 @@ Each warning becomes a required question with its trigger, on the page or in the
 - [ ] The question is a text box for details and a tick for a confirmation. The person can change it.
 - [ ] The compare of slice 11 does not call these questions invented.
 
-**Dependencies:** Tasks 6, 8, and 12. **Size:** M.
+**Dependencies:** Tasks 6, 8b, and 12. **Size:** M.
 
 ### Checkpoint 4: Nic tests
 

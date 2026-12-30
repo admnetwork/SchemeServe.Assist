@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import { matchedUnits, openGroups, runGroupAgain, startMatch, type MatchGroup, type MatchedUnit, type RuleMatch } from "../../domain/build/rules/match";
+import { askUnitsAgain, matchedUnits, openGroups, runGroupAgain, startMatch, type MatchGroup, type MatchedUnit, type NewQuestion, type RuleMatch } from "../../domain/build/rules/match";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { runMatch } from "./match-run";
@@ -34,6 +34,8 @@ export type RuleMatchState = Pick<State, "work" | "stopped" | "tryingAgain"> & {
   canGoOn: boolean;
   // Calls one group again, for its units with no good result. The good results stay.
   runAgain: (groupId: string) => void;
+  // Calls only these units, because the set has new questions for them. It does nothing while a run is in progress.
+  askAgain: (asks: readonly NewQuestion[]) => void;
   stop: () => void;
 };
 
@@ -111,6 +113,15 @@ export function useRuleMatch({ send, onCall, onSessionEnded, sections, set }: Op
     [callGroups],
   );
 
+  const askAgain = useCallback(
+    (asks: readonly NewQuestion[]) => {
+      if (latest.current.state.match === undefined || run.current !== null) return;
+      const { match, groupIds } = askUnitsAgain(latest.current.state.match, asks);
+      if (groupIds.length > 0) void callGroups(match, groupIds);
+    },
+    [callGroups],
+  );
+
   const stop = useCallback(() => {
     if (run.current === null) return;
     abort();
@@ -120,5 +131,5 @@ export function useRuleMatch({ send, onCall, onSessionEnded, sections, set }: Op
   const { match, work, stopped, tryingAgain } = state;
   const units = useMemo(() => (match === undefined ? [] : matchedUnits(match, set)), [match, set]);
   const canGoOn = useMemo(() => match !== undefined && work === undefined && openGroups(match, set).length > 0, [match, work, set]);
-  return { units, groups: match?.groups ?? [], unknown: match?.unknown ?? 0, work, stopped, tryingAgain, start, goOn, canGoOn, runAgain, stop };
+  return { units, groups: match?.groups ?? [], unknown: match?.unknown ?? 0, work, stopped, tryingAgain, start, goOn, canGoOn, runAgain, askAgain, stop };
 }

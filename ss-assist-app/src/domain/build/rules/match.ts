@@ -26,6 +26,7 @@ export const MATCH_FAULT = {
   missing: "The model gave no result for this text.",
   unreadable: "The model gave a result for this text that Assist cannot read.",
   wrong: "Assist does not use a result with a fault. Compare it with the text.",
+  added: (questions: readonly string[]) => `The build has new questions: ${questions.join(", ")}. When one of them gives a fact in "untested", test it with a condition. Otherwise give the result again with no change.`,
   endorsement: (identifier: string) => `The text of the unit and the text above it have no endorsement "${identifier}".`,
 } as const;
 
@@ -36,7 +37,8 @@ export type MatchOutcome = { reply: RulesReply } | { failure: MatchFailure };
 
 // given is null before the first entry that code can read. unread counts the results that code could not read and that no later result
 // answered. problem says why the last reply had no list for the unit, and it does not keep the unit open.
-type UnitMatch = { unit: SpecUnit; above: string[]; before: string; given: GivenResult[] | null; unread: number; problem: string | null };
+// added has the names of the questions that the person added for the unit. It keeps the unit open until the next reply.
+type UnitMatch = { unit: SpecUnit; above: string[]; before: string; given: GivenResult[] | null; unread: number; problem: string | null; added: string[] };
 // pass is the next call of the group: the first one, the one with the faults, or none.
 export type MatchGroup = { id: string; unitIds: string[]; pass: "first" | "again" | "ended"; failure: MatchFailure | null };
 // unknown counts the entries of the replies for a unit that was not in the call.
@@ -73,7 +75,7 @@ export function startMatch(sections: readonly SpecSection[]): RuleMatch {
   const above = new Map(sections.map(({ id }, index) => [id, outline.above(index)]));
   return {
     groups: groupsOf(units),
-    units: new Map(units.map((unit) => [unit.id, { unit, above: above.get(unit.sectionId) ?? [], before: outline.before(unit.start).trimEnd(), given: null, unread: 0, problem: null }])),
+    units: new Map(units.map((unit) => [unit.id, { unit, above: above.get(unit.sectionId) ?? [], before: outline.before(unit.start).trimEnd(), given: null, unread: 0, problem: null, added: [] }])),
     unknown: 0,
     identifierIn: finderIn(sections.map(({ text }) => text).join("")),
   };
@@ -81,7 +83,7 @@ export function startMatch(sections: readonly SpecSection[]): RuleMatch {
 
 // quote is the place of the words in the text of the unit.
 export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: { start: number; end: number } };
-export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote"; text: string; question?: undefined })[] };
+export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote" | "added"; text: string; question?: undefined })[] };
 
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
@@ -103,13 +105,23 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
   return { results, wrong };
 }
 
-// A unit is open with no list, with a result that code could not read, or with a wrong result. A change of the set can close it.
-const isOpen = ({ given, unread }: UnitMatch, wrong: readonly WrongResult[]) => given === null || unread > 0 || wrong.length > 0;
+// A unit is open with no list, with a result that code could not read, with a wrong result, or with a new question. A change of the set
+// can close it.
+const isOpen = ({ given, unread, added }: UnitMatch, wrong: readonly WrongResult[]) => given === null || unread > 0 || wrong.length > 0 || added.length > 0;
+
+// The results for the next call. With a new question, each result with an "untested" text goes back, so that a new one can take its place.
+function resultsToSend(match: RuleMatch, one: UnitMatch, set: QuestionSet): ReturnType<typeof checkUnit> {
+  const { results, wrong } = checkUnit(match, one, set);
+  if (one.added.length === 0) return { results, wrong };
+  const fault = { kind: "added" as const, text: MATCH_FAULT.added(one.added) };
+  const back = results.filter(({ given }) => given.untested !== null).map(({ given }): WrongResult => ({ given, faults: [fault] }));
+  return { results: results.filter(({ given }) => given.untested === null), wrong: [...wrong.map((item) => ({ ...item, faults: [...item.faults, fault] })), ...back] };
+}
 
 // The open units of a group. A new call of the group has only these.
 function openUnits(match: RuleMatch, { unitIds }: MatchGroup, set: QuestionSet) {
   return unitIds.map((id) => match.units.get(id)!).flatMap((one) => {
-    const checked = checkUnit(match, one, set);
+    const checked = resultsToSend(match, one, set);
     return isOpen(one, checked.wrong) ? [{ ...one, ...checked }] : [];
   });
 }
@@ -202,11 +214,11 @@ export function recordMatch(match: RuleMatch, groupId: string, outcome: MatchOut
   const asked = new Set(open.map(({ unit }) => unit.id));
   const units = new Map(match.units);
   for (const { results, wrong, ...one } of open) {
-    const { unit, given, unread } = one;
+    const { unit, given, unread, added: questions } = one;
     const own = entries.filter(({ unitId }) => unitId === unit.id);
-    const next = ((): Pick<UnitMatch, "given" | "unread" | "problem"> => {
-      if (own.length === 0) return { given, unread, problem: MATCH_FAULT.missing };
-      if (own.some((entry) => entry.results === null)) return { given, unread, problem: MATCH_FAULT.unreadable };
+    const next = ((): Pick<UnitMatch, "given" | "unread" | "problem" | "added"> => {
+      if (own.length === 0) return { given, unread, problem: MATCH_FAULT.missing, added: questions };
+      if (own.some((entry) => entry.results === null)) return { given, unread, problem: MATCH_FAULT.unreadable, added: questions };
       // Two entries for one unit can hold a different rule each, so code joins them.
       const all = own.flatMap((entry) => entry.results ?? []);
       const added = withoutRepeats(all.filter((item) => item !== null));
@@ -214,7 +226,7 @@ export function recordMatch(match: RuleMatch, groupId: string, outcome: MatchOut
       const { kept, unanswered, free } = answersOf(unit.text, done, wrong.map((item) => item.given), added);
       // A wrong result with no answer stays, so that the next call has it and a person can see it.
       const still = Math.max(all.filter((item) => item === null).length, unread - free);
-      return { given: withoutRepeats([...done, ...kept, ...unanswered]), unread: still, problem: null };
+      return { given: withoutRepeats([...done, ...kept, ...unanswered]), unread: still, problem: null, added: [] };
     })();
     units.set(unit.id, { unit, above: one.above, before: one.before, ...next });
   }
@@ -227,6 +239,21 @@ export function recordMatch(match: RuleMatch, groupId: string, outcome: MatchOut
 export function runGroupAgain(match: RuleMatch, groupId: string, set: QuestionSet): RuleMatch {
   const group = groupOf(match, groupId);
   return group === undefined || openUnits(match, group, set).length === 0 ? match : { ...match, groups: withGroup(match, groupId, { pass: group.pass === "ended" ? "first" : group.pass, failure: null }) };
+}
+
+// The units that a new question is for, with the names of the questions in the set.
+export type NewQuestion = { unitIds: readonly string[]; questions: readonly string[] };
+
+// Puts these units in new groups, so that a call has only them. The state and the results of each other unit stay, also in the same group.
+export function askUnitsAgain(match: RuleMatch, asks: readonly NewQuestion[]): { match: RuleMatch; groupIds: string[] } {
+  const added = new Map<string, string[]>();
+  for (const { unitIds, questions } of asks) for (const id of unitIds) if (match.units.has(id)) added.set(id, [...new Set([...(added.get(id) ?? []), ...questions])]);
+  if (added.size === 0) return { match, groupIds: [] };
+  const units = new Map([...match.units].map(([id, one]) => [id, added.has(id) ? { ...one, added: [...new Set([...one.added, ...added.get(id)!])] } : one]));
+  const kept = match.groups.map((group) => ({ ...group, unitIds: group.unitIds.filter((id) => !added.has(id)) })).filter(({ unitIds }) => unitIds.length > 0);
+  const last = Math.max(...match.groups.map(({ id }) => Number(id.replace(/^\D+/, ""))));
+  const groups = groupsOf([...units.values()].flatMap(({ unit }) => (added.has(unit.id) ? [unit] : []))).map((group, index) => ({ ...group, id: `group-${last + index + 1}` }));
+  return { match: { ...match, units, groups: [...kept, ...groups] }, groupIds: groups.map(({ id }) => id) };
 }
 
 // The state of a unit:
@@ -242,6 +269,8 @@ export type MatchedUnit = {
   results: MatchedResult[];
   wrong: WrongResult[];
   problem: string | null;
+  // The number of the results that code could not read. They are in neither list.
+  unread: number;
   failure: MatchFailure | null;
   openLines: string[];
 };
@@ -257,16 +286,15 @@ function openLinesOf(text: string, given: readonly GivenResult[]): string[] {
 
 // Each unit of the specification one time, in order, with its results for the set.
 export function matchedUnits(match: RuleMatch, set: QuestionSet): MatchedUnit[] {
-  return match.groups.flatMap(({ id: groupId, unitIds, pass, failure }) =>
-    unitIds.map((unitId): MatchedUnit => {
-      const one = match.units.get(unitId)!;
-      const { results, wrong } = checkUnit(match, one, set);
-      const isGood = !isOpen(one, wrong);
-      const problem = isGood ? null : (one.problem ?? (wrong.length > 0 ? MATCH_FAULT.wrong : one.unread > 0 ? MATCH_FAULT.unreadable : null));
-      const state = isGood ? "done" : failure !== null ? "failed" : pass === "ended" ? "not-built" : "waiting";
-      return { unit: one.unit, groupId, state, results, wrong, problem, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
-    }),
-  );
+  const groupBy = new Map(match.groups.flatMap((group) => group.unitIds.map((id) => [id, group] as const)));
+  return [...match.units].map(([unitId, one]): MatchedUnit => {
+    const { id: groupId, pass, failure } = groupBy.get(unitId)!;
+    const { results, wrong } = checkUnit(match, one, set);
+    const isGood = !isOpen(one, wrong);
+    const problem = isGood ? null : (one.problem ?? (wrong.length > 0 ? MATCH_FAULT.wrong : one.unread > 0 ? MATCH_FAULT.unreadable : null));
+    const state = isGood ? "done" : failure !== null ? "failed" : pass === "ended" ? "not-built" : "waiting";
+    return { unit: one.unit, groupId, state, results, wrong, problem, unread: one.unread, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
+  });
 }
 
 // The counts add up to the number of the units.

@@ -3,7 +3,7 @@ import { EAST, KENNEL_SPEC, OVER_20, OVER_50, given, kennelSections, replyFor } 
 import { kennelRuleSet, test } from "../../../../test/rule-result";
 import { specSections } from "../spec-sections";
 import type { GivenResult, RulesReply } from "./match-reply";
-import { MATCH_FAULT, MAX_GROUP_CHARS, MAX_GROUP_UNITS, matchCounts, matchInput, matchedUnits, openGroups, recordMatch, runGroupAgain, startMatch, type RuleMatch } from "./match";
+import { MATCH_FAULT, MAX_GROUP_CHARS, MAX_GROUP_UNITS, askUnitsAgain, matchCounts, matchInput, matchedUnits, openGroups, recordMatch, runGroupAgain, startMatch, type RuleMatch } from "./match";
 import { RULE_FAULT } from "./result";
 import { specUnits } from "./units";
 
@@ -297,4 +297,46 @@ it("checks the results again when the set of the build changes", () => {
   const without = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Dogs") })) };
   expect(unitOf(match, "| K1", without)).toMatchObject({ state: "not-built", wrong: [{ faults: [{ kind: "question", question: "Dogs" }] }, {}] });
   expect(unitOf(match, "| K1").state).toBe("done");
+});
+
+describe("a unit that needs a new question", () => {
+  const COUNTRY = given("A kennel in the East", { kind: "decline", anyOf: [], reason: "The country", authorityLevel: null, untested: "The country" });
+  const ask = (match: RuleMatch, starts: string, ...questions: string[]) => askUnitsAgain(match, [{ unitIds: [unitOf(match, starts).unit.id], questions }]);
+  const last = (match: RuleMatch) => match.groups.at(-1)!.id;
+
+  it("is called again alone, with the name of the question, and the other results stay", () => {
+    const before = call(start(), { "- A kennel": [COUNTRY], "| K2": null });
+    const { match, groupIds } = ask(before, "- A kennel", "Region");
+    expect(groupIds).toEqual([last(match)]);
+    const units = matchInput(match, last(match), set)!.units;
+    expect(units).toMatchObject([{ text: "- A kennel in the East", earlier: { done: [], wrong: [{ result: COUNTRY, faults: [MATCH_FAULT.added(["Region"])] }] } }]);
+    expect(unitOf(match, "- A kennel")).toMatchObject({ state: "waiting", results: [{ given: COUNTRY }] });
+    expect(unitOf(match, "- An owner")).toEqual(unitOf(before, "- An owner"));
+    // The units stay in the order of the specification.
+    expect(matchedUnits(match, set).map(({ unit }) => unit.id)).toEqual(matchedUnits(before, set).map(({ unit }) => unit.id));
+    const after = recordMatch(match, last(match), { reply: replyFor(units) }, set);
+    expect(unitOf(after, "- A kennel")).toMatchObject({ state: "done", results: [{ given: EAST }] });
+    expect(matchInput(after, last(after), set)).toBeNull();
+  });
+
+  it("is done when the model gives the same result again", () => {
+    const { match } = ask(call(start(), { "- A kennel": [COUNTRY] }), "- A kennel", "Region");
+    const after = recordMatch(match, last(match), { reply: replyFor(matchInput(match, last(match), set)!.units, { "- A kennel": [COUNTRY] }) }, set);
+    expect(unitOf(after, "- A kennel")).toMatchObject({ state: "done", results: [{ given: COUNTRY }] });
+  });
+
+  it("keeps its good results, and stays open after a failure or with no reply", () => {
+    const { match } = ask(call(start(), { "| K1": [OVER_20, { ...OVER_50, untested: "The country" }] }), "| K1", "Region");
+    expect(matchInput(match, last(match), set)!.units[0]!.earlier).toMatchObject({ done: [OVER_20], wrong: [{}] });
+    const failed = recordMatch(match, last(match), { failure: { kind: "unreadable" } }, set);
+    expect(unitOf(failed, "| K1")).toMatchObject({ state: "failed", results: [{}, {}] });
+    expect(openGroups(failed, set)).toEqual([last(match)]);
+    const none = [1, 2].reduce((now) => recordMatch(now, last(match), { reply: { units: [] } }, set), match);
+    expect(unitOf(none, "| K1")).toMatchObject({ state: "not-built", problem: MATCH_FAULT.missing, results: [{}, {}] });
+  });
+
+  it("changes nothing for a unit that the specification does not have", () => {
+    const match = call(start());
+    expect(askUnitsAgain(match, [{ unitIds: ["unit-ffffffff"], questions: ["Region"] }])).toEqual({ match, groupIds: [] });
+  });
 });
