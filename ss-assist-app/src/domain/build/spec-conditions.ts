@@ -77,6 +77,10 @@ export const testedAnswers = ({ question, test, answers, and = [] }: TestedAnswe
 // True for a condition that a reply of slice 11 can give.
 export const isReplyCondition = <T extends TestedAnswer & { and?: readonly TestedAnswer[] }>(condition: T): condition is T & { test: ConditionTest; and?: undefined } => condition.test !== "less-than" && condition.and === undefined;
 
+// The most triggers of one question with "less than" or more than one condition. The number is our choice, because Core shows no limit. A
+// trigger has one answer of each condition, so the number is the product of the answers.
+export const MAX_TRIGGERS = 100;
+
 export const CONDITION_REASON = {
   target: (name: string) => `No section so far built one clear question with the form name "${name}".`,
   noTarget: "The condition does not name the question that it shows.",
@@ -98,6 +102,7 @@ export const CONDITION_REASON = {
   hiddenTable: (table: string) => `The table ${table} has a condition of its own. When it hides, SchemeServe still tests the old answers in its rows.`,
   rowsTwice: (table: string) => `The condition tests the rows of the table ${table} more than one time, from a question outside it. SchemeServe could match a different row for each test. A test with "less than" counts as two, because code also tests that the answer is not empty.`,
   sameName: (name: string) => `A column of a table also has the form name ${name}. SchemeServe would test that column.`,
+  tooMany: (count: number) => `The question needs ${count} triggers, one for each combination of the answers. Assist builds ${MAX_TRIGGERS} or less for one question.`,
   other: (name: string) => `Another condition of ${name} is not built. This condition alone would hide the question too often.`,
 } as const;
 
@@ -313,6 +318,8 @@ function resolveOne(controls: readonly Control[], columnNames: readonly string[]
   if (wrong !== undefined && "reason" in wrong) return { ...none, record: named, target, reason: wrong.reason };
   const good = read.flatMap((one) => ("reason" in one ? [] : [one]));
   const controllers = good.map(({ controller }) => controller);
+  const count = good.reduce((total, { ways }) => total * ways.length, 1);
+  if (count > MAX_TRIGGERS && !isReplyCondition(record)) return { ...none, record: named, target, reason: CONDITION_REASON.tooMany(count) };
   const triggers = good.reduce<Resolved["triggers"]>((sofar, { controller, ways }) => sofar.flatMap((tests) => ways.map((way) => [...tests, ...way.map((test) => ({ ...test, question: controller.name }))])), [[]]);
   const twice = tableReadTwice(target, controllers, triggers);
   return twice === undefined ? { record: named, required, target, controllers, triggers } : { ...none, record: named, target, reason: CONDITION_REASON.rowsTwice(twice) };
@@ -323,6 +330,17 @@ function resolveOne(controls: readonly Control[], columnNames: readonly string[]
 function withoutPartial(all: readonly Resolved[]): Resolved[] {
   const wrong = new Set(all.flatMap(({ target, reason }) => (target !== undefined && reason !== undefined ? [target.name] : [])));
   return all.map((item) => (item.reason === undefined && wrong.has(item.target?.name ?? "") ? { ...item, reason: CONDITION_REASON.other(item.record.target) } : item));
+}
+
+// The limit is for all triggers of a target. A target with only conditions of slice 11 has none.
+function withoutTooMany(all: readonly Resolved[]): Resolved[] {
+  const counts = new Map<string, number>();
+  const limited = new Set(all.flatMap(({ target, record }) => (target === undefined || isReplyCondition(record) ? [] : [target.name])));
+  for (const { target, triggers } of all) if (target !== undefined) counts.set(target.name, (counts.get(target.name) ?? 0) + triggers.length);
+  return all.map((item) => {
+    const count = counts.get(item.target?.name ?? "") ?? 0;
+    return item.reason === undefined && limited.has(item.target?.name ?? "") && count > MAX_TRIGGERS ? { ...item, reason: CONDITION_REASON.tooMany(count) } : item;
+  });
 }
 
 // Core starts each target as hidden, and a hidden question shows no other one. So a question of a loop shows only when
@@ -372,7 +390,7 @@ function resolve(set: QuestionSet, sections: readonly ConditionsOfSection[]): Re
       return resolveOne(controls, columnNames, { id: `${sectionId}/condition:${index + 1}`, sectionId, ...condition }, asked);
     }),
   );
-  return withoutPartial(withoutHiddenTables(withoutLoops(withoutPartial(all)), set));
+  return withoutPartial(withoutHiddenTables(withoutLoops(withoutPartial(withoutTooMany(all))), set));
 }
 
 export function recordsOf(set: QuestionSet, sections: readonly ConditionsOfSection[]): ConditionRecord[] {
