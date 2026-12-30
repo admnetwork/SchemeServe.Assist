@@ -184,6 +184,35 @@ describe("The ratings step in the import proposal", () => {
     expect(rowOf("Rating 6104").getByText(RATINGS_REVIEW_TEXT.mayRefuse(false))).toBeTruthy();
   });
 
+  // Slice 19 Task 9, P16 and P19. SchemeServe refuses an empty value (Core request R27, proved 2026-12-30).
+  it("says before Confirm that SchemeServe refuses an empty value, so the rating goes in a file, and counts it there", () => {
+    const item = (value: string) => ({ name: "Answer", parameter: "Town", value, columnIndex: 0 });
+    const body = (parameter: string): RatingBody => ({ schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [{ rows: [{ conditions: [{ ...item(""), parameter }], actions: [] }] }] });
+    const warnings = [RATING_IMPORT_TEXT.emptyItem(1, 1, 1, 0)];
+    renderWith([
+      makeRating(6101, { mapping: { state: "mapped", body: body("Town"), warnings } }),
+      makeRating(6102, { mapping: { state: "mapped", body: body("Town:b"), warnings } }),
+      makeRating(6103, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings } }),
+      makeRating(6104),
+    ]);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.refusedToFiles)).toBeTruthy();
+    expect(rowOf("Rating 6101").queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.refusedNotMoved)).toBeTruthy();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.notMovedState)).toBeTruthy();
+    expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.refusedToFiles)).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 2, 1))).toBeTruthy();
+    expect(screen.getByText(/^Ready/).textContent).toMatch(/Ratings: 1 to post, 2 in the rating files, 1 not moved/);
+  });
+
+  it("says what happens to the rating before it says what a strip changes", () => {
+    const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
+    const strip = { body, tables: [{ table: 2, names: ["SynthOldQuestion"] }], indexTables: [], unknownTables: [], covers: [], blocks: [], warnings: [] };
+    renderWith([makeRating(6101, { mapping: { state: "mapped", body, strip } })]);
+    const row = rowOf("Rating 6101");
+    const route = row.getByText(RATINGS_REVIEW_TEXT.postWithout([2]));
+    expect(route.compareDocumentPosition(row.getByText(RATINGS_REVIEW_TEXT.stripped)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // Review I1: Core's source refuses these names, and Nic reports that Core accepts system reserved names. The text
   // asserts neither.
   // Task 10c: the warnings include an empty item, so the text names the items, not only the names.

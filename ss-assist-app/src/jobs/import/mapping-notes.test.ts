@@ -78,6 +78,9 @@ describe("The folded line of a step", () => {
     const steps = [{ included: true }, { included: false }];
     expect(proposalLine({ steps, leftOut: [1, 2] }, true)).toBe("2 steps, 1 included. 2 units left out. Ready.");
     expect(proposalLine({ steps, leftOut: [] }, false)).toBe("2 steps, 1 included.");
+    // Slice 19 Task 9: the folded line counts the notes of the checks, and names Publish.
+    const note = { level: "warn" as const, state: "failed" as const };
+    expect(proposalLine({ steps: [{ kind: "publish", included: false }], leftOut: [], checks: [note, { level: "warn", state: "passed" }] }, true)).toBe("1 step, 0 included. Publish is off. 1 check has a note. Ready.");
   });
 
   it("names the scheme settings that stay out", () => {

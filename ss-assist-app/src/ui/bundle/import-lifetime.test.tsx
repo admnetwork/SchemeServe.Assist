@@ -430,3 +430,39 @@ it("names the rating files before a new import map also when the scheme of the m
   press("Start a new import map");
   expect(panel().getByText(/A new import map also drops the 1 rating file that you did not download\./)).toBeTruthy();
 }, 60000);
+
+it("asks one time before a new bundle drops rating files that a second map took out of view", async () => {
+  made.files = ratingFiles("a.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  press(`Show ${BUNDLE}`);
+  await map();
+  expect(panel().queryByRole("list", { name: "Result" })).toBeNull();
+  const loadAgain = async () => fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  await loadAgain();
+  expect(title()).toBe("You have 1 rating file that you did not download. Load a bundle?");
+  leaveWork();
+  await panel().findByRole("heading", { name: BUNDLE });
+  await loadAgain();
+  expect(question()).toBeNull();
+}, 60000);
+
+it("shows the state and the count of each step while the import runs, from the results of the steps", async () => {
+  const wait = deferred<Response>();
+  let rules = 0;
+  const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && (rules += 1) === 2 ? (wait.promise as unknown as Response) : undefined));
+  await readyToRun(core);
+  await panel().findByText(/^Ready\./);
+  press(/^Confirm \d+ steps on dev$/);
+  await waitFor(() => expect(rules).toBe(2), { timeout: 15000 });
+  const rows = () => within(panel().getByRole("list", { name: "Progress of the steps" })).getAllByRole("listitem").map(({ textContent }) => textContent ?? "");
+  await waitFor(() => expect(rows().at(-1)).toMatch(/1 of 3Running$/));
+  expect(rows()[0]).toMatch(/Done$/);
+  const percent = Number(panel().getByRole("progressbar").getAttribute("aria-valuenow"));
+  expect(percent).toBeGreaterThan(0);
+  expect(percent).toBeLessThan(100);
+  wait.resolve(json(500, {}));
+  const last = await panel().findByRole("listitem", { name: /^Result of step 10$/ }, { timeout: 15000 });
+  expect(within(last).queryByText("Done")).toBeNull();
+}, 60000);
