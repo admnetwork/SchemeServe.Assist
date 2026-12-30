@@ -53,7 +53,7 @@ export const SAVE_NOTE_TEXT = {
     `SchemeServe has ${others.length + 1} data lookups with the name "${name}". Assist uses the one with the lowest id, ${used}. It does not use ${others.join(", ")}.`,
 } as const;
 
-// The whole table that the save wanted, as a file for the person. downloadFile in bundle/download.ts takes the three.
+// The whole table that the save wanted, as a file for the person. downloadFile in src/jobs/download.ts takes the three.
 export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 
 // The most differences that a message names. The message gives the count of the others, and differences has them all.
