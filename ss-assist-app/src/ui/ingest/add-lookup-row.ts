@@ -5,7 +5,7 @@ import { ReadStoppedError } from "../../client/retry";
 import { StaleSessionError } from "../../client/session";
 import { lookupValues, missingValues, tableIssue, valueIssue, valuesCsv, type TableIssue, type ValueIssue } from "../../domain/ingest/lookup-row";
 import { sameRows } from "../../domain/notes/read-back";
-import { failureText } from "../step-failure";
+import { failureText } from "../../jobs/step-failure";
 
 // The read and the save of one new value of a data lookup (docs/specs/idea/add-lookup-row.md). It works as the save of a
 // note does (../notes/save-note.ts): read each row, send one write at most, then read each row again. The rows give the
@@ -80,7 +80,7 @@ export async function readForRow(api: ApiClient, id: number): Promise<LookupRead
     return issue === undefined ? { ok: true, record: read.data } : { ok: false, text: TABLE_ISSUE_TEXT[issue] };
   } catch (error) {
     const ended = error instanceof StaleSessionError || error instanceof ReadStoppedError;
-    return { ok: false, text: ended ? `${LOOKUP_ROW_TEXT.noRead} ${failureText("session-ended")}` : LOOKUP_ROW_TEXT.noRead };
+    return { ok: false, text: ended ? `${LOOKUP_ROW_TEXT.noRead} ${failureText("session-ended", undefined)}` : LOOKUP_ROW_TEXT.noRead };
   }
 }
 
@@ -104,7 +104,7 @@ export async function saveLookupRow(api: ApiClient, shown: DataLookupRecord, typ
     if (answer.ok) isClear = true;
     else if (NOT_SENT_FAILURES.has(answer.kind)) return { state: "not-saved", text: LOOKUP_ROW_TEXT.notSent };
     else if (answer.kind === "http" && answer.status === 403) refusal = LOOKUP_ROW_TEXT.noAccess;
-    else if (answer.kind === "http" && answer.status >= 400 && answer.status < 500 && answer.status !== 401 && answer.status !== 408) {
+    else if (answer.kind === "http" && answer.status !== undefined && answer.status >= 400 && answer.status < 500 && answer.status !== 401 && answer.status !== 408) {
       refusal = `${LOOKUP_ROW_TEXT.refused} ${("body" in answer && coreMessage(answer.body)) || ""}`.trim();
     }
   } catch {
