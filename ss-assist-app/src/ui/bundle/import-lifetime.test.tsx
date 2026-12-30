@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
-import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, planFiles } from "../../../test/import-plan";
+import type { RatingFiles } from "../../jobs/import/rating-files-step";
 import { importChoicesStorageKey } from "../../domain/bundle/import-choices";
 import { importMapStorageKey } from "../../domain/bundle/import-map";
 import { App } from "../App";
@@ -17,8 +18,23 @@ vi.mock("../../client/retry", async (importOriginal) => {
   return { ...actual, READ_PAUSE_MS: 0, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
 });
 
+// The rating files that the next run gives. The plan of the fixture has no rating.
+const made = vi.hoisted(() => ({ files: undefined as RatingFiles | undefined }));
+vi.mock("../../jobs/import/import-steps", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/import/import-steps")>();
+  return {
+    ...actual,
+    importRuns: (input: Parameters<typeof actual.importRuns>[0]) => {
+      if (made.files) input.onRatingFiles?.(made.files);
+      return actual.importRuns(input);
+    },
+  };
+});
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  made.files = undefined;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -188,4 +204,65 @@ it("keeps the result while the panel is open, continues from the import map afte
   expect(core.posts.filter(({ path }) => path === "/schemes/")).toHaveLength(1);
   expect(localStorage.getItem(MAP)).not.toBeNull();
   expect(heading(REVIEW)).toBeTruthy();
+}, 60000);
+
+const question = () => screen.queryByRole("alertdialog");
+const title = () => question() && within(question()!).getByRole("heading").textContent;
+const pressBar = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+async function readyToRun(core: ReturnType<typeof fakeCore>) {
+  await openPage(core);
+  await load();
+  await map();
+  choose();
+  fireEvent.change(panel().getByRole("combobox", { name: "Insurer on dev for Insurer 12" }), { target: { value: "1007" } });
+  build();
+}
+
+it("asks before a finished import goes with rating files that the person did not download, on each way out", async () => {
+  made.files = { name: "rating-files.zip", bytes: new Uint8Array([1]), files: 2 };
+  Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  await readyToRun(fakeCore());
+  await confirm();
+  await waitFor(() => expect(localStorage.getItem(CHOICES)).toBeNull());
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
+  for (const name of ["Start", "Open or find", "Usage", "Sanitise data"]) {
+    pressBar(name);
+    expect(title()).toBe("You have 2 rating files that you did not download. Leave them?");
+    expect(question()!.textContent).toMatch(/This page has the only copy of the files\./);
+    pressBar("Stay here");
+  }
+  press("Close this import");
+  expect(title()).toMatch(/and 2 rating files that you did not download\. Close this import\?$/);
+  pressBar("Stay here");
+  press("Download the rating files");
+  press("Close this import");
+  expect(title()).not.toMatch(/rating files/);
+  pressBar("Stay here");
+  pressBar("Start");
+  expect(question()).toBeNull();
+  expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
+}, 60000);
+
+it("does not ask for Open or find during a run, because the import stays", async () => {
+  const wait = deferred<void>();
+  let holds = false;
+  const core = fakeCore();
+  const real = core.fake.fetch;
+  core.fake.fetch = async (url, init) => {
+    if (holds && init?.method === "POST") await wait.promise;
+    return real(url, init);
+  };
+  await readyToRun(core);
+  await panel().findByText(/^Ready\./);
+  holds = true;
+  press(/^Confirm \d+ steps on dev$/);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
+  pressBar("Open or find");
+  expect(question()).toBeNull();
+  expect(screen.getByLabelText("Scheme name or id")).toBeTruthy();
+  expect(heading(BUNDLE)).toBeTruthy();
+  wait.resolve();
+  await panel().findByRole("list", { name: "Result" }, { timeout: 15000 });
 }, 60000);

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { EnvironmentName } from "../../domain/environments";
+import { pickProposal } from "../../../test/history";
 import { startOnLive } from "../../../test/live-sessions";
 import { App } from "../App";
 import { liveNote } from "../parts/ConfirmBox";
@@ -164,6 +165,76 @@ describe("Load endorsements", () => {
     fireEvent.click(within(await row()).getByRole("button", { name: "Apply" }));
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     expect(screen.getByRole("alertdialog", { name: "You have an endorsement load with 1 changed endorsement. Leave it?" })).toBeTruthy();
+  });
+
+  // Slice 19 Task 24: work in the panel that a click drops.
+  const question = () => screen.queryByRole("alertdialog");
+  const title = () => question() && within(question()!).getByRole("heading").textContent;
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const firstRow = async () => within(await proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" }));
+  const chooseFile = () => fireEvent.change(proposalPanel().getByLabelText("Endorsement file"), { target: { files: [new File([FILE_TEXT], "second.md", { type: "text/markdown" })] } });
+
+  it("asks before a new file drops a changed endorsement", async () => {
+    await start("dev");
+    await loadFile();
+    fireEvent.click((await firstRow()).getByRole("button", { name: "Edit" }));
+    fireEvent.change((await firstRow()).getByLabelText("Title"), { target: { value: "Synthetic title" } });
+    fireEvent.click((await firstRow()).getByRole("button", { name: "Apply" }));
+    chooseFile();
+    expect(title()).toBe("You have an endorsement load with 1 changed endorsement. Replace it?");
+    click("Stay here");
+    expect((await firstRow()).getByText("Synthetic title")).toBeTruthy();
+    chooseFile();
+    click("Yes, replace it");
+    await waitFor(async () => expect((await firstRow()).queryByText("Synthetic title")).toBeNull());
+    chooseFile();
+    expect(question()).toBeNull();
+  });
+
+  it.each([
+    ["Edit", "Title"],
+    ["Leave out", "Reason to leave out"],
+  ])("counts the typed text of an open %s form as a change", async (open, field) => {
+    await start("dev");
+    await loadFile();
+    fireEvent.click((await firstRow()).getByRole("button", { name: open }));
+    click("Export");
+    expect(question()).toBeNull();
+    await loadFile();
+    fireEvent.click((await firstRow()).getByRole("button", { name: open }));
+    fireEvent.change((await firstRow()).getByLabelText(field), { target: { value: "Synthetic words" } });
+    click("Export");
+    expect(title()).toBe("You have an endorsement load with 1 changed endorsement. Leave it?");
+    click("Stay here");
+    fireEvent.click((await firstRow()).getByRole("button", { name: "Cancel" }));
+    click("Export");
+    expect(question()).toBeNull();
+  });
+
+  it("asks before the result of a load goes, during the run and after it", async () => {
+    const wait = deferred<void>();
+    const library = libraryRoute([...LIBRARY]);
+    await start("dev", routes("dev", { [`${BASES.dev}/endorsements/`]: async (url, init) => {
+      if (init.method === "POST") await wait.promise;
+      return library(url, init);
+    } }));
+    await loadFile();
+    await firstRow();
+    click("Confirm: create 1 endorsement on dev");
+    await waitFor(() => expect(proposalPanel().getByLabelText<HTMLInputElement>("Endorsement file")).toBeTruthy());
+    pickProposal(1);
+    expect(title()).toBe("You have an endorsement load that runs now. Leave it?");
+    click("Stay here");
+    wait.resolve();
+    await proposalPanel().findByRole("region", { name: "Result of the load" }, { timeout: 5000 });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Export" }).disabled).toBe(false));
+    click("Export");
+    expect(title()).toBe("You have the result of an endorsement load. Leave it?");
+    click("Stay here");
+    chooseFile();
+    expect(title()).toBe("You have the result of an endorsement load. Replace it?");
+    click("Stay here");
+    expect(proposalPanel().getByRole("region", { name: "Result of the load" })).toBeTruthy();
   });
 
   it("does not show the action in an own session on live", async () => {

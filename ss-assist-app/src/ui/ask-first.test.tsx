@@ -160,7 +160,7 @@ describe("an import with choices", () => {
     await openImport();
     chooseTwo();
     const close = press("Close this import");
-    expect(title()).toBe("You have an import with 2 choices. Close it?");
+    expect(title()).toBe("You have an import with 2 choices. Close this import?");
     press(STAY);
     expect(document.activeElement).toBe(close);
     press("Close this import");

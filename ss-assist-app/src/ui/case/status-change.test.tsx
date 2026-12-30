@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { leaveWork } from "../../../test/leave-work";
 import { ownLiveSession } from "../../../test/live-sessions";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
@@ -983,5 +984,97 @@ describe("the consequences block", () => {
     await block.findByRole("group", { name: "Assist asked, question 1. Answered." });
     const stored = [localStorage, sessionStorage].flatMap((store) => Object.keys(store).map((key) => store.getItem(key) ?? ""));
     expect(stored.join("\n")).not.toContain("Synthetic agent group 7781");
+  });
+});
+
+// Slice 19 Task 24: a status proposal that waits for Confirm goes when its case goes.
+describe("a click that drops a status proposal", () => {
+  const QUESTION = "You have proposal 2 that you did not confirm. Leave it?";
+  const OTHER_CASE_ID = 620009;
+  const OTHER_RECORD_ID = 790009;
+  const chip = () => within(screen.getByRole("group", { name: "Open case" }));
+  const asked = () => screen.findByRole("alertdialog", { name: QUESTION });
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  // A second case on the same scheme.
+  const twoCases = () => {
+    const extra: Record<string, FetchHandler> = {
+      [`${BASES.dev}/rules/`]: () => json(200, []),
+      [`${BASES.dev}/cases/caserecords/`]: (url) => {
+        const id = new URL(url).searchParams.get("Cases");
+        const items = id === null || id === String(CASE_ID) ? [listItem(RECORD_ID)] : id === String(OTHER_CASE_ID) ? [{ ...listItem(OTHER_RECORD_ID), caseId: OTHER_CASE_ID }] : [];
+        return json(200, { skip: 0, size: 100, sortBy: null, sortDirection: "DESC", totalItemCount: items.length, items });
+      },
+      [`${BASES.dev}/cases/caserecords/${OTHER_RECORD_ID}`]: () => json(200, { ...caseRecord({ status: "Quotation", referred: false, records: [] }), caseId: OTHER_CASE_ID, caseRecordId: OTHER_RECORD_ID }),
+    };
+    return server({ extra });
+  };
+
+  function findCase(caseId: number) {
+    press("Open or find");
+    press("Case id");
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(caseId) } });
+    press("Open case");
+  }
+
+  async function canConfirm() {
+    pickProposal(2);
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to On Cover` });
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+  }
+
+  it("asks for Start, and not for the other version of the same scheme", async () => {
+    await caseOnScheme(server());
+    await pick("On Cover");
+    press("Published");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
+    press("Start");
+    expect(await asked()).toBeTruthy();
+    press("Stay here");
+    await canConfirm();
+    press("Start");
+    leaveWork();
+    expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
+  });
+
+  it("asks for another case on the same scheme, and keeps the case and its proposal when the person stays", async () => {
+    await caseOnScheme(twoCases());
+    await pick("On Cover");
+    findCase(OTHER_CASE_ID);
+    expect(await asked()).toBeTruthy();
+    press("Stay here");
+    await waitFor(() => expect(chip().getByText(String(CASE_ID))).toBeTruthy());
+    await canConfirm();
+    findCase(OTHER_CASE_ID);
+    await asked();
+    leaveWork();
+    await waitFor(() => expect(chip().getByText(String(OTHER_CASE_ID))).toBeTruthy());
+  });
+
+  it("keeps the case and its proposal when Assist cannot read the other case, and says why", async () => {
+    await caseOnScheme(twoCases());
+    await pick("On Cover");
+    findCase(620010);
+    expect((await screen.findAllByText(/case 620010/i)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(chip().getByText(String(CASE_ID))).toBeTruthy());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await canConfirm();
+  });
+
+  it("asks for the case id box of the rule test", async () => {
+    await caseOnScheme(twoCases());
+    await pick("On Cover");
+    pickProposal(1);
+    fireEvent.click(within(screen.getByRole("region", { name: "Context" })).getByRole("button", { name: "Rules" }));
+    fireEvent.click(await proposalPanel().findByRole("tab", { name: "Test on a case" }));
+    await proposalPanel().findByRole("group", { name: "Test inputs" });
+    fireEvent.change(proposalPanel().getByLabelText("Case id"), { target: { value: String(OTHER_CASE_ID) } });
+    press("Read the case");
+    expect(await asked()).toBeTruthy();
+    press("Stay here");
+    await waitFor(() => expect(chip().getByText(String(CASE_ID))).toBeTruthy());
+    expect(within(await proposalPanel().findByRole("group", { name: "Test inputs" })).getByText(String(CASE_ID))).toBeTruthy();
+    await canConfirm();
   });
 });

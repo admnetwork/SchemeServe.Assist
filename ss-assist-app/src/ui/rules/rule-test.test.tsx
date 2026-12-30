@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { leaveWork } from "../../../test/leave-work";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { READINGS } from "../../domain/rules/readings";
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
@@ -470,6 +471,29 @@ describe("open a case on the Test tab", () => {
     const subject = within(screen.getByRole("group", { name: "Open scheme" }));
     expect(subject.getByText(OTHER_SCHEME_NAME)).toBeTruthy();
     await waitFor(() => expect(api.calls.some((call) => call.url.startsWith(`${DEV}/rules/?Schemes=${OTHER_SCHEME_ID}`))).toBe(true));
+  });
+
+  // Slice 19 Task 24.
+  it("asks before the one control drops a submission", async () => {
+    await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })) }));
+    await openTestTab();
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use this text" }));
+    await proposalPanel().findByRole("button", { name: "Remove the submission" });
+    pickProposal(1);
+    fireEvent.click(contextPanel().getByRole("button", { name: "Rules" }));
+    fireEvent.click(await proposalPanel().findByRole("tab", { name: "Test on a case" }));
+    enterCase(String(CASE_ID));
+    const open = await proposalPanel().findByRole("button", { name: `Open ${OTHER_SCHEME_NAME} and read its rules` });
+    fireEvent.click(open);
+    expect(screen.getByRole("alertdialog", { name: "You have a submission. Leave it?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+    expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(SCHEME_NAME)).toBeTruthy();
+    fireEvent.click(open);
+    leaveWork();
+    expect(await proposalPanel().findByRole("heading", { name: `Rules of ${OTHER_SCHEME_NAME}: no proposal open` })).toBeTruthy();
   });
 
   it("keeps the case, its answers, and its matrix out of browser storage", async () => {

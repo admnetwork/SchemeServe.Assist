@@ -276,3 +276,38 @@ describe("the controls that close the build view", () => {
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   }, 30000);
 });
+
+// Slice 19 Task 24: a new file in the panel replaces the build.
+describe("a second source file", () => {
+  const question = (name: string) => screen.queryByRole("alertdialog", { name });
+  const second = () => fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([SPEC], "other.txt")] } });
+
+  it("asks before it replaces a finished build, and keeps the build when the person stays", async () => {
+    await toBuild();
+    await finished();
+    second();
+    expect(question("You have a build with 2 sections. Replace it?")).toBeTruthy();
+    press("Stay here");
+    await act(async () => {});
+    expect(isBuildThere()).toBe(true);
+    second();
+    press("Yes, replace it");
+    await waitFor(() => expect(isBuildThere()).toBe(false));
+    expect(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.make })).toBeTruthy();
+  });
+
+  it("asks while a step of the build runs, and not for a file with no build", async () => {
+    const wait = deferred<Response>();
+    await openBuild({ hold: { plan: wait.promise } });
+    second();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    second();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+    second();
+    expect(question("You have a build that runs now. Replace it?")).toBeTruthy();
+    press("Stay here");
+    await act(async () => wait.resolve(planReply(PLAN)));
+    expect(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeTruthy();
+  });
+});
