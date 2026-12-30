@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { targetIdOf } from "../../../test/review-rows";
 import { keyOf, MANIFEST, MAPPINGS, OFFSET, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { addEntry, emptyImportMap } from "../../domain/bundle/import-map";
@@ -67,7 +68,7 @@ const row = () => screen.getByRole("listitem", { name: "Risk group Buildings" })
 describe("ImportPanel: risk groups of an existing scheme (slice 10 Task 6)", () => {
   it("shows the exact name match with the target id", () => {
     render(panel(TARGET_SCHEME, [...RESOLVING]));
-    expect(within(row()).getByText(String(11 + OFFSET))).toBeTruthy();
+    expect(targetIdOf(row())).toBe(String(11 + OFFSET));
     expect(within(row()).getByText("Matched")).toBeTruthy();
   });
 
@@ -79,7 +80,7 @@ describe("ImportPanel: risk groups of an existing scheme (slice 10 Task 6)", () 
     const key = keyOf("risk-group", 11);
     expect(onChoose).toHaveBeenCalledWith(key, { kind: "use", target: { id: 77 + OFFSET, name: "Contents" } });
     rerender(panel(contents, [...RESOLVING, [key, { kind: "use", target: { id: 77 + OFFSET, name: "Contents" } }]], onChoose));
-    expect(within(row()).getAllByText(String(77 + OFFSET)).length).toBeGreaterThan(0);
+    expect(targetIdOf(row())).toBe(String(77 + OFFSET));
     fireEvent.click(within(row()).getByRole("button", { name: "Undo" }));
     expect(onChoose).toHaveBeenLastCalledWith(key, undefined);
   });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openRow, pickTarget } from "../../../test/review-rows";
+import { openRow, pickTarget, targetIdOf } from "../../../test/review-rows";
 import { BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { withoutSummaries } from "../../../test/usage-jobs";
@@ -259,16 +259,17 @@ describe("The mapping review", () => {
   it("matches the primary category to the same id, and lets the person change it", async () => {
     await mapBundle("dev", [{ id: 1007, name: "Synth Insurer" }], [{ id: 1003, name: "Synth Postcodes" }], { columns: { 1003: SYNTH_COLUMNS } });
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
-    expect(row("Primary category Synth Category").getAllByText("4").length).toBeTruthy();
+    const target = () => targetIdOf(proposalPanel().getByRole("listitem", { name: "Primary category Synth Category" }));
+    expect(target()).toBe("4");
     expect(row("Primary category Synth Category").getByText("The scheme type ids are the same on every environment (Nic, 2026-11-29).")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "1004" } });
-    expect(row("Primary category Synth Category").getByText("1004")).toBeTruthy();
+    expect(target()).toBe("1004");
     expect(row("Primary category Synth Category").getByText("Your id, not the source id.")).toBeTruthy();
     expect(row("Primary category Synth Category").queryByText(/Your choice, not a name match/)).toBeNull();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "abc" } });
     expect(row("Primary category Synth Category").getByText("Give a whole number from 1.")).toBeTruthy();
     fireEvent.change(row("Primary category Synth Category").getByLabelText("Category id on dev"), { target: { value: "0" } });
-    expect(row("Primary category Synth Category").getAllByText("4").length).toBeTruthy();
+    expect(target()).toBe("4");
     expect(row("Primary category Synth Category").getByText("Matched")).toBeTruthy();
   });
 
