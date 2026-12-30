@@ -152,7 +152,7 @@ describe("an export with the hooks only", () => {
       const exporter = useExport({ session, fetch: api.fetch, onSessionEnded, download });
       return useExportChoices({ version: "saved", off: false, ...exporter.ofScheme(SCHEME_ID) });
     });
-    const planReady = () => waitFor(() => expect(result.current.ready?.building).toBe(false), { timeout: 5000 });
+    const planReady = () => waitFor(() => expect(result.current).toMatchObject({ building: false, plan: expect.anything() }), { timeout: 5000 });
 
     act(() => result.current.chooseVersion("published"));
     act(() => result.current.holdKind("rules", true));
@@ -161,30 +161,30 @@ describe("an export with the hooks only", () => {
     expect(result.current.busy).toBe(true);
     await planReady();
     // 4 units of the question set, 3 rules, 2 endorsements, and 1 lookup.
-    expect(result.current.ready?.plan.units).toBe(10);
+    expect(result.current.plan?.units).toBe(10);
 
     act(() => result.current.holdPick(3311, true));
     act(() => result.current.read());
     await planReady();
-    expect(result.current.ready?.plan.units).toBe(11);
+    expect(result.current.plan?.units).toBe(11);
     expect(result.current.picked).toEqual([3311]);
 
     act(() => result.current.holdInsurer(5, true));
-    expect(result.current.ready).toMatchObject({ building: true, plan: { chosenInsurers: [5] } });
+    expect(result.current).toMatchObject({ building: true, limitsOff: true, downloadOff: true, plan: { chosenInsurers: [5] } });
     act(() => result.current.holdItem({ kind: "lookup", sourceId: 3302 }, false));
     await planReady();
     // Rule 4003, endorsement END6, and lookup 3302 go out.
-    expect(result.current.ready?.plan.units).toBe(8);
+    expect(result.current.plan?.units).toBe(8);
 
     act(() => result.current.typeRules("1"));
     act(() => result.current.applyLimits());
     await planReady();
-    expect(result.current.ready?.plan.limits.maxRules).toBe(1);
+    expect(result.current.plan?.limits.maxRules).toBe(1);
 
     act(() => result.current.chooseShape("files"));
     act(() => result.current.chooseSummary(false));
     act(() => result.current.download());
-    await waitFor(() => expect(result.current.ready?.done?.files).toEqual([...files.keys()]));
+    await waitFor(() => expect(result.current.done?.files).toEqual([...files.keys()]));
 
     expect([...files.keys()]).toEqual(expect.arrayContaining(["manifest.json", "rules-1.json", "rules-2.json"]));
     expect(files.has("summary.md")).toBe(false);
@@ -237,9 +237,10 @@ describe("the choices of an export", () => {
 
   it("shows no plan when the version or the kinds differ from the read", () => {
     const { result } = show({ state: ready() });
-    expect(result.current.ready).toBeDefined();
+    expect(result.current).toMatchObject({ plan: expect.anything(), limitsOff: false, downloadOff: false });
     act(() => result.current.chooseVersion("published"));
-    expect(result.current.ready).toBeUndefined();
+    expect(result.current.plan).toBeUndefined();
+    expect(result.current).toMatchObject({ limitsOff: true, downloadOff: true });
     expect(result.current.shape).toBeUndefined();
   });
 
@@ -277,6 +278,42 @@ describe("the choices of an export", () => {
     expect(onDownload).not.toHaveBeenCalled();
   });
 
+  it.each<[string, Partial<ExportChoicesOptions>]>([
+    ["another run is in progress", { off: true, state: ready() }],
+    ["a read is in progress", { state: { status: "reading" } }],
+  ])("keeps the cut, the picks, and the typed limits while %s", (_name, during) => {
+    const insurerChoices = [{ sourceId: 5, name: "Synth Insurer" }];
+    const { result, rerender, onChoose, onDownload } = show({ state: ready({ insurerChoices }) });
+    rerender({ ...during, ...(during.off ? { state: ready({ insurerChoices }) } : {}) });
+    const { rulesText, megabytesText } = result.current;
+    expect(result.current).toMatchObject({ busy: true, readOff: true, limitsOff: true, downloadOff: true });
+    act(() => result.current.holdRiskGroup("Contents", true));
+    act(() => result.current.holdInsurer(5, true));
+    act(() => result.current.chooseInsurers([5]));
+    act(() => result.current.leaveOutHistoric("disabled", true));
+    act(() => result.current.holdHistoricItem({ kind: "rule", sourceId: 4001 }, true));
+    act(() => result.current.holdItem({ kind: "lookup", sourceId: 3302 }, false));
+    act(() => result.current.holdPick(3311, true));
+    act(() => result.current.typeRules("7"));
+    act(() => result.current.typeMegabytes("7"));
+    act(() => result.current.applyLimits());
+    act(() => result.current.download());
+    expect(result.current).toMatchObject({ picked: [], rulesText, megabytesText });
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it("sets the whole list of insurers in one action, and takes only the insurers of the plan", () => {
+    const insurerChoices = [5, 6, 7].map((sourceId) => ({ sourceId, name: `Insurer ${sourceId}` }));
+    const { result, onChoose } = show({ state: ready({ insurerChoices, chosenInsurers: [6] }) });
+    act(() => result.current.chooseInsurers([7, 5, 99]));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ insurers: [5, 7] }));
+    // No insurer means every insurer.
+    act(() => result.current.chooseInsurers([]));
+    expect(onChoose).toHaveBeenLastCalledWith(expect.objectContaining({ insurers: [] }));
+    expect(onChoose).toHaveBeenCalledTimes(2);
+  });
+
   it("gives the same function to hold an item on each render, and it uses the last plan", () => {
     const lookup = (sourceId: number, excluded: boolean) => ({ kind: "lookup" as const, sourceId, name: "", excluded });
     const { result, rerender, onChoose } = show({ state: ready({ exclusions: [lookup(1, false), lookup(2, false)] }) });
@@ -305,9 +342,9 @@ describe("the lifetime of the choices", () => {
     }
     const { rerender } = render(<Workspace open />);
     act(() => shown!.read());
-    await waitFor(() => expect(shown!.ready?.building).toBe(false));
+    await waitFor(() => expect(shown!).toMatchObject({ building: false, plan: expect.anything() }));
     act(() => shown!.holdRiskGroup("Contents", true));
-    await waitFor(() => expect(shown!.ready?.building).toBe(false));
+    await waitFor(() => expect(shown!).toMatchObject({ building: false, plan: expect.anything() }));
     act(() => shown!.chooseShape("files"));
     act(() => shown!.chooseSummary(false));
     act(() => shown!.typeRules("7"));
@@ -315,7 +352,7 @@ describe("the lifetime of the choices", () => {
 
     rerender(<Workspace open={false} />);
     rerender(<Workspace open />);
-    expect(shown).toMatchObject({ shape: "zip", summary: true, rulesText: "500", hasUnsent: false, ready: { plan: { chosen: ["Contents"] } } });
+    expect(shown).toMatchObject({ shape: "zip", summary: true, rulesText: "500", hasUnsent: false, plan: { chosen: ["Contents"] } });
   });
 
   it("takes the picks of each new read, and keeps a tick for a new plan of the same read", () => {
@@ -340,5 +377,13 @@ describe("the lifetime of the choices", () => {
     expect(result.current.hasUnsent).toBe(false);
     act(() => choose(result.current));
     expect(result.current.hasUnsent).toBe(true);
+  });
+
+  it("reports a rating file as a choice that it alone has", async () => {
+    // The kinds stay as they are at the start, so the rating file is the only choice.
+    const { result } = show();
+    await act(async () => result.current.takeRatingFiles([new File(["synth one"], "one.csv")]));
+    await waitFor(() => expect(result.current.ratingFileCount).toBe(1));
+    expect(result.current).toMatchObject({ version: "saved", kinds: ["question-set", "ratings"], picked: [], hasUnsent: true });
   });
 });
