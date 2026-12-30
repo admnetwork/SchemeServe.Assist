@@ -155,7 +155,7 @@ Status: done. Commits `797968fa` (RED), `a1b653ca`, `e7422c63`, review round `a6
 Status: done on `feat/slice-5-e2e-replay`, not merged. Nic approved run 1 of 2026-12-30 as the new baseline of `presentation`. `entry.json` names its known problem: the quote check drops three facts of claim 2.
 
 Result of the live runs of 2026-12-30 (4 runs):
-- The recordings were stale only because `main` streams each model call. The old replies in the streamed form gave the old baseline, so no code change altered the result of this entry.
+- The recordings were stale only because `main` streams each model call. The old replies in the streamed form gave the old baseline, so the later code gave the same result.
 - Runs 1, 2, and 4 were complete and gave 3 different signatures. The body was equal in all of them.
 - In run 2, the quote check dropped the Turnover fact, and Turnover became a required question. Runs 1 and 4 kept it.
 - Run 3 was incomplete. The record binding held each reply until its end, and the adapter stops a call that is silent for 120 s. The binding now gives each chunk at once.
