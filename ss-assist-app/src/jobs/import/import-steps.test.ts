@@ -9,7 +9,6 @@ import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-b
 import { boundSession } from "../../../test/bound-session";
 import { cookieLiveSession } from "../../../test/live-sessions";
 import { createApiClient, type ApiClient } from "../../client/api";
-import { openCookieSession } from "../../client/cookie-session";
 import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";

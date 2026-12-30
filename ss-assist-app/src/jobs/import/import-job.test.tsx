@@ -104,7 +104,8 @@ describe("an import with the hooks of the job only", () => {
     expect(core.posts).toEqual([]);
 
     act(() => now().panel.confirm());
-    expect(await finished(page)).toContain("failed");
+    // A status 500 on a create does not say if SchemeServe made the item.
+    expect(await finished(page)).toContain("outcome unknown");
     const first = core.posts.map(({ path }) => path);
     expect(first.slice(0, 2)).toEqual(["/insurers/", "/schemes/"]);
     expect(core.posts[1]?.body.name).toBe("Synth Second");
