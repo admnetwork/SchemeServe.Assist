@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { rawRule } from "../../../test/chat-reads";
 import { smallSet } from "../../../test/outcome-scheme";
@@ -189,6 +190,7 @@ describe("the generator panel", () => {
     press("Open or find");
     press("Change scheme");
     await findScheme();
+    leaveWork();
     await reopen();
     expect(panel().queryAllByRole("article", { name: /^Answer set \d+/ })).toHaveLength(0);
   });

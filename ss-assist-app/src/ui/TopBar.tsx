@@ -138,6 +138,8 @@ function History({ count, items, current, onSelect }: HistoryProps) {
                 aria-current={item.id === current ? "true" : undefined}
                 onClick={() => {
                   setOpen(false);
+                  // The list goes, so the focus goes to its button. A question of the page gives the focus back to it.
+                  button.current?.focus();
                   onSelect(item.id);
                 }}
               >

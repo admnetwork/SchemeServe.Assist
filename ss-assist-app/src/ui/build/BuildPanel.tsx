@@ -10,6 +10,7 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { BuildOutcome, BuildStatus, FailedRows, importText, OUTCOME_TEXT } from "./BuildOutcome";
 import { BuiltSetView, FixedPagesView } from "./BuiltSetView";
+import type { BuildChoices } from "../../domain/build/choices";
 import { countChoices } from "./choice-edits";
 import { ChoicesView } from "./ChoicesView";
 import { CompareView, type CurrentBuild } from "./CompareView";
@@ -88,8 +89,9 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // What a control outside the panel must know before it closes the panel.
 // - running: a model call is in progress.
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
-//   import panel.
-export type BuildActivity = { running: boolean; results?: { bundleId?: string } };
+//   import panel. sections counts the sections that Assist built.
+// - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
+export type BuildActivity = { running: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -200,12 +202,14 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
   const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
   const activity = useSpecActivity(spec, actions, usage.handedOver);
   const readsPages = pages.state?.busy === true;
-  useEffect(() => onActivity?.(readsPages ? { ...activity.now, running: true } : activity.now), [onActivity, activity.now, readsPages]);
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
   const compared = comparedBuild();
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
+  const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages }), [activity.now, workbook.now, readsPages]);
+  useEffect(() => onActivity?.(now), [onActivity, now]);
   // The build that the compare view reads (Task 17), also while it is not finished.
   function comparedBuild(): CurrentBuild | undefined {
     if (state.status === "read" && result && handOverState) {
@@ -311,7 +315,7 @@ export function BuildPanel({ handOver: actions, jobs, onSessionEnded, shown = tr
             suggested={name === undefined && schemeName !== ""}
             onName={setName}
             state={handOverState}
-            actions={actions}
+            actions={workbook.actions}
             importButton={importButton}
           />
         </div>
@@ -394,9 +398,10 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
   const shown: Shown = { build, set: result?.build.set };
   // The call that suggests questions does not change the build, so it holds back no other work.
   const running = isBuilding(work);
-  const hasResults = build !== undefined && !isSame(downloaded, shown) && build.pages.some((page) => page.sections.some(({ state }) => state === "built" || state === "not-built"));
+  const sections = build?.pages.reduce((sum, page) => sum + page.sections.filter(({ state }) => state === "built" || state === "not-built").length, 0) ?? 0;
+  const hasResults = build !== undefined && !isSame(downloaded, shown) && sections > 0;
   const bundleId = isSame(sent?.shown, shown) ? sent?.bundleId : undefined;
-  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId } } : {}) }), [running, hasResults, bundleId]);
+  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasResults, bundleId, sections]);
   return {
     now,
     actions: {
@@ -409,6 +414,28 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
       onImport: (bundle) => {
         if (build !== undefined) setSent({ shown, bundleId: bundle.manifest.bundleId });
         onHandOver();
+        actions.onImport(bundle);
+      },
+    },
+  };
+}
+
+// The changes of the person to a workbook build. A download has them, so they are then no work in progress (slice 19 Task 24).
+function useWorkbookActivity(choices: BuildChoices, count: number, actions: BuildHandOver): { now: Pick<BuildActivity, "changes">; actions: BuildHandOver } {
+  const [downloaded, setDownloaded] = useState<BuildChoices>();
+  const [sent, setSent] = useState<{ choices: BuildChoices; bundleId: string }>();
+  const bundleId = sent?.choices === choices ? sent.bundleId : undefined;
+  const isOpen = count > 0 && downloaded !== choices;
+  return {
+    now: useMemo(() => (isOpen ? { changes: { bundleId, count } } : {}), [isOpen, bundleId, count]),
+    actions: {
+      ...actions,
+      download: (...given) => {
+        (actions.download ?? downloadFile)(...given);
+        setDownloaded(choices);
+      },
+      onImport: (bundle) => {
+        setSent({ choices, bundleId: bundle.manifest.bundleId });
         actions.onImport(bundle);
       },
     },

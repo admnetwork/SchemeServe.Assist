@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { openAct } from "../../../test/act-stream";
 import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
@@ -339,6 +340,7 @@ describe("the data", () => {
     await open(server(() => list(["Person", "Jane Testley"])));
     paste(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    leaveWork();
     fireEvent.click(await screen.findByRole("button", { name: "Sanitise data" }));
     await panel().findByLabelText("Text of the document");
     expect(screen.getByRole("region", { name: "Proposal" }).textContent).not.toMatch(/Testley/);

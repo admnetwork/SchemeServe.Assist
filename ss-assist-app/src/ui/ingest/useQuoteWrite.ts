@@ -592,3 +592,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 }
 
 export type QuoteWrite = ReturnType<typeof useQuoteWrite>;
+
+// True when each step of the confirmed quote is done, or is held by SchemeServe. The submission is then no work in progress.
+export function isQuoteWritten(write: Pick<QuoteWrite, "confirmed" | "progress"> | undefined): boolean {
+  return write?.confirmed === true && write.progress?.kind === "finished" && write.progress.run.result.steps.every(({ state }) => state === "done" || state === "held" || state === "not run");
+}

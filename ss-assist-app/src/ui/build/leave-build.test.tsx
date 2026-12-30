@@ -12,7 +12,6 @@ import { App } from "../App";
 import { MAP_FILE_TEXT } from "../../jobs/import/useImportRun";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
-import { LEAVE_TEXT } from "./LeaveBuild";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
@@ -38,7 +37,7 @@ const pressWhenOn = async (name: string) => {
   await waitFor(() => expect(button(name).disabled).toBe(false));
   press(name);
 };
-const asked = () => screen.queryByRole("group", { name: LEAVE_TEXT.ask });
+const asked = () => screen.queryByRole("alertdialog", { name: /^You have (an import .+ and )?a build with \d+ sections?\. Leave (it|them)\?$/ });
 const isBuildThere = () => panel().queryByRole("listitem", { name: "1. Proposer" }) !== null;
 
 // Holds each request of an import run while it has a value.
@@ -195,13 +194,13 @@ describe("the controls that close the build view", () => {
     use();
     const group = within(asked()!);
     expect(isBuildThere()).toBe(true);
-    expect(document.activeElement).toBe(group.getByRole("button", { name: LEAVE_TEXT.cancel }));
-    fireEvent.click(group.getByRole("button", { name: LEAVE_TEXT.cancel }));
+    expect(document.activeElement).toBe(group.getByRole("button", { name: "Stay here" }));
+    fireEvent.click(group.getByRole("button", { name: "Stay here" }));
     expect(asked()).toBeNull();
     expect(isBuildThere()).toBe(true);
     expect(document.activeElement).not.toBe(document.body);
     use();
-    fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.confirm }));
+    fireEvent.click(within(asked()!).getByRole("button", { name: "Yes, leave it" }));
     expect(await shown()).toBeTruthy();
     expect(asked()).toBeNull();
     expect(isBuildThere()).toBe(false);
@@ -217,11 +216,11 @@ describe("the controls that close the build view", () => {
     await waitFor(() => expect(button("Usage").disabled).toBe(false));
     button("Usage").focus();
     press("Usage");
-    fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.cancel }));
+    fireEvent.click(within(asked()!).getByRole("button", { name: "Stay here" }));
     expect(isBuildThere()).toBe(true);
     expect(document.activeElement).toBe(button("Usage"));
     press("Usage");
-    fireEvent.click(within(asked()!).getByRole("button", { name: LEAVE_TEXT.confirm }));
+    fireEvent.click(within(asked()!).getByRole("button", { name: "Yes, leave it" }));
     const heading = await panel().findByRole("heading", { level: 1, name: "Usage" });
     expect(document.activeElement).toBe(heading);
     expect(isBuildThere()).toBe(false);
@@ -247,7 +246,7 @@ describe("the controls that close the build view", () => {
       await load(map);
       await pressWhenOn("Start");
       expect(asked()).toBeTruthy();
-      press(LEAVE_TEXT.cancel);
+      press("Stay here");
     }
     await load(addDoneBatch(one, { file: "b.json", sha256: "b".repeat(64) }));
     press("Start");
@@ -255,7 +254,7 @@ describe("the controls that close the build view", () => {
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   }, 30000);
 
-  it("do not ask after a download of the same build, before a plan, or for an Acturis build", async () => {
+  it("do not ask after a download of the same build, before a plan, or for an Acturis build with no change", async () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     await toBuild();
@@ -276,11 +275,4 @@ describe("the controls that close the build view", () => {
     expect(asked()).toBeNull();
     expect(await screen.findByRole("heading", { name: "What must happen?" })).toBeTruthy();
   }, 30000);
-});
-
-it("asks with a text that is true before an import, after a part of one, and for a build that Assist cannot download yet", () => {
-  expect(LEAVE_TEXT.lead).toMatch(/only whole copy/);
-  expect(LEAVE_TEXT.lead).toMatch(/finish its import, or download its bundle/);
-  expect(LEAVE_TEXT.lead).toMatch(/only when no problem blocks/);
-  expect(LEAVE_TEXT.lead).not.toMatch(/did not/);
 });

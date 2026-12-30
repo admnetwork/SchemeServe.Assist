@@ -151,6 +151,21 @@ describe("Load endorsements", () => {
     expect(api.calls.some((call) => call.url.startsWith(`${BASES.dev}/insurers/?schemes=${SCHEME_ID}&`) || call.url.startsWith(`${BASES.dev}/insurers?schemes=${SCHEME_ID}&`))).toBe(true);
   });
 
+  it("asks before a click drops a changed endorsement, and not for a file with no change", async () => {
+    await start("dev");
+    await loadFile();
+    const row = () => proposalPanel().findByRole("listitem", { name: "Section 1, NEW01" });
+    await row();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await loadFile();
+    fireEvent.click(within(await row()).getByRole("button", { name: /^Edit/ }));
+    fireEvent.change(within(await row()).getByLabelText("Title"), { target: { value: "Synthetic title" } });
+    fireEvent.click(within(await row()).getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(screen.getByRole("alertdialog", { name: "You have an endorsement load with 1 changed endorsement. Leave it?" })).toBeTruthy();
+  });
+
   it("does not show the action in an own session on live", async () => {
     await startOnLive("own", routes("dev"));
     await openScheme();

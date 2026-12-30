@@ -112,6 +112,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const state = work === "save" ? "busy" : canLose ? "ask" : "free";
   const stateNow = useRef<"free" | "ask" | "busy">(state);
   stateNow.current = state;
+  const heldNow = useRef({ hasText, hasFile });
+  heldNow.current = { hasText, hasFile };
   useLayoutEffect(() => {
     const box = input.current;
     // The title and Close stay in view. jsdom has no scrollIntoView.
@@ -120,7 +122,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       box?.focus({ preventScroll: true });
       show();
     };
-    hold.current = { state: () => stateNow.current, focus };
+    hold.current = { state: () => stateNow.current, hasText: () => heldNow.current.hasText, hasFile: () => heldNow.current.hasFile, focus };
     // The chat opens a draft while the person can write the next message, so the focus stays in a text box.
     if (hasDraft.current && isTextField(document.activeElement)) show();
     else focus();
@@ -197,8 +199,6 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       setOutcome({ message: SAVE_NOTE_TEXT.readBackFailed, warning: null });
       setMustLoad(true);
     } finally {
-      // A question during the save was about its result, and the result is here now.
-      notes.unask();
       hasResult.current = true;
       setWork(null);
       notes.setSaving(false);
@@ -258,7 +258,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     setFiles((before) => before.map((entry) => (entry === chosen ? { ...entry, isDownloaded: true } : entry)));
   };
   const isSaving = work === "save";
-  const leaveText = isSaving ? NOTE_TEXT.leaveSaving : hasFile ? (hasText ? NOTE_TEXT.leaveBoth : NOTE_TEXT.leaveFile) : NOTE_TEXT.leave;
+  const leaveText = hasFile ? (hasText ? NOTE_TEXT.leaveBoth : NOTE_TEXT.leaveFile) : NOTE_TEXT.leave;
   const isNear = draft.length > NEAR_LIMIT;
   const off = voice?.off ?? (work === null ? undefined : NOTE_TEXT.saving);
   return (
@@ -276,9 +276,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
       {asks && (
         <div role="group" aria-label={NOTE_TEXT.ask} className="import-close">
           <h3 className="export-card__label">{NOTE_TEXT.ask}</h3>
-          {isSaving && <p className="compare__note">{NOTE_TEXT.leadSaving}</p>}
-          {!isSaving && (hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
-          {!isSaving && hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
+          {(hasText || !hasFile) && <p className="compare__note">{NOTE_TEXT.lead}</p>}
+          {hasFile && <p className="compare__note">{NOTE_TEXT.leadFile}</p>}
           <div className="export-row">
             <button type="button" className="small-button" onClick={notes.leave}>
               {leaveText}

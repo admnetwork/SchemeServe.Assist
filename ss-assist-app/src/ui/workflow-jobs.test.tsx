@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import answersRaw from "../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { lockRoutes, lockUrls } from "../../test/edit-lock-double";
@@ -270,6 +271,7 @@ describe("the job of a scheme edit", () => {
     await ended(api, 1);
     expect(summariesOf(api)).toMatchObject([{ jobId: actJobs(api)[0], outcome: "not-confirmed" }]);
     fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    leaveWork();
     await ended(api, 2);
     expect(summariesOf(api)[1]).toMatchObject({ jobId: actJobs(api)[1], outcome: "not-confirmed" });
   });

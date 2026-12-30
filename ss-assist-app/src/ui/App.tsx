@@ -239,9 +239,9 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
     };
   }, [session, fetch, sessionEnded]);
 
-  // An open note with a text that is not saved asks first. The end of a session does not ask.
-  const leaveNote = useRef<((go: () => void) => void) | null>(null);
-  const askSignOut = (current: Session) => (leaveNote.current ? leaveNote.current(() => signOut(current)) : signOut(current));
+  // Work in progress asks first (slice 19 Task 24). The end of a session does not ask.
+  const askLeave = useRef<((go: () => void) => void) | null>(null);
+  const askSignOut = (current: Session) => (askLeave.current ? askLeave.current(() => signOut(current)) : signOut(current));
 
   function signOut(current: Session) {
     current.signOut();
@@ -290,7 +290,7 @@ export function App({ fetch, page, clarity }: AppProps = {}) {
               session={view.session}
               fetch={send}
               onSessionEnded={() => sessionEnded(view.session)}
-              leaveNote={leaveNote}
+              askLeave={askLeave}
               onHistory={setHistory}
               onHome={setHome}
               chat={chat}

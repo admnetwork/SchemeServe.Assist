@@ -1858,6 +1858,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     convert,
     jobs,
     beginWrite,
+    // The answers and the marks of the person. A quote request gives its own answers, so they do not count.
+    ownAnswers: [...draftState.values()].filter(({ source }) => source !== "request").length + notNeeded.size + leftOut.size + declined.size,
     quote,
     schemeId,
   };

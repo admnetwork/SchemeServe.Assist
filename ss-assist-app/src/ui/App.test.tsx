@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import { fakeAccessToken, fakeFetch, header, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
 import type { Proposal } from "../domain/proposal";
@@ -439,6 +440,7 @@ describe("own login", () => {
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "A synthetic draft" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    leaveWork();
     await fillSignIn();
     topBarCounts.length = 0;
     fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));

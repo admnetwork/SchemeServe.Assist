@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
@@ -338,6 +339,7 @@ describe("an answer and a request after the review opened", () => {
     type(name!);
     expect(await panel().findByText(CLEAN_TEXT.madeUp)).toBeTruthy();
     click("Remove the submission");
+    leaveWork();
     await drop();
     await panel().findByText(CLEAN_TEXT.lead);
     await makeCopy();

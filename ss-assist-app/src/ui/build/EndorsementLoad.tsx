@@ -10,6 +10,7 @@ import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { plural } from "../text";
 import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
 
@@ -448,7 +449,7 @@ function LoadProposal({ review, environment, insurers, run }: { review: LoadRevi
   );
 }
 
-function Review({ read, target, environment, run }: { read: ReadEndorsementFile; target: LoadTarget; environment: EnvironmentName; run?: EndorsementLoadRunView }) {
+function Review({ read, target, environment, run, onUnsent }: { read: ReadEndorsementFile; target: LoadTarget; environment: EnvironmentName; run?: EndorsementLoadRunView; onUnsent?: ReportUnsent }) {
   // The edits stay in React state only. A new file drops them, because the parent gives each load its own key.
   const [edits, setEdits] = useState<ReadonlyMap<string, RowEdit>>(new Map());
   const review = useMemo(() => reviewLoad(read, target, edits), [read, target, edits]);
@@ -462,6 +463,9 @@ function Review({ read, target, environment, run }: { read: ReadEndorsementFile;
   const { coverage } = review;
   // A run fixes the review: the edits no longer change what Confirm sent.
   const locked = run !== undefined && run.state.status !== "idle" && run.state.status !== "refused";
+  // A row that the person put back has an empty edit.
+  const changed = [...edits.values()].filter((edit) => Object.keys(edit).length > 0).length;
+  useUnsent(changed > 0 && !locked, onUnsent, changed);
   return (
     <section className="export-card" aria-label="Endorsements of the file">
       {review.problems.map((problem, index) => (
@@ -487,9 +491,9 @@ function Review({ read, target, environment, run }: { read: ReadEndorsementFile;
   );
 }
 
-type Props = { schemeName: string; environment: EnvironmentName; state: EndorsementLoadState; onLoad: (file: File) => void; run?: EndorsementLoadRunView };
+type Props = { schemeName: string; environment: EnvironmentName; state: EndorsementLoadState; onLoad: (file: File) => void; run?: EndorsementLoadRunView; onUnsent?: ReportUnsent };
 
-export function EndorsementLoad({ schemeName, environment, state, onLoad, run }: Props) {
+export function EndorsementLoad({ schemeName, environment, state, onLoad, run, onUnsent }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const [over, setOver] = useState(false);
@@ -514,7 +518,7 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run }:
       </PanelHeader>
       <p className="compare__lead">{ENDORSEMENT_LOAD_TEXT.lead}</p>
       {!run && <p className="export-panel__flag">{ENDORSEMENT_LOAD_TEXT.noWrite}</p>}
-      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} />}
+      {state.status === "ready" && <Review key={state.loadId} read={state.read} target={state.target} environment={environment} run={run} onUnsent={onUnsent} />}
       {state.status === "reading" && <p className="export-panel__pending">{ENDORSEMENT_LOAD_TEXT.reading(state.fileName)}</p>}
       {state.status === "failed" && (
         <p className="error" role="alert">

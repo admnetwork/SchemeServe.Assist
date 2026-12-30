@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import { openAct } from "../../test/act-stream";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
@@ -864,6 +865,7 @@ describe("the coverage of a request kind", () => {
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${OTHER_NAME}, id ${OTHER_ID}` }));
+    leaveWork();
     await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${OTHER_NAME}` });
     await request(YES_NO_REQUEST);
     await waitFor(() => expect(actCalls(api)).toHaveLength(2));

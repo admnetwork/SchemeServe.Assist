@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
+import { removeSubmissionQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import { Banner } from "../parts/Banner";
+import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
@@ -16,7 +19,7 @@ import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunVi
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
-import type { QuoteWrite } from "./useQuoteWrite";
+import { isQuoteWritten, type QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
 import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
@@ -371,6 +374,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     toTitle.current = true;
     action();
   };
+  const leaving = useLeave();
   // A quote that the person confirmed needs no new check.
   const outdated = ingest.outdated && quote?.confirmed !== true;
   const checkArea = (
@@ -528,7 +532,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={thenTitle(ingest.clear)}>
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
@@ -542,6 +546,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             )}
           </Part>
           {quote?.confirmed === true && <QuoteResultPart write={quote} />}
+          <LeaveBox leaving={leaving} />
         </>
       )}
     </article>

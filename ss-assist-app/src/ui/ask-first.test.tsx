@@ -80,6 +80,9 @@ function chooseTwo() {
 
 async function pickScheme(name: string, id: number) {
   if (button("Open or find").getAttribute("aria-expanded") !== "true") press("Open or find");
+  // With a scheme open, the find panel shows first.
+  const change = screen.queryByRole("button", { name: "Change scheme" });
+  if (change) press("Change scheme");
   fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   press("Find");
   await screen.findByRole("button", { name: `Open ${name}, id ${id}` });

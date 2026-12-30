@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, planFiles } from "../../../test/import-plan";
@@ -79,6 +80,7 @@ async function confirm() {
 
 async function leaveAndReturn() {
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  leaveWork();
   await waitFor(() => expect(screen.queryByRole("heading", { name: TITLE })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
   await panel().findByRole("heading", { name: TITLE });

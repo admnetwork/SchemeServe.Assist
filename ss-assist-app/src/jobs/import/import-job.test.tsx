@@ -154,9 +154,11 @@ describe("an import with the hooks of the job only", () => {
   it("closes the import, and forgets the kept choices", async () => {
     const page = open();
     await loadAndMap(page);
-    expect([page.now().panel.canClose, page.now().panel.madeChoices]).toEqual([true, false]);
+    expect([page.now().panel.canClose, page.now().panel.work]).toEqual([true, { choices: 0, notKept: [] }]);
+    expect(page.now().job.areChoicesKept()).toBe(false);
     act(() => page.now().job.onChoose(keyOf("insurer", 9), { kind: "create" }));
-    expect(page.now().panel.madeChoices).toBe(true);
+    expect(page.now().panel.work.choices).toBe(1);
+    expect(page.now().job.areChoicesKept()).toBe(true);
     act(() => page.now().panel.close());
     expect(page.now().job.state.status).toBe("empty");
     expect(localStorage.getItem(importChoicesStorageKey("b-plan-1", "dev"))).toBeNull();

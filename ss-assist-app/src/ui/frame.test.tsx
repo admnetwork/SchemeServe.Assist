@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import { showBoard } from "../../test/designs/page";
 import { LoopStrip } from "./Proposal";
 import { focusTitle, PanelHeader } from "./parts/PanelHeader";
@@ -200,6 +201,7 @@ describe("the start of a panel", () => {
     await board("E03");
     scroll().scrollTop = 300;
     fireEvent.click(screen.getByRole("button", { name }));
+    leaveWork();
     await waitFor(() => expect(screen.queryByRole("heading", { name: /^Export / })).toBeNull());
     expect(scroll().scrollTop).toBe(0);
   });

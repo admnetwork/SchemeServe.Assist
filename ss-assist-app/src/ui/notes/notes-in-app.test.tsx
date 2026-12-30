@@ -5,7 +5,7 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { rawRule } from "../../../test/chat-reads";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { lockRoutes } from "../../../test/edit-lock-double";
-import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse } from "../../../test/fake-fetch";
 import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
 import { fakeMicrophone } from "../../../test/fake-recorder";
 import { pickProposal } from "../../../test/history";
@@ -315,16 +315,55 @@ describe("the notes and the other work of the page", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
     }
 
+    async function startOwnOnDev(api: ReturnType<typeof server>) {
+      const fetch: typeof api.fetch = async (url, init) => {
+        if (url === "/apps/assist/api/session") return json(200, { mode: "local" });
+        return url === `${DEV}/auth/token` ? tokenResponse() : api.fetch(url, init);
+      };
+      render(<App fetch={fetch} page={{ cookie: "", hostname: "localhost" }} />);
+      await screen.findByRole("heading", { name: "Sign in" });
+      for (const [label, value] of [["User name", "test"], ["Password", "synthetic"], ["Account id", "7"]] as const) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+      await screen.findByText("Test Person");
+      await openScheme();
+      fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    }
+
     it("asks first while the note has a text that is not saved", async () => {
       await startOwn();
       writeNote("Why.");
       signOut();
       expect(signedOut()).toBe(false);
-      const ask = () => within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
-      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
+      const ask = () => within(screen.getByRole("alertdialog", { name: "You have a note that you did not save. Sign out?" }));
+      fireEvent.click(ask().getByRole("button", { name: "Stay here" }));
       expect((editor().getByRole("textbox") as HTMLTextAreaElement).value).toBe("Why.");
       signOut();
-      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+      fireEvent.click(ask().getByRole("button", { name: "Yes, sign out" }));
+      expect(signedOut()).toBe(true);
+    });
+
+    it("asks one time for a note and a message", async () => {
+      await startOwn();
+      writeNote("Why.");
+      fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Synthetic words" } });
+      signOut();
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/^You have a note that you did not save and a message that you did not send\. Sign out\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Yes, sign out" }));
+      expect(signedOut()).toBe(true);
+    });
+
+    // The question is about the result of the save, so it goes when the result comes.
+    it("asks during a save, and the question goes when the result comes", async () => {
+      const save = deferred<void>();
+      await startOwnOnDev(server([], { hold: (path, method) => (path === "/datalookups/" && method === "POST" ? save.promise : undefined) }));
+      writeNote("Why.");
+      fireEvent.click(confirm());
+      signOut();
+      expect(screen.getByRole("alertdialog", { name: "You have a note that Assist saves now. Sign out?" })).toBeTruthy();
+      await act(async () => save.resolve());
+      await editor().findByText(SAVE_NOTE_TEXT.saved);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      signOut();
       expect(signedOut()).toBe(true);
     });
 

@@ -39,7 +39,6 @@ export const IMPORT_RESULT_TEXT = {
   mapBefore: (environment: string) =>
     `The import map shows here after the first Confirm on ${environment}. It holds the ids and names of the items that a run creates or matches, and the batches that are done.`,
   closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
-  closeRun: "The run summary and the result download go.",
   closeOff: "Close is off while a run is going.",
 } as const;
 

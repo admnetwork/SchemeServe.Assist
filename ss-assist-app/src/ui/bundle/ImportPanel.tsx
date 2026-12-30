@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
@@ -11,7 +11,10 @@ import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
 import { blockedText, countsText, cutText, IMPORT_RESULT_TEXT, refusedBundleText, splitText } from "../../jobs/import/words";
+import { closeImportQuestion, type ImportWork } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import { LoopStrip, type Stage } from "../Proposal";
+import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -63,8 +66,6 @@ export const IMPORT_TEXT = {
   sections: "Sections of this import",
   mapPlace: "Import map",
   close: "Close this import",
-  closeAsk: "Close this import?",
-  closeConfirm: "Yes, close this import",
 } as const;
 
 // The name of each section in the section list, in the order of the page.
@@ -325,9 +326,11 @@ export type ImportPanelProps = ImportChoicesInput & {
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Load the import map file of an earlier session (Task 12).
   onLoadMap?: (file: File) => void;
+  // Told the work of the person in this panel, so that the page asks before a click drops it (slice 19 Task 24).
+  onWork?: (work: ImportWork | undefined) => void;
 };
 
-export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, ...input }: ImportPanelProps) {
+export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, ...input }: ImportPanelProps) {
   const { environment, state, mapping, runner, target } = input;
   const job = useImportChoices(input);
   const { checked, manifest: whole, plan, edits, setEdits, review, targetScheme, fixedId, earlier, runGoing, schemeGone } = job;
@@ -337,19 +340,15 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, ...input }: Im
   const [over, setOver] = useState(false);
   // The person pressed Start a new import map after the scheme of the map was not on the target. Confirm forgets it.
   const [forgetting, setForgetting] = useState(false);
-  // Slice 2a Task 18: the person pressed Close after choices or edits. The panel asks first. A new load drops the question.
-  const [closing, setClosing] = useState(false);
-  useEffect(() => setClosing(false), [state]);
-  const cancelClose = useRef<HTMLButtonElement>(null);
+  // Slice 2a Task 18: Close asks first when the person has work in the import. A new load and a run that starts drop the
+  // question. The person then presses Close again.
+  const leaving = useLeave();
+  const { stay } = leaving;
+  useEffect(() => stay(), [state, runGoing, stay]);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const closeLeadId = useId();
-  useEffect(() => {
-    if (closing) cancelClose.current?.focus();
-  }, [closing]);
-  // Review O2: a run that starts closes the question. The person presses Close again after the run.
-  useEffect(() => {
-    if (runGoing) setClosing(false);
-  }, [runGoing]);
+  const { work } = job;
+  useLayoutEffect(() => onWork?.(work));
+  useLayoutEffect(() => () => onWork?.(undefined), [onWork]);
   const sectionBase = useId();
   const sectionId = (key: SectionKey) => `${sectionBase}${key}`;
   const mapTitleId = useId();
@@ -428,7 +427,6 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, ...input }: Im
   const sections = (Object.keys(SECTION_TEXT) as SectionKey[]).filter((key) => shows[key]);
   const close = () => {
     if (runGoing) return;
-    setClosing(false);
     job.close();
     focusTitle(heading.current);
   };
@@ -450,9 +448,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, ...input }: Im
               disabled={runGoing}
               {...(runGoing ? { "aria-describedby": closeNoteId } : {})}
               onClick={() => {
-                if (runGoing) return;
-                if (job.madeChoices) setClosing(true);
-                else close();
+                if (!runGoing) leaving.ask(closeImportQuestion(work, IMPORT_TEXT.closeLead), close);
               }}
             >
               {IMPORT_TEXT.close}
@@ -464,31 +460,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, ...input }: Im
             )}
           </div>
         )}
-        {job.canClose && closing && (
-          <div role="group" aria-label={IMPORT_TEXT.closeAsk} aria-describedby={closeLeadId} className="import-close">
-            <p id={closeLeadId} className="compare__note">
-              {job.runShown ? `${IMPORT_TEXT.closeLead} ${IMPORT_TEXT.closeRun}` : IMPORT_TEXT.closeLead}
-            </p>
-            <div className="export-row">
-              <button type="button" className="small-button" disabled={runGoing} onClick={close}>
-                {IMPORT_TEXT.closeConfirm}
-              </button>
-              <button
-                ref={cancelClose}
-                type="button"
-                className="small-button"
-                onClick={() => {
-                  setClosing(false);
-                  // Review R2: the question goes, so the focus goes back to Close.
-                  closeButton.current?.focus();
-                }}
-              >
-                {IMPORT_TEXT.cancel}
-              </button>
-            </div>
-          </div>
-        )}
       </PanelHeader>
+      <LeaveBox leaving={leaving} opener={closeButton} onNoOpener={() => focusTitle(heading.current)} />
       <nav aria-label={IMPORT_TEXT.sections}>
         <ul className="import-sections">
           {sections.map((key) => (

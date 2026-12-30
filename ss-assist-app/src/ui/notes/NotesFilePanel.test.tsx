@@ -55,21 +55,13 @@ describe("the files of the notes", () => {
     expect(leavePage()).toBe(false);
   });
 
-  it("asks before a sign-out while a file is not downloaded", () => {
-    const { files, draw } = start();
-    const go = vi.fn();
-    act(() => files.current.leaveTo(go));
-    expect(go).toHaveBeenCalledTimes(1);
+  // The page asks before a sign-out while this is true (src/ui/ask-first.test.tsx).
+  it("says that a file can be lost until the person downloads or closes it", () => {
+    const { files } = start();
+    expect(files.current.canLose).toBe(false);
     act(() => files.current.add(55, fileOf("one.csv")));
-    act(() => files.current.leaveTo(go));
-    draw();
-    expect(go).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: MOVE_NOTES_TEXT.fileKeep }));
-    draw();
-    expect(files.current.list).toHaveLength(1);
-    act(() => files.current.leaveTo(go));
-    draw();
-    fireEvent.click(screen.getByRole("button", { name: NOTE_TEXT.leaveFile }));
-    expect(go).toHaveBeenCalledTimes(2);
+    expect(files.current.canLose).toBe(true);
+    act(() => files.current.close(files.current.list[0]!.id));
+    expect(files.current.canLose).toBe(false);
   });
 });

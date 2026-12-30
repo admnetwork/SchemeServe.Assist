@@ -43,8 +43,6 @@ export const NOTE_TEXT = {
   leaveFile: "Yes, throw away the file",
   leave: "Yes, throw away my text",
   leaveBoth: "Yes, throw away my text and the file",
-  leadSaving: "Assist saves the note now. If you leave, you do not see the result.",
-  leaveSaving: "Yes, leave now",
   keep: "Keep the note open",
   fromChat: "The chat wrote a draft in your text. Read it and correct it before you confirm. The note is saved under your name.",
   whyChange: "Why this change?",

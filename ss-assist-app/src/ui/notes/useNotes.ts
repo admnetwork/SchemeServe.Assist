@@ -47,8 +47,9 @@ export type Editing = {
   opener: HTMLElement | null;
 };
 
-// The state of the editor for a control that closes it. "ask": it has a text that is not saved. "busy": its save runs.
-export type EditorHold = { state: () => "free" | "ask" | "busy"; focus: () => void };
+// The state of the editor for a control that closes it. "ask": it has a text that is not saved. "busy": its save runs. hasFile:
+// it has a file of all notes that the person did not download.
+export type EditorHold = { state: () => "free" | "ask" | "busy"; hasText: () => boolean; hasFile: () => boolean; focus: () => void };
 
 export type Notes = {
   api: ApiClient;
@@ -66,8 +67,6 @@ export type Notes = {
   setSaving: (isSaving: boolean) => void;
   close: () => void;
   leave: () => void;
-  // Asks as close does, and then runs go, such as a sign-out.
-  leaveTo: (go: () => void) => void;
   stay: () => void;
   // A save starts or ends, so the question of a close has no meaning now.
   unask: () => void;
@@ -83,9 +82,8 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const [store, setStore] = useState<{ schemeId: number; load: NotesLoad } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  // What happens when the person leaves the text: the next editor, null for a close, or go. inSave: the question came during
-  // a save.
-  const [wanted, setWanted] = useState<{ next: Editing | null; go?: () => void; inSave?: boolean } | null>(null);
+  // What happens when the person leaves the text: the next editor, or null for a close.
+  const [wanted, setWanted] = useState<{ next: Editing | null } | null>(null);
   const hold = useRef<EditorHold | null>(null);
   const [isSaving, setSaving] = useState(false);
   const latest = useRef(0);
@@ -153,7 +151,7 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
         hold.current?.focus();
         return "opened";
       }
-      // The answer to the open question belongs to what the person did, such as a sign-out.
+      // The answer to the open question belongs to what the person did.
       if (draft !== undefined && asked !== null) return "waits";
       const state = hold.current?.state() ?? "free";
       const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -200,18 +198,9 @@ export function useNotes({ session, fetch, scheme }: { session: Session; fetch: 
     setSaving,
     close: useCallback(() => change(null), [change]),
     leave: useCallback(() => {
-      const { next = null, go, inSave = false } = now.current.wanted ?? {};
       // The result of a save that runs needs the editor.
-      if (hold.current?.state() === "busy" && !inSave) return;
-      if (go === undefined) return show(next);
-      setWanted(null);
-      go();
+      if (hold.current?.state() !== "busy") show(now.current.wanted?.next ?? null);
     }, [show]),
-    leaveTo: useCallback((go) => {
-      const state = hold.current?.state() ?? "free";
-      if (state === "free") go();
-      else setWanted({ next: null, go, inSave: state === "busy" });
-    }, []),
     stay: useCallback(() => {
       setWanted(null);
       hold.current?.focus();

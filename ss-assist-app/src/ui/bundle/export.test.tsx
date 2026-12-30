@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { withoutSummaries } from "../../../test/usage-jobs";
@@ -427,6 +428,7 @@ describe("Export rules, endorsements, and lookups", () => {
     expect(context.getByText(EXPORT_PANEL_TEXT.notRead)).toBeTruthy();
     const card = context.getByText("Rules, each read by id", { selector: ".source-row__name" }).closest("li")!;
     fireEvent.click(within(card).getByRole("button", { name: "Rules" }));
+    leaveWork();
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
     const cards = within(screen.getByRole("list", { name: "Sources" }));
     expect(cards.getByText("Rules", { selector: ".source-row__name" })).toBeTruthy();

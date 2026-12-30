@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { App } from "../App";
@@ -65,6 +66,7 @@ it("resets the choices of the panel when it closes, and keeps the read and the c
   fireEvent.change(rules(), { target: { value: "7" } });
 
   fireEvent.click(button("Add a submission"));
+  leaveWork();
   expect(screen.queryByRole("heading", { name: "Export Synthetic shop" })).toBeNull();
   const calls = api.calls.length;
   fireEvent.click(button("Export"));
@@ -85,12 +87,12 @@ it("resets the choices when the key of the panel changes, and reports each chang
   const { rerender, unmount, container } = render(panel(55));
   expect(onUnsent).toHaveBeenLastCalledWith(false);
   fireEvent.click(within(container).getByRole("checkbox", { name: "Rules" }));
-  expect(onUnsent).toHaveBeenLastCalledWith(true);
+  expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
   rerender(panel(56));
   expect(box("Rules").checked).toBe(false);
   expect(onUnsent).toHaveBeenLastCalledWith(false);
   fireEvent.click(radio("Published"));
-  expect(onUnsent).toHaveBeenLastCalledWith(true);
+  expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
   unmount();
   expect(onUnsent).toHaveBeenLastCalledWith(false);
 });
