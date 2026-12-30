@@ -80,8 +80,8 @@ function chatAnswer(reply: Fields): Answer | undefined {
   return { text, calls: calls.map(({ function: { name, arguments: args } }) => ({ name, arguments: args })) };
 }
 
-// What the comparison reads of a reply: the text and the tool calls of the model. Two equal answers have other ids, times,
-// usage, padding, and borders of the parts, and the reasoning does not reach the adapter's caller. A reply of another form,
+// What the comparison reads of a reply: the text and the tool calls of the model. In two equal answers, the ids, the
+// times, the usage, the padding, and the borders of the parts can differ. The reasoning is not a part of the answer. A reply of another form,
 // such as Clef, and a reply with no complete answer are compared whole, so no difference is lost.
 function answerOf(reply: unknown): unknown {
   if (!isObject(reply)) return { whole: reply };

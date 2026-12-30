@@ -42,8 +42,8 @@ type CallEnd = { record: (reply: unknown) => Promise<void>; failed: (error: unkn
 // The stream that the adapter reads while the model writes. It gives each chunk at once, with the same bytes. It holds
 // only the end mark back, until the recorder has the recording. The adapter stops at the end mark, and workerd can then
 // drop the work of the request, so a later recording could be lost.
-// Each other end is a failed call with no recording: an error of the stream, a stream with no end mark, and a cancel by
-// the adapter. The adapter cancels after a silence, a repeated text, an abort, or a bad part.
+// Each other end is a failed call with no recording. Such an end is an error of the stream, a stream with no end mark, or
+// a cancel by the adapter. The adapter cancels after a silence, a repeated text, an abort, or a bad part.
 // The stream reads only when the adapter reads, so the adapter still sees each silence of the model.
 function recordedStream(real: ReadableStream, { record, failed }: CallEnd): ReadableStream<Uint8Array> {
   const source: ReadableStreamDefaultReader<unknown> = real.getReader();
