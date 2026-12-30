@@ -4,13 +4,12 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // The endorsement export of the open scheme (slice 11 Task 2). useEndorsementExport reads the scheme, writes the file, and holds
-// the choice. This view shows them.
+// the choice. This view shows them. It stands below ExportPanel, which says that an export only reads.
 
 export const ENDORSEMENT_EXPORT_TEXT = {
   ...ENDORSEMENT_RESULT_TEXT,
   title: "Export endorsements",
   lead: "Assist reads the endorsement library and the insurers of this scheme, and gives one Markdown file that you can read and edit.",
-  readOnly: "Export only reads. It writes nothing to SchemeServe.",
   read: "Read endorsements",
   reading: "Assist is reading the endorsements and the insurers of the scheme.",
   insurer: "Insurer",
@@ -32,14 +31,13 @@ export function EndorsementExport({ onUnsent, ...options }: EndorsementExportPro
   useUnsent(hasUnsent, onUnsent);
 
   return (
-    <section className="proposal compare export-panel" aria-labelledby={titleId}>
+    <section className="proposal compare export-panel export-panel--second" aria-labelledby={titleId}>
       <header className="proposal__header">
         <h2 id={titleId} className="proposal__title">
           {ENDORSEMENT_EXPORT_TEXT.title}
         </h2>
       </header>
       <p className="compare__lead">{ENDORSEMENT_EXPORT_TEXT.lead}</p>
-      <p className="export-panel__flag">{ENDORSEMENT_EXPORT_TEXT.readOnly}</p>
       <div className="export-row">
         <button type="button" className="primary-button" disabled={busy} aria-disabled={busy} onClick={read}>
           {ENDORSEMENT_EXPORT_TEXT.read}
