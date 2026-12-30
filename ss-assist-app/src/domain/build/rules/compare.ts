@@ -1,10 +1,10 @@
 import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
-import { controlsOf, findControl, listAnswers, type Control } from "../spec-conditions";
+import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit } from "./match";
 import { referenceOf, type RuleSource } from "./record";
-import { checkResult, type CheckedResult, type RuleTest } from "./result";
+import type { CheckedResult, RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
 
 // The compare of the units of a specification (slice 18 Task 7). It finds results that are the same and results that disagree, so that the
@@ -13,17 +13,19 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 //
 // The same: two results with the same action, endorsement, and insurer that are true for the same answers. They become one item.
 // - The order of the conditions, the answers, and the entries has no effect. "is No" is the same as "is-not Yes".
-// - A condition that a trigger already needs to show another question of the rule has no effect. The item takes the rules of the source
-//   that has it, because a hidden question can keep an old answer.
+// - A condition on a question that controls another question of the rule has an effect, so the two are not the same. Another row can match
+//   the rule with no such condition, and a count, a low limit, or a box with no tick can also match when the question is hidden.
 // - Different levels, or an exception in "untested", do not make two items. The person decides about them in the one item.
 // - A result with no condition is never the same as another one, because code has nothing to compare.
 //
 // Pairs that the person decides about. Code never leaves out one of the two:
 // - conflict: one refers and the other declines for the same answer. A decline with a stricter limit than the referral is not a conflict,
-//   such as "refer over 50, decline over 75".
-// - limits: two units give the same action, with the same level or with none, but with another limit.
-// - maybe-same: code cannot prove that the two are the same. Examples: "over 30" and "31 or more", a condition on a question that possibly
-//   controls the other one, one trigger with two warning texts, and one endorsement with two wordings.
+//   such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
+// - limits: two units give the same action and insurer with another limit, and the same level or none. Also when the stricter limit has the
+//   lower level.
+// - maybe-same: code cannot prove that the two are the same. Examples: "over 30" and "31 or more", a condition on a controlling question that
+//   only one of them has, the same rule for any insurer and for one insurer, one trigger with two warning texts, and one endorsement with
+//   two wordings.
 //
 // Not detected:
 // - A conflict in a result with no condition, such as for a question that the build does not have. Its item has isCompared false, and its
@@ -31,6 +33,10 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - A conflict between two different questions, or between two rules that each test a question that the other one does not. A case can
 //   match both rules, but code cannot know that they are about the same risk.
 // - Two results of the same action when the answers of one contain the answers of the other, with no other limit.
+// - Two rules that each have a different condition on a controlling question, or that both keep one and differ in another one. An example is a
+//   tick box with "is-not" and a trigger with two conditions, when one rule has one of them and the other rule has both. They stay two items
+//   with no pair, so no rule is lost.
+// - Two limits when only one of the rules has the condition on the controlling question.
 // - A result with a fault. It has no checked form.
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
@@ -87,6 +93,8 @@ function wholeRange(range: Range): Range {
   const high = range.hasHigh ? Math.floor(range.high) : Math.ceil(range.high) - 1;
   return { ...range, low, hasLow: Number.isFinite(low), high, hasHigh: Number.isFinite(high) };
 }
+
+const wholeAnswers = (answers: Answers): Answers => (isRange(answers) && answers.isWhole ? wholeRange(answers) : answers);
 
 const holds = ({ low, hasLow, high, hasHigh, not }: Range, value: number) => (value > low || (hasLow && value === low)) && (value < high || (hasHigh && value === high)) && !not.includes(value);
 
@@ -155,35 +163,9 @@ function readerOf(set: QuestionSet) {
 
   // The triggers of a question: its own, those of its table, and those of its page.
   function triggersOf(name: string): ShownWhen[] {
-    const control: Control | undefined = byName.get(name);
+    const control = byName.get(name);
     const names = [name, control?.table?.formName, control?.page.questionPageId];
     return shown.filter((trigger) => names.includes(trigger.name));
-  }
-
-  // The answers that a condition of a trigger needs, or null when a result cannot have such a condition.
-  const conditions = new Map<string, [string, Part] | null>();
-  function conditionOf({ question, test, answer }: ShownWhen["anyOf"][number][number]): [string, Part] | null {
-    const key = JSON.stringify([question, test, answer]);
-    const known = conditions.get(key);
-    if (known !== undefined) return known;
-    const asked = { question, measure: "answer" as const, test: test as "is", answers: [answer] };
-    const read = test === "cannot-write" ? null : checkResult({ unitId: "", kind: "warning", anyOf: [[asked]], reason: "Trigger", authorityLevel: null, endorsement: null, untested: null }, { set, endorsements: [] });
-    const found = read?.ok === true ? ([...partsOf(read.result.rules[0]!)][0] ?? null) : null;
-    conditions.set(key, found);
-    return found;
-  }
-
-  // True when the question with the name shows only for these answers. A trigger can need a question that has its own trigger.
-  function isNeeded([subject, part]: [string, Part], name: string, seen: readonly string[] = []): boolean {
-    if (seen.includes(name)) return false;
-    return triggersOf(name).some(({ action, anyOf }) =>
-      action === "show" && anyOf.every((entry) =>
-        entry.some((condition) => {
-          const own = conditionOf(condition);
-          return own !== null && ((own[0] === subject && isInside(own[1].answers, part.answers)) || isNeeded([subject, part], own[1].name, [...seen, name]));
-        }),
-      ),
-    );
   }
 
   // True when a trigger of the question reads the other question, in any way.
@@ -193,31 +175,34 @@ function readerOf(set: QuestionSet) {
     return names.includes(by) || names.some((next) => isControlled(next, by, [...seen, name]));
   }
 
-  // The parts that no other part makes unnecessary. One part always stays.
-  function without(parts: Parts, isExtra: (part: [string, Part], name: string) => boolean): Parts {
+  // True when the question of the subject controls another part.
+  const isController = (parts: Parts, subject: string) => [...parts].some(([other, { name }]) => other !== subject && isControlled(name, parts.get(subject)!.name));
+
+  // The parts with no question that controls another part. One part always stays.
+  function withoutControllers(parts: Parts): Parts {
     const kept = new Map([...parts].sort(([a], [b]) => (a < b ? -1 : 1)));
-    for (const part of [...kept]) if ([...kept].some(([subject, { name }]) => subject !== part[0] && isExtra(part, name))) kept.delete(part[0]);
+    for (const subject of [...kept.keys()]) if (isController(kept, subject)) kept.delete(subject);
     return kept;
   }
 
   const once = (rules: readonly Parts[]) => [...new Map(rules.map((parts) => [keyOf(parts), parts])).values()];
   return {
-    // The rules as answers, with no condition that a trigger already needs.
-    rulesOf(result: CheckedResult): Parts[] {
-      const rules = joinOptions(once(result.rules.map(partsOf)));
-      return joinOptions(once(rules.map((parts) => without(parts, isNeeded))));
-    },
-    withoutControllers: (rules: readonly Parts[]) => joinOptions(once(rules.map((parts) => without(parts, ([, { name: by }], name) => isControlled(name, by))))),
+    isController,
+    rulesOf: (result: CheckedResult) => joinOptions(once(result.rules.map(partsOf))),
+    withoutControllers: (rules: readonly Parts[]) => joinOptions(once(rules.map(withoutControllers))),
   };
 }
 
 // True for a referral and a decline that a case can match together, about the same questions, with no stricter limit in the decline.
-function isConflict(refer: Parts, decline: Parts): boolean {
+// A limit that only the decline has is stricter, but not when it only controls another question of the decline.
+function isConflict(refer: Parts, decline: Parts, isController: (parts: Parts, subject: string) => boolean): boolean {
   const shared = [...refer.keys()].filter((subject) => decline.has(subject));
   if (shared.length === 0 || shared.length < Math.min(refer.size, decline.size)) return false;
-  const answersOf = (subject: string) => [refer.get(subject)?.answers, decline.get(subject)!.answers] as const;
   if (!shared.every((subject) => overlaps(refer.get(subject)!.answers, decline.get(subject)!.answers))) return false;
-  const limits = [...decline.keys()].filter((subject) => isRange(decline.get(subject)!.answers)).map(answersOf);
+  const limits = [...decline].flatMap(([subject, { answers }]) => {
+    const own = refer.get(subject)?.answers;
+    return isRange(answers) && (own !== undefined || !isController(decline, subject)) ? [[own && wholeAnswers(own), wholeAnswers(answers)] as const] : [];
+  });
   const isStricter = limits.every(([own, other]) => own === undefined || isInside(other, own)) && limits.some(([own, other]) => own === undefined || !isSame(own, other));
   return !isStricter;
 }
@@ -230,19 +215,16 @@ function hasOtherLimit(a: Parts, b: Parts): boolean {
   return other.length > 0 && other.every(([own, answers]) => isRange(own) && overlaps(own, answers));
 }
 
+// True when the rules of the stricter limit have the lower authority levels.
+function goesDown(wide: Group, strict: Group): boolean {
+  if (Math.max(...strict.item.levels) >= Math.min(...wide.item.levels)) return false;
+  return wide.rules.some((a) => strict.rules.some((b) => hasOtherLimit(a, b) && [...b].every(([subject, { answers }]) => isInside(answers, a.get(subject)!.answers))));
+}
+
 const plain = (text: string | null) => (text ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 type Read = { source: ItemSource; insurerId: number; rules: Parts[] };
-type Group = { item: ComparedItem; reads: Read[]; rules: Parts[] };
-
-// The source with the most conditions in each rule. The sources of an item differ only in conditions that a trigger already needs.
-function fullRules(reads: readonly Read[]): RuleTest[][] {
-  const sizeOf = ({ source: { result }, rules }: Read) => {
-    const subjects = (tests: readonly RuleTest[]) => unique(tests.map(subjectOf)).length;
-    return rules.length === 0 ? 0 : Math.min(...result.rules.map(subjects));
-  };
-  return reads.reduce((best, read) => (sizeOf(read) > sizeOf(best) ? read : best)).source.result.rules;
-}
+type Group = { item: ComparedItem; rules: Parts[] };
 
 function groupOf(reads: Read[]): Group {
   const results = reads.map(({ source }) => source.result);
@@ -251,7 +233,7 @@ function groupOf(reads: Read[]): Group {
   const { source: main, insurerId, rules } = reads.find(({ source }) => source.result.authorityLevel !== null) ?? reads[0]!;
   const item: ComparedItem = {
     id: reads[0]!.source.id,
-    result: { ...main.result, rules: fullRules(reads), untested: main.result.untested ?? untested[0] ?? null },
+    result: { ...main.result, untested: main.result.untested ?? untested[0] ?? null },
     reference: main.reference,
     insurerId,
     sources: reads.map(({ source }) => source),
@@ -260,7 +242,7 @@ function groupOf(reads: Read[]): Group {
     isCompared: rules.length > 0,
     needsDecision: levels.length > 1 || untested.length > 0,
   };
-  return { item, reads, rules };
+  return { item, rules };
 }
 
 function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
@@ -291,7 +273,7 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: 
   const groups = [...byKey.values()].map(groupOf);
 
   // The forms of the rules that are the same only when code makes a guess: whole numbers, and no controlling question.
-  const whole = (rules: readonly Parts[]): Parts[] => rules.map((parts) => new Map([...parts].map(([subject, part]) => [subject, isRange(part.answers) && part.answers.isWhole ? { ...part, answers: wholeRange(part.answers) } : part])));
+  const whole = (rules: readonly Parts[]): Parts[] => rules.map((parts) => new Map([...parts].map(([subject, part]) => [subject, { ...part, answers: wholeAnswers(part.answers) }])));
   const guesses = new Map(groups.map(({ item, rules }) => [item.id, { own: keyOfAll(whole(rules)), short: keyOfAll(whole(reader.withoutControllers(rules))) }]));
 
   function pairKind(a: Group, b: Group): ItemPair["kind"] | null {
@@ -300,14 +282,16 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: 
     const anyRule = (test: (first: Parts, second: Parts) => boolean) => a.rules.some((first) => b.rules.some((second) => test(first, second)));
     // No insurer means any insurer.
     if (one.insurerId !== two.insurerId && one.insurerId !== 0 && two.insurerId !== 0) return null;
-    if (kinds.includes("refer") && kinds.includes("decline")) return anyRule((first, second) => (kinds[0] === "refer" ? isConflict(first, second) : isConflict(second, first))) ? "conflict" : null;
-    if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement || one.insurerId !== two.insurerId) return null;
+    if (kinds.includes("refer") && kinds.includes("decline")) return anyRule((first, second) => (kinds[0] === "refer" ? isConflict(first, second, reader.isController) : isConflict(second, first, reader.isController))) ? "conflict" : null;
+    if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement) return null;
     if (kinds[0] === "endorsement") return "maybe-same";
     if (!one.isCompared || !two.isCompared) return null;
     const [first, second] = [guesses.get(one.id)!, guesses.get(two.id)!];
     if (first.own === second.own || first.own === second.short || first.short === second.own) return "maybe-same";
-    // Two levels with two limits are a scale, and one unit that gives two limits does so on purpose.
-    const isScale = one.levels.length > 0 && two.levels.length > 0 && !one.levels.some((level) => two.levels.includes(level));
+    // A person chose the insurer of an item, so another limit for it is no question.
+    if (one.insurerId !== two.insurerId) return null;
+    // Two levels that go up with the limits are a scale, and one unit that gives two limits does so on purpose.
+    const isScale = one.levels.length > 0 && two.levels.length > 0 && !one.levels.some((level) => two.levels.includes(level)) && !goesDown(a, b) && !goesDown(b, a);
     const isOneUnit = one.sources.some(({ unitId }) => two.sources.some((other) => other.unitId === unitId));
     return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
   }
