@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { readEndorsementFile } from "../../domain/build/endorsements/file";
 import { App } from "../App";
@@ -159,6 +160,7 @@ describe("Export endorsements", () => {
 
     expect(downloads.map((item) => item.name)).toEqual([`endorsements-live-${SCHEME_ID}.md`]);
     const text = await textOf(downloads[0].blob);
+    expect(await viewFile("View endorsements")).toEqual({ name: downloads[0].name, text });
     expect(text).toContain("- Insurer: Any insurer");
     expect(text).not.toMatch(/endorsementLibId|insurerId|schemeId/);
     const file = readEndorsementFile(text);

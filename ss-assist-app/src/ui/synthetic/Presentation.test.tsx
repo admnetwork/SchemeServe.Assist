@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAct, type OpenAct } from "../../../test/act-stream";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { smallSet } from "../../../test/outcome-scheme";
 import { page, q, setOf } from "../../../test/property-owners-set";
 import { actPhaseLine } from "../../domain/act-stream";
@@ -73,6 +74,8 @@ describe("the presentation of an answer set", () => {
     expect(within(panel().getByRole("list", { name: "Sections of answer set 1" })).getAllByText("Passed").length).toBeGreaterThan(0);
     press("Download Markdown");
     press("Download DOCX");
+    const [name, bytes] = vi.mocked(downloadFile).mock.calls[0]!;
+    expect(await viewFile("View Markdown")).toEqual({ name, text: new TextDecoder().decode(bytes) });
     const names = vi.mocked(downloadFile).mock.calls.map(([name]) => name);
     expect(names).toEqual([expect.stringMatching(/^synthetic-submission-40001-set-1-2031-05-06\.md$/), expect.stringMatching(/\.docx$/)]);
     expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1])).toMatch(/Synthetic[^]*Created: 6 May 2031/);

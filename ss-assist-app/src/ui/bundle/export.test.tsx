@@ -4,6 +4,7 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
@@ -206,6 +207,10 @@ describe("Export a question set", () => {
     expect(manifest.batches.map((batch) => batch.file)).toEqual(["question-set-1.json"]);
     expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
     expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");
+    // Slice 19 Task 25: the viewer shows the text of the zip, with no new read and no new download.
+    const reads = api.calls.length;
+    expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(files["summary.md"]) });
+    expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
 
     // Export only reads.
     expect(withoutSummaries(api.calls).filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
@@ -241,6 +246,7 @@ describe("Export a question set", () => {
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Add summary.md" }));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText("Assist gave 2 files: manifest.json, question-set-1.json.");
+    expect(screen.queryByRole("button", { name: "View summary" })).toBeNull();
 
     expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json"]);
     const loaded = new Map<string, Uint8Array>();
@@ -256,6 +262,7 @@ describe("Export a question set", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText("Assist gave 3 files: manifest.json, question-set-1.json, summary.md.");
     expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json", "summary.md"]);
+    expect((await viewFile("View summary")).text).toBe(await downloads[2]!.blob.text());
   });
 
   it("shows the issue and gives no file when a read fails", async () => {

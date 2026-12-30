@@ -2,6 +2,7 @@
 import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
 import { referenceSet } from "../../../test/acturis-reference";
 import { openAct } from "../../../test/act-stream";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -597,6 +598,15 @@ it("shows only a page with no question that the build started from", async () =>
 it("lists each page of a PDF that Assist could not read", () => {
   render(<SpecReadView source={{ file: "synth.pdf", read: { ok: true, kind: "pdf", text: SPEC, sections: [], startOnly: false, unread: [{ page: 7, reason: "no-text", detail: "The page has no text layer." }] } }} />);
   expect(screen.getByRole("alert").textContent).toContain(`${SPEC_PLAN_TEXT.unread}Page 7: The page has no text layer.`);
+});
+
+// Slice 19 Task 25.
+it("shows a Markdown specification in the viewer, and no other kind", async () => {
+  const read = { ok: true as const, kind: "text" as const, text: SPEC, sections: [], startOnly: false, unread: [] };
+  const { rerender } = render(<SpecReadView source={{ file: "synth.md", read }} />);
+  expect(await viewFile("View synth.md")).toEqual({ name: "synth.md", text: SPEC });
+  rerender(<SpecReadView source={{ file: "synth.txt", read }} />);
+  expect(screen.queryByRole("button", { name: /^View/ })).toBeNull();
 });
 
 describe("the status and the notes of a section", () => {

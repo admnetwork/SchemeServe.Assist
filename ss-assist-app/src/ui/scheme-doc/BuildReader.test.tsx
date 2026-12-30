@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
 import { boundSession } from "../../../test/bound-session";
 import { validSet } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -95,6 +96,7 @@ describe("the reader Build", () => {
     await waitFor(() => expect(files).toHaveLength(1));
     expect(files[0]!.name).toMatch(/^product-specification-build-dev-40001-saved-\d{4}-\d\d-\d\d\.md$/);
     const text = await files[0]!.blob.text();
+    expect(await viewFile("View Markdown")).toEqual({ name: files[0]!.name, text });
     expect(text).toContain("| Ref | Question | Answer type | Required | Condition | System ID | SchemeServe type |");
     expect(text).not.toContain(NOTE);
     await waitFor(() => expect(onUnsent).toHaveBeenLastCalledWith(false));
@@ -122,6 +124,7 @@ describe("the reader Build", () => {
     fireEvent.click(build());
     expect((screen.getByRole("button", { name: SPEC_TEXT.markdown }) as HTMLButtonElement).disabled).toBe(true);
     expect(container.textContent).toContain(BUILD_TEXT.none);
+    expect((screen.getByRole("button", { name: "View Markdown" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("copies and downloads the list of what the build cannot take", async () => {
@@ -137,6 +140,7 @@ describe("the reader Build", () => {
     expect(files).toHaveLength(1);
     expect(files[0]!.name).toMatch(/^parts-to-add-after-import-dev-40001-saved-\d{4}-\d\d-\d\d\.md$/);
     expect(await files[0]!.blob.text()).toBe(writeText.mock.calls[0]![0]);
+    expect(await viewFile("View this list")).toEqual({ name: files[0]!.name, text: writeText.mock.calls[0]![0] });
     expect(container.textContent).toContain(files[0]!.name);
     // The list is not the specification, so the document still waits for its download.
     expect(onUnsent).toHaveBeenLastCalledWith(true);

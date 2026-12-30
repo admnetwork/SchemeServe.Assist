@@ -5,6 +5,7 @@ import { openAct } from "../../../test/act-stream";
 import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { openSession } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
 import { App } from "../App";
@@ -82,6 +83,7 @@ describe("before the press", () => {
     expect((await panel().findByRole("alert")).textContent).toMatch(/cannot read this kind of file/);
     fireEvent.change(input, { target: { files: [file("proposal.md", TEXT)] } });
     expect(await panel().findByText(/proposal\.md/)).toBeTruthy();
+    expect(await viewFile("View proposal.md")).toEqual({ name: "proposal.md", text: TEXT });
     expect(api.calls.filter(({ init }) => init.method === "POST")).toHaveLength(0);
   });
 });

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { openAct } from "../../../test/act-stream";
 import { page, q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
@@ -368,6 +369,14 @@ describe("the model in the UI", () => {
     expect(lost.getByText("Roof: synthetic slate")).toBeTruthy();
     expect(lost.getByText("synthetic slate")).toBeTruthy();
     expect(lost.queryAllByRole("button")).toEqual([]);
+  });
+
+  // Slice 19 Task 25.
+  it("shows the submission of the person in the viewer, with no new call", async () => {
+    const api = await openReview();
+    const calls = api.calls.length;
+    expect(await viewFile(`View ${FILE_NAME}`)).toEqual({ name: FILE_NAME, text: SUBMISSION_TEXT });
+    expect(api.calls).toHaveLength(calls);
   });
 
   it("the method badges show the model ids and the durations of extract, each unit, and Clef", async () => {

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { App } from "../App";
 import { downloadFile } from "../../jobs/download";
 import { pressGuard } from "./FindPersonal";
@@ -106,9 +107,13 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect(inside.closest("li")!.textContent).toMatch(/It stays, because you kept a longer value\./);
     expect((panel().getByRole("checkbox", { name: "Replace Jane in line 2" }) as HTMLInputElement).checked).toBe(true);
     expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+    // Slice 19 Task 25: the copy shows in the viewer only after the review, as the download.
+    expect(button("View Markdown").disabled).toBe(true);
     fireEvent.click(signOff());
     press("Download Markdown");
     press("Download DOCX");
+    const [name, text] = saved()[0]!;
+    expect(await viewFile("View Markdown")).toEqual({ name, text });
     expect(saved()[0]![1]).toContain("Jane Penworth called.");
     const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1])["word/document.xml"]!);
     expect(docx).toContain("Jane Penworth called.");

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
 import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad, endorsementLoadEntry, type EndorsementLoadRunView, type EndorsementLoadState } from "./EndorsementLoad";
@@ -44,7 +45,7 @@ const FILE = [
 ].join("\n");
 
 function ready(text = FILE, target = TARGET): EndorsementLoadState {
-  return { status: "ready", loadId: 1, fileName: "endorsements-labs-12.md", read: readEndorsementFile(text), target, sources: [] };
+  return { status: "ready", loadId: 1, fileName: "endorsements-labs-12.md", text, read: readEndorsementFile(text), target, sources: [] };
 }
 
 function show(state: EndorsementLoadState = ready(), onLoad = vi.fn()) {
@@ -65,6 +66,12 @@ afterEach(() => {
 });
 
 describe("EndorsementLoad", () => {
+  // Slice 19 Task 25.
+  it("shows the file that the person loaded", async () => {
+    show();
+    expect(await viewFile("View endorsements-labs-12.md")).toEqual({ name: "endorsements-labs-12.md", text: FILE });
+  });
+
   it("shows the identifier and the title side by side, then the type, the insurer, and the mark of each row", () => {
     show();
     const first = row("Section 1, NEW01");

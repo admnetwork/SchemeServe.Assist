@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { App } from "../App";
 import type { Message } from "../useLoop";
@@ -124,6 +125,8 @@ describe("the feedback panel in the app", () => {
     sessionStorage.clear();
   });
 
+  const timeOf = (report: string) => /^- Time: (.*)$/m.exec(report)?.[1];
+
   it("downloads the comment and the conversation, and sends nothing", async () => {
     const api = await start();
     await talk();
@@ -139,6 +142,23 @@ describe("the feedback panel in the app", () => {
     expect(screen.getByText(/Assist sent it to nobody/)).toBeTruthy();
     expect(api.calls).toHaveLength(calls);
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("Good, but slow.");
+  });
+
+  // Slice 19 Task 25.
+  it("shows the report in the viewer, and then downloads the same text until the report changes", async () => {
+    await start();
+    press("Give feedback");
+    fireEvent.change(comment(), { target: { value: "Good, but slow." } });
+    const { name, text } = await viewFile("View");
+    expect(name).toMatch(/^assist-feedback-.*\.md$/);
+    expect(text).toContain("Good, but slow.");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    press("Download");
+    expect(await files[0].text()).toBe(text);
+    fireEvent.change(comment(), { target: { value: "Better." } });
+    press("Download");
+    expect(await files[1].text()).toContain("Better.");
+    expect(timeOf(await files[1].text())).not.toBe(timeOf(text));
   });
 
   it("copies the same report, and says when the browser refuses", async () => {
