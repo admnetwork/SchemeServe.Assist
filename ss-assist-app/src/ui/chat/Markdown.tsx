@@ -1,63 +1,82 @@
-import { memo, useRef } from "react";
-import { cellsOf, growBlocks, plainText, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
+import { memo, useMemo, useRef } from "react";
+import { readFileInline } from "../parts/markdown-inline";
+import { cellsOf, growBlocks, plainText, readBlocks, readInline, type Block, type Blocks, type Inline, type ListBlock } from "./markdown-blocks";
 
 // The Markdown of a chat reply (slice 13 Task 10). The text is from a model. It becomes React text and a fixed list of
 // elements, and never HTML, an address, or an attribute. So a link, an image, and raw HTML show as plain text (spec, "The
 // injection boundary", point 4).
 // While the reply comes in, only the last block and the last row change. Each other one keeps its props, so memo keeps
 // its element.
+// MarkdownFile shows a file with the same elements (slice 19 Task 25). It also has real headings, quotes, italic text, and
+// the marks of markdown-inline.ts. isFile is true there. A change for a file must not change a chat reply.
 
-function inlineNodes(parts: readonly Inline[]): React.ReactNode[] {
+// The text of a chat reply can have the private characters of literalText. The text of a file stays as it is.
+function inlineNodes(parts: readonly Inline[], isFile: boolean): React.ReactNode[] {
+  const words = (text: string) => (isFile ? text : plainText(text));
   return parts.map((part, index) => {
-    if (typeof part === "string") return plainText(part);
-    if ("code" in part) return <code key={index}>{plainText(part.code)}</code>;
-    return <strong key={index}>{inlineNodes(part.bold)}</strong>;
+    if (typeof part === "string") return words(part);
+    if ("code" in part) return <code key={index}>{words(part.code)}</code>;
+    if ("italic" in part) return <em key={index}>{inlineNodes(part.italic, isFile)}</em>;
+    return <strong key={index}>{inlineNodes(part.bold, isFile)}</strong>;
   });
 }
 
-const InlineText = memo(function InlineText({ text }: { text: string }) {
-  return <>{inlineNodes(readInline(text))}</>;
+const InlineText = memo(function InlineText({ text, isFile = false }: { text: string; isFile?: boolean }) {
+  return <>{inlineNodes(isFile ? readFileInline(text) : readInline(text), isFile)}</>;
 });
 
-const TableRow = memo(function TableRow({ line }: { line: string }) {
+// A cell of a Markdown table has no other sign for a new line, and the specification for the build uses it. It gives a line
+// end, and no element.
+const CELL_BREAK = /<br\s*\/?>/gi;
+
+const TableRow = memo(function TableRow({ line, isFile }: { line: string; isFile?: boolean }) {
   return (
     <tr>
       {cellsOf(line).map((cell, index) => (
         <td key={index}>
-          <InlineText text={cell} />
+          <InlineText text={isFile ? cell.replace(CELL_BREAK, "\n") : cell} isFile={isFile} />
         </td>
       ))}
     </tr>
   );
 });
 
-function List({ list }: { list: ListBlock }) {
+function List({ list, isFile }: { list: ListBlock; isFile?: boolean }) {
   const items = list.items.map(({ parts }, index) => (
-    <li key={index}>{parts.map((part, at) => (typeof part === "string" ? <InlineText key={at} text={part} /> : <List key={at} list={part} />))}</li>
+    <li key={index}>{parts.map((part, at) => (typeof part === "string" ? <InlineText key={at} text={part} isFile={isFile} /> : <List key={at} list={part} isFile={isFile} />))}</li>
   ));
   return list.ordered ? <ol start={list.from}>{items}</ol> : <ul>{items}</ul>;
 }
 
-const BlockView = memo(function BlockView({ block }: { block: Block }) {
+const BlockView = memo(function BlockView({ block, isFile = false }: { block: Block; isFile?: boolean }) {
   switch (block.kind) {
     case "paragraph":
       return (
         <p>
-          <InlineText text={block.text} />
+          <InlineText text={block.text} isFile={isFile} />
         </p>
       );
-    case "heading":
+    case "heading": {
+      if (isFile) {
+        const Heading = `h${block.level}` as "h1";
+        return (
+          <Heading>
+            <InlineText text={block.text} isFile />
+          </Heading>
+        );
+      }
       return (
         <p>
           <strong>
-            <InlineText text={block.text} />
+            <InlineText text={block.text} isFile={isFile} />
           </strong>
         </p>
       );
+    }
     case "code":
       return (
         <pre>
-          <code>{plainText(block.text)}</code>
+          <code>{isFile ? block.text : plainText(block.text)}</code>
         </pre>
       );
     case "table":
@@ -68,23 +87,31 @@ const BlockView = memo(function BlockView({ block }: { block: Block }) {
               <tr>
                 {block.head.map((cell, index) => (
                   <th key={index}>
-                    <InlineText text={cell} />
+                    <InlineText text={cell} isFile={isFile} />
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {block.rows.map((line, index) => (
-                <TableRow key={index} line={line} />
+                <TableRow key={index} line={line} isFile={isFile} />
               ))}
             </tbody>
           </table>
         </div>
       );
+    case "quote":
+      return (
+        <blockquote>
+          {block.blocks.map((inner, index) => (
+            <BlockView key={index} block={inner} isFile={isFile} />
+          ))}
+        </blockquote>
+      );
     case "rule":
       return <hr />;
     case "list":
-      return <List list={block} />;
+      return <List list={block} isFile={isFile} />;
   }
 });
 
@@ -97,6 +124,18 @@ export function Markdown({ text, open }: { text: string; open: boolean }) {
     <div className="chat-markdown">
       {last.current.blocks.map((block, index) => (
         <BlockView key={index} block={block} />
+      ))}
+    </div>
+  );
+}
+
+// The formatted text of a file. It never makes HTML, a link, or an image, as the chat does not.
+export function MarkdownFile({ text }: { text: string }) {
+  const blocks = useMemo(() => readBlocks(text, false, true), [text]);
+  return (
+    <div className="file-markdown">
+      {blocks.map((block, index) => (
+        <BlockView key={index} block={block} isFile />
       ))}
     </div>
   );

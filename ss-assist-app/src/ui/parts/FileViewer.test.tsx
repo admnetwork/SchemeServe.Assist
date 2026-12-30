@@ -194,7 +194,7 @@ describe("the files that Assist makes", () => {
       markdownLayout([
         { kind: "heading", level: 3, text: "Notes" },
         { kind: "quote", head: "Why_A", text: "First line\nSecond line\n\nNext part" },
-        { kind: "list", items: ["1. a", "- b & c"] },
+        { kind: "list", ordered: false, items: ["1. a", "- b & c"] },
         { kind: "pageBreak" },
       ]),
     );

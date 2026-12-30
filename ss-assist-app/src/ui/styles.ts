@@ -4,6 +4,7 @@ import "./tokens.css";
 import "./shell.css";
 import "./layout.css";
 import "./parts.css";
+import "./parts/file-viewer.css";
 import "./rules/rules.css";
 import "./rules/rule-words.css";
 import "./rules/rules-view.css";

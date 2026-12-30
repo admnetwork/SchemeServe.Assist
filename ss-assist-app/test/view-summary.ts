@@ -3,7 +3,8 @@ import type { ExportedManifest } from "../src/domain/bundle/types";
 // A manifest with many of the lines that summary.md can have, for the tests and the pictures of the file viewer. Each name is
 // made up. lookupName goes in the table of the references, so a test can give a name with marks of Markdown.
 export function buildSyntheticManifest(schemeName: string, lookupName = schemeName): ExportedManifest {
-  const insurers = [{ sourceId: 5, name: "Harbourline Mutual" }, { sourceId: 6, name: "Synth & Sons_Specialty" }];
+  const insurer = (sourceId: number, name: string) => ({ sourceId, name, prefix: "SYN", policyRefPrefix: "SYNP", fullname: `${name} Limited`, regulator: null, tradeDeclaration: null });
+  const insurers = [insurer(5, "Harbourline Mutual"), insurer(6, "Synth & Sons_Specialty")];
   const batch = (file: string, kind: ExportedManifest["cut"]["kinds"][number], unitCount: number, bytes: number, dependsOn: string[] = []) => ({ file, kinds: [kind], unitCount, bytes, sha256: "ab", dependsOn });
   return {
     format: { name: "schemeserve-assist-bundle", version: 1 },
