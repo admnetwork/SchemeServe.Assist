@@ -1,4 +1,5 @@
 import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
+import type { ExcludedItem } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, ZIP_MAX_BYTES } from "../../domain/bundle/shape";
 import { plural } from "../text";
 import type { ExportDone, ExportPlan, PlanBatch } from "./useExport";
@@ -20,13 +21,20 @@ export const EXPORT_RESULT_TEXT = {
   badLimits: "Enter a whole number of rules from 1, and a size from 0.001 MB.",
   // Slice 19, X4: the title above the reason. A read, a build of the cut, or a download can fail.
   failedTitle: "The export stopped.",
-  // X7: beside the name of a cleared item.
-  cleared: "cleared: the manifest lists it as not held",
+  // X7: beside the name of a cleared item (clearedText).
+  cleared: "cleared",
+  clearedListed: "cleared: the manifest lists it as not held",
   // X9: no export reads these, whatever the kinds.
   notRead: "Assist did not read cases, quotes, or clients. A bundle holds scheme configuration only.",
   overUnit: "It is over the size limit, because one unit alone is larger than the limit.",
   overSet: "It is over the size limit. The question set does not split, because SchemeServe saves the whole set at once.",
 } as const;
+
+// The words beside a cleared item. The manifest lists each cleared lookup as a reference, and each cleared template with the
+// reason. It lists a cleared endorsement only when a held rule names it (buildSchemeBundle), so an endorsement gets no more.
+export function clearedText(kind: ExcludedItem["kind"]): string {
+  return kind === "endorsement" ? EXPORT_RESULT_TEXT.cleared : EXPORT_RESULT_TEXT.clearedListed;
+}
 
 // A size in bytes, KB, or MB, with one decimal place above 1 KB.
 export function sizeText(bytes: number): string {
