@@ -98,6 +98,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
   // Slice 12 Task 9: the zip of the rating files of the last run. It stays in memory only, never in storage.
   const [ratingFiles, setRatingFiles] = useState<RatingFiles | undefined>(undefined);
+  // The zip that the person downloaded. A new run makes a new zip.
+  const [downloadedFiles, setDownloadedFiles] = useState<RatingFiles | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -323,6 +325,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const downloadRatingFiles = useCallback(() => {
     if (state.status !== "finished" || !ratingFiles) return;
     downloadFile(ratingFiles.name, ratingFiles.bytes);
+    setDownloadedFiles(ratingFiles);
   }, [state, ratingFiles]);
 
   // Start a new import map for the bundle and the environment: the stored map becomes empty. The panel asks for a
@@ -353,7 +356,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, downloadRatingFiles };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, areRatingFilesDownloaded: ratingFiles === downloadedFiles, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "ratingFiles" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "ratingFiles" | "areRatingFilesDownloaded" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -271,6 +271,8 @@ export function useImportChoices({
     choices: choices.size + countEdits(edits) + notKept.length,
     notKept,
     ...(runShown ? { run: endedRun && importComplete(endedRun, runner.map) ? "complete" : "open" } : {}),
+    // The files show only with a finished run.
+    ...(endedRun && runner?.ratingFiles && !runner.areRatingFilesDownloaded ? { ratingFiles: runner.ratingFiles.files } : {}),
   };
   const runGoing = closeOff || running;
 

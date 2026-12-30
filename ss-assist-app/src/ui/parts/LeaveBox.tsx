@@ -71,8 +71,8 @@ function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "lea
           {question.title}
         </h2>
         <div id={textId}>
-          {question.lines.map((line) => (
-            <p key={line} className="leave-box__text">
+          {question.lines.map((line, index) => (
+            <p key={index} className="leave-box__text">
               {line}
             </p>
           ))}

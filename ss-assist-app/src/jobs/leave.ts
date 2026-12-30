@@ -19,20 +19,25 @@ export type ImportWork = Readonly<{
   notKept: readonly string[];
   // complete: each step and each batch is done. open: a run ended before that.
   run?: "complete" | "open";
+  // The rating files of the last run that the person did not download. Only this page has them.
+  ratingFiles?: number;
 }>;
 
 // What the page holds that the person did not finish. An entry is absent when there is no such work.
 export type InProgress = Readonly<{
   // kept is true when browser storage has the choices.
   import?: ImportWork & Readonly<{ kept: boolean }>;
-  // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build.
-  build?: Readonly<{ sections: number; changes: number }>;
+  // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
+  // of the build, or the read of its source, runs now.
+  build?: Readonly<{ sections: number; changes: number; running?: boolean }>;
   // The changed choices of the export panel.
   exports?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
   endorsementLoad?: number;
+  // The write of a loaded file runs now, or its result shows.
+  endorsementRun?: "running" | "ended";
   // The form for answer sets has choices that the person did not use.
   answerForm?: boolean;
   answerSets?: number;
@@ -45,6 +50,8 @@ export type InProgress = Readonly<{
   tables?: boolean;
   // The number of the proposal that waits for Confirm.
   proposal?: number;
+  // The number of the status proposal that waits for Confirm. It goes when its case goes.
+  status?: number;
   note?: "text" | "saving";
   notesFile?: boolean;
   // The text of the message box.
@@ -70,7 +77,8 @@ const STAY = "Stay here";
 
 const listOf = (items: readonly string[]): string => new Intl.ListFormat("en-GB").format(items);
 
-type Item = { name: string; line: string };
+// many: the name is of more than one item.
+type Item = { name: string; line: string; many?: boolean };
 
 export const IMPORT_RUN_GOES = "The run summary and the result download go.";
 
@@ -89,7 +97,19 @@ function importItem(work: NonNullable<InProgress["import"]>): Item {
   return { name: importName(work), line: [...lines, ...(work.run ? [IMPORT_RUN_GOES] : [])].join(" ") };
 }
 
-function buildItem({ sections, changes }: NonNullable<InProgress["build"]>): Item {
+const ratingFilesItem = (count: number): Item => ({
+  name: `${plural(count, "rating file", "rating files")} that you did not download`,
+  line: "This page has the only copy of the files. To keep them, download the rating files from the result of the import.",
+  many: count > 1,
+});
+
+const proposalItem = (number: number, exit: Exit): Item => ({
+  name: `proposal ${number} that you did not confirm`,
+  line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
+});
+
+function buildItem({ sections, changes, running }: NonNullable<InProgress["build"]>): Item | undefined {
+  if (sections + changes === 0) return running ? { name: "a build that runs now", line: "The build stops, and its plan and its sections go." } : undefined;
   if (sections === 0) {
     return { name: `a build with ${plural(changes, "change", "changes")}`, line: "The build and your changes go. To keep the build, finish its import, or download its bundle." };
   }
@@ -110,24 +130,23 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
   return [
     { from: "page", item: work.write && { name: "a write that runs now", line: "The steps that did not start do not run, and you do not see the result." } },
     { from: "panel", item: work.import && work.import.run !== "complete" && (work.import.choices > 0 || work.import.run === "open") && importItem(work.import) },
-    { from: "view", item: work.build && work.build.sections + work.build.changes > 0 && buildItem(work.build) },
+    { from: "panel", item: (work.import?.ratingFiles ?? 0) > 0 && ratingFilesItem(work.import!.ratingFiles!) },
+    { from: "view", item: work.build && buildItem(work.build) },
     { from: "panel", item: work.exports !== undefined && work.exports > 0 && { name: `an export with ${plural(work.exports, "changed choice", "changed choices")}`, line: "The choices go back to their first values." } },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
+    // A sign-out names the write itself.
+    { from: "panel", item: work.endorsementRun === "running" && !(exit === "page" && work.write) && { name: "an endorsement load that runs now", line: "The load goes on, but you do not see its result." } },
+    { from: "panel", item: work.endorsementRun === "ended" && { name: "the result of an endorsement load", line: "The result goes. SchemeServe keeps each endorsement that the load created. To see them, load the same file again." } },
     { from: "panel", item: work.answerForm && { name: "changed choices for answer sets", line: "The choices that you did not use go." } },
     { from: "panel", item: work.submissionInput && { name: "a text or a file that you did not submit", line: "The text or the file goes." } },
     { from: "panel", item: work.cleanCopy && { name: "a clean copy that is not finished", line: "The list of personal data and your changes to it go." } },
     { from: "panel", item: work.personal && { name: "a document in Sanitise data", line: "The document, the list of its personal data, and your changes go." } },
     { from: "panel", item: work.specification && { name: "a product specification that you did not download", line: "The read or the document goes. To get it back, read the scheme again." } },
     { from: "panel", item: work.tables && { name: "export tables that you did not download", line: "The read or the tables go. To get them back, read the scheme again." } },
-    { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go." } },
-    {
-      from: "version",
-      item: work.proposal !== undefined && {
-        name: `proposal ${work.proposal} that you did not confirm`,
-        line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
-      },
-    },
+    { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go.", many: work.answerSets > 1 } },
+    { from: "version", item: work.proposal !== undefined && proposalItem(work.proposal, exit) },
+    { from: "scheme", item: work.status !== undefined && proposalItem(work.status, exit) },
     { from: "scheme", item: submission && !(submission.form && submission.answers === 0) && submissionItem(submission) },
     {
       from: "page",
@@ -141,11 +160,14 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
 
 const EXITS: readonly Exit[] = ["panel", "view", "version", "scheme", "page"];
 
+const lostItems = (exit: Exit, work: InProgress): readonly Item[] => itemsOf(work, exit).flatMap(({ from, item }) => (item && EXITS.indexOf(from) <= EXITS.indexOf(exit) ? [item] : []));
+const themOf = (items: readonly Item[]): string => (items.length > 1 || items[0]?.many ? "them" : "it");
+
 // The question before a click that leaves the work, or undefined when the click loses nothing.
 export function leaveQuestion(exit: Exit, work: InProgress): LeaveQuestion | undefined {
-  const items = itemsOf(work, exit).flatMap(({ from, item }) => (item && EXITS.indexOf(from) <= EXITS.indexOf(exit) ? [item] : []));
+  const items = lostItems(exit, work);
   if (items.length === 0) return undefined;
-  const them = items.length > 1 ? "them" : "it";
+  const them = themOf(items);
   return {
     title: `You have ${listOf(items.map(({ name }) => name))}. ${exit === "page" ? "Sign out?" : `Leave ${them}?`}`,
     lines: items.map(({ line }) => line),
@@ -154,10 +176,26 @@ export function leaveQuestion(exit: Exit, work: InProgress): LeaveQuestion | und
   };
 }
 
+// The question before a click inside a panel that replaces its work, such as a new file, or that removes it. work holds only the
+// work that the click drops.
+export function dropQuestion(verb: "replace" | "remove", work: InProgress): LeaveQuestion | undefined {
+  const items = lostItems("scheme", work);
+  if (items.length === 0) return undefined;
+  const them = themOf(items);
+  return {
+    title: `You have ${listOf(items.map(({ name }) => name))}. ${verb === "replace" ? "Replace" : "Remove"} ${them}?`,
+    lines: items.map(({ line }) => line),
+    stay: STAY,
+    leave: `Yes, ${verb} ${them}`,
+  };
+}
+
 // "Close this import". It also removes the choices that browser storage keeps. lead says so.
 export function closeImportQuestion(work: ImportWork, lead: string): LeaveQuestion | undefined {
   if (work.choices === 0 && work.run === undefined) return undefined;
-  return { title: `You have ${importName(work)}. Close it?`, lines: [work.run ? `${lead} ${IMPORT_RUN_GOES}` : lead], stay: STAY, leave: "Yes, close this import" };
+  const files = work.ratingFiles ? [ratingFilesItem(work.ratingFiles)] : [];
+  const names = [importName(work), ...files.map(({ name }) => name)];
+  return { title: `You have ${listOf(names)}. Close this import?`, lines: [work.run ? `${lead} ${IMPORT_RUN_GOES}` : lead, ...files.map(({ line }) => line)], stay: STAY, leave: "Yes, close this import" };
 }
 
 // "Remove the submission" and "Remove the form". The click asks for the removal, so only answers of the person need a question.
