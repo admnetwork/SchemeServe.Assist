@@ -107,7 +107,8 @@ Move the load, the target, the mappings, the choices, the edits, and the run of 
 
 One small question opens when a click leaves work that the person did not finish. It names the work, and has a button to stay and a button to leave. The panels already report such work with `useUnsent`. The import gets this report too.
 
-- [ ] The question opens for `Start`, the product name, a button of the subject bar, and a change of the scheme or the case.
+- [ ] The question opens for `Start`, the product name, and each button of the subject bar.
+- [ ] It also opens for a change of the scheme or the case.
 - [ ] It opens for an import, an export, a submission, a build, and a form with input. It does not open when there is no input.
 - [ ] `Escape` and the first button keep the person on the page, with the focus where it was.
 - [ ] A run in progress keeps its present rule: the buttons that leave are off.
