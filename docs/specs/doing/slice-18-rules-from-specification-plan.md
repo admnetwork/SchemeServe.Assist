@@ -120,7 +120,7 @@ Since the merge of slice 11 Task 35, a build can start from a text in plain lang
 
 What the evaluation still needs:
 
-- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. `pnpm eval:e4:rules` sends the groups of E4 and saves the replies (`eval/e4/README.md`, "The rules"). Nobody made a run on the real model yet.
+- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. `pnpm eval:e4:rules` sends the groups of E4 and saves the replies (`eval/e4/README.md`, "The rules"). A complete run at effort `high` is saved in `inputs/eval-runs/e4-2026-12-30-rules-high1`. It has no score, because nobody approved a key of the rules yet.
 - There is no approved answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
 
 Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.

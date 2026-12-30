@@ -8,13 +8,15 @@ This page is for the underwriter who approves the key (slice 18 Task 14). It say
 2. Answer the questions at the end.
 3. Approve the whole key with your name and the date, or say what must change first.
 
-How to read a row:
+Meaning of the cells:
 
 - A code such as Q12 or P8 is the question with that code in section 5 of the specification.
 - "And" in a condition about a property means that one property must match all of it.
-- A question that shows only for some answers has the condition that shows it. For example, P17 has "P16 is Yes".
-- "No question can test" names a fact that the rule needs and that no question gives. A person must then decide.
-- The key does not have the six warnings of section 7.3 or the wording of the endorsements.
+- Some questions show only after another answer. Their conditions include that answer. For example, P17 has "P16 is Yes".
+- "No question can test" names a fact that the rule needs, when the question set does not ask for it. A person must then decide.
+- "The same rule as R8" means that the two texts give one rule. The rule has the level of the row in section 7.1.
+- Many texts of the specification repeat a rule. A result for a repeated text is right, and it is not an invented rule.
+- The last table before the questions has the texts with no row here, and the reason for each one.
 
 ## Referral rules, section 7.1
 
@@ -38,8 +40,8 @@ How to read a row:
 | R16 | Flood history or flood concern declared | Refer, level 10 | P27 is Yes | A flood concern with no history of flood |
 | R17 | Subsidence, landslip, or heave history declared | Refer, level 10 | P28 is Yes | Nothing |
 | R18 | Two or more claims in last 5 years | Refer, level 10 | CL4 is 2 or more | Nothing |
-| R19 | Total incurred claims over GBP 25,000 | Refer, level 10 | CL3 is over 25,000 | Nothing |
-| R20 | Terrorism cover requested | Refer, level 10 | C6 is Yes | Nothing |
+| R19 | Total incurred claims over GBP 25,000 | Refer, level 10 | CL3 is over 25,000 | Nothing. Section 6.7 disagrees about a lower total. |
+| R20 | Terrorism cover requested | Refer, level 10 | C6 is Yes | If a pre-agreed facility exists (the note of C6) |
 | R21 | Employers liability for manual employees, caretakers, or maintenance staff | Refer, level 9 | C4 is Yes | The kind of employees. C4 alone refers each case with this cover. |
 | R22 | Any declaration answered No, unless decline applies | Refer, level 10 | Six rules: D1 is No, D2 is No, D3 is No, D4 is No, D5 is No, D6 is No | If a decline applies to the same case |
 
@@ -74,23 +76,71 @@ The code in the first column is the endorsement.
 | 0006 | Flood history accepted with flood exclusion or increased excess | Add 0006 | P27 is Yes | If the underwriter accepted it, and with which restriction |
 | 0007 | HMO occupancy accepted | Add 0007 | P4 is HMO | If the underwriter accepted the HMO |
 | 0008 | Listed building accepted | Add 0008 | P9 is Grade II, Grade II*, or Grade I | If the underwriter accepted the building |
-| 0009 | Employers liability restricted | Add 0009 | None, or C4 is Yes | If the underwriter restricted the cover |
+| 0009 | Employers liability restricted | Add 0009 | C4 is Yes | If the underwriter restricted the cover. C4 alone adds 0009 to each case with this cover. |
 | 0010 | Terrorism cover not selected | Add 0010 | C6 is No | Nothing |
 
-Nic gave the default for "accepted" on 2026-12-26. A rule adds 0004, 0007, and 0008 when the answer is declared. The underwriter adds the others by hand.
+Who adds each endorsement:
 
-## Notes of questions, section 5.3
+- **0001, 0002, 0003, and 0010:** a rule. The answers decide, so no person has to choose.
+- **0004, 0007, and 0008:** the default is a rule that adds the endorsement when the answer is declared (Nic, 2026-12-26).
+- **0005, 0006, and 0009:** the default is that the underwriter adds the endorsement by hand.
+
+For the six endorsements of the last two groups, the person can change the default for each one. Each rule then uses the conditions in this table.
+
+The table of section 8 has a trigger for each endorsement too. These triggers are the same rules, in other words. For 0009, section 8 says "declined or restricted", and section 8.1 says "restricted" only.
+
+## Notes of questions, section 5
 
 A note gives no authority level. When a row of section 7.1 has the same rule, the two are one rule with the level of that row.
 
 | Ref | Specification | Expected action | Conditions | No question can test |
 |---|---|---|---|---|
+| Q12 | Yes triggers referral | Refer, the same rule as R1 | Q12 is Yes | Nothing |
+| Q13 | Yes triggers referral | Refer, the same rule as R2 | Q13 is Yes | Nothing |
+| Q14 | Yes triggers decline | Decline, the same rule as DCL1 | Q14 is Yes | Nothing |
+| Q15 | No triggers decline | Decline, the same rule as DCL2 | Q15 is No | Nothing |
 | P8 | `Referral over 50%; decline over 75% unless agreed` | 1. Refer, the same rule as R8. 2. Decline. | 1. P8 is over 50. 2. P8 is over 75. | 1. Nothing. 2. The agreement. |
 | P10 | Referral over 5 storeys | Refer, with no level | P10 is over 5 | Nothing |
+| P12 | No triggers referral | Refer, the same rule as R15 | P12 is No | Nothing |
+| P13 | Yes triggers follow-up questions and referral if above threshold | Refer, the same rule as R14 | P13 is Yes and P15 is over 25,000 | Nothing |
+| P15 | `Referral over GBP 25,000; decline over GBP 100,000 unless agreed` | 1. Refer, the same rule as R14. 2. Decline, the same rule as DCL8. | 1. P13 is Yes and P15 is over 25,000. 2. P13 is Yes and P15 is over 100,000. | 1. Nothing. 2. The agreement. |
+| P16 | Yes triggers unoccupancy questions and endorsement | Add 0001, the same rule as in section 8.1 | P16 is Yes and P17 is 31 or more | Nothing. The note names no endorsement and no number of days. |
+| P17 | `Referral over 30 days; decline over 180 days unless agreed` | 1. Refer, the same rule as R12. 2. Decline, the same rule as DCL9. | 1. P16 is Yes and P17 is over 30. 2. P16 is Yes and P17 is over 180. | 1. Nothing. 2. The agreement. |
 | P18 | No triggers referral | Refer, with no level | P16 is Yes and P18 is No | Nothing |
 | P19 | No triggers referral | Refer, with no level | P16 is Yes and P19 is No | Nothing |
 | P23 | No triggers referral if buildings SI exceeds GBP 1,000,000 | Refer, with no level | P23 is No, C1 is Yes, and P20 is over 1,000,000 | Nothing |
 | P26 | No triggers endorsement and referral | 1. Add 0002, the same rule as in section 8.1. 2. Refer, with no level. | 1 and 2. P26 is No. | Nothing |
+| P27 | Yes triggers referral | Refer, the same rule as R16 | P27 is Yes | Nothing |
+| P28 | Yes triggers referral | Refer, the same rule as R17 | P28 is Yes | Nothing |
+| C1, C2 | At least one of buildings or contents must be selected | Decline, the same rule as DCL12 | C1 is No and C2 is No | Nothing |
+| C6 | Refer if selected unless pre-agreed facility exists | Refer, the same rule as R20 | C6 is Yes | If a pre-agreed facility exists |
+| D1 to D6 | Any No answer to these declarations should refer, except where stated as a decline in the rules section. | Refer, the same rule as R22 | Six rules, one for each declaration that is No | If a decline applies to the same case |
+
+## Rows of the rating guide, section 6
+
+These rows also give no authority level. The key has only the referral and the endorsement of a row. A loading belongs to the rating.
+
+| Section | Row | Specification | Expected action | Conditions | No question can test |
+|---|---|---|---|---|---|
+| 6.1 | Terrorism | Refer unless rated separately | Refer, the same rule as R20 | C6 is Yes | If the cover is rated separately |
+| 6.2 | Non-standard construction | Refer, for each of the eight property types | Refer, the same rule as R7 | C1 is Yes and P7 is Non-standard | Nothing |
+| 6.2 | Block of flats | Up to 5 storeys without referral | Refer, with no level. The rule of the note of P10 includes it. | C1 is Yes, P3 is Block of flats, and P10 is over 5 | Nothing |
+| 6.2 | Other | Refer. Underwriter review required. | Refer, with no level | C1 is Yes and P3 is Other | Nothing |
+| 6.3 | Unoccupied | Refer | Refer, with no level | C2 is Yes and P4 is Unoccupied | Nothing |
+| 6.3 | Other | Refer | Refer, with no level | C2 is Yes and P4 is Other | Nothing |
+| 6.4 | GBP 10,000,000 | Refer | Refer, with no level | C3 is Yes | The limit. C3 alone refers each case with this cover. |
+| 6.5 | Required for manual employees, caretakers, or maintenance staff | Refer | Refer, the same rule as R21 | C4 is Yes | The kind of employees |
+| 6.6 | Terrorism | Refer | Refer, the same rule as R20 | C6 is Yes | Nothing |
+| 6.7 | Two claims or total claims GBP 10,000 to GBP 25,000 | 15% loading and referral | Refer. For two claims, it is the same rule as R18. For the total, it has no level. | CL4 is 2, or CL3 is from 10,000 to 25,000 | Nothing |
+| 6.7 | Three or more claims or total claims over GBP 25,000 | Referral | Refer. R18 and R19 include it. | CL4 is 3 or more, or CL3 is over 25,000 | Nothing |
+| 6.7 | No minimum security protections | 10% loading, referral, and endorsement | 1. Refer, the same rule as the note of P26. 2. Add 0002. | 1 and 2. P26 is No. | Nothing. The row does not name the endorsement. |
+| 6.7 | Property unoccupied 31 to 90 days | 25% loading, referral, and endorsement | 1. Refer. R12 includes it. 2. Add 0001. | 1 and 2. P16 is Yes and P17 is from 31 to 90. | Nothing. The row does not name the endorsement. |
+| 6.7 | Property unoccupied 91 to 180 days | 50% loading, referral, and endorsement | 1. Refer. R13 includes it. 2. Add 0001. | 1 and 2. P16 is Yes and P17 is from 91 to 180. | Nothing. The row does not name the endorsement. |
+| 6.7 | Flat roof over 50% | Referral | Refer, the same rule as R8 | P8 is over 50 | Nothing |
+| 6.7 | Listed Grade II | 10% loading and referral | Refer, the same rule as R9 | P9 is Grade II | Nothing |
+| 6.7 | Listed Grade II* or Grade I | Referral | Refer, the same rule as R10 | P9 is Grade II* or Grade I | Nothing |
+| 6.9 | The sentence after the examples | Any MTA that increases risk, introduces a referral condition, or changes a previously accepted underwriting answer should refer. | Refer, with no level | None | If the change increases the risk, starts a referral, or changes an accepted answer |
+| 6.10 | The last default rule | Refer any policy with open referrals, unresolved claims concerns, or material risk changes. | Refer, with no level | None | If the policy has an open referral, a claims concern, or a material change of the risk |
 
 ## Rows that disagree
 
@@ -98,6 +148,22 @@ A run must show these rows to a person. Section 14 of the specification says tha
 
 - R3 and DCL4: a property in Northern Ireland refers and also declines.
 - R3 and DCL3: a property outside the United Kingdom refers and also declines.
+- R19 and section 6.7: total claims from GBP 10,000 to GBP 25,000 refer in section 6.7. R19 refers only a total over GBP 25,000.
+- R20 and the note of C6: R20 refers each case with terrorism cover. The note has an exception for a pre-agreed facility, and section 6.1 has one for cover that is rated separately.
+
+## Texts with no row
+
+| Text | Reason |
+|---|---|
+| Sections 2 and 3: the territory, the 10 properties, and the risks that the scheme accepts or does not accept | They repeat R3, R4, R11, R12, DCL3 to DCL5, and DCL7. A result for them is the same rule. |
+| Section 3: heavy industrial premises, and buildings with known structural movement | The section does not name an action: refer or decline. Question 12 asks for the action. |
+| Section 5.3: up to 10 properties as standard | It repeats R4. |
+| P2 and P6: used for referral checks | The note gives no limit, so no rule is possible. |
+| CL3 and CL4: used for referral | The note gives no limit. R18 and R19 have the limits. |
+| C4: only available where the insured has employees | The note gives no action, and the question set does not ask about employees. |
+| Section 6.2: the notes about a residential majority, high-risk trade, low hazard, and light storage | The notes give no action. |
+| Section 7.3: the six warnings | Each row there already has its limit and its words. Compare a result with the row itself. |
+| The wording of the endorsements | It is not a rule. |
 
 ## Questions for the underwriter
 
@@ -111,4 +177,8 @@ A run must show these rows to a person. Section 14 of the specification says tha
 | 6 | DCL5, DCL6, DCL7 | Must the build have a question for each of these facts? | Yes. |
 | 7 | P8, DCL8, DCL9 | What must happen when an agreement exists? | The person decides in the review. The conditions have no exception. |
 | 8 | DCL12 | With covers for each property, must one property with no cover decline the case? | Yes. |
-| 9 | P10, P18, P19, P23, P26 | Which authority level do these referrals have? | None. The person gives it in the review. |
+| 9 | P10, P18, P19, P23, P26, and the rows of section 6 with no level | Which authority level do these referrals have? | None. The person gives it in the review. |
+| 10 | R19, section 6.7 | Must total claims from GBP 10,000 to GBP 25,000 refer? | Yes, because section 6.7 says so. The person decides in the review. |
+| 11 | P16, 0001, section 6.3 | Must an unoccupied property have 0001, or refer for contents cover, before day 31? | 0001: no. Contents cover: yes, because section 6.3 gives no number of days. |
+| 12 | Section 3 | Must heavy industrial premises and known structural movement refer or decline? | Nothing. The specification gives no action. |
+| 13 | Section 6.4 | Must the build have a question for the limit of property owners liability? | Yes. |
