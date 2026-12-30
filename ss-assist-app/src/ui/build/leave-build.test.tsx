@@ -306,8 +306,9 @@ describe("a second source file", () => {
     fireEvent.click(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.make }));
     second();
     expect(question("You have a build that runs now. Replace it?")).toBeTruthy();
-    press("Stay here");
     await act(async () => wait.resolve(planReply(PLAN)));
+    // The question was about the run, so the end of the run closes it.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeTruthy();
   });
 });

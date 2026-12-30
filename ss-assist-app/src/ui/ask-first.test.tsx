@@ -95,6 +95,14 @@ async function openScheme() {
   await waitFor(() => expect(button("Export").disabled).toBe(false));
 }
 
+// A text that the person typed and did not use.
+async function typeSubmission() {
+  press("Add a submission");
+  press("Paste text");
+  fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+}
+const typed = () => screen.queryByDisplayValue("Synthetic words");
+
 async function changeExport() {
   press("Export");
   await panel().findByRole("heading", { name: "Export Synthetic shop" });
@@ -198,27 +206,27 @@ describe("the question", () => {
 });
 
 describe("an open scheme", () => {
-  it.each(["Compare versions", "Add a submission", "Make answer sets", "Product specification", "Export tables", "Load endorsements", "Open or find", "Start", "Published", "Sanitise data"])("%s asks before it drops the changed choices of an export", async (name) => {
+  it.each(["Compare versions", "Export", "Make answer sets", "Product specification", "Export tables", "Load endorsements", "Open or find", "Start", "Published", "Sanitise data"])("%s asks before it drops a typed text", async (name) => {
     await start();
     await openScheme();
-    await changeExport();
+    await typeSubmission();
     const control = press(name);
-    expect(title()).toBe("You have an export with 1 changed choice. Leave it?");
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
     press(STAY);
     expect(document.activeElement).toBe(control);
-    expect(panel().getByRole<HTMLInputElement>("checkbox", { name: "Rules" }).checked).toBe(true);
+    expect(typed()).toBeTruthy();
     press(name);
     press("Yes, leave it");
-    await waitFor(() => expect(heading("Export Synthetic shop")).toBeNull());
+    await waitFor(() => expect(typed()).toBeNull());
   });
 
   it("asks for a pick in History, and gives the focus back to History", async () => {
     await start();
     await openScheme();
-    await changeExport();
+    await typeSubmission();
     press("History, 1 proposal");
     press(/^Proposal 1/);
-    expect(title()).toBe("You have an export with 1 changed choice. Leave it?");
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
     press(STAY);
     expect(document.activeElement).toBe(button("History, 1 proposal"));
     press("History, 1 proposal");
@@ -227,16 +235,27 @@ describe("an open scheme", () => {
     expect(await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic shop" })).toBeTruthy();
   });
 
-  it("does not ask for an export with no change, or for the panel that shows", async () => {
+  // Nic, 2026-12-30: no question for work that a few seconds make again.
+  it("does not ask for changed choices of an export, or for the panel that shows", async () => {
     await start();
     await openScheme();
-    press("Export");
-    await panel().findByRole("heading", { name: "Export Synthetic shop" });
-    press("Add a submission");
-    expect(question()).toBeNull();
     await changeExport();
     press("Export");
     expect(question()).toBeNull();
+    press("Add a submission");
+    expect(question()).toBeNull();
+    await waitFor(() => expect(heading("Export Synthetic shop")).toBeNull());
+  });
+
+  it("does not ask for a file in Sanitise data before a search", async () => {
+    await start();
+    await openScheme();
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Document file"), { target: { files: [new File(["Synthetic words"], "words.txt", { type: "text/plain" })] } });
+    await panel().findByRole("button", { name: "Remove the document" });
+    press("Export");
+    expect(question()).toBeNull();
+    await panel().findByRole("heading", { name: "Export Synthetic shop" });
   });
 
   it("does not ask for Sanitise data while its panel shows, and asks when another panel closes it", async () => {
@@ -257,7 +276,7 @@ describe("an open scheme", () => {
     press("Paste text");
     fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
     press("Export");
-    expect(title()).toBe("You have a text or a file that you did not submit. Leave it?");
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
     press(STAY);
     expect(panel().getByRole<HTMLTextAreaElement>("textbox").value).toBe("Synthetic words");
   });
@@ -287,15 +306,14 @@ describe("an open scheme", () => {
   it("does not ask twice for one click when two kinds of work go", async () => {
     await start();
     await openScheme();
-    press("Add a submission");
-    press("Paste text");
-    fireEvent.change(panel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    await typeSubmission();
     press("Use this text");
     await panel().findByRole("button", { name: "Remove the submission" });
-    await changeExport();
+    press("Sanitise data");
+    fireEvent.change(await panel().findByLabelText("Text of the document"), { target: { value: "Synthetic words" } });
     await waitFor(() => expect(button("Start").disabled).toBe(false));
     press("Start");
-    expect(title()).toBe("You have an export with 1 changed choice and a submission. Leave them?");
+    expect(title()).toBe("You have a document in Sanitise data and a submission. Leave them?");
     press("Yes, leave them");
     expect(question()).toBeNull();
     expect(await act(() => screen.findByRole("heading", { name: FIRST_PAGE }))).toBeTruthy();

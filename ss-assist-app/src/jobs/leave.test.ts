@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, removeSubmissionQuestion, type Exit, type InProgress } from "./leave";
+import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
 
 // The question before a click drops work in progress (slice 19 Task 24).
 
@@ -10,13 +10,12 @@ const IMPORT = { choices: 4, notKept: [], kept: true } as const;
 const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["import", { import: IMPORT }, "panel", "an import with 4 choices"],
   ["import", { import: { choices: 0, notKept: [], kept: false, run: "complete", ratingFiles: 1 } }, "panel", "1 rating file that you did not download"],
-  ["exports", { exports: 1 }, "panel", "an export with 1 changed choice"],
   ["endorsementExport", { endorsementExport: true }, "panel", "an endorsement file that you did not download"],
   ["endorsementLoad", { endorsementLoad: 2 }, "panel", "an endorsement load with 2 changed endorsements"],
   ["endorsementRun", { endorsementRun: "running" }, "panel", "an endorsement load that runs now"],
   ["endorsementRun", { endorsementRun: "ended" }, "panel", "the result of an endorsement load"],
-  ["answerForm", { answerForm: true }, "panel", "changed choices for answer sets"],
-  ["submissionInput", { submissionInput: true }, "panel", "a text or a file that you did not submit"],
+  ["answerForm", { answerForm: true }, "panel", "typed answers that you did not use"],
+  ["submissionInput", { submissionInput: true }, "panel", "a text that you did not submit"],
   ["cleanCopy", { cleanCopy: true }, "panel", "a clean copy that is not finished"],
   ["personal", { personal: true }, "panel", "a document in Sanitise data"],
   ["specification", { specification: true }, "panel", "a product specification that you did not download"],
@@ -26,7 +25,6 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
-  ["status", { status: 3 }, "scheme", "proposal 3 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
   ["note", { note: "text" }, "page", "a note that you did not save"],
   ["notesFile", { notesFile: true }, "page", "a file of notes that you did not download"],
@@ -46,7 +44,7 @@ it.each<InProgress>([
   {},
   { import: { choices: 0, notKept: [], kept: false } },
   { import: { ...IMPORT, run: "complete" } },
-  { exports: 0, endorsementLoad: 0, answerSets: 0 },
+  { endorsementLoad: 0, answerSets: 0 },
   { build: { sections: 0, changes: 0 } },
   { submission: { form: true, answers: 0 } },
 ])("does not ask when nothing is in progress: %j", (work) => {
@@ -55,8 +53,8 @@ it.each<InProgress>([
 
 describe("the words", () => {
   it("give one question for all the work of one click", () => {
-    const question = leaveQuestion("scheme", { exports: 2, submission: { form: false, answers: 0 }, proposal: 1, message: true })!;
-    expect(question.title).toBe("You have an export with 2 changed choices, proposal 1 that you did not confirm and a submission. Leave them?");
+    const question = leaveQuestion("scheme", { tables: true, submission: { form: false, answers: 0 }, proposal: 1, message: true })!;
+    expect(question.title).toBe("You have export tables that you did not download, proposal 1 that you did not confirm and a submission. Leave them?");
     expect(question.lines).toHaveLength(3);
     expect(question).toMatchObject({ stay: "Stay here", leave: "Yes, leave them" });
   });
@@ -112,14 +110,22 @@ describe("the words", () => {
 
 // The follow-up of Task 24: a load over a result, and the form of an endorsement row.
 describe("the words of a load and of a form", () => {
-  it("asks before a load only when a result or rating files wait", () => {
-    expect(loadImportQuestion({ choices: 4, notKept: [] })).toBeUndefined();
-    expect(loadImportQuestion({ choices: 4, notKept: [], run: "complete" })).toMatchObject({ title: "You have the result of an import. Load a bundle?", leave: "Yes, load a bundle" });
-    expect(loadImportQuestion({ choices: 0, notKept: [], run: "open" })!.title).toBe("You have the result of an import that is not complete. Load a bundle?");
-    const files = loadImportQuestion({ choices: 0, notKept: [], run: "complete", ratingFiles: 2 })!;
+  it("asks before a load only when the proposal in view shows a result or files that the person did not download", () => {
+    const load = (work: Partial<ImportWork>, kept = true) => loadImportQuestion({ choices: 0, notKept: [], ...work, kept });
+    expect(load({ choices: 4 })).toBeUndefined();
+    expect(load({ run: "complete", ratingFiles: 2 })).toBeUndefined();
+    expect(load({ run: "complete", shown: { result: false, ratingFiles: 0 } })).toBeUndefined();
+    expect(load({ run: "complete", shown: { result: true, ratingFiles: 0 } })).toMatchObject({ title: "You have the result of an import. Load a bundle?", leave: "Yes, load a bundle" });
+    expect(load({ run: "open", shown: { result: true, ratingFiles: 0 } })!.title).toBe("You have the result of an import that is not complete. Load a bundle?");
+    const files = load({ run: "complete", shown: { result: true, ratingFiles: 2 } })!;
     expect(files.title).toBe("You have the result of an import and 2 rating files that you did not download. Load a bundle?");
     expect(files.lines).toHaveLength(2);
     expect(files.lines[1]).toMatch(/A later batch of the same bundle keeps the files\./);
+  });
+
+  it("asks before a load about choices that browser storage refused", () => {
+    expect(loadImportQuestion({ choices: 3, notKept: [], kept: false })).toMatchObject({ title: "You have an import with 3 choices. Load a bundle?", lines: ["This browser did not keep your choices, so they go."] });
+    expect(loadImportQuestion({ choices: 3, notKept: [], kept: false, run: "complete" })).toBeUndefined();
   });
 
   it("names what the open form of an endorsement holds", () => {

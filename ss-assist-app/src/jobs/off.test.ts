@@ -17,6 +17,8 @@ import {
   isUsageOff,
   specificationOff,
   statusOffReason,
+  endorsementConfirmOffReason,
+  OFF_TEXT,
   versionOffReason,
   type OffFacts,
 } from "./off";
@@ -25,6 +27,7 @@ import {
 // slice 19 Task 4.
 
 const IDLE: OffFacts = {
+  endorsementTyped: false,
   readOnly: false,
   editBusy: false,
   confirming: false,
@@ -117,6 +120,7 @@ describe("the rules with a reason", () => {
     ["check the answer sets", bulkCheckOffReason, all([...IMPORT, "resuming"], CHECK)],
     ["change the version", versionOffReason, { bulkChecking: VERSION }],
     ["set a status", statusOffReason, { confirming: STATUS }],
+    ["load the endorsements", endorsementConfirmOffReason, { endorsementTyped: OFF_TEXT.endorsementTyped }],
     ["the product specification and the tables", specificationOff, { ...all(either(COMPARE, IMPORT, ["resuming"]), "work"), noteSaving: "note", exportReads: "export" }],
   ];
 

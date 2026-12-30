@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { leaveWork } from "../../../test/leave-work";
+import { OFF_TEXT } from "../../jobs/off";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
@@ -226,6 +227,25 @@ describe("EndorsementLoad Confirm (Task 4)", () => {
     render(<EndorsementLoad schemeName="Synthetic shop" environment="dev" state={state} onLoad={vi.fn()} run={{ state: { status: "idle" }, off: false, onConfirm, ...run }} />);
     return onConfirm;
   }
+
+  it.each([
+    ["Edit", "Title"],
+    ["Leave out", "Reason to leave out"],
+  ])("keeps the Confirm off, with the reason, while the form of %s has typed text that is not applied", (open, field) => {
+    const onConfirm = showRun(ready(CLEAN));
+    const confirm = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Confirm: create/ });
+    const first = row("Section 1, NEW01");
+    fireEvent.click(first.getByRole("button", { name: open }));
+    expect(confirm().disabled).toBe(false);
+    fireEvent.change(first.getByLabelText(field), { target: { value: "Typed and not applied" } });
+    expect(confirm().disabled).toBe(true);
+    const words = (confirm().getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(words.join(" ")).toContain(OFF_TEXT.endorsementTyped);
+    fireEvent.click(confirm());
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+    expect(confirm().disabled).toBe(false);
+  });
 
   it("keeps the Confirm off while a row failed", () => {
     const onConfirm = showRun(ready());

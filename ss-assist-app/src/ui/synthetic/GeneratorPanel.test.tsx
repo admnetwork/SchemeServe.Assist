@@ -187,6 +187,19 @@ describe("the generator panel", () => {
     await done();
   });
 
+  it("asks before a leave for a typed answer, and not for a changed choice", async () => {
+    await openPanel();
+    choose("Count", "2");
+    press("Open or find");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    press("Make answer sets");
+    await panel().findByLabelText("Outcome");
+    choose("Answers to keep", "ContactPhone = 01632 960123");
+    press("Open or find");
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have typed answers that you did not use. Leave them?");
+    press("Stay here");
+  });
+
   it("lets the person name a rule, and stop the work", async () => {
     await openPanel();
     choose("Outcome", "rule");

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { leaveWork } from "../../../test/leave-work";
 import { startOnLive, type LiveSession } from "../../../test/live-sessions";
 import type { ApiClient } from "../../client/api";
 import { SEARCH_SIZE } from "../../client/schemes";
@@ -493,24 +492,6 @@ describe("open a case by its case id", () => {
     await waitFor(() => expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(OTHER_SCHEME_NAME)).toBeTruthy());
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(CASE_ID))).toBeTruthy();
     expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`)).toBe(true);
-  });
-
-  it("asks before the case chip drops the changed choices of an export", async () => {
-    await start();
-    await openScheme();
-    openCase(String(CASE_ID));
-    await caseOpen();
-    fireEvent.click(screen.getByRole("button", { name: "Export" }));
-    await proposalPanel().findByRole("heading", { name: `Export ${SCHEME_NAME}` });
-    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Rules" }));
-    const chip = () => screen.getByRole("button", { name: `Show case ${CASE_ID}, record ${RECORD_ID}` });
-    fireEvent.click(chip());
-    expect(screen.getByRole("alertdialog", { name: "You have an export with 1 changed choice. Leave it?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
-    expect(proposalPanel().getByRole<HTMLInputElement>("checkbox", { name: "Rules" }).checked).toBe(true);
-    fireEvent.click(chip());
-    leaveWork();
-    expect(await caseOpen()).toBeTruthy();
   });
 
   it("puts the case that was open back when the person stays", async () => {

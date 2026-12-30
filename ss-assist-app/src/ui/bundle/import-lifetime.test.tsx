@@ -6,7 +6,7 @@ import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, planFiles } from "../../../test/import-plan";
-import type { RatingFiles } from "../../jobs/import/rating-files-step";
+import type { RatingFiles, RatingResults } from "../../jobs/import/rating-files-step";
 import { importChoicesStorageKey } from "../../domain/bundle/import-choices";
 import { importMapStorageKey } from "../../domain/bundle/import-map";
 import { App } from "../App";
@@ -20,12 +20,13 @@ vi.mock("../../client/retry", async (importOriginal) => {
 });
 
 // The rating files that the next run gives. The plan of the fixture has no rating.
-const made = vi.hoisted(() => ({ files: undefined as RatingFiles | undefined }));
+const made = vi.hoisted(() => ({ files: undefined as RatingFiles | undefined, results: undefined as RatingResults | undefined }));
 vi.mock("../../jobs/import/import-steps", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../jobs/import/import-steps")>();
   return {
     ...actual,
     importRuns: (input: Parameters<typeof actual.importRuns>[0]) => {
+      if (made.results) input.onRatingResults?.(made.results);
       if (made.files) input.onRatingFiles?.(made.files);
       return actual.importRuns(input);
     },
@@ -36,6 +37,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   made.files = undefined;
+  made.results = undefined;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -214,6 +216,7 @@ const pressBar = (name: string) => fireEvent.click(screen.getByRole("button", { 
 // The rating files of one run, with synthetic bytes.
 function ratingFiles(...names: string[]): RatingFiles {
   const parts = names.map((fileName) => ({
+    key: fileName,
     entry: { fileName, schemeId: 1, insurerId: 2, riskGroupId: 0, recordType: "Renewal", effectiveFromDate: null, effectiveToDate: null, insurerName: null, riskGroupName: null },
     bytes: new TextEncoder().encode(fileName),
   }));
@@ -319,15 +322,85 @@ it("asks before a new bundle closes the result of an import and its rating files
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
   const files = [...(await planFiles())].map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" }));
   const loadAgain = () => fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files } });
+  const chooser = panel().getByRole("button", { name: "Choose a file" });
+  chooser.focus();
   loadAgain();
   expect(title()).toMatch(/ and 1 rating file that you did not download\. Load a bundle\?$/);
   pressBar("Stay here");
+  expect(document.activeElement).toBe(chooser);
   expect(panel().getByRole("list", { name: "Result" })).toBeTruthy();
   loadAgain();
   leaveWork();
   await waitFor(() => expect(panel().queryByRole("list", { name: "Result" })).toBeNull());
   await panel().findByRole("heading", { name: BUNDLE });
-  // The files of the same bundle stay until the next run.
+  // The question comes one time. The result does not show now, and the files of the same bundle stay until the next run.
+  loadAgain();
+  expect(question()).toBeNull();
+  await panel().findByRole("heading", { name: BUNDLE });
   pressBar("Start");
   expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
+}, 60000);
+
+const idle = () => waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false), { timeout: 15000 });
+const canDownload = () => {
+  Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+};
+const bundleFiles = async () => [...(await planFiles())].map(([name, bytes]) => new File([bytes.slice()], name, { type: "application/json" }));
+
+it("does not ask before a new bundle after the person downloaded the result and the rating files", async () => {
+  canDownload();
+  made.files = ratingFiles("a.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  press("Download the result");
+  press("Download the rating files");
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  expect(question()).toBeNull();
+  await waitFor(() => expect(panel().queryByRole("list", { name: "Result" })).toBeNull());
+}, 60000);
+
+it("drops the rating file of a rating that a later Confirm posts, also when that run gives no file", async () => {
+  made.files = ratingFiles("a.csv", "b.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  made.files = undefined;
+  made.results = { accepted: new Set(["a.csv"]), unsure: new Set() };
+  press(/^Confirm \d+ steps on dev$/);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
+  await idle();
+  pressBar("Start");
+  expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
+}, 60000);
+
+it("shows and counts the rating files after a refused run, and names them before a new import map", async () => {
+  made.files = ratingFiles("a.csv", "b.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  made.files = undefined;
+  localStorage.setItem(`assist.import-run.dev.${MANIFEST.bundleId}`, JSON.stringify({ at: Date.now(), id: "other" }));
+  press(/^Confirm \d+ steps on dev$/);
+  await panel().findByText(/^Another tab of this browser runs this import/);
+  await idle();
+  expect(panel().getByRole("button", { name: "Download the rating files" })).toBeTruthy();
+  pressBar("Start");
+  expect(title()).toMatch(/2 rating files that you did not download\. Leave them\?$/);
+  pressBar("Stay here");
+  press("Start a new import map");
+  expect(panel().getByText(/A new import map also drops the 2 rating files that you did not download\./)).toBeTruthy();
+}, 60000);
+
+it("asks before a new bundle when browser storage refused the choices", async () => {
+  const real = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.includes("import")) throw new Error("full");
+    real.call(this, key, value);
+  });
+  await readyToRun(fakeCore());
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  expect(title()).toMatch(/^You have an import with \d+ choices\. Load a bundle\?$/);
+  pressBar("Stay here");
 }, 60000);
