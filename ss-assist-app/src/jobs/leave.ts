@@ -33,6 +33,8 @@ export type InProgress = Readonly<{
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
   build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
+  // The review of the rules of a specification build has results. decisions counts the items that the person decided.
+  rules?: Readonly<{ decisions: number }>;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
@@ -132,6 +134,13 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.import && work.import.run !== "complete" && (work.import.choices > 0 || work.import.run === "open") && importItem(work.import) },
     { from: "panel", item: (work.import?.ratingFiles ?? 0) > 0 && ratingFilesItem(work.import!.ratingFiles!) },
     { from: "view", item: work.build && buildItem(work.build) },
+    {
+      from: "view",
+      item: work.rules && {
+        name: `a review of the rules${work.rules.decisions > 0 ? ` with ${plural(work.rules.decisions, "decision", "decisions")}` : ""}`,
+        line: "The rules that Assist read and your decisions go. Assist keeps no copy, and the bundle of the build does not have them.",
+      },
+    },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
     // A sign-out names the write itself.

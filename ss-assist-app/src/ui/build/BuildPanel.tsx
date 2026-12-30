@@ -20,6 +20,7 @@ import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type 
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
+import type { RulesActivity } from "./RulesReview";
 import { SpecPages } from "./SpecPages";
 import { pagesToRead, useSpecPages, type PagesToRead } from "./spec-pages";
 import { readSpecification, specKind, specReadOf, type SpecReadRefusal } from "./spec-read";
@@ -94,8 +95,9 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
 //   import panel. sections counts the sections that Assist built.
 // - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
+// - rules: the review of the rules has results. The bundle does not have them, so a download or an import does not keep them.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number } };
+export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -142,7 +144,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     const files = [...(list ?? [])];
     const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
     const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running, reading: now.reading };
-    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work }), () => void take(files));
+    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: now.rules }), () => void take(files));
   }
 
   async function take(files: readonly File[]) {
@@ -215,6 +217,8 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
   const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
   const activity = useSpecActivity(spec, actions, usage.handedOver);
+  const [rules, setRules] = useState<RulesActivity>();
+  const rulesCalls = useMemo(() => ({ send: usage.send, onCall: usage.onCall, onSessionEnded, onActivity: setRules }), [usage.send, usage.onCall, onSessionEnded]);
   const readsPages = pages.state?.busy === true;
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
@@ -222,7 +226,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
-  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}) }), [activity.now, workbook.now, readsPages]);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages || rules?.running === true, ...(readsPages ? { reading: true } : {}), ...(rules?.decisions === undefined ? {} : { rules: { decisions: rules.decisions } }) }), [activity.now, workbook.now, readsPages, rules]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
   // A build that starts or ends closes the question, because the question was about the work of that moment.
   const { stay } = leaving;
@@ -289,6 +293,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
           actions={activity.actions}
           importButton={importButton}
           progress={jobs.progress}
+          rules={rulesCalls}
         />
       )}
       {stopped && result === undefined && (
