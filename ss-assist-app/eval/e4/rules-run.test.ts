@@ -9,7 +9,7 @@ import { test } from "../../test/rule-result";
 import { e4RulesPromptHash } from "../prompt";
 import worker from "../worker";
 import { loadE4 } from "./build";
-import { readRulesArgs, replayedRules, RULES_FILE, RULES_SET_FILE, RULES_SUMMARY_FILE, rulesText, runRules, type RulesIo, type RulesLine, type RulesReport } from "./rules-run";
+import { readRulesArgs, replayedRules, RULES_FILE, RULES_SET_FILE, RULES_SUMMARY_FILE, rulesText, runRules, savedBuild, type RulesBuild, type RulesIo, type RulesLine, type RulesReport } from "./rules-run";
 
 // The rules run of E4 (slice 18 Task 6), with the eval Worker and a fake model. No test calls a real model.
 
@@ -36,6 +36,11 @@ const buildLine = (caseId: string, value: unknown) => ({ caseId, method: "respon
 const linesText = (lines: readonly object[]) => lines.map((line) => `${JSON.stringify(line)}\n`).join("");
 const BUILD_LINES = linesText([buildLine("plan", PLAN), buildLine(`page-1~${POLICY}`, POLICY_REPLY)]);
 
+// Most tests start from the saved set, because the score of the build takes a second for each start with --build.
+const SET_TEXT = JSON.stringify(savedBuild(BUILD_LINES, BUILD));
+const withSet = () => new Map([[`${OUT}/${RULES_SET_FILE}`, SET_TEXT]]);
+const withBuild = () => new Map([[`${BUILD}/e4.jsonl`, BUILD_LINES]]);
+
 const none = { reason: null, authorityLevel: null };
 const prior = (quote: string, more: Partial<GivenResult> = {}) => given(quote, { anyOf: [[test("PriorInsuranceYN", "is", "Yes")]], reason: "Prior insurance", authorityLevel: null, ...more });
 const terrorism = (quote: string, more: Partial<GivenResult> = {}) => given(quote, { anyOf: [[test("TerrorismYN", "is", "Yes")]], reason: "Terrorism", authorityLevel: 10, ...more });
@@ -51,6 +56,7 @@ const RESULTS: [string, (isAgain: boolean) => GivenResult[]][] = [
   // Each call has the wrong question.
   ["| DCL1 |", () => [FRAUD]],
   ["| R20 |", () => [terrorism("Terrorism cover requested")]],
+  ["| R3 |", () => [given("Any property outside England", { anyOf: [], reason: "Territory", authorityLevel: 10, untested: "No question asks the country." })]],
   ["| DCL5 |", () => [terrorism("Property is awaiting demolition", { kind: "decline", authorityLevel: null })]],
   ["| Flat roof over 25% |", () => [given("Flat roof over 25%", { ...none, kind: "warning", anyOf: [[test("FlatRoof", "more-than", "25")]], reason: "Please confirm the roof condition, age, and maintenance arrangements." })]],
   ["| 0010 |", () => [given("Terrorism Exclusion", { ...none, kind: "endorsement", anyOf: [], endorsement: "0010" })]],
@@ -59,7 +65,7 @@ const RESULTS: [string, (isAgain: boolean) => GivenResult[]][] = [
 const resultsOf = ({ text, earlier }: RulesInput["units"][number]) => RESULTS.find(([start]) => text.startsWith(start))?.[1](earlier !== undefined) ?? [];
 const groupWith = (start: string) => groups.find(({ unitIds }) => unitIds.some((id) => units.get(id)!.unit.text.startsWith(start)))!.id;
 
-function harness({ files = new Map([[`${BUILD}/e4.jsonl`, BUILD_LINES]]), processes = "" } = {}) {
+function harness({ files = withSet(), processes = "" } = {}) {
   const calls: { units: RulesInput["units"]; effort: unknown }[] = [];
   const printed: string[] = [];
   // A call fails when a unit has one of these starts.
@@ -67,7 +73,7 @@ function harness({ files = new Map([[`${BUILD}/e4.jsonl`, BUILD_LINES]]), proces
   const run = async (_model: string, inputs: Record<string, unknown>) => {
     expect((inputs.response_format as { json_schema: { name: string } }).json_schema.name).toBe(BUILD_RULES_OUTPUT_NAME);
     const user = (inputs.messages as { content: string }[])[1]!.content;
-    const own = JSON.parse(user.slice(user.lastIndexOf("\nThe units, in order:\n") + 23)) as RulesInput["units"];
+    const own = JSON.parse(user.split("\nThe units, in order:\n").at(-1)!) as RulesInput["units"];
     calls.push({ units: own, effort: inputs.reasoning_effort });
     if (own.some(({ text }) => [...down].some((start) => text.startsWith(start)))) throw platformError(500);
     return withUsage(choicesReply(JSON.stringify({ units: own.map((unit) => ({ unitId: unit.id, results: resultsOf(unit) })) })), 1000, 50);
@@ -85,7 +91,7 @@ function harness({ files = new Map([[`${BUILD}/e4.jsonl`, BUILD_LINES]]), proces
   };
   const lines = () => (files.get(`${OUT}/${RULES_FILE}`) ?? "").split("\n").filter(Boolean).map((line) => JSON.parse(line) as RulesLine);
   const report = () => JSON.parse(files.get(`${OUT}/${RULES_SUMMARY_FILE}`)!) as RulesReport;
-  const start = (...argv: string[]) => runRules(readRulesArgs(["--build", BUILD, "--effort", "high", ...argv]), OUT, io);
+  const start = (...argv: string[]) => runRules(readRulesArgs(["--out", OUT, "--effort", "high", ...argv]), OUT, io);
   return { files, calls, printed, down, io, lines, report, start };
 }
 
@@ -110,7 +116,7 @@ describe("a run", () => {
     expect(isComplete).toBe(true);
     expect(build).toMatchObject({ folder: "e4-build", isComplete: true });
     expect(counts).toEqual({ done: units.size - 1, notBuilt: 1, failed: 0, waiting: 0 });
-    expect(tables.map(({ name, rows, withResult }) => [name, withResult, rows.length])).toEqual([["Referral rules", 3, 22], ["Decline rules", 1, 12], ["Warnings", 1, 6], ["Endorsements", 1, 10], ["Endorsement triggers", 1, 10]]);
+    expect(tables.map(({ name, rows, withResult }) => [name, withResult, rows.length])).toEqual([["Referral rules", 4, 22], ["Decline rules", 1, 12], ["Warnings", 1, 6], ["Endorsements", 1, 10], ["Endorsement triggers", 1, 10]]);
     expect(notDone.map(({ label }) => label)).toEqual(["DCL1"]);
     expect(notDone[0]!.why.join(" ")).toContain("NoSuchQuestion");
     const joined = items.find(({ sources }) => sources.length === 2)!;
@@ -120,22 +126,21 @@ describe("a run", () => {
     expect(endorsements.built).toHaveLength(10);
     expect(endorsements.built[0]).toMatchObject({ identifier: "0001", needsWording: true, record: expect.any(Object) });
     const text = printed.join("\n");
-    expect(text).toContain("Referral rules: 3 of 22 rows have a result");
+    expect(text).toContain("Referral rules: 4 of 22 rows have a result. With a fact that no question tests: 1");
     expect(text).toContain("R2: The model gave no result.");
     expect(text).toContain("conflict: R20 and DCL5");
     expect(text).toContain(await e4RulesPromptHash());
     expect(text).toContain("This is not a score");
   });
 
-  it("keeps the question set of the run, and gives the same report from the saved replies with no call", async () => {
+  it("gives the same report from the saved replies with no call", async () => {
     const { files, calls, report, start } = harness();
     await start();
     const made = calls.length;
-    files.delete(`${BUILD}/e4.jsonl`);
     const again = await replayedRules(OUT, (path) => files.get(path));
     expect(calls).toHaveLength(made);
     expect(JSON.parse(JSON.stringify(again))).toEqual(report());
-    expect(rulesText(again)).toContain("Referral rules: 3 of 22 rows have a result");
+    expect(rulesText(again)).toContain("Referral rules: 4 of 22 rows have a result. With a fact that no question tests: 1");
   });
 
   it("says when the prompt or the inputs changed after the run", async () => {
@@ -156,13 +161,17 @@ describe("a run", () => {
 });
 
 describe("a run that stopped", () => {
-  it("names the failed units, and calls only their group in the next run", async () => {
-    const { calls, down, report, lines, start } = harness();
+  it("names the failed group, and calls only that group in the next run", async () => {
+    const { calls, down, printed, report, lines, start } = harness();
     down.add("| R8 |");
     await start();
     const group = groups.find(({ id }) => id === groupWith("| R8 |"))!;
     expect(report()).toMatchObject({ isComplete: false, counts: { failed: group.unitIds.length } });
+    expect(report().failures).toEqual([{ groupId: group.id, units: group.unitIds.length, why: expect.stringContaining("The model call failed") }]);
     expect(report().tables[0]!.rows.find(({ label }) => label === "R8")).toMatchObject({ state: "failed" });
+    // One line for the group, and none for each of its units.
+    expect(printed.at(-2)).toContain(`${group.id}: ${group.unitIds.length} units. `);
+    expect(printed.at(-2)).not.toContain("R8:");
     const made = calls.length;
     down.clear();
     await start();
@@ -211,14 +220,27 @@ describe("the checks before the first call", () => {
 
   it("refuses a build that is not complete, and a folder with no build", async () => {
     const files = new Map([[`${BUILD}/e4.jsonl`, linesText([buildLine("plan", PLAN)])]]);
-    await expect(harness({ files }).start()).rejects.toThrow("The build of the folder is not complete.");
-    await expect(harness({ files: new Map() }).start()).rejects.toThrow("The folder of --build has no e4.jsonl.");
+    await expect(harness({ files }).start("--build", BUILD)).rejects.toThrow("The build of the folder is not complete.");
+    await expect(harness({ files: new Map() }).start("--build", BUILD)).rejects.toThrow("The folder of --build has no e4.jsonl.");
+    await expect(harness({ files: new Map() }).start()).rejects.toThrow("The folder of --out has no rules run.");
+  });
+});
+
+describe("the question set of the run", () => {
+  it("comes from the saved calls of the build, and is in the folder before the first call", async () => {
+    const { files, down, start } = harness({ files: withBuild() });
+    down.add("|");
+    await start("--build", BUILD);
+    expect(files.get(`${OUT}/${RULES_SET_FILE}`)).toBe(JSON.stringify(JSON.parse(SET_TEXT), null, 2));
+    const { set } = JSON.parse(SET_TEXT) as RulesBuild;
+    expect(set.questionPages.flatMap(({ questions }) => questions).map(({ formName }) => formName)).toEqual(expect.arrayContaining(["PriorInsuranceYN", "FlatRoof", "TerrorismYN"]));
   });
 
-  it("writes the set before the first call", async () => {
-    const { files, start } = harness();
-    await start();
-    expect(JSON.parse(files.get(`${OUT}/${RULES_SET_FILE}`)!)).toMatchObject({ folder: "e4-build", set: { questionPages: expect.any(Array) } });
+  it("cannot change in the folder of a run", async () => {
+    const other = BUILD_LINES.replaceAll("PriorInsuranceYN", "EarlierInsuranceYN");
+    const { calls, start } = harness({ files: new Map([...withSet(), [`${BUILD}/e4.jsonl`, other]]) });
+    await expect(start("--build", BUILD)).rejects.toThrow("another question set");
+    expect(calls).toEqual([]);
   });
 });
 
