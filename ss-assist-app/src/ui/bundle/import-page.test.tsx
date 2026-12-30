@@ -133,7 +133,7 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
     renderPanel({ choices: [...RESOLVING] });
     const links = sectionList().getAllByRole("link");
     const names = links.map((link) => link.textContent);
-    expect(names).toEqual(["Bundle", "Mapping review", "Import map", "Load a bundle"]);
+    expect(names).toEqual(["Bundle", "Mapping review", "Load a bundle"]);
     for (const link of links) {
       const href = link.getAttribute("href") ?? "";
       expect(href.startsWith("#")).toBe(true);
@@ -148,7 +148,7 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
   });
 
   it("moves the focus to the heading of the section", () => {
-    renderPanel({ choices: [...RESOLVING] });
+    renderPanel({ choices: [...RESOLVING], map: mapOf(MANIFEST.bundleId) });
     fireEvent.click(sectionList().getByRole("link", { name: "Mapping review" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: `Mapping review: ${MANIFEST.source.schemeName} to dev` }));
     fireEvent.click(sectionList().getByRole("link", { name: "Import map" }));
@@ -163,11 +163,10 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
 });
 
 describe("The place of the import map (slice 2a Task 18)", () => {
-  it("shows before a bundle loads, and says when the map shows", () => {
+  it("does not show before a map exists (slice 19 Task 8, I13)", () => {
     renderPanel({ empty: true });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.getByText(/The import map shows here after the first Confirm on dev\./)).toBeTruthy();
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(sectionList().queryByRole("link", { name: "Import map" })).toBeNull();
   });
 
   it("shows the import map of this bundle with its download, before the proposal is built", () => {
@@ -302,16 +301,15 @@ describe("Close this import in the workspace (slice 2a Task 18)", () => {
 describe("The import page, review fixes (slice 2a Task 18)", () => {
   it("R1: does not show the import map of another bundle under a refused bundle", () => {
     renderPanel({ refused: true, map: mapOf(MANIFEST.bundleId) });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.getByText(/The import map shows here after the first Confirm on dev\./)).toBeTruthy();
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
-    expect(section.queryByRole("button", { name: "Start a new import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a new import map" })).toBeNull();
   });
 
   it("R1: does not show the import map of another bundle under a whole bundle", () => {
     renderPanel({ map: mapOf("another-bundle") });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download the import map" })).toBeNull();
   });
 
   it("R2: Stay here gives the focus back to the Close button", () => {

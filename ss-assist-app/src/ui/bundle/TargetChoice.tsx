@@ -3,6 +3,7 @@ import type { EnvironmentName } from "../../domain/environments";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { TargetMode } from "../../jobs/import/useImportReview";
 import { TARGET_RESULT_TEXT } from "../../jobs/import/words";
+import { Card, type CardFold } from "./Card";
 import type { TargetRead, TargetSearch } from "../../jobs/import/useTargetScheme";
 
 // The choice of the target of an import, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -35,10 +36,11 @@ export type TargetChoiceProps = {
   onReadAgain: () => void;
   // Slice 12 Task 10b: false for a bundle with no rules, so that the text does not talk about rules. Default true.
   hasRules?: boolean;
+  // The fold of the finished step.
+  fold?: CardFold | undefined;
 };
 
-export function TargetChoice({ environment, mode, onMode, fixedId, search, onFind, onPick, read, onReadAgain, hasRules = true }: TargetChoiceProps) {
-  const titleId = useId();
+export function TargetChoice({ environment, mode, onMode, fixedId, search, onFind, onPick, read, onReadAgain, hasRules = true, fold }: TargetChoiceProps) {
   const fieldId = useId();
   const hintId = useId();
   const [text, setText] = useState("");
@@ -50,15 +52,12 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
   }
 
   return (
-    <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
-        {TARGET_CHOICE_TEXT.title}
-      </h2>
-      <fieldset className="export-row">
+    <Card title={TARGET_CHOICE_TEXT.title} fold={fold}>
+      <fieldset className="export-choices">
         <legend className="visually-hidden">{TARGET_CHOICE_TEXT.title}</legend>
         {(["new", "existing"] as const).map((value) => (
-          <label key={value}>
-            <input type="radio" name="import-target" value={value} checked={mode === value} disabled={fixed} onChange={() => onMode(value)} />{" "}
+          <label key={value} className="export-grid__item">
+            <input type="radio" name="import-target" value={value} checked={mode === value} disabled={fixed} onChange={() => onMode(value)} />
             {value === "new" ? TARGET_CHOICE_TEXT.newScheme : TARGET_CHOICE_TEXT.existingScheme}
           </label>
         ))}
@@ -90,9 +89,9 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
               )}
               {search.status === "done" && search.items.length === 0 && <p className="compare__note">{TARGET_CHOICE_TEXT.none}</p>}
               {search.status === "done" && search.items.length > 0 && (
-                <ul className="mapping-list" aria-label="Schemes found">
+                <ul className="map-list" aria-label="Schemes found">
                   {search.items.map((item) => (
-                    <li key={item.schemeId} className="mapping-row">
+                    <li key={item.schemeId} className="map-row">
                       <button type="button" className="small-button" aria-pressed={read?.schemeId === item.schemeId} onClick={() => onPick(item.schemeId)}>
                         {TARGET_CHOICE_TEXT.pick(item.name, item.schemeId)}
                       </button>
@@ -122,6 +121,6 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
           )}
         </>
       )}
-    </section>
+    </Card>
   );
 }

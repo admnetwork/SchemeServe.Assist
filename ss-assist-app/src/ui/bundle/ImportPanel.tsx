@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
@@ -10,21 +10,24 @@ import { withQuestionMapped, withQuestionRenamed, withUnitsLeftOut } from "../..
 import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
-import { blockedText, countsText, cutText, IMPORT_RESULT_TEXT, refusedBundleText, splitText } from "../../jobs/import/words";
+import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, openKindsText, refusedBundleText, reviewLine, splitText, targetLine } from "../../jobs/import/words";
 import { closeImportQuestion, loadImportQuestion, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
+import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
+import { Card, type CardFold } from "./Card";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
 import { EarlierLeftOut, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import { RuleMatchReview } from "./RuleMatchReview";
 import { TargetChoice } from "./TargetChoice";
+import { useStepFold } from "./useStepFold";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole
@@ -38,6 +41,8 @@ import { TargetChoice } from "./TargetChoice";
 // load the import map file of an earlier session. The proposal then adds to the scheme that the map records.
 // Slice 2a Task 18: a section list at the top links to each part. The import map has a fixed section. "Close this import"
 // drops the bundle and the kept choices. It asks first when the person made choices or edits. It writes nothing.
+// Slice 19 Task 8: each finished step folds to one line. The next step then has the focus. The import map shows only when
+// a map exists, and the load of a map file is in the drop zone.
 
 export const IMPORT_TEXT = {
   ...IMPORT_RESULT_TEXT,
@@ -47,7 +52,8 @@ export const IMPORT_TEXT = {
   choose: "Choose a file",
   kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
   later: "For a later batch, load manifest.json with only the batch files to run now. Assist skips each batch that the import map records as done.",
-  mapTitle: "Import map of an earlier run",
+  mapNeedsBundle: "An import map of an earlier run needs its bundle. Load its bundle first.",
+  again: "Load another bundle, or an import map",
   mapLead: "Assist reads the import map of this bundle and environment from this browser. On another browser or machine, load the import map file that you downloaded after an earlier run.",
   onlyLoaded: "Import only these batches",
   readAgain: "Read again",
@@ -79,7 +85,6 @@ const SECTION_TEXT = {
   proposal: "Import proposal",
   problems: "Problems in the bundle",
   map: IMPORT_TEXT.mapPlace,
-  mapFile: IMPORT_TEXT.mapTitle,
   drop: "Load a bundle",
 } as const;
 
@@ -100,50 +105,6 @@ function timeText(readAt: string): string {
   const date = new Date(readAt);
   if (Number.isNaN(date.getTime())) return readAt;
   return date.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-}
-
-// The load of an import map file (Task 12), with the result of the last load.
-function MapFileLoad({ onLoad, note }: { onLoad: (file: File) => void; note: { ok: boolean; text: string } | undefined }) {
-  const titleId = useId();
-  const inputId = useId();
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
-        {IMPORT_TEXT.mapTitle}
-      </h2>
-      <p className="compare__note">{IMPORT_TEXT.mapLead}</p>
-      <div className="export-row">
-        <button type="button" className="small-button" onClick={() => input.current?.click()}>
-          {IMPORT_TEXT.mapLoad}
-        </button>
-      </div>
-      <label htmlFor={inputId} className="visually-hidden">
-        Import map file
-      </label>
-      <input
-        id={inputId}
-        name="import-map-file"
-        ref={input}
-        type="file"
-        accept=".json,application/json"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) onLoad(file);
-          event.target.value = "";
-        }}
-      />
-      {note &&
-        (note.ok ? (
-          <p className="compare__note">{note.text}</p>
-        ) : (
-          <p className="error" role="alert">
-            {note.text}
-          </p>
-        ))}
-    </section>
-  );
 }
 
 // Slice 10 Task 3: the role check at load. `count` is the number of scheme settings that need the person's choice.
@@ -177,17 +138,18 @@ function BundleSummary({
   reading,
   subset,
   settings,
+  fold,
 }: {
   manifest: Manifest;
   environment: EnvironmentName;
-  onMap: () => void;
+  onMap: (event: MouseEvent<HTMLButtonElement>) => void;
   reading: boolean;
   subset: Subset;
   settings?: SettingsChoice;
+  fold: CardFold | undefined;
 }) {
   const chooseId = useId();
   const settingsId = useId();
-  const titleId = useId();
   const nextNoteId = useId();
   const split = splitLookups(manifest);
   const facts: [string, string, boolean][] = [
@@ -196,10 +158,7 @@ function BundleSummary({
     ["Format version", String(manifest.format.version), true],
   ];
   return (
-    <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
-        Bundle of {sourceSchemeName(manifest)}
-      </h2>
+    <Card title={`Bundle of ${sourceSchemeName(manifest)}`} fold={fold}>
       {subset.all ? (
         <p className="banner banner--all-done">{IMPORT_TEXT.whole}</p>
       ) : (
@@ -212,9 +171,14 @@ function BundleSummary({
           <span className="compare__note">{IMPORT_TEXT.onlyLoadedNote}</span>
         </div>
       )}
-      <p className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</p>
+      <div className="export-flags">
+        <span className="export-flags__item export-flags__item--warning">
+          <JobIcon name="person" size={12} />
+          <span className="export-panel__flag export-panel__flag--warning">{EXPORT_PANEL_TEXT.names}</span>
+        </span>
+      </div>
       <h3 className="export-card__label">{IMPORT_TEXT.fromManifest}</h3>
-      <dl className="import-facts">
+      <dl className="import-facts import-facts--box">
         {facts.map(([term, value, mono]) => (
           <div key={term} className="import-facts__row">
             <dt>{term}</dt>
@@ -225,7 +189,11 @@ function BundleSummary({
       <h3 className="export-card__label">{IMPORT_TEXT.cut}</h3>
       <p className="compare__note">{cutText(manifest)}</p>
       <h3 className="export-card__label">{IMPORT_TEXT.counts}</h3>
-      <p className="compare__note">{countsText(manifest)}</p>
+      <ul className="import-counts" aria-label={IMPORT_TEXT.counts}>
+        {countsList(manifest).map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
       <h3 className="export-card__label">{IMPORT_TEXT.batches}</h3>
       <div className="export-table">
         <table aria-label={IMPORT_TEXT.batches}>
@@ -276,11 +244,11 @@ function BundleSummary({
         <button type="button" className="primary-button" disabled={reading} aria-describedby={nextNoteId} onClick={onMap}>
           Map to {environment}
         </button>
+        <span id={nextNoteId} className="compare__note import-map-note">
+          {`Assist reads the insurers and the lookups of ${environment}, maps each reference by name, and writes nothing.`}
+        </span>
       </div>
-      <p id={nextNoteId} className="compare__note">
-        {`Assist reads the insurers and the lookups of ${environment}, maps each reference by name, and writes nothing.`}
-      </p>
-    </section>
+    </Card>
   );
 }
 
@@ -306,8 +274,9 @@ export function ProblemRows({ checked, tag }: { checked: Pick<ImportChecked, "fi
       {checked.check.problems.map((problem, index) => {
         const view = problemView(problem, checked);
         return (
-          <li key={index} className="import-problem" aria-label={view.title}>
+          <li key={index} className={tag !== undefined ? "import-problem import-problem--box" : "import-problem"} aria-label={view.title}>
             <div className="import-problem__head">
+              {tag !== undefined && <StageIcon state="stopped" />}
               {tag !== undefined && <span className="import-problem__tag">{tag}</span>}
               <span className="import-problem__title">{view.title}</span>
               {view.file && <span className="mono import-problem__file">{view.file}</span>}
@@ -317,6 +286,15 @@ export function ProblemRows({ checked, tag }: { checked: Pick<ImportChecked, "fi
         );
       })}
     </ul>
+  );
+}
+
+// The parts of the drop zone that a loaded bundle folds away. The zone still takes a file that the person drops on it.
+function DropBody({ id, isHidden, children }: { id: string; isHidden: boolean; children: ReactNode }) {
+  return (
+    <div id={id} className="import-drop__body" hidden={isHidden}>
+      {children}
+    </div>
   );
 }
 
@@ -354,8 +332,13 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
   useLayoutEffect(() => () => onWork?.(undefined), [onWork]);
   const sectionBase = useId();
   const sectionId = (key: SectionKey) => `${sectionBase}${key}`;
-  const mapTitleId = useId();
   const closeNoteId = useId();
+  const dropBodyId = useId();
+  const mapInput = useRef<HTMLInputElement>(null);
+  const mapInputId = useId();
+  const mapLeadId = useId();
+  // The import map file must be of the loaded bundle, so the bundle loads first.
+  const canLoadMap = checked?.check.manifest !== undefined;
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -387,6 +370,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
           : plural(checked.check.problems.length, "problem in the bundle", "problems in the bundle")
         : "no bundle loaded";
   const reviewed = job.shown && review;
+  const isReviewShown = Boolean(whole && reviewed && mapping.status === "ready");
   const actStatus = plan
     ? `${plural(plan.steps.length, "step", "steps")} drafted`
     : reviewed
@@ -420,23 +404,81 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
   const shows: Record<SectionKey, boolean> = {
     bundle: Boolean(whole && checked),
     target: Boolean(whole && checked && target),
-    review: Boolean(whole && reviewed && mapping.status === "ready"),
+    review: isReviewShown,
     ruleMatch: Boolean(plan?.ruleMatch),
     questions: Boolean(plan?.questions && targetScheme),
     pages: Boolean(plan?.addedPages && plan.addedPages.clashes.length > 0 && targetScheme),
     proposal: Boolean(plan && job.targetInsurers),
     problems: Boolean(checked && !whole),
-    map: true,
-    mapFile: Boolean(checked?.check.manifest && onLoadMap),
+    map: Boolean((job.shownMap && runner) || earlier),
     drop: true,
   };
   const sections = (Object.keys(SECTION_TEXT) as SectionKey[]).filter((key) => shows[key]);
+  const isWhole = whole !== undefined && checked !== undefined && whole.batches.every(({ file }) => checked.files.has(file));
+  const needsBatches = job.notLoaded.length > 0 && !job.onlyLoaded;
+  const isBuilt = plan !== undefined;
+  const openText = job.shown && openKindsText(job.shown);
+  const { fold: bundleFold, close: closeBundle } = useStepFold({
+    canFold: isReviewShown,
+    startsFolded: isReviewShown,
+    isHeld: needsBatches || (job.settings.count > 0 && !job.settings.chosen),
+    line: whole && checked ? bundleLine(whole, checked.files, job.settings.chosen ? job.settings.count : 0) : "",
+  });
+  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
+  const { fold: reviewFold, close: closeReview } = useStepFold({
+    canFold: isBuilt,
+    line: job.shown ? reviewLine(job.shown, environment, job.importMapKeys) : "",
+    problem: openText,
+  });
+  // The zone stays open while it can hold the answer: a problem, a batch file that is not loaded, or a map that did not load.
+  const mapNote = runner?.mapFile;
+  const { fold: dropFold, close: closeDrop } = useStepFold({ canFold: whole !== undefined, startsFolded: whole !== undefined, isHeld: needsBatches || mapNote?.ok === false, line: "" });
+
+  // The next step gets the focus. A step that ends while the person works in it stays open.
+  const bundleBox = useRef<HTMLDivElement>(null);
+  const reviewBox = useRef<HTMLDivElement>(null);
+  const proposalBox = useRef<HTMLDivElement>(null);
+  const dropBox = useRef<HTMLDivElement>(null);
+  const goesToReview = useRef(false);
+  const goesToProposal = useRef(false);
+  const wasWhole = useRef(whole);
+  useEffect(() => {
+    if (wasWhole.current === whole) return;
+    wasWhole.current = whole;
+    if (!whole) return;
+    closeDrop();
+    // A person who went on to another control while Assist checks the files keeps the focus there.
+    const { activeElement } = document;
+    if (!activeElement || activeElement === document.body || activeElement === heading.current || dropBox.current?.contains(activeElement)) bundleBox.current?.querySelector("h2")?.focus();
+  }, [whole, closeDrop]);
+  useEffect(() => {
+    if (!isReviewShown) return;
+    if (goesToReview.current) reviewBox.current?.querySelector("h2")?.focus();
+    goesToReview.current = false;
+    if (!bundleBox.current?.contains(document.activeElement)) closeBundle();
+  }, [isReviewShown, closeBundle]);
+  useEffect(() => {
+    if (!isBuilt || !goesToProposal.current) return;
+    goesToProposal.current = false;
+    proposalBox.current?.querySelector("h2")?.focus();
+  }, [isBuilt]);
+  // A person who went on to another control while Assist reads keeps the focus there.
+  const mapToTarget = (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    goesToReview.current = true;
+    const forget = ({ target: next }: FocusEvent) => {
+      if (next !== button) goesToReview.current = false;
+      document.removeEventListener("focusin", forget);
+    };
+    document.addEventListener("focusin", forget);
+    onMap();
+  };
   const close = () => {
     if (runGoing) return;
     job.close();
     focusTitle(heading.current);
   };
-  const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
+  const zoneClass = ["submission-drop__zone import-drop", dropFold?.open === false && "import-drop--folded", over && "submission-drop__zone--over", refused && "submission-drop__zone--refused"].filter(Boolean).join(" ");
 
   return (
     <article className="proposal compare export-panel">
@@ -483,13 +525,14 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         <WorkingLine text={IMPORT_TEXT.checking} className="compare__note" />
       )}
       {shows.bundle && whole && checked && (
-        <div id={sectionId("bundle")} className="import-section">
+        <div id={sectionId("bundle")} ref={bundleBox} className="import-section">
           <BundleSummary
             manifest={whole}
             environment={environment}
-            onMap={onMap}
+            onMap={mapToTarget}
+            fold={bundleFold}
             reading={mapping.status === "reading"}
-            subset={{ all: whole.batches.every(({ file }) => checked.files.has(file)), notLoaded: job.notLoaded, chosen: job.onlyLoaded, onChoose: job.chooseOnlyLoaded }}
+            subset={{ all: isWhole, notLoaded: job.notLoaded, chosen: job.onlyLoaded, onChoose: job.chooseOnlyLoaded }}
             settings={job.settings}
           />
         </div>
@@ -497,6 +540,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
       {shows.target && target && (
         <div id={sectionId("target")} className="import-section">
           <TargetChoice
+            fold={targetFold}
             environment={environment}
             mode={job.existingMode ? "existing" : "new"}
             onMode={job.chooseTarget}
@@ -521,7 +565,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         </p>
       )}
       {shows.review && whole && job.shown && (
-        <div id={sectionId("review")} className="import-section">
+        <div id={sectionId("review")} ref={reviewBox} className="import-section">
           <MappingReview
             schemeName={sourceSchemeName(whole)}
             {...(whole.source ? { sourceEnvironment: whole.source.environment } : {})}
@@ -533,7 +577,20 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             mappedTemplates={job.mappedTemplates}
             importMapKeys={job.importMapKeys}
             onChoose={onChoose}
-            {...(job.buildOff ? { buildOff: job.buildOff } : { onBuild: job.build })}
+            fold={reviewFold}
+            {...(job.buildOff
+              ? { buildOff: job.buildOff }
+              : {
+                  onBuild: () => {
+                    // The press ends the target and the review. A review with an open item stays open.
+                    closeTarget();
+                    if (openText === undefined) closeReview();
+                    // A press with a proposal on the page has the proposal as its next step too.
+                    if (isBuilt) proposalBox.current?.querySelector("h2")?.focus();
+                    else goesToProposal.current = true;
+                    job.build();
+                  },
+                })}
           />
         </div>
       )}
@@ -613,7 +670,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         </div>
       )}
       {plan && job.targetInsurers && (
-        <div id={sectionId("proposal")} className="import-section">
+        <div id={sectionId("proposal")} ref={proposalBox} className="import-section">
           <ImportProposal
             plan={plan}
             issues={job.issues}
@@ -634,24 +691,19 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
           <ProblemList checked={checked} />
         </div>
       )}
-      <section id={sectionId("map")} className="export-card import-section" aria-labelledby={mapTitleId}>
-        <h2 id={mapTitleId} className="export-card__title" tabIndex={-1}>
-          {IMPORT_TEXT.mapPlace}
-        </h2>
-        {job.shownMap && runner ? (
-          <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
-        ) : (
-          <p className="compare__note">{IMPORT_TEXT.mapBefore(environment)}</p>
-        )}
-        {earlier && <EarlierLeftOut {...earlier} />}
-      </section>
-      {checked?.check.manifest && onLoadMap && (
-        <div id={sectionId("mapFile")} className="import-section">
-          <MapFileLoad onLoad={onLoadMap} note={runner?.mapFile} />
+      {shows.map && (
+        <div id={sectionId("map")} className="import-section">
+          <Card title={IMPORT_TEXT.mapPlace}>
+            {job.shownMap && runner && (
+              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
+            )}
+            {earlier && <EarlierLeftOut {...earlier} />}
+          </Card>
         </div>
       )}
       <div
         id={sectionId("drop")}
+        ref={dropBox}
         tabIndex={-1}
         role="group"
         aria-label="Bundle drop"
@@ -664,13 +716,39 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
       >
-        <span className="submission-drop__title">{IMPORT_TEXT.dropTitle}</span>
-        <p className="submission-drop__text">{IMPORT_TEXT.dropLead}</p>
-        <div className="submission-drop__buttons">
-          <button type="button" className="small-button" disabled={state.status === "checking"} onClick={() => fileInput.current?.click()}>
-            {IMPORT_TEXT.choose}
+        {dropFold && (
+          <button type="button" className="export-link" aria-expanded={dropFold.open} aria-controls={dropBodyId} aria-label={`${dropFold.open ? "Hide" : "Show"} ${IMPORT_TEXT.again}`} onClick={dropFold.toggle}>
+            <Chevron open={dropFold.open} size={13} />
+            {IMPORT_TEXT.again}
           </button>
-        </div>
+        )}
+        <DropBody id={dropBodyId} isHidden={dropFold?.open === false}>
+          <span className="import-drop__icon">
+            <JobIcon name="page" size={32} />
+          </span>
+          <span className="submission-drop__title">{IMPORT_TEXT.dropTitle}</span>
+          <p className="submission-drop__text">{IMPORT_TEXT.dropLead}</p>
+          <div className="submission-drop__buttons">
+            <button type="button" className="small-button import-drop__button" disabled={state.status === "checking"} onClick={() => fileInput.current?.click()}>
+              {IMPORT_TEXT.choose}
+            </button>
+            {onLoadMap && (
+              <button type="button" className="small-button import-drop__button" disabled={!canLoadMap} aria-describedby={mapLeadId} onClick={() => mapInput.current?.click()}>
+                {IMPORT_TEXT.mapLoad}
+              </button>
+            )}
+          </div>
+          <div className="import-drop__notes">
+            {onLoadMap && (
+              <p id={mapLeadId} className="submission-drop__small">
+                {canLoadMap ? IMPORT_TEXT.mapLead : IMPORT_TEXT.mapNeedsBundle}
+              </p>
+            )}
+            <p className="submission-drop__small">{IMPORT_TEXT.kinds}</p>
+            <p className="submission-drop__small">{IMPORT_TEXT.later}</p>
+            <p className="submission-drop__small">{EXPORT_PANEL_TEXT.names}</p>
+          </div>
+        </DropBody>
         <label htmlFor={inputId} className="visually-hidden">
           Bundle files
         </label>
@@ -687,9 +765,31 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             event.target.value = "";
           }}
         />
-        <p className="submission-drop__small">{IMPORT_TEXT.kinds}</p>
-        <p className="submission-drop__small">{IMPORT_TEXT.later}</p>
-        <p className="submission-drop__small">{EXPORT_PANEL_TEXT.names}</p>
+        {onLoadMap && (
+          <>
+            <label htmlFor={mapInputId} className="visually-hidden">
+              Import map file
+            </label>
+            <input
+              id={mapInputId}
+              name="import-map-file"
+              ref={mapInput}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) onLoadMap(file);
+                event.target.value = "";
+              }}
+            />
+          </>
+        )}
+        {mapNote && canLoadMap && (
+          <p className={mapNote.ok ? "submission-drop__small" : "error"} role={mapNote.ok ? "status" : "alert"}>
+            {mapNote.text}
+          </p>
+        )}
         {refused && (
           <p className="error" role="alert">
             {REFUSAL_TEXT[state.refusal]}

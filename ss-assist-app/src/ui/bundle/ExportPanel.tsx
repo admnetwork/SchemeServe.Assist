@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
@@ -34,6 +34,7 @@ import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import { Card, type CardFold } from "./Card";
 
 // The export has a Load only. Act and Apply say so, as in artboards E01 to E06.
 function stagesOf(state: ExportState): Stage[] {
@@ -264,41 +265,6 @@ function Fold({ label, children }: { label: string; children: ReactNode }) {
         {children}
       </div>
     </div>
-  );
-}
-
-// The Read card and the Cut card can fold to one line after a download (X3). `line` is what the closed card says.
-type CardFold = { open: boolean; line: string; toggle: () => void };
-
-type CardProps = { title: string; subtitle?: string; fold?: CardFold; bodyRef?: RefObject<HTMLDivElement>; children: ReactNode };
-
-function Card({ title, subtitle, fold, bodyRef, children }: CardProps) {
-  const id = useId();
-  const open = fold?.open ?? true;
-  return (
-    <section className="export-card" aria-labelledby={`${id}-title`}>
-      <div className="export-card__head">
-        <h2 id={`${id}-title`} className="export-card__title">
-          {title}
-          {subtitle !== undefined && open && (
-            <>
-              {" "}
-              <span className="export-card__subtitle">{subtitle}</span>
-            </>
-          )}
-        </h2>
-        {fold && !open && <p className="export-card__line">{fold.line}</p>}
-        {fold && (
-          <button type="button" className="export-link export-card__toggle" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Hide" : "Show"} ${title}`} onClick={fold.toggle}>
-            <Chevron open={open} size={13} />
-            {open ? "Hide" : "Show"}
-          </button>
-        )}
-      </div>
-      <div ref={bodyRef} id={id} className="export-card__body" hidden={!open}>
-        {children}
-      </div>
-    </section>
   );
 }
 

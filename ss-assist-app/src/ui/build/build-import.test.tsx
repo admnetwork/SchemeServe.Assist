@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { openRow } from "../../../test/review-rows";
 import { leaveWork } from "../../../test/leave-work";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
@@ -89,6 +90,7 @@ it("drops the mapping review for the next import, and warns of a reused lookup o
     await panel().findByRole("heading", { name: /^Mapping review/ }, { timeout: 10000 });
   };
   await map();
+  openRow(`Lookup ${TARGET_LOOKUP}`, panel());
   expect(panel().getByText(reusedLookupText("dev"))).toBeTruthy();
 
   const lookup = { key: mappingKey("lookup", 9_000_000_000_001), idKind: "lookup", sourceId: 9_000_000_000_001, name: TARGET_LOOKUP, targetId: 66 } as const;
@@ -97,6 +99,7 @@ it("drops the mapping review for the next import, and warns of a reused lookup o
   await openImport();
   expect(panel().queryByRole("heading", { name: /^Mapping review/ })).toBeNull();
   await map();
+  openRow(`Lookup ${TARGET_LOOKUP}`, panel());
   expect(panel().queryByText(reusedLookupText("dev"))).toBeNull();
 }, 30000);
 

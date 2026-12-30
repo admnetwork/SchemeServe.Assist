@@ -142,7 +142,9 @@ Two small points stay open for Task 9:
 Match the drop, the summary, and the mapping review to `E07` to `E11`.
 
 - [ ] The pictures of `E07` to `E11` and `E18b` agree with the marked list.
-- [ ] The count of open choices goes to each open choice, when Nic marks that row "fix".
+- [x] The count of open choices goes to each open choice, when Nic marks that row "fix".
+
+**State, 2026-12-30:** joined on `feat/slice-19`, and not on `main` yet. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 

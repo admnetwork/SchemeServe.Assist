@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRow } from "../../test/review-rows";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeCore } from "../../test/fake-core";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
@@ -74,8 +75,8 @@ async function openImport() {
 }
 
 function chooseTwo() {
-  fireEvent.click(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Create from the source record" }));
-  fireEvent.click(within(panel().getByRole("listitem", { name: "Lookup Synth Flood" })).getByRole("button", { name: "Create it empty, with its columns" }));
+  fireEvent.click(openRow("Insurer Calder Re", panel()).getByRole("radio", { name: "Create from the source record" }));
+  fireEvent.click(openRow("Lookup Synth Flood", panel()).getByRole("radio", { name: "Create it empty, with its columns" }));
 }
 
 async function pickScheme(name: string, id: number) {
@@ -127,7 +128,7 @@ describe("an import with choices", () => {
     press(STAY);
     expect(question()).toBeNull();
     expect(document.activeElement).toBe(control);
-    expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(openRow("Insurer Calder Re", panel()).getByRole("button", { name: "Undo" })).toBeTruthy();
     use();
     press("Yes, leave it");
     expect(await shown()).toBeTruthy();
@@ -143,7 +144,7 @@ describe("an import with choices", () => {
     press("Yes, leave it");
     await screen.findByRole("heading", { name: FIRST_PAGE });
     await openImport();
-    expect(within(panel().getByRole("listitem", { name: "Insurer Calder Re" })).getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(openRow("Insurer Calder Re", panel()).getByRole("button", { name: "Undo" })).toBeTruthy();
   }, 30000);
 
   it("asks about an open build only when the click closes it, and not for the panel that shows", async () => {

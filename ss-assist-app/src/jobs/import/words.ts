@@ -1,13 +1,15 @@
 import { countUnits, KIND_TEXT, UNIT_TEXT } from "../../domain/bundle/summary";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import { and, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
-import type { MappingReview, MappingState } from "../../domain/bundle/mapping";
+import type { BrokenCause, MappingReview, MappingState, ReviewedMapping } from "../../domain/bundle/mapping";
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
+import { RISK_GROUP_TEXT } from "../../domain/bundle/risk-group-map";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
-import type { CutItem, Manifest } from "../../domain/bundle/types";
+import { unitKeyText, type CutItem, type IdKind, type Manifest, type UnitKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
+import { isNotesLookupName } from "../../domain/notes/table";
 import type { Source } from "../../domain/proposal";
 import { plural } from "../text";
 import type { ConfirmRun } from "../useConfirm";
@@ -36,8 +38,6 @@ export const IMPORT_RESULT_TEXT = {
   notRead: "Assist did not read the target yet. It checks the whole bundle first.",
   noStorage: "No bundle data is kept in browser storage.",
   mainAlways: "Main and every main page always go with the cut.",
-  mapBefore: (environment: string) =>
-    `The import map shows here after the first Confirm on ${environment}. It holds the ids and names of the items that a run creates or matches, and the batches that are done.`,
   closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
   closeOff: "Close is off while a run is going.",
 } as const;
@@ -100,10 +100,22 @@ export function cutText({ cut }: Manifest): string {
   ].join(" ");
 }
 
-export function countsText({ units }: Manifest): string {
+// The count of each kind of unit, and of all units, one text for each.
+export function countsList({ units }: Manifest): string[] {
   const { counts } = countUnits(units);
-  const kinds = [...counts].map(([kind, count]) => plural(count, ...UNIT_TEXT[kind]));
-  return `${kinds.join(", ")}. ${plural(units.length, "unit", "units")} in all.`;
+  return [...[...counts].map(([kind, count]) => plural(count, ...UNIT_TEXT[kind])), `${plural(units.length, "unit", "units")} in all`];
+}
+
+// What the folded line of a loaded bundle says. It describes only the batch files that are loaded. `settingsOut` counts the
+// scheme settings that the person leaves out.
+export function bundleLine(manifest: Manifest, files: { has(file: string): boolean }, settingsOut = 0): string {
+  const from = manifest.origin ? `Built from ${manifest.origin.file}` : `From ${manifest.source.environment}`;
+  const loaded = manifest.batches.filter(({ file }) => files.has(file)).length;
+  const units = manifest.units.filter(({ batch }) => files.has(batch)).length;
+  const all = plural(manifest.batches.length, "batch file", "batch files");
+  const isWhole = loaded === manifest.batches.length;
+  const settings = settingsOut > 0 ? ` ${plural(settingsOut, "scheme setting stays", "scheme settings stay")} out.` : "";
+  return `${from}: ${plural(units, "unit", "units")} in ${isWhole ? all : `${loaded} of ${all}`}. ${isWhole ? "Every check passed." : "Every check of the loaded files passed."}${settings}`;
 }
 
 export function splitText(group: SplitLookup): string {
@@ -123,8 +135,161 @@ export function reusedLookupText(environment: EnvironmentName): string {
   return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
 }
 
-export function mappingCountsText({ mappings, counts }: MappingReview): string {
-  return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved. ${counts.broken} broken on the source too.`;
+// Slice 19 Task 8. One item, and more than one, of each id kind.
+export const ID_KIND_TEXT: Readonly<Record<IdKind, [string, string]>> = {
+  scheme: ["scheme", "schemes"],
+  insurer: ["insurer", "insurers"],
+  "risk-group": ["risk group", "risk groups"],
+  lookup: ["lookup", "lookups"],
+  endorsement: ["endorsement", "endorsements"],
+  template: ["template", "templates"],
+  "condition-type": ["condition type", "condition types"],
+  "action-type": ["action type", "action types"],
+  "primary-category": ["primary category", "primary categories"],
+  "secondary-category": ["secondary category", "secondary categories"],
+  "question-set": ["question set", "question sets"],
+  page: ["page", "pages"],
+  question: ["question", "questions"],
+  rule: ["rule", "rules"],
+  condition: ["condition", "conditions"],
+  action: ["action", "actions"],
+  parameter: ["parameter", "parameters"],
+};
+
+// The count of a state in the review. A count above 0 goes to the next item of its state.
+export function stateCountText(state: MappingState, count: number): string {
+  const text: Record<MappingState, string> = {
+    matched: "matched",
+    choice: `${count === 1 ? "needs" : "need"} a choice`,
+    create: "to create",
+    unresolved: "not resolved",
+    broken: "broken on the source too",
+  };
+  return `${count} ${text[state]}`;
+}
+
+// How many units an item blocks, or how many use it, by kind.
+export function usesText({ state, uses }: Pick<ReviewedMapping, "state" | "uses">): string | undefined {
+  if (uses.length === 0) return undefined;
+  const counts = new Map<UnitKind, Set<string>>();
+  for (const { unit } of uses) counts.set(unit.kind, (counts.get(unit.kind) ?? new Set()).add(unitKeyText(unit)));
+  const kinds = [...counts].map(([kind, units]) => plural(units.size, ...UNIT_TEXT[kind]));
+  return `${state === "unresolved" || state === "choice" ? "Blocks" : "Used by"} ${and(kinds)}.`;
+}
+
+const BROKEN_CAUSE_TEXT: Readonly<Record<BrokenCause, string>> = {
+  gone: "not found on the source",
+  refused: "the export account may not read it",
+  "other-insurer": "only under another insurer on the source",
+};
+
+// `isCaution` marks a note that the folded line of the review counts, because the person can need it before Confirm.
+export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true };
+
+// Why an item has no target, in a few words. Each text is true for its reason (the reasons of mapping.ts, risk-group-map.ts,
+// and endorsement-update.ts). Undefined when the row is open and its full text says more.
+function unresolvedText({ idKind, sourceId, name, held, choice, candidates, problems, reason }: ReviewedMapping, environment: EnvironmentName): string | undefined {
+  if (problems.length > 0) return "a field has a problem";
+  if (choice || candidates.length > 0) return undefined;
+  switch (idKind) {
+    case "insurer":
+      return name === "" ? "no name in the bundle" : `no match on ${environment}`;
+    case "lookup":
+      if (!held && isNotesLookupName(name)) return "notes of the source scheme, not imported";
+      return name === "" ? "not in the bundle" : `no match on ${environment}`;
+    case "condition-type":
+    case "action-type":
+      return typeof sourceId === "number" && sourceId >= 1 ? `no such type on ${environment}` : "no id in the bundle";
+    case "endorsement":
+      return held ? "more than one match on the target scheme" : "not in the bundle";
+    case "risk-group":
+      return reason === RISK_GROUP_TEXT.none ? "the target scheme has no risk group" : "not in the bundle";
+    case "template":
+      return "not in the bundle";
+    default:
+      return undefined;
+  }
+}
+
+// The short note in the line of an item. The full text is behind the line. `inMap` has the keys of the import map.
+export function mappingNote(mapping: ReviewedMapping, environment: EnvironmentName, inMap?: ReadonlySet<string>): MappingNote | undefined {
+  const { state, create } = mapping;
+  if (state === "unresolved") {
+    const text = unresolvedText(mapping, environment);
+    return text === undefined ? undefined : { text, tone: "danger" };
+  }
+  if (state === "broken") return mapping.broken && { text: BROKEN_CAUSE_TEXT[mapping.broken], tone: "quiet" };
+  if (state === "matched") {
+    if (mapping.ownId) return { text: "your id", tone: "quiet" };
+    if (mapping.retarget) return { text: "your choice, not the match by name", tone: "warning", isCaution: true };
+    if (mapping.chosen) return { text: "your choice", tone: "quiet" };
+    if (mapping.renamed) return { text: "renamed by SchemeServe, same id", tone: "quiet", isCaution: true };
+    if (mapping.nameNotChecked) return { text: "same id, name not checked", tone: "quiet", isCaution: true };
+    return isReusedLookup(mapping, inMap) ? { text: "reused, rows not compared", tone: "quiet", isCaution: true } : undefined;
+  }
+  if (state === "create") {
+    if (create?.kind === "empty-lookup") return { text: "empty, with no rows", tone: "warning", isCaution: true };
+    if (mapping.sameName && mapping.sameName.length > 0) return { text: "a second insurer with this name", tone: "warning", isCaution: true };
+    if (create?.kind === "insurer" && create.fields.name !== mapping.name) return { text: `with the name ${create.fields.name}`, tone: "quiet" };
+    if (create?.kind === "held-template") return { text: `uses template ${create.name || String(create.sourceId)} of the bundle`, tone: "quiet" };
+    if (create?.kind === "lookup" && mapping.rowCount !== undefined) return { text: plural(mapping.rowCount, "row", "rows"), tone: "quiet" };
+  }
+  return undefined;
+}
+
+// Slice 11 Task 15: a target lookup that the import uses again. An earlier run of the import made the ones in its map.
+export function isReusedLookup(mapping: ReviewedMapping, inMap?: ReadonlySet<string>): boolean {
+  return mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && !inMap?.has(mapping.key);
+}
+
+// The notes of many items, each with its count.
+function countNotes(notes: readonly MappingNote[]): string[] {
+  const counts = new Map<string, number>();
+  for (const { text } of notes) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return [...counts].map(([text, count]) => `${count} ${text}`);
+}
+
+// The short note of a line that many items share. `lineState` is the state that the line has in its name. An item that a
+// choice took to another state is counted apart, so that the line does not say only its own state.
+export function foldNote(rows: readonly ReviewedMapping[], lineState: MappingState, environment: EnvironmentName, inMap?: ReadonlySet<string>): MappingNote | undefined {
+  const settled = rows.filter(({ state }) => state !== "unresolved" && state !== "choice");
+  const isMatched = rows.every(({ state }) => state === "matched");
+  if (isMatched && rows.every(({ nameNotChecked, chosen }) => nameNotChecked && !chosen)) return { text: "same id, names not checked", tone: "quiet" };
+  const moved = (["matched", "create", "broken"] as const).flatMap((state) => {
+    const count = state === lineState ? 0 : settled.filter((row) => row.state === state).length;
+    return count > 0 ? [stateCountText(state, count)] : [];
+  });
+  const notes = settled.flatMap((row) => {
+    const note = mappingNote(row, environment, inMap);
+    return note && !(row.state === "create" && note.tone === "quiet") ? [note] : [];
+  });
+  const texts = [...moved, ...countNotes(notes)];
+  if (texts.length === 0) return isMatched ? { text: `all on ${environment}`, tone: "quiet" } : undefined;
+  return { text: texts.join(", "), tone: notes.some(({ tone }) => tone === "warning") ? "warning" : "quiet" };
+}
+
+// What applies while the person has the list open and has not picked an item.
+export function untilPickText({ byName }: Pick<ReviewedMapping, "byName">): string | undefined {
+  if (byName === "matched") return "The match by name applies until you pick an item.";
+  return byName === "create" ? "No name matches, so the import creates it from the bundle until you pick an item." : undefined;
+}
+
+// The open items of the review by kind, beside "Build the proposal". Undefined when none is open.
+export function openKindsText({ mappings, counts }: MappingReview): string | undefined {
+  const choices = counts.choice > 0 ? `${plural(counts.choice, "choice", "choices")} open` : undefined;
+  const kinds = new Map<IdKind, number>();
+  for (const { state, idKind } of mappings) if (state === "unresolved") kinds.set(idKind, (kinds.get(idKind) ?? 0) + 1);
+  if (kinds.size === 0) return choices && `${choices}.`;
+  const unresolved = `${and([...kinds].map(([kind, count]) => plural(count, ...ID_KIND_TEXT[kind])))} not resolved`;
+  return choices ? `${unresolved}, and ${choices}.` : `${unresolved}.`;
+}
+
+// What the folded line of the mapping review says about the items that are not open: the states, and each note that the
+// person can need before Confirm.
+export function reviewLine({ mappings, counts }: MappingReview, environment: EnvironmentName, inMap?: ReadonlySet<string>): string {
+  const states = (["matched", "create", "broken"] as const).filter((state) => counts[state] > 0).map((state) => stateCountText(state, counts[state]));
+  const cautions = countNotes(mappings.flatMap((mapping) => mappingNote(mapping, environment, inMap) ?? []).filter(({ isCaution }) => isCaution));
+  return `${plural(mappings.length, "mapping", "mappings")}${states.length > 0 ? `: ${and(states)}` : ""}.${cautions.length > 0 ? ` ${cautions.join(". ")}.` : ""}`;
 }
 
 // Nic, 2026-12-04: the note under "Build the proposal" named only the mappings, while the button was off because a batch
@@ -165,6 +330,18 @@ export const TARGET_RESULT_TEXT = {
     `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
 } as const;
 
+// What the folded line of the proposal says.
+export function proposalLine({ steps, leftOut }: { steps: readonly Pick<ImportStep, "included">[]; leftOut: readonly unknown[] }, isReady: boolean): string {
+  const included = steps.filter((step) => step.included).length;
+  return `${plural(steps.length, "step", "steps")}, ${included} included.${leftOut.length > 0 ? ` ${plural(leftOut.length, "unit", "units")} left out.` : ""}${isReady ? " Ready." : ""}`;
+}
+
+// What the folded line of the target says (slice 19 Task 8).
+export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined): string {
+  if (!target) return "A new scheme.";
+  return `The existing scheme ${target.name} (id ${target.schemeId}).${target.published === null ? " It has no published question set." : ""}`;
+}
+
 // The match of a rule of the bundle with the rules of the target scheme (slice 10 Task 7).
 export const RULE_RESULT_TEXT = {
   counts: (equal: number, similar: number, none: number) =>
@@ -177,6 +354,8 @@ export const RULE_RESULT_TEXT = {
     rules.length === 0 ? "No rule of this insurer is on the target scheme." : `Target rules of this insurer near it, with their priority: ${rules.map(({ id, priority }) => `rule ${id} (${priority})`).join(", ")}.`,
   source: (priority: number) => `Source priority ${priority}.`,
   skipped: "Skipped.",
+  // What a line of many rules holds. An added rule can have the same content as a target rule (RULE_MATCH_TEXT.duplicate).
+  chosen: (add: number, skip: number, second: number) => `${add} to add, ${skip} skipped${second > 0 ? `, ${second} ${second === 1 ? "adds" : "add"} a second rule with the same content` : ""}`,
 } as const;
 
 // What Confirm does with an endorsement that the target scheme has already (slice 10 Task 9).
@@ -257,6 +436,7 @@ export const PROPOSAL_RESULT_TEXT = {
     count === 1
       ? "1 unit is left out, from your choice in an earlier session. It stays out until you put it back, also with a new import map."
       : `${count} units are left out, from your choices in an earlier session. They stay out until you put them back, also with a new import map.`,
+  mapStays: "The map stays in this browser. A reload of the page does not clear it.",
   notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
@@ -326,6 +506,14 @@ export function missingText({ targetId, n }: MissingItem): string {
 export function importMapText({ entries }: ImportMap, saved: boolean): string {
   const count = (kind: "created" | "matched") => entries.filter(({ how }) => how === kind).length;
   return `${plural(entries.length, "item", "items")}: ${count("created")} created, ${count("matched")} matched. Ids and names only.${saved ? " Saved in this browser." : ""}`;
+}
+
+// Slice 19 Task 8, P21: which import made the map, and which scheme it created. The map has no time.
+export function importMapOriginText({ bundleId, environment, entries }: ImportMap): string {
+  const scheme = entries.find(({ idKind }) => idKind === "scheme");
+  const made = `An import of bundle ${bundleId} on ${environment} made this map.`;
+  if (!scheme) return `${made} It has no scheme yet.`;
+  return `${made} It ${scheme.how === "created" ? "created" : "adds to"} scheme ${scheme.name} (id ${scheme.targetId}).`;
 }
 
 export function refusedBundleText({ files, check: { problems } }: ImportChecked): string {

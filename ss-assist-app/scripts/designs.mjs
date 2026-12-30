@@ -239,7 +239,7 @@ async function main(args) {
     }
     if (asked.kind === "list") {
       console.log("Boards with a state. Give one or more ids: pnpm designs E03 E10");
-      for (const id of known) console.log(`  ${id.padEnd(6)}${canvas.boards[boardFile(id, files)].title}`);
+      for (const id of known) console.log(`  ${id.padEnd(9)}${canvas.boards[boardFile(BOARDS[id].like ?? id, files)].title}`);
       return 0;
     }
     mkdirSync(OUT, { recursive: true });
@@ -251,9 +251,10 @@ async function main(args) {
     let failed = 0;
     const work = async () => {
       for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
-        const file = boardFile(id, files);
+        const { at, like, theme } = BOARDS[id];
+        const file = boardFile(like ?? id, files);
         try {
-          console.log(await makePicture(browser, origin, id, BOARDS[id].at, file, boardLook(file, canvas)));
+          console.log(await makePicture(browser, origin, id, at, file, { ...boardLook(file, canvas), ...(theme ? { theme } : {}) }));
         } catch (error) {
           failed += 1;
           console.error(`designs: ${id} failed. ${error.message}`);
