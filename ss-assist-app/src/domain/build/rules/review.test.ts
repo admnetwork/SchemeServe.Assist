@@ -1,0 +1,499 @@
+import { describe, expect, it } from "vitest";
+import { show, rule } from "../../../../test/property-owners-set";
+import { EAST, KENNEL_SPEC, given } from "../../../../test/rule-match";
+import { test } from "../../../../test/rule-result";
+import { adds, decline, listSpec, refer, reviewSet, runMatch, wording, type Replies } from "../../../../test/rules-review";
+import type { QuestionSet } from "../../question-set/types";
+import { wordsText } from "../../rules/words";
+import { specSections } from "../spec-sections";
+import type { Suggestion } from "../spec-suggest";
+import { specEndorsements } from "./endorsement-record";
+import { askUnitsAgain, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
+import type { GivenResult } from "./match-reply";
+import { ruleItems } from "./record";
+import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
+import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
+import { suggestionsFor } from "./review-signs";
+
+// The state of the review of the rules (slice 18 Task 8a). All values are synthetic.
+
+type More = { set?: QuestionSet; pictures?: { page: number; start: number; end: number }[]; match?: (match: RuleMatch) => RuleMatch };
+
+function open(text: string, replies: Replies = {}, more: More = {}) {
+  const sections = specSections(text);
+  const endorsements = specEndorsements(sections);
+  let set = more.set ?? reviewSet();
+  let match = more.match?.(startMatch(sections)) ?? runMatch(sections, replies, set);
+  let choices = NO_CHOICES;
+  const now = () => buildReview({ units: matchedUnits(match, set), set, endorsements, sections, pictures: more.pictures ?? [], toPlain: (html) => html }, choices);
+  // The first item with these words in one of its quotes, or in its unit when it has no quote.
+  const find = (words: string, kind?: ReviewItem["kind"]) => now().items.find((item) => (kind === undefined || item.kind === kind) && item.sources.some(({ unit, quote }) => (quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).includes(words)));
+  const item = (words: string, kind?: ReviewItem["kind"]) => {
+    const found = find(words, kind);
+    if (found === undefined) throw new Error(`No item has "${words}".`);
+    return found;
+  };
+  return {
+    now,
+    find,
+    item,
+    unitId: (starts: string) => now().units.find(({ unit }) => unit.text.startsWith(starts))!.unit.id,
+    act: (action: ReviewAction) => void (choices = decide(choices, now(), action)),
+    // A new call for these units gives these results.
+    again: (unitIds: string[], next: Replies) => void (match = runMatch(sections, next, set, askUnitsAgain(match, [{ unitIds, questions: ["Region"] }]).match)),
+    use: (next: QuestionSet) => void (set = next),
+  };
+}
+type Opened = ReturnType<typeof open>;
+const states = ({ now }: Opened) => now().items.map(({ state }) => state);
+const wordsOf = ({ words }: ReviewItem) => words.map((one) => (one === null ? null : wordsText(one)));
+const accept = (review: Opened, words: string) => review.act({ do: "accept", ids: [review.item(words).id] });
+const leaveOut = (review: Opened, words: string) => review.act({ do: "leave-out", ids: [review.item(words).id] });
+const sum = ({ built, needsDecision, leftOut, notBuilt }: ReturnType<Opened["now"]>["counts"]) => built + needsDecision + leftOut + notBuilt;
+
+describe("an item of the review", () => {
+  it("has its rule in words, its quote with the unit and the section, and its state", () => {
+    const review = open(KENNEL_SPEC);
+    const east = review.item("A kennel in the East");
+    expect(wordsOf(east)).toEqual(["Declines when the answer to “The Region” is East"]);
+    expect(east).toMatchObject({ kind: "rule", state: "built", open: [], sources: [{ unit: { text: "- A kennel in the East", sectionTitle: "2. Unacceptable risks" }, quote: { start: 2, end: 22 } }] });
+    // K1 and K2 refer with no authority level.
+    expect(review.now().counts).toEqual({ built: 2, needsDecision: 2, leftOut: 0, notBuilt: 2, noRule: 2, total: 6 });
+    expect(review.now().noRule.map(({ unit }) => unit.text)).toEqual(["This scheme insures kennels.", "Decline each of these:"]);
+  });
+
+  it("shows the name of the column of a total, and not its index", () => {
+    const total = given("Refer over 5000 in total", { anyOf: [[{ ...test("Kennels_Value", "more-than", "5000"), measure: "total" }]] });
+    expect(wordsOf(open(listSpec("Refer over 5000 in total"), { "- Refer": [total] }).item("5000"))).toEqual(["Refers when the total of “The Value” in “The Kennels” is over 5000"]);
+  });
+
+  it("has one text in words for each rule of the item", () => {
+    const any = given("Refer any No", { anyOf: ["TruthYN", "VetYN"].map((name) => [test(name, "is", "No")]) });
+    expect(wordsOf(open(listSpec("Refer any No"), { "- Refer": [any] }).item("any No"))).toHaveLength(2);
+  });
+});
+
+describe("the authority level", () => {
+  it("needs a decision when the specification gives none, and the person sets it", () => {
+    const review = open(KENNEL_SPEC);
+    expect(review.item("Refer over 20")).toMatchObject({ state: "decision", open: ["level"], can: { level: true } });
+    review.act({ do: "level", ids: [review.item("Refer over 20").id], level: 4 });
+    expect(review.item("Refer over 20")).toMatchObject({ state: "built", rule: { result: { authorityLevel: 4 } } });
+    expect(review.item("Refer a thatch roof").open).toEqual(["level"]);
+  });
+
+  it("takes a whole number from 1 to 10 only, and not when the specification gives a level", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: null })], "- Refer B": [refer("Refer B", "TruthYN")] });
+    for (const level of [0, 11, 2.5, Number.NaN]) review.act({ do: "level", ids: [review.item("Refer A").id], level });
+    expect(review.item("Refer A").open).toEqual(["level"]);
+    review.act({ do: "level", ids: [review.item("Refer B").id], level: 2 });
+    expect(review.item("Refer B")).toMatchObject({ can: { level: false }, rule: { result: { authorityLevel: 9 } } });
+  });
+
+  it("needs a decision for two sources with two levels", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: 3 })], "- Refer B": [refer("Refer B", "VetYN")] });
+    expect(review.item("Refer A")).toMatchObject({ open: ["levels"], sources: [{}, {}] });
+    review.act({ do: "level", ids: [review.item("Refer A").id], level: 9 });
+    expect(review.item("Refer A")).toMatchObject({ state: "built", rule: { result: { authorityLevel: 9 } } });
+  });
+});
+
+describe("a result with an exception that no question tests", () => {
+  const TEXT = listSpec("Decline a dog unless agreed", "Decline the country");
+  const REPLIES = { "- Decline a dog": [decline("Decline a dog", "VetYN", { untested: "An earlier agreement" })], "- Decline the": [decline("Decline the country", "VetYN", { anyOf: [], untested: "The country" })] };
+
+  it("is built with no exception only when the person accepts it", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.item("a dog")).toMatchObject({ state: "decision", open: ["untested"], sources: [{ untested: "An earlier agreement" }] });
+    accept(review, "a dog");
+    expect(review.item("a dog").state).toBe("built");
+    review.act({ do: "set-back", id: review.item("a dog").id });
+    expect(review.item("a dog").state).toBe("decision");
+    leaveOut(review, "a dog");
+    expect(review.item("a dog")).toMatchObject({ state: "left-out", open: [] });
+  });
+
+  it("cannot be accepted with no condition, because it has no rule", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.item("the country").can).toMatchObject({ accept: false, leaveOut: true, question: true });
+    accept(review, "the country");
+    expect(review.item("the country").state).toBe("decision");
+  });
+
+  it("finds the suggestion whose words are in the unit", () => {
+    const review = open(TEXT, REPLIES);
+    const at = TEXT.indexOf("the country");
+    const one = (id: string, place: number) => ({ id, at: place }) as Suggestion;
+    expect(suggestionsFor(review.item("the country"), [one("a", at), one("b", 0)])).toEqual(["a"]);
+  });
+});
+
+describe("a pair", () => {
+  const TEXT = listSpec("Refer no vet", "Decline no vet", "Refer no fence");
+  const REPLIES = { "- Refer no vet": [refer("Refer no vet", "VetYN")], "- Decline": [decline("Decline no vet", "VetYN")], "- Refer no fence": [refer("Refer no fence", "FenceYN")] };
+  const conflict = () => open(TEXT, REPLIES);
+  const pick = (review: Opened, words: string | null, index = 0) => {
+    const pair = review.now().pairs[index]!;
+    review.act({ do: "pair", pairId: pair.id, keep: words === null ? "both" : review.item(words).id });
+  };
+
+  it("is one decision, and code leaves out no side", () => {
+    const review = conflict();
+    expect(review.now().pairs).toMatchObject([{ kind: "conflict", chosen: null, isOpen: true }]);
+    expect(states(review)).toEqual(["decision", "decision", "built"]);
+    expect(review.now().accepted.rules).toHaveLength(1);
+  });
+
+  it("leaves out the side that the person does not keep, and keeps both when the person says so", () => {
+    const review = conflict();
+    pick(review, "Decline no vet");
+    expect(states(review)).toEqual(["left-out", "built", "built"]);
+    expect(review.now().pairs[0]).toMatchObject({ chosen: review.item("Decline no vet").id, isOpen: false });
+    pick(review, "Refer no vet");
+    expect(states(review)).toEqual(["built", "left-out", "built"]);
+    pick(review, null);
+    expect(states(review)).toEqual(["built", "built", "built"]);
+    review.act({ do: "set-back", id: review.item("Refer no vet").id });
+    expect(states(review)).toEqual(["decision", "decision", "built"]);
+  });
+
+  it("has no question when the person leaves out one side, and asks again when it comes back", () => {
+    const review = conflict();
+    leaveOut(review, "Refer no vet");
+    expect(states(review)).toEqual(["left-out", "built", "built"]);
+    review.act({ do: "set-back", id: review.item("Refer no vet").id });
+    expect(states(review)).toEqual(["decision", "decision", "built"]);
+  });
+
+  it("asks again about the other side when the kept side goes away", () => {
+    const review = conflict();
+    pick(review, "Decline no vet");
+    leaveOut(review, "Decline no vet");
+    expect(states(review)).toEqual(["decision", "left-out", "built"]);
+    expect(review.item("Refer no vet").open).toEqual(["pair"]);
+  });
+
+  it("keeps the choice for each pair, also for an item in two pairs", () => {
+    const vet = { anyOf: [[test("Dogs", "more-than", "5")]] };
+    const review = open(listSpec("Decline five", "Refer five", "Refer six"), {
+      "- Decline": [decline("Decline five", "VetYN", vet)],
+      "- Refer five": [refer("Refer five", "VetYN", vet)],
+      "- Refer six": [refer("Refer six", "VetYN", { anyOf: [[test("Dogs", "at-least", "6")]] })],
+    });
+    expect(review.now().pairs.map(({ kind }) => kind)).toEqual(["conflict", "conflict", "maybe-same"]);
+    pick(review, "Decline five");
+    expect(states(review)).toEqual(["decision", "left-out", "decision"]);
+    pick(review, null, 1);
+    expect(states(review)).toEqual(["built", "left-out", "built"]);
+  });
+});
+
+describe("an item with two sources", () => {
+  const TEXT = listSpec("Refer no vet unless agreed", "Refer a missing vet");
+  const REPLIES = { "- Refer no vet": [refer("Refer no vet", "VetYN", { untested: "An agreement" })], "- Refer a": [refer("Refer a missing vet", "VetYN")] };
+
+  it("shows both sources, and the person divides and joins them", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.now().items).toHaveLength(1);
+    expect(review.now().items[0]).toMatchObject({ can: { divide: true, join: false }, sources: [{ untested: "An agreement" }, { untested: null }] });
+    review.act({ do: "divide", id: review.now().items[0]!.id });
+    expect(review.now().items.map(({ state, can }) => [state, can.divide, can.join])).toEqual([["decision", false, true], ["built", false, true]]);
+    leaveOut(review, "Refer no vet");
+    expect(states(review)).toEqual(["left-out", "built"]);
+    expect(review.now().accepted.rules).toHaveLength(1);
+    review.act({ do: "join", id: review.item("Refer a missing vet").id });
+    // The two sources have different choices, so the person decides again.
+    expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed", "untested"] }]);
+  });
+
+  it("keeps the pairs of the item for each part", () => {
+    const review = open(`${TEXT}- Decline no vet\n`, { ...REPLIES, "- Decline": [decline("Decline no vet", "VetYN")] });
+    expect(review.now().pairs).toHaveLength(1);
+    review.act({ do: "divide", id: review.item("Refer no vet").id });
+    expect(review.now().pairs.map(({ kind }) => kind)).toEqual(["conflict", "conflict"]);
+  });
+});
+
+describe("the insurer", () => {
+  it("is any insurer until the person changes it, for each source of the item", () => {
+    const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "VetYN")] });
+    expect(review.item("Refer A").rule!.insurerId).toBe(0);
+    review.act({ do: "insurer", id: review.item("Refer A").id, insurerId: 7 });
+    expect(review.now().items).toMatchObject([{ rule: { insurerId: 7 }, sources: [{}, {}] }]);
+    expect(review.now().accepted.rules[0]).toMatchObject({ insurerId: 7 });
+  });
+
+  it("compares again, and a pair with another insurer is a new question", () => {
+    const review = open(listSpec("Refer A", "Decline A"), { "- Refer A": [refer("Refer A", "VetYN")], "- Decline A": [decline("Decline A", "VetYN")] });
+    review.act({ do: "pair", pairId: review.now().pairs[0]!.id, keep: "both" });
+    review.act({ do: "insurer", id: review.item("Refer A").id, insurerId: 7 });
+    expect(review.now().pairs).toMatchObject([{ chosen: null, isOpen: true }]);
+    review.act({ do: "insurer", id: review.item("Decline A").id, insurerId: 8 });
+    expect(review.now().pairs).toEqual([]);
+  });
+});
+
+describe("a choice of the person", () => {
+  const TEXT = listSpec("Refer no vet", "Decline no fence");
+  const VET = refer("Refer no vet", "VetYN");
+  const REPLIES = { "- Refer": [VET], "- Decline": [decline("Decline no fence", "FenceYN")] };
+  const changed = (next: GivenResult[], first = (review: Opened) => leaveOut(review, "Refer no vet")) => {
+    const review = open(TEXT, { ...REPLIES, "- Refer": [{ ...VET, untested: "An agreement" }] });
+    first(review);
+    leaveOut(review, "Decline no fence");
+    review.again([review.unitId("- Refer")], { ...REPLIES, "- Refer": next });
+    return review;
+  };
+
+  it("stays when the result comes back the same, and when another unit changes", () => {
+    expect(states(changed([{ ...VET, untested: "An agreement" }]))).toEqual(["left-out", "left-out"]);
+  });
+
+  it("does not move to another result. The person decides again", () => {
+    const review = changed([VET]);
+    expect(review.item("Refer no vet")).toMatchObject({ state: "decision", open: ["changed"] });
+    expect(review.item("Decline no fence").state).toBe("left-out");
+    accept(review, "Refer no vet");
+    expect(review.item("Refer no vet").state).toBe("built");
+  });
+
+  it("does not settle the question with a new insurer", () => {
+    const review = changed([VET]);
+    review.act({ do: "insurer", id: review.item("Refer no vet").id, insurerId: 7 });
+    expect(review.item("Refer no vet").open).toEqual(["changed"]);
+  });
+
+  it("does not go away silently when its result goes away", () => {
+    const review = changed([], (one) => accept(one, "Refer no vet"));
+    expect(review.item("Refer no vet", "unit")).toMatchObject({ state: "decision", open: ["gone"] });
+    accept(review, "Refer no vet");
+    expect(review.item("Refer no vet", "unit").state).toBe("left-out");
+    expect(changed([]).find("Refer no vet", "unit")).toBeUndefined();
+  });
+
+  it("asks again when a change of the set gives the accepted result a fault, and comes back with the set", () => {
+    const review = open(TEXT, REPLIES);
+    accept(review, "Refer no vet");
+    const set = reviewSet();
+    review.use({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "VetYN") })) });
+    expect(review.item("Refer no vet")).toMatchObject({ kind: "fault", state: "decision", open: ["changed"] });
+    review.use(set);
+    expect(review.item("Refer no vet")).toMatchObject({ kind: "rule", state: "built", choice: { isAccepted: true } });
+  });
+
+  it("asks again when the kept side of a pair changes, about both sides", () => {
+    const review = open(listSpec("Refer no vet", "Decline no vet"), { "- Refer": [VET], "- Decline": [decline("Decline no vet", "VetYN")] });
+    review.act({ do: "pair", pairId: review.now().pairs[0]!.id, keep: review.item("Decline no vet").id });
+    review.again([review.unitId("- Decline")], { "- Decline": [decline("Decline no vet", "FenceYN")] });
+    expect(review.now().pairs).toEqual([]);
+    expect(review.now().items.map(({ open: decisions }) => decisions)).toEqual([["changed"], ["changed"]]);
+  });
+
+  it("does not hide the source that joins the item later", () => {
+    const review = open(TEXT, REPLIES);
+    leaveOut(review, "Refer no vet");
+    review.again([review.unitId("- Decline")], { "- Decline": [refer("Decline no fence", "VetYN")] });
+    expect(review.now().items).toMatchObject([{ state: "decision", open: ["changed"], sources: [{}, {}] }]);
+  });
+});
+
+describe("a unit that is not complete", () => {
+  it("shows a fault as not built, beside the good result of the unit", () => {
+    const review = open(listSpec("Refer A. Refer B"), { "- Refer": [refer("Refer A", "VetYN"), refer("Refer B", "CatYN")] });
+    expect(review.now().items).toMatchObject([{ kind: "rule", state: "built" }, { kind: "fault", state: "not-built", reason: "fault", can: { accept: false, question: true } }]);
+    expect(review.item("Refer B").wrong!.faults[0]).toMatchObject({ kind: "question", question: "CatYN" });
+    expect(review.now().counts).toMatchObject({ built: 0, notBuilt: 1, total: 1 });
+    leaveOut(review, "Refer B");
+    expect(review.now().counts).toMatchObject({ built: 1, notBuilt: 0 });
+  });
+
+  it("asks the person to accept a unit with a result that code cannot read", () => {
+    const review = open(listSpec("Refer A"), { "- Refer": null });
+    expect(review.now().items).toMatchObject([{ kind: "unit", state: "decision", open: ["missing"] }]);
+    accept(review, "Refer A");
+    expect(review.now().counts).toMatchObject({ leftOut: 1, total: 1 });
+  });
+
+  it("blocks the hand over while a unit waits or its call failed, and the person can leave out a failed one", () => {
+    const waiting = open(listSpec("Refer A"), {}, { match: (match) => match });
+    expect(waiting.now()).toMatchObject({ items: [{ kind: "unit", state: "not-built", reason: "waiting", can: { leaveOut: false } }], open: [{ why: ["waiting"] }], counts: { notBuilt: 1, noRule: 0 } });
+    const failed = open(listSpec("Refer A"), {}, { match: (match) => recordMatch(match, "group-1", { failure: { kind: "too-large" } }, reviewSet()) });
+    expect(failed.now()).toMatchObject({ items: [{ reason: "failed" }], open: [{ why: ["failed"] }] });
+    leaveOut(failed, "Refer A");
+    expect(failed.now()).toMatchObject({ open: [], counts: { leftOut: 1 } });
+  });
+});
+
+describe("the endorsements", () => {
+  const TEXT = "## 1. Endorsements\n\n| Ref | Title | Summary |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n| K/2 | Tin | Tin is not covered. |\n\nThey apply to each kennel.\n\n## 2. Limits\n\n- Add k-01 with no alarm\n- K-09 is the clause for cats\n";
+  const REPLIES = { "| K-01": [wording("Turf is not covered", "K-01")], "- Add": [adds("Add k-01 with no alarm", "k-01")], "- K-09": [wording("K-09 is the clause", "K-09")] };
+
+  it("are items too: built, refused, unread, and one with no record", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.now().items.map(({ kind, state, reason }) => [kind, state, reason])).toEqual([
+      ["endorsement", "built", null],
+      ["refused", "not-built", "refused"],
+      ["unit", "not-built", "unread"],
+      ["rule", "built", null],
+      ["no-record", "not-built", "no-record"],
+    ]);
+    // The result of the model for the same endorsement is a second source of the record.
+    expect(review.now().items[0]).toMatchObject({ endorsement: { identifier: "K-01", needsWording: true }, sources: [{ quote: null }, { quote: {} }] });
+    expect(review.now().items[1]!.refused!.reasons).toHaveLength(1);
+    expect(review.now().accepted.endorsements.map(({ identifier }) => identifier)).toEqual(["K-01"]);
+    expect(review.now().counts).toEqual({ built: 2, needsDecision: 0, leftOut: 0, notBuilt: 3, noRule: 0, total: 5 });
+  });
+
+  it("give a trigger the identifier of the record, and the trigger asks when the record is not there", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.now().accepted.rules[0]!.result.endorsement).toBe("K-01");
+    leaveOut(review, "Turf");
+    expect(review.item("Add k-01")).toMatchObject({ state: "decision", open: ["record"] });
+    leaveOut(review, "Add k-01");
+    expect(review.now().open).toEqual([]);
+  });
+});
+
+it("shows a warning as not built, in words and with its reason", () => {
+  const review = open(listSpec("Warn with no alarm"), { "- Warn": [refer("Warn with no alarm", "AlarmYN", { kind: "warning", authorityLevel: null, untested: "A detail" })] });
+  expect(review.now().items).toMatchObject([{ kind: "warning", state: "not-built", reason: "warning", open: [] }]);
+  expect(wordsOf(review.now().items[0]!)).toEqual(["Shows a warning when the answer to “The AlarmYN” is Yes"]);
+  expect(review.now()).toMatchObject({ counts: { notBuilt: 1, noRule: 0 }, accepted: { rules: [] } });
+});
+
+describe("the signs", () => {
+  it("name the lines that no rule uses", () => {
+    const review = open("## 1. Rules\n\nK1 Refer no vet\nK2 Refer no fence\n", { K1: [refer("Refer no vet", "VetYN")] });
+    expect(review.now().items[0]!.sources[0]!.openLines).toEqual(["K2 Refer no fence"]);
+  });
+
+  it("name the pages of the section that the model read from a picture", () => {
+    const text = "## 1. Rules\n\n- Refer A\n\n## 2. More\n\n- Refer B\n";
+    const review = open(text, { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B", "FenceYN")] }, { pictures: [{ page: 3, start: text.indexOf("## 2"), end: text.length }] });
+    expect(review.now().items.map(({ sources }) => sources[0]!.pages)).toEqual([[], [3]]);
+  });
+
+  it("name a hidden question when the rule does not have the condition that shows it", () => {
+    const set = reviewSet(show("Dogs", rule("VetYN", "EQUAL", "String", "Yes")));
+    const dogs = test("Dogs", "more-than", "5");
+    const hidden = (...more: ReturnType<typeof test>[]) => open(listSpec("Refer dogs"), { "- Refer": [refer("Refer dogs", "", { anyOf: [[dogs, ...more]] })] }, { set }).item("dogs").hidden;
+    expect(hidden()).toEqual([{ name: "Dogs", text: "The Dogs" }]);
+    expect(hidden(test("VetYN", "is", "Yes"))).toEqual([]);
+    expect(hidden(test("VetYN", "is", "No"))).toHaveLength(1);
+  });
+
+  it("read the other tests of a trigger, and a trigger that hides", () => {
+    const hidden = (trigger: Parameters<typeof reviewSet>[0], ...more: ReturnType<typeof test>[]) => open(listSpec("Refer fees"), { "- Refer": [refer("Refer fees", "", { anyOf: [[test("Fee", "more-than", "5"), ...more]] })] }, { set: reviewSet(trigger) }).item("fees").hidden.length;
+    const over10 = show("Fee", rule("Dogs", "GREATER_THAN", "Integer", "10"));
+    expect([hidden(over10, test("Dogs", "at-least", "10")), hidden(over10, test("Dogs", "at-least", "11")), hidden(over10, test("Dogs", "is", "12"))]).toEqual([1, 0, 0]);
+    const hides = { ...show("Fee", rule("Region", "EQUAL", "String", "East")), action: "Hide" as const };
+    expect([hidden(hides), hidden(hides, test("Region", "is", "North")), hidden(hides, test("Region", "is", "East"))]).toEqual([1, 0, 1]);
+  });
+
+  it("mark an option that reads as a formula or a date", () => {
+    const review = open(listSpec("Refer sizes"), { "- Refer": [refer("Refer sizes", "", { anyOf: [[test("Size", "is", "1-5", "Grade II*", "Semi-detached")]] })] });
+    expect(review.item("sizes").formulas).toEqual(["1-5", "Grade II*"]);
+  });
+});
+
+describe("the order", () => {
+  it("has the decisions first, and stays the same while the person works", () => {
+    const review = open(KENNEL_SPEC);
+    const first = promoted(new Set(), review.now().items);
+    const names = () => inOrder(review.now().items, first).map(({ sources: [one] }) => one!.unit.text.slice(one!.quote!.start, one!.quote!.end));
+    const before = names();
+    expect(before).toEqual(["Refer over 20", "Refer a thatch roof", "A kennel in the East", "An owner with no licence", "Decline over 50"]);
+    review.act({ do: "level", ids: review.now().items.map(({ id }) => id), level: 5 });
+    leaveOut(review, "A kennel in the East");
+    expect(names()).toEqual(before);
+    expect(review.now().open).toEqual([]);
+  });
+
+  it("puts a changed result first after a new call", () => {
+    const review = open(KENNEL_SPEC);
+    const first = promoted(new Set(), review.now().items);
+    accept(review, "A kennel in the East");
+    review.again([review.unitId("- A kennel")], { "- A kennel": [{ ...EAST, reason: "East" }] });
+    expect(inOrder(review.now().items, promoted(first, review.now().items))[0]!.open).toEqual(["changed"]);
+  });
+});
+
+it("gives the accepted items to ruleItems in the order of the specification", () => {
+  const review = open(KENNEL_SPEC);
+  review.act({ do: "level", ids: review.now().items.map(({ id }) => id), level: 5 });
+  leaveOut(review, "An owner with no licence");
+  const rules = ruleItems(review.now().accepted.rules, { set: reviewSet(), authorityLevel: 1 }).flatMap((one) => one.rules.map(({ rule: built }) => built));
+  expect(rules.map(({ actions: [action] }) => [action!.actionTypeName, action!.parameters.find(({ name }) => name === "AuthLevel")?.value])).toEqual([["Decline", undefined], ["Refer", "5"], ["Decline", undefined], ["Refer", "5"]]);
+});
+
+// A small generator with a seed, so that a failure comes back.
+function randomOf(seed: number) {
+  let state = seed;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  return { next, pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]! };
+}
+
+describe("the counts", () => {
+  const TEXT = `${listSpec("A rule", "B rule", "C rule", "D rule", "E rule", "F rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n| K/2 | Tin | Tin is not covered. |\n`;
+  const starts = ["A", "B", "C", "D", "E", "F"];
+  const pool = (name: string): GivenResult[] => [
+    refer(name, "VetYN"),
+    refer(name, "VetYN", { authorityLevel: null }),
+    refer(name, "VetYN", { authorityLevel: 3, untested: "An agreement" }),
+    decline(name, "VetYN"),
+    decline(name, "FenceYN", { untested: "The country", anyOf: [] }),
+    refer(name, "FenceYN", { anyOf: [[test("Dogs", "more-than", "5")]] }),
+    refer(name, "FenceYN", { anyOf: [[test("Dogs", "at-least", "6")]] }),
+    refer(name, "CatYN"),
+    refer(name, "VetYN", { kind: "warning", authorityLevel: null }),
+    adds(name, "K-01"),
+    wording(name, "K-01"),
+  ];
+
+  it.each(Array.from({ length: 40 }, (_, index) => index + 1))("add up to the units after each random action, seed %i", (seed) => {
+    const { next, pick } = randomOf(seed);
+    const replies = (): Replies => Object.fromEntries(starts.map((name) => [`- ${name}`, next() < 0.1 ? null : Array.from({ length: Math.floor(next() * 4) }, () => pick(pool(`${name} rule`)))]));
+    const review = open(TEXT, replies());
+    const total = review.now().units.length;
+    const check = () => {
+      const { items, noRule, counts, open: blocks, accepted, units } = review.now();
+      expect(sum(counts)).toBe(total);
+      expect(counts.total).toBe(total);
+      // Each unit is in an item or in the closed list, and never in both.
+      const inItems = new Set(items.flatMap(({ unitIds }) => unitIds));
+      expect(inItems.size + noRule.length).toBe(total);
+      expect(noRule.every(({ unit }) => !inItems.has(unit.id))).toBe(true);
+      // The count of a unit is the first state of this list that one of its items has.
+      const stateOf = (id: string) => ["decision", "not-built", "built", "left-out"].find((state) => items.some((item) => item.unitIds.includes(id) && item.state === state)) ?? "not-built";
+      const count = (state: string) => units.filter(({ unit }) => stateOf(unit.id) === state).length;
+      expect(counts).toMatchObject({ built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built") });
+      for (const { state, open: decisions } of items) if (state !== "not-built") expect(decisions.length > 0).toBe(state === "decision");
+      expect(blocks.map(({ itemId }) => itemId)).toEqual(items.filter(({ open: decisions }) => decisions.length > 0).map(({ id }) => id));
+      expect(accepted.rules.length + accepted.endorsements.length).toBe(items.filter(({ state }) => state === "built").length);
+      expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+    };
+    check();
+    // Code alone leaves out nothing.
+    expect(states(review)).not.toContain("left-out");
+    for (let step = 0; step < 25; step += 1) {
+      const { items, pairs } = review.now();
+      const id = items.length === 0 ? "" : pick(items).id;
+      const pair = pairs.length === 0 ? undefined : pick(pairs);
+      pick([
+        () => review.act({ do: "accept", ids: [id] }),
+        () => review.act({ do: "leave-out", ids: [id] }),
+        () => review.act({ do: "set-back", id }),
+        () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
+        () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
+        () => review.act({ do: "divide", id }),
+        () => review.act({ do: "join", id }),
+        () => pair !== undefined && review.act({ do: "pair", pairId: pair.id, keep: pick([...pair.itemIds, "both"]) }),
+        () => review.again([pick(review.now().units).unit.id], replies()),
+      ])();
+      check();
+    }
+  });
+});
