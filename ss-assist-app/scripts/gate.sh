@@ -7,7 +7,11 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ "${1:-}" != "--passed" && -z "${HARNESS_HEAVY_HELD:-}" ]]; then
-  exec "$(git rev-parse --show-toplevel)/.agent/tools/run-heavy.sh" --max-wait 3600 -- "$PWD/scripts/gate.sh"
+  # One gate at a time, also on a machine that runs several heavy commands at the same time. So a gate that waited for the
+  # same content finds the record. Exit code 75 means that nothing ran.
+  one=()
+  if command -v flock >/dev/null; then one=(flock -o -E 75 -w 3600 "$(git rev-parse --path-format=absolute --git-common-dir)/assist-gate.lock"); fi
+  exec ${one[@]+"${one[@]}"} "$(git rev-parse --show-toplevel)/.agent/tools/run-heavy.sh" --max-wait 3600 -- "$PWD/scripts/gate.sh"
 fi
 
 if [[ -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
@@ -29,7 +33,8 @@ fi
 
 pnpm build
 pnpm test
-pnpm e2e
+# The gate has its own ports, so a pnpm e2e of another session can run beside it.
+ASSIST_E2E_PORT="${ASSIST_E2E_PORT:-8795}" ASSIST_E2E_RECORDER_PORT="${ASSIST_E2E_RECORDER_PORT:-8796}" pnpm e2e
 if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
   echo "gate: the files changed during the run, so the pass is not recorded." >&2
   exit 2
