@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobViolations, listProblems, splitViolations, viewViolations, type PanelList } from "../../test/job-limits";
+import { clientViolations, jobViolations, listProblems, splitViolations, viewViolations, type PanelList } from "../../test/job-limits";
 
 // The limits of the job modules (slice 19 Task 4). A job file knows no view, and the view of a split panel makes no client
 // call. V2 can then use a job with another view.
@@ -141,11 +141,12 @@ const FRAME: PanelList = {
   ],
 };
 
-const texts = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../{client,domain,worker}/**"], { query: "?raw", import: "default", eager: true });
+const texts = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../{domain,worker}/**"], { query: "?raw", import: "default", eager: true });
 // Vite gives a file of this folder as "./off.ts", and another file as "../ui/App.tsx".
 const files = Object.fromEntries(Object.entries(texts).map(([file, text]) => [file.startsWith("./") ? `src/jobs/${file.slice(2)}` : `src/${file.slice(3)}`, text]));
 const jobs = Object.entries(files).filter(([file]) => file.startsWith("src/jobs/"));
-const views = Object.fromEntries(Object.entries(files).filter(([file]) => file.startsWith("src/ui/") && file.endsWith(".tsx")));
+const clients = Object.entries(files).filter(([file]) => file.startsWith("src/client/"));
+const ui = Object.fromEntries(Object.entries(files).filter(([file]) => file.startsWith("src/ui/")));
 
 describe("the check of a job file", () => {
   it.each([
@@ -189,6 +190,18 @@ describe("the check of a job file", () => {
   });
 });
 
+describe("the check of a client file", () => {
+  it.each(['import { text } from "../ui/text";', 'import type { LoopView } from "../ui/useLoop";', 'import { OFF_TEXT } from "../jobs/off";', 'export * from "../jobs/off";'])("refuses %s", (source) => {
+    expect(clientViolations("src/client/a.ts", source)).toHaveLength(1);
+  });
+
+  it.each(['import type { FetchLike } from "./auth";', 'import type { Proposal } from "../domain/proposal";'])("accepts %s", (source) => {
+    expect(clientViolations("src/client/a.ts", source)).toEqual([]);
+  });
+});
+
+const VIEW = "src/ui/demo/Demo.tsx";
+
 describe("the check of a view", () => {
   it.each([
     'import { getRules } from "../../client/rules";',
@@ -201,7 +214,7 @@ describe("the check of a view", () => {
     'const m = import("../../client/rules");',
     'const files = import.meta.glob("../../client/*.ts");',
   ])("refuses %s", (source) => {
-    expect(viewViolations("src/ui/demo/Demo.tsx", source)).toHaveLength(1);
+    expect(viewViolations(VIEW, { [VIEW]: source })).toHaveLength(1);
   });
 
   it.each([
@@ -212,17 +225,34 @@ describe("the check of a view", () => {
     'import { useDemo } from "../../jobs/demo/useDemo";',
     'import { x } from "../client/x";',
   ])("accepts %s", (source) => {
-    expect(viewViolations("src/ui/demo/Demo.tsx", source)).toEqual([]);
+    expect(viewViolations(VIEW, { [VIEW]: source })).toEqual([]);
+  });
+
+  it("follows the runtime imports through the .ts files of src/ui, and gives the chain", () => {
+    const demo = {
+      [VIEW]: 'import { useDemo } from "./useDemo";',
+      "src/ui/demo/useDemo.ts": 'import { read } from "../shared/read"; import { useDemo as again } from "./useDemo";',
+      "src/ui/shared/read.ts": 'import { getRules } from "../../client/rules";',
+    };
+    expect(viewViolations(VIEW, demo)).toEqual([`${VIEW} > src/ui/demo/useDemo.ts > src/ui/shared/read.ts > src/client/rules`]);
+  });
+
+  it.each([
+    ["a type of a hook", 'import type { Demo } from "./useDemo";'],
+    ["a job", 'import { useDemo } from "../../jobs/demo/useDemo";'],
+    ["another view, which has its own check", 'import { Other } from "./Other";'],
+  ])("does not follow %s", (_name, source) => {
+    const call = 'import { getRules } from "../../client/rules";';
+    expect(viewViolations(VIEW, { [VIEW]: source, "src/ui/demo/useDemo.ts": call, "src/ui/demo/Other.tsx": call, "src/jobs/demo/useDemo.ts": call })).toEqual([]);
   });
 });
 
 describe("the list of panels that are not split", () => {
-  const VIEW = "src/ui/demo/Demo.tsx";
   const demo = { [VIEW]: 'import { getRules } from "../../client/rules";' };
 
   it("starts the check of a view when its entry goes", () => {
     expect(splitViolations(demo, { demo: [VIEW] })).toEqual([]);
-    expect(splitViolations(demo, {})).toEqual([`${VIEW}: src/client/rules`]);
+    expect(splitViolations(demo, {})).toEqual([`${VIEW} > src/client/rules`]);
   });
 
   it("finds an entry with a file that does not exist, a file in two entries, and an entry with no file", () => {
@@ -234,20 +264,25 @@ describe("the list of panels that are not split", () => {
 });
 
 describe("the source tree", () => {
-  it("has the job files and the views", () => {
+  it("has the files of the jobs, the client, and the views", () => {
     expect(jobs.map(([file]) => file)).toContain("src/jobs/off.ts");
-    expect(Object.keys(views)).toContain("src/ui/bundle/ExportPanel.tsx");
+    expect(clients.map(([file]) => file)).toContain("src/client/api.ts");
+    expect(Object.keys(ui)).toContain("src/ui/bundle/ExportPanel.tsx");
   });
 
   it("has a list with files that exist, each in one entry", () => {
-    expect(listProblems(Object.keys(views), NOT_SPLIT, FRAME)).toEqual([]);
+    expect(listProblems(Object.keys(ui), NOT_SPLIT, FRAME)).toEqual([]);
   });
 
   it("has no job file that knows a view", () => {
     expect(jobs.flatMap(([file, source]) => jobViolations(file, source))).toEqual([]);
   });
 
+  it("has no client file that knows a job or a view", () => {
+    expect(clients.flatMap(([file, source]) => clientViolations(file, source))).toEqual([]);
+  });
+
   it("has no client call in a view that is not on the list", () => {
-    expect(splitViolations(views, NOT_SPLIT, FRAME)).toEqual([]);
+    expect(splitViolations(ui, NOT_SPLIT, FRAME)).toEqual([]);
   });
 });
