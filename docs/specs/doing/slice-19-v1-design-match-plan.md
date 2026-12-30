@@ -9,7 +9,7 @@ cardLabel: S19
 
 # Plan: Slice 19, V1 matches its designs, with the logic split from the view
 
-Status: draft for Nic, 2026-12-30. Spec: [Slice 19](slice-19-v1-design-match.md).
+Status: approved by Nic, 2026-12-30. Spec: [Slice 19](slice-19-v1-design-match.md).
 
 Each phase has the same order: the list of differences, the split, then the match. Nic marks the list before the match starts. A split does not wait for the marks.
 
@@ -182,7 +182,7 @@ Make only the fixes that Nic marks for V1.
 
 **Dependencies:** Task 3, Task 14, Task 15. **Size:** S.
 
-**Checkpoint:** the logic of the build is ready for V2. Nic decides if the V2 spec starts now.
+**Checkpoint:** the logic of the build is ready for V2. The V2 spec can start (Nic, 2026-12-30).
 
 ## Phase 5: Rules, cases, and scheme edit
 

@@ -8,7 +8,7 @@ timestamp: 2026-12-30T00:00:00Z
 
 # Spec: Slice 19, V1 matches its designs, with the logic split from the view
 
-Status: draft for Nic, 2026-12-30. Nic agreed the approach and the order. The tasks are in [the plan](slice-19-v1-design-match-plan.md).
+Status: approved by Nic, 2026-12-30. The tasks are in [the plan](slice-19-v1-design-match-plan.md).
 Depends on: the handoff in `design/handoff/assist-main-screen/`, and the test checklist on the Favro card Sch-9288.
 
 - [Objective](#objective)
@@ -46,7 +46,9 @@ The users are the SchemeServe staff who build and check schemes. The first users
 | The split of a panel comes just before its design match, so each panel changes once. | Nic, 2026-12-30 |
 | The input is the recorded test loop over the parts of the checklist on Sch-9288. | Nic, 2026-12-30 |
 | The first V2 job is the build of a scheme from a specification. It gets its own spec after the split of the V1 build panels. | Nic, 2026-12-30 |
-| V1 needs no long-panel design round before this slice starts. | Proposed. See [open question 1](#open-questions). |
+| V1 needs no long-panel design round. The brief `design/PROMPT-long-panels.md` goes to the V2 build. | Nic, 2026-12-30 |
+| The V2 build can start after step 4, because the logic of the build is then ready. | Nic, 2026-12-30 |
+| Finished tasks collect on the branch `feat/slice-19`. They go to `main` when Nic is not in a test. | Nic, 2026-12-30 |
 
 ## The loop for each panel
 
@@ -177,5 +179,4 @@ Styles use the tokens of `tokens.css`. A view adds no color or size of its own w
 
 ## Open questions
 
-1. Does V1 need the long-panel design round? The proposal is no. The brief `design/PROMPT-long-panels.md` then goes to the V2 build.
-2. Is the V2 build allowed to start after step 4, or only after step 6? The proposal is after step 4, because the logic of the build is then ready.
+None. The two questions of the draft are now in [Decisions](#decisions).
