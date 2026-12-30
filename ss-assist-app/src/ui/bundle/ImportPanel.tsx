@@ -788,14 +788,16 @@ export function ImportPanel({
     () => (built ? planFor(edits, planMap) : undefined),
     [built, edits, earlierLeftOut, whole, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
   );
-  // The units that are still left out from an earlier session. With a proposal, only the units that it lists as left out.
-  const earlierCount = earlierLeftOut.filter((key) => edits.leftOutUnits.includes(key) && (!plan || plan.leftOut.some((unit) => unit.key === key))).length;
+  // The units that are still left out from an earlier session. With a proposal, only the units that it leaves out because
+  // of that choice. A unit that it does not list, such as one of a batch that is not loaded, stays left out. A page that
+  // the import never adds to an existing scheme does not count, because the button cannot bring it back.
+  const earlierKeys = earlierLeftOut.filter((key) => edits.leftOutUnits.includes(key) && (!plan || plan.leftOut.some((unit) => unit.key === key && unit.by === "you")));
   const earlier: EarlierLeftOutProps | undefined =
-    earlierCount > 0
+    earlierKeys.length > 0
       ? {
-          count: earlierCount,
+          count: earlierKeys.length,
           disabled: runner?.state.status === "running",
-          onPutBack: () => setEdits({ ...edits, leftOutUnits: edits.leftOutUnits.filter((key) => !earlierLeftOut.includes(key)) }),
+          onPutBack: () => setEdits({ ...edits, leftOutUnits: edits.leftOutUnits.filter((key) => !earlierKeys.includes(key)) }),
         }
       : undefined;
   // Slice 10 Task 7: read by id each target rule that the rule match names, before the proposal is ready (R9).

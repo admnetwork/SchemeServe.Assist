@@ -1,6 +1,6 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
-import { ratingCsv } from "../../domain/bundle/rating-csv";
+import { answerTextOf, RATING_CSV_TEXT, ratingCsv } from "../../domain/bundle/rating-csv";
 import { fileReasonsOf, RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating, type RatingTarget } from "../../domain/bundle/rating-plan";
 import { indexStripKey } from "../../domain/bundle/rating-strip";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
@@ -179,7 +179,13 @@ function PostFacts({ rating }: { rating: PlannedRating }) {
       </>
     );
   }
-  return <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>;
+  const answerText = mapping.state === "mapped" ? answerTextOf(mapping.body) : mapping.answerText;
+  return (
+    <>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>
+      {answerText !== undefined && <p className="compare__note">{RATING_CSV_TEXT.answerText("This rating", answerText)}</p>}
+    </>
+  );
 }
 
 // Task 10d: the strip of the rating, with the person's choices. onKeep turns the strip of the historic tables off (true) or

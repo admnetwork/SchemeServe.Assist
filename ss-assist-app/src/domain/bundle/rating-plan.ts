@@ -1,6 +1,6 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
-import { ratingCsv } from "./rating-csv";
+import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
@@ -69,8 +69,8 @@ export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces
 export type RatingMapping =
   | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: PlannedStrip & { body: RatingBody } }
   // fileReasons: why a rating file cannot hold the rating (ratingCsv). These checks need no target id, so the plan knows
-  // them before the run.
-  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip; fileReasons?: string[] }
+  // them before the run. answerText: an answer text that SchemeServe stores as a range (answerTextOf).
+  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip; fileReasons?: string[]; answerText?: string }
   | { state: "blocked"; reasons: string[] };
 
 // Slice 12 Task 10d: the strip of a rating in the plan, with the warnings of the post body.
@@ -416,7 +416,14 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const kept = strip !== undefined && strip.tables.length > 0 && (input.kept?.(key) ?? false) ? ({ kept: true } as const) : {};
     if (waitsFor.length > 0) {
       const file = ratingCsv(result.body);
-      const pending = { state: "pending" as const, waitsFor, ...warned, ...(file.ok ? {} : { fileReasons: file.reasons.map(restored) }) };
+      const answerText = answerTextOf(result.body);
+      const pending = {
+        state: "pending" as const,
+        waitsFor,
+        ...warned,
+        ...(file.ok ? {} : { fileReasons: file.reasons.map(restored) }),
+        ...(answerText === undefined ? {} : { answerText }),
+      };
       if (!strip) return { mapping: pending };
       const { body: _body, ...view } = strip;
       return { mapping: { ...pending, strip: restoredStrip(view, restored) }, ...kept };

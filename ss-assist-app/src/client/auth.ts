@@ -162,8 +162,9 @@ function ownSession(
     return "renewed";
   }
 
-  // All callers share one open refresh, because Core takes a refresh token one time only.
-  // SchemeServe.AuthApi/Services/JwtTokenServiceWithSitesApiAccess.cs:234
+  // All callers share one open refresh, so that calls at the same time send one request and get the same new token.
+  // Core takes a refresh token more than one time until it expires, so a refresh whose answer was lost can go again.
+  // SchemeServe.BaseApi/Auth/DAL/RefreshTokenData.cs:31-61
   function share(held: Tokens, signal?: () => AbortSignal): Promise<Renewal> {
     if (pending === undefined) {
       const run = renew(held, signal?.()).finally(() => {
