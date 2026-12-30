@@ -13,7 +13,7 @@ import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
+import { E1_OUTPUT_NAME, e1Messages, e4RulesPromptHash } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
 import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../src/domain/act-stream";
 import e5CasesJson from "./e5/cases.json";
@@ -367,6 +367,13 @@ describe("eval worker, the tasks of the act route", () => {
     expect((await call(env, postAct(body, "/rules?effort=most"))).status).toBe(400);
     expect((await call(env, postAct({ ...body, effort: "high" }, "/rules"))).status).toBe(400);
     expect(ai.calls).toHaveLength(2);
+  });
+
+  // The runner of the rules compares it before the first call (eval/e4/rules-run.ts).
+  it("gives the hash of the build-rules prompt for a GET of /rules, with no model call", async () => {
+    const { env, ai } = makeEnv([]);
+    expect(await call(env, new Request("http://localhost:8790/rules"))).toMatchObject({ status: 200, body: { promptHash: await e4RulesPromptHash() } });
+    expect(ai.calls).toHaveLength(0);
   });
 
   it("runs scheme-summary on /summary, and refuses another task there", async () => {
