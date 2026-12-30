@@ -706,11 +706,13 @@ describe("the counts", () => {
     const asked = new Set<string>();
     const why = (key: string) => out.get(key) ?? out.set(key, new Set()).get(key)!;
     const keysOf = (item: ReviewItem | undefined) => (item?.sources ?? []).filter(({ decides }) => decides).map(({ key }) => key);
-    // The decisions about each source, the last one at the end. there has the sources that the review had at that time.
+    // The last decision about each source, in the order of the decisions. there has the sources that the review had at that time.
     let decisions: { key: string; unitId: string; there: Set<string>; isOut: boolean; pairId?: string }[] = [];
     const sourcesIn = (list: readonly ReviewItem[]) => list.flatMap(({ sources }) => sources);
     const record = (item: ReviewItem, before: readonly ReviewItem[], isOut: boolean, pairId?: string) => {
       const there = new Set(sourcesIn(before).map(({ key }) => key));
+      // A later decision about a source takes the place of the earlier one.
+      decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
       decisions.push(...item.sources.filter(({ decides }) => decides).map(({ key, unitId }) => ({ key, unitId, there, isOut, pairId })));
     };
     // The last decision about the source, or about a result of its unit that came in its place and is not there now.
