@@ -1,101 +1,220 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { markCurrentSaved } from "./planned-changes";
+import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
 import type { Session } from "../client/session";
-import type { Source } from "../domain/proposal";
-import { recordText } from "../domain/rule-test/case";
+import { sessionLog } from "../client/session-log";
+import type { Issue, Proposal, Source } from "../domain/proposal";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
-import { caseListContext, useCaseList } from "./case/useCaseList";
+import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase } from "./case/useOpenCase";
 import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { useStatusChange } from "./case/useStatusChange";
+import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, isTypedConfirm, proposeReply } from "./case/case-request-text";
-import { NO_FILTERS } from "./case/useCaseList";
+import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import type { OpenCase } from "./case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
+import type { JobOutcome } from "../domain/usage/event";
 import { useConsequences } from "./case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
+import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "./bundle/useExport";
+import { useImportEnd } from "./bundle/useImportEnd";
 import { useMapping } from "./bundle/useMapping";
 import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
-import { reviewMappings } from "../domain/bundle/mapping";
+import { mappingKey, reviewMappings } from "../domain/bundle/mapping";
 import { useImport } from "./bundle/useImport";
 import { useImportRun } from "./bundle/useImportRun";
+import { useTargetScheme } from "./bundle/useTargetScheme";
+import { EndorsementLoad, endorsementLoadEntry } from "./build/EndorsementLoad";
+import { useEndorsementLoad } from "./build/useEndorsementLoad";
+import { useEndorsementWrite } from "./build/useEndorsementWrite";
+import { CLEAN_TEXT } from "./ingest/clean-rule";
+import { CleanSubmission } from "./privacy/CleanSubmission";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
-import { useIngest } from "./ingest/useIngest";
+import { INGEST_TEXT, useIngest } from "./ingest/useIngest";
 import { useQuoteWrite } from "./ingest/useQuoteWrite";
+import { knownValues } from "../domain/privacy/known-values";
+import { dockLine } from "./chat/chat-reply";
+import { useChatSettings } from "./chat/chat-settings";
+import { conversationText, feedbackReport } from "./chat/feedback";
+import type { FeedbackControl } from "./chat/FeedbackPanel";
+import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import type { SourceItem } from "./chat/SourcesPanel";
+import type { ReportControl } from "./chat/ReportPanel";
+import { useForms } from "./chat/useForms";
+import { problemReport } from "../domain/session-log/report";
+import { BUILD_VERSION } from "./build-version";
+import { chatViews, type ChatPage } from "./chat/tool-handlers";
+import { useChat, type KnownCase, type KnownForm } from "./chat/useChat";
+import { useSources } from "./chat/useSources";
+import type { ChatProposal, ChatState, StatusProposed, SubmissionData } from "../domain/chat/tool";
 import { Composer } from "./Composer";
+import { namesForSpeech } from "../domain/voice/names";
+import { stateAfterRun } from "./chat/proposal-state";
+import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
-import { greetingText, NothingRead } from "./EmptyPanels";
-import { LoopFailure, LoopProgress, ProposalView, type SessionItem } from "./Proposal";
+import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
+import { GET_QUOTE_TEXT, LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
+import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
+import { plainText } from "./plain-text";
+import { MOVE_NOTES_TEXT } from "./notes/move-notes";
+import { DecisionNeeded, NoteDecision } from "./notes/NoteDecision";
+import { NoteEditor } from "./notes/NoteEditor";
+import { oldNoteWarnings } from "./notes/note-text";
+import { NotesProvider, NotesScope } from "./notes/NoteMarks";
+import { NotesFilePanel, useNotesFiles } from "./notes/NotesFilePanel";
+import { useNotes, type NotesScheme } from "./notes/useNotes";
+import { WhyChange } from "./notes/WhyChange";
 import { RulesColumn } from "./rules/RulesColumn";
-import { useRules } from "./rules/useRules";
+import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
+import { useRules, type RulesData } from "./rules/useRules";
 import { testChoices } from "./rules/rules-request";
 import { useRulesRequest } from "./rules/useRulesRequest";
 import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
+import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
+import { LeaveBuild } from "./build/LeaveBuild";
+import { buildIds } from "../domain/build/built-bundle";
 import { SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
+import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
 import { useConfirm } from "./useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
+import { useWriteResume } from "./useWriteResume";
+import { WriteResume } from "./WriteResume";
+import { WRITE_RESUME_TEXT } from "./write-resume";
+import { notesWait, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
+import { useJobs } from "./usage/useJobs";
+import { UsagePage } from "./usage/UsagePage";
+import { FindPersonal } from "./privacy/FindPersonal";
+import { SpecificationPanel } from "./scheme-doc/SpecificationPanel";
+import { TablesPanel } from "./scheme-doc/TablesPanel";
+import { GeneratorPanel } from "./synthetic/GeneratorPanel";
+import { Presentation } from "./synthetic/Presentation";
+import { BULK_TEXT, checkTarget, useBulkCheck, withBulkCheck } from "./synthetic/useBulkCheck";
+import { IngestScore } from "./synthetic/IngestScore";
+import { useGenerator } from "./synthetic/useGenerator";
+import { useIngestScore } from "./synthetic/useIngestScore";
+import { usePresentation } from "./synthetic/usePresentation";
 import { Workspace, type PanelStorage } from "./Workspace";
 
 export type SessionHistory = {
   items: readonly SessionItem[];
   current?: string;
-  select: (id: string) => void;
+  // Absent while a specification build makes its calls, because a pick closes the build.
+  select?: (id: string) => void;
 };
+
+// A control that closes the build view.
+type Leave = { to: "start" | "find" | "case" | "usage" | "personal" } | { to: "proposal"; id: string };
 
 export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
+  // Gives the page a function that asks before go drops the text of an open note (slice 13 Task 28).
+  leaveNote?: MutableRefObject<((go: () => void) => void) | null>;
   // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
   onHistory?: (history: SessionHistory) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
+  // True when the page has the chat (slice 13 Task 10). See src/domain/chat/flag.ts.
+  chat?: boolean;
+  // The name of the signed-in user, for the author of a note. Undefined until the page read it.
+  userName?: string;
 };
 
-// The subject bar and the workspace with the loops of this session: the echo loop, open a scheme, scheme edit, the
+// The subject bar and the workspace with the loops of this session: open a scheme, scheme edit, the
 // rules view with its requests in words, and the compare of two versions.
 // The loop state lives here, above Workspace, so the draft and the messages stay when the composer moves to the dock and back.
 // All loops add to the one session list in useLoop.
 
 const TEXT = {
-  openSaved: "Open the Saved version to make a change.",
-  setUnreadable: "Assist could not read this question set, so it cannot make a change.",
   noSubmission: "No submission yet.",
-  // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
-  ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
   notExported: "No export yet.",
   notImported: "No bundle loaded yet.",
+  noEndorsementFile: "No endorsement file loaded yet.",
+  synthetic: "The answer sets are made up. They are not a source.",
+  specification: "Assist read nothing for a proposal. The product specification makes its own read of the scheme.",
+  tables: "Assist read nothing for a proposal. The export tables make their own read of the scheme.",
+  personal: "The document is in the panel only. It is not a source.",
+  usage: "The usage page reads log records only. It reads no scheme and no case.",
+} as const;
+
+// Why the chat does not open a scheme now. An open by hand has a control for each case, so the person decides there.
+const CHAT_OPEN_TEXT = {
+  opening: "A scheme opens now, so the chat does not open another one.",
+  running: "Assist is busy with other work, so the chat does not open a scheme now. Wait until that work ends.",
+  byHand: "You opened a scheme during this reply, so the chat does not open another one.",
+  build: "A build is open. The chat does not open a scheme, because the build can then be lost.",
+  bundle: "A bundle is loaded. The chat does not open a scheme, because the import then closes.",
+  submission: "A submission is open. The chat does not open another scheme, because the submission then closes. Use Open or find.",
+  form: "A quote form is open. The chat does not open another scheme, because the form then closes. Use Open or find.",
+  endorsements: "An endorsement file is loaded. The chat does not open another scheme, because the file then closes. Use Open or find.",
+  answerSets: "The page holds answer sets that you made. The chat does not open another scheme or case, because the sets can then go. Use Open or find.",
+  openCase: "A case is open. The chat does not open another scheme or case, because the open case then closes. Use Open or find.",
+  proposal: (number: number) =>
+    `Proposal ${number} is not finished. The chat does not open another scheme, because the proposal then stops. To leave the proposal, select Start, or use Open or find.`,
+} as const;
+
+// Input that only a panel holds. The chat then opens nothing and changes no view (slice 13 Task 15).
+const CHAT_UNSENT_TEXT = {
+  submission: "The page has a text or a file for a submission that the person did not submit. The chat does not change the view, because that input is then lost. The person can submit it, or remove it. If the text does not show, the person can select \"Paste text\" again.",
+  exports: "The page has choices of the person in the export panel. The chat does not change the view, because the choices are then lost. The person can leave the panel.",
+  specification: "The panel \"Product specification\" reads the scheme, or has a document that the person did not download. The chat does not change the view, because that work is then lost. The person can wait for the read, download the document, or leave the panel.",
+  tables: "The panel \"Export tables\" reads the scheme, or has tables that the person did not download. The chat does not change the view, because that work is then lost. The person can wait for the read, download the file, or leave the panel.",
+  personal: "The panel for personal data has a document. The chat does not change the view, because the document and its list are then lost. The person can remove the document, or leave the panel.",
+  synthetic: "The panel for answer sets has choices that the person did not use. The chat does not change the view, because the choices are then lost. The person can press \"Make\", or leave the panel.",
+} as const;
+
+// Why no tool of the chat changes the view now, or runs at all (slice 13 Task 15).
+const CHAT_VIEW_TEXT = {
+  writing: "Assist writes to SchemeServe now. No tool of the chat runs until the write ends.",
+  running: "Assist is busy with other work, so the chat does not change the view now. Wait until that work ends.",
+  build: "A build is open. The chat does not change the view, because the build can then be lost.",
+  bundle: "A bundle is loaded. The chat does not change the view, because the import then closes.",
+  endorsements: "An endorsement file is loaded. The chat does not change the view, because the file then closes.",
+  needsScheme: "The page offers this panel only with a scheme open.",
+  noScheme: "The page offers this panel only with no scheme open. To close the scheme, the person selects Start.",
+  readOnly: "This session cannot write, so the page does not offer this panel.",
+  noCase: "No case is open.",
+  quoteRuns: "The person confirmed the quote of this submission, so no new mapping starts.",
+  noStatus: "This session cannot write, so Assist does not change a status.",
+} as const;
+
+const BULK_OFF = "The check waits until the other work of the page ends.";
+// Why the chat starts no scheme edit now (slice 13 Task 16).
+const CHAT_EDIT_TEXT = {
+  byHand: "You opened a scheme during this reply, so the chat makes no change of it. Send your message again.",
+  busy: "Another scheme change is not ready yet. Wait until its proposal is open.",
 } as const;
 
 type FindReads = { sources: Source[]; notRead: string[] };
@@ -104,10 +223,53 @@ type FindReads = { sources: Source[]; notRead: string[] };
 function joinContext(a: FindReads, b: FindReads): FindReads {
   return { sources: [...a.sources, ...b.sources], notRead: [...a.notRead, ...b.notRead] };
 }
-export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width, storage }: LoopWorkspaceProps) {
-  const loop = useLoop({ session, fetch, onSessionEnded });
+
+const OTHER_MICROPHONE = {
+  note: "The microphone of the note is on. Stop it first.",
+  message: "The microphone of the message box is on. Stop it first.",
+} as const;
+
+// The ids of the rules, or null when a rule has no id that Assist can read. Then Assist cannot say that a rule is gone.
+function ruleIdsOf({ rules, problems }: RulesData): number[] | null {
+  const ids = [...rules.map(({ ruleId }) => ruleId), ...problems.map(({ ruleId }) => ruleId)];
+  return ids.includes(null) ? null : (ids as number[]);
+}
+
+const withIssues = (proposal: Proposal, issues: readonly Issue[]): Proposal =>
+  issues.length === 0 ? proposal : { ...proposal, action: { ...proposal.action, issues: [...proposal.action.issues, ...issues] } };
+
+export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
+  const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
+  // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
+  // the stored write plan of a scheme edit. Ids, names, hashes, and scheme configuration only.
+  const mapStorage = useMemo(() => {
+    if (storage !== undefined) return storage;
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  }, [storage]);
+  // The stored write plan of the open scheme (slice 15 Task 12). After a failure or a reload, it shows what Assist wrote
+  // and what it did not write, and the person can continue the write.
+  // After a Publish continue, the published read becomes the open base, as the onPublished of the slice 2 Publish does.
+  const replaceOpenBase = scheme.replaceBase;
+  const currentOpenBase = scheme.currentBase;
+  const onResumePublished = useCallback(
+    (schemeId: number, set: QuestionSet, raw: unknown) => {
+      const base = currentOpenBase();
+      if (base && base.schemeId === schemeId) replaceOpenBase(base, set, raw);
+    },
+    [currentOpenBase, replaceOpenBase],
+  );
+  // The tables of the notes that a system id change could not prove (slice 13 Task 29).
+  const notesFiles = useNotesFiles();
+  const { add: onNotesFile, leaveTo: leaveFilesTo } = notesFiles;
+  const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId, onPublished: onResumePublished, onNotesFile });
   const edit = useSchemeEdit({
+    onNotesFile,
+    writes: resume.recorder,
     session,
     fetch,
     loop,
@@ -117,6 +279,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     replaceBase: scheme.replaceBase,
     retireBase: scheme.retireBase,
     isRetired: scheme.isRetired,
+    freshBase: scheme.freshBase,
     // Task T3b. A typed request that is not a scheme edit gives no proposal. A request for a submission opens the drop,
     // as the "Add a submission" button does. Each other reason gives a fixed reply, and the view from before the request
     // shows again. Both replies carry the model badge.
@@ -135,7 +298,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
   const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
-  const confirmer = useConfirm();
+  const stepRunner = useConfirm(session.identity, session);
+  // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
+  const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
+  // The presentations of those answer sets (slice 13 Task 38). They stay in its React state only, and go with their set.
+  const presentations = usePresentation({ session, fetch, onSessionEnded, generator: generator.state, schemeId: scheme.subject?.schemeId });
+  // The check of the answer sets with SchemeServe (slice 13 Task 40). Only its button starts it. While it runs, the page
+  // waits as during a Confirm.
+  const bulkCheck = useBulkCheck({ session, fetch, onSessionEnded, target: checkTarget(scheme.openChoice(), generator.state) });
+  const confirmer = withBulkCheck(stepRunner, bulkCheck);
+  // An open find panel closes, because another scheme drops the sets and the result.
+  const startCheck = () => {
+    setFinding(false);
+    bulkCheck.start();
+  };
   // The proposals whose Load again the person used. Part 4 then hides it.
   const [loadedAgain, setLoadedAgain] = useState<ReadonlySet<string>>(() => new Set());
   // The one open case of the workspace. The subject bar shows its chip whenever a case is open.
@@ -146,6 +322,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     fetch,
     onSessionEnded,
     openCase: cases.openCase,
+    clientOf: cases.clientOf,
     schemeSet: caseSchemeSet(cases.openCase?.record.schemeId, scheme.subject, scheme.status, scheme.openedSet),
     active: loop.view.kind === "case",
   });
@@ -169,23 +346,30 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     onSessionEnded,
     loop,
     data: loop.view.kind === "rules" ? rules.data : undefined,
-    onTest: (request) => {
+    onTest: async (request, client) => {
       const openId = rules.data?.scheme.openId;
-      if (openId === undefined) return;
+      if (openId === undefined) return false;
       pendingRun.current = { openId, caseId: request.caseId };
-      void ruleTest.readCase(String(request.caseId), testChoices(request));
+      return ruleTest.readCase(String(request.caseId), testChoices(request), client);
     },
   });
   const { environment, readOnly } = session.identity;
   // The status change of the open case. A pick adds a proposal to the session. Only its Confirm writes.
   const openCaseNow = cases.open;
+  // The usage jobs of the requests in words on cases (slice 14 Task 13). A status proposal keeps the job of its request.
+  // A case, a search, and a status that the person picks by hand have no job.
+  const caseJobs = useJobs("case", session, fetch);
   const statusChange = useStatusChange({
     session,
-    fetch,
+    jobs: caseJobs,
     loop,
     openCase: cases.openCase,
     isOpen: cases.isOpen,
-    readCaseAgain: (caseId) => void openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }),
+    readCaseAgain: async (caseId, client) => {
+      const result = await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
+      return result.kind === "open" ? result.openCase : undefined;
+    },
+    pickAgain: (target, again) => void pickStatus(target, undefined, again),
   });
   // The consequences block of each status proposal: the rule test of the case at the target status. Plan Task 11.
   const consequences = useConsequences({ session, fetch, onSessionEnded });
@@ -199,41 +383,161 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   });
   // The submission and the manual form of the open scheme (slice 5 Task 3). The submission, the defaults, and the
   // answers stay in its React state. A change of scheme clears it.
-  const ingest = useIngest({ session, fetch, onSessionEnded, schemeId: scheme.subject?.schemeId });
+  // The count of the Publish runs of each scheme in this page. A new one makes the check of an open form old (slice 13 Task 47).
+  const [publishes, setPublishes] = useState<ReadonlyMap<number, number>>(() => new Map());
+  // A Publish with an unclear outcome counts too, because SchemeServe may have changed the set.
+  const countPublish = (schemeId: number | undefined, state: string | undefined) => {
+    if (schemeId === undefined || state === undefined || state === "not run" || state === "pending") return;
+    setPublishes((current) => new Map(current).set(schemeId, (current.get(schemeId) ?? 0) + 1));
+  };
+  // The data choice of the chat. The submission panel obeys it too (slice 13 Task 44). A page with no chat has no such choice.
+  const { accountId, userId } = session.identity;
+  const chatSettings = useChatSettings(mapStorage, `${environment}/${accountId}/${userId}`);
+  const ingest = useIngest({
+    session,
+    fetch,
+    onSessionEnded,
+    schemeId: scheme.subject?.schemeId,
+    publishes: publishes.get(scheme.subject?.schemeId ?? -1),
+    ...(chatOn ? { data: chatSettings.data, dataNow: chatSettings.dataNow } : {}),
+  });
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
-  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest });
+  // A "Continue" of a stopped write can publish, so Confirm waits for it too.
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
-  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only on dev, labs, and
-  // beta, with no scheme open.
+  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
+  // session that can write, with no scheme open.
   const importer = useImport();
   // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
-  // choices hold ids and names, in its React state only.
-  const mapper = useMapping({ session, fetch, onSessionEnded });
+  // choices hold ids and names. Slice 2a Task 13: the choices and the edits stay in browser storage until the import
+  // closes or completes.
+  const mapper = useMapping({ session, fetch, onSessionEnded, storage: mapStorage });
   // The run of the import proposal (slice 7 Task 10). Only its Confirm writes. It keeps the import map in browser
   // storage, ids and names only.
-  const mapStorage = useMemo(() => {
-    if (storage !== undefined) return storage;
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }, [storage]);
   const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
+  // Slice 2a Task 16: each import of the open scheme on this environment that did not finish, from the import maps in
+  // browser storage. The scan runs again for each open of the scheme and after each change of the import map in this
+  // tab. A change of a map in another tab shows after the scheme opens again.
+  const rulesSchemeId = rules.data?.scheme.schemeId;
+  const rulesOpenId = rules.data?.scheme.openId;
+  const incomplete = useMemo(
+    () => (rulesSchemeId === undefined ? [] : incompleteImports(mapStorage, environment, rulesSchemeId)),
+    // rulesOpenId and importRun.map are not read here. Each change of them means that the stored maps may differ.
+    [mapStorage, environment, rulesSchemeId, rulesOpenId, importRun.map],
+  );
+  // The existing target scheme of an import (slice 10 Task 4). It reads the target with GET only, into React state.
+  const targetChooser = useTargetScheme({ session, fetch });
   // The loaded bundle and its mappings go when the person leaves the import view.
   const clearImport = importer.clear;
   const clearMapping = mapper.clear;
   const clearRun = importRun.clear;
+  const clearTarget = targetChooser.clear;
   const importShown = loop.view.kind === "import";
+  // Slice 11 Task 15: the build panel stays, hidden, while the import panel shows, so that the person can go back with
+  // every choice. It goes when another view shows. The bundle ids stay for the session of the page, in memory only.
+  const [buildOpen, setBuildOpen] = useState(false);
+  const buildShown = loop.view.kind === "build";
+  const buildJobs = useJobs("build", session, fetch);
+  const [builtIds] = useState(() => buildIds());
+  // Slice 11 Task 22: a build of several minutes must not go with no word to the person. While it makes a call, each control
+  // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
+  const [activity, setActivity] = useState(NO_ACTIVITY);
+  const [leaving, setLeaving] = useState<Leave>();
+  const leaveFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    if (importShown || buildShown) return;
+    setBuildOpen(false);
+    setActivity(NO_ACTIVITY);
+    setLeaving(undefined);
+  }, [importShown, buildShown]);
+  // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
+  // its React state, and go when the person leaves the view.
+  // Its reads go through the read queue of the bundle export, so one queue paces every read of the open scheme.
+  const endorsementLoader = useEndorsementLoad({ session, queue: exporter.queue, onSessionEnded, schemeId: scheme.subject?.schemeId });
+  const clearEndorsementLoad = endorsementLoader.clear;
+  // The write of the load (slice 11 Task 4). Only the Confirm of the load panel starts it. It runs with the one step
+  // runner of the workspace, and its reads go through the same read queue.
+  const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
+  // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
+  // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
+  const importOff = edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
+  // The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
+  // page.
+  const buildHeld = buildOpen && (activity.running || (importOff && activity.results !== undefined));
+  // The import made the whole scheme: the map has the scheme that the run created, the batch total, and that many done
+  // batches. The map can be in memory only, so this reads the map and not browser storage. An import into an existing scheme
+  // does not count, because it does not move the question set.
+  const isBuildKept = (bundleId: string | undefined): boolean => {
+    const map = bundleId === undefined ? undefined : importRun.mapFor(bundleId, environment);
+    return map !== undefined && entryOf(map, mappingKey("scheme", map.bundleId))?.how === "created" && allBatchesDone(map);
+  };
+  function leaveBuild(leave: Leave) {
+    if (buildHeld) return;
+    if (!buildOpen || activity.results === undefined || isBuildKept(activity.results.bundleId)) return leaveTo(leave);
+    leaveFrom.current = document.activeElement;
+    setLeaving(leave);
+  }
+  // The question holds the name of the control, not a function. So the answer uses the state of the page at the answer, not
+  // at the question.
+  function leaveTo(leave: Leave) {
+    switch (leave.to) {
+      case "start":
+        if (startOff || !loop.showStart()) return;
+        setFinding(false);
+        closeCase();
+        scheme.clear();
+        return;
+      case "find": {
+        findPurpose.current = "open";
+        const found = !confirmer.running && loop.showFind();
+        if (found && scheme.subject) return;
+        setFinding(true);
+        return;
+      }
+      case "case":
+        if (!showCaseOff) loop.showCase();
+        return;
+      case "usage":
+        if (!usageOff && loop.showUsage()) setFinding(false);
+        return;
+      case "personal":
+        if (!usageOff && loop.showPersonal()) setFinding(false);
+        return;
+      case "proposal":
+        select(leave.id);
+    }
+  }
+  // Slice 14 Task 16: the usage page opens for an AdmSuperUser only. It is off while a run is in progress.
+  const usageOff = importOff || buildHeld;
+  const onUsage = isAdmSuperUser(session.identity.accessGroup) ? () => leaveBuild({ to: "usage" }) : undefined;
+  // Any run that starts closes the question. The person uses the control again after the run.
+  const anyRun = importOff || buildHeld;
+  useEffect(() => {
+    if (anyRun) setLeaving(undefined);
+  }, [anyRun]);
+  // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
+  const endLeave = () => {
+    setLeaving(undefined);
+    const from = leaveFrom.current;
+    if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
+    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
+  };
+  const endorsementLoadShown = loop.view.kind === "endorsement-load";
+  useEffect(() => {
+    if (!endorsementLoadShown) clearEndorsementLoad();
+  }, [endorsementLoadShown, clearEndorsementLoad]);
   useEffect(() => {
     if (!importShown) {
       clearImport();
       clearMapping();
       clearRun();
+      clearTarget();
     }
-  }, [importShown, clearImport, clearMapping, clearRun]);
+  }, [importShown, clearImport, clearMapping, clearRun, clearTarget]);
+  // Slice 2a Task 13: a run that completes the import removes the kept choices.
+  useImportEnd(importRun.state, importRun.map, mapper.forgetKept);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -241,7 +545,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
-  const findPurpose = useRef<"open" | "rules">("open");
+  const findPurpose = useRef<"open" | "rules" | "submission">("open");
   // "Open or find", from artboard C01 and the canvas note "findpanel":
   // - With a scheme open, it shows the find panel in the proposal column, with no scheme search over it.
   // - With no scheme open, it opens the scheme search as before. The find panel shows too, for its Case id tab.
@@ -251,10 +555,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       setFinding(false);
       return;
     }
-    findPurpose.current = "open";
-    const shown = !confirmer.running && loop.showFind();
-    if (shown && scheme.subject) return;
-    setFinding(true);
+    leaveBuild({ to: "find" });
   }
   // "Change scheme" in the find panel opens the scheme search of the subject bar.
   function changeScheme() {
@@ -265,11 +566,26 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     findPurpose.current = "rules";
     setFinding(true);
   }
+  // The "Quote a case from a submission" starting point. With a scheme open, it opens the submission drop, as "Add a
+  // submission" in the subject bar does. With no scheme open, it opens the find panel, and the pick opens the drop.
+  function findForSubmission() {
+    if (scheme.subject) {
+      setFinding(false);
+      loop.showIngest();
+      return;
+    }
+    findPurpose.current = "submission";
+    setFinding(true);
+  }
   async function openChoice(choice: SchemeChoice) {
     const purpose = findPurpose.current;
     findPurpose.current = "open";
     const opened = await scheme.open(choice);
     if (purpose === "rules" && opened) await rules.open(opened);
+    if (purpose === "submission" && opened) {
+      setFinding(false);
+      loop.showIngest();
+    }
   }
   // The control of a refused case: open the case's scheme by the open path of the subject bar, then read its rules.
   async function openSchemeRules(schemeId: number, name: string | null) {
@@ -279,26 +595,25 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
-  // when it ends, and the caller says what it did. It gives the open case, the reason of a failed open (quiet only), or
-  // undefined.
+  // when it ends, and the caller says what it did. client is the client of the usage job of the request. It gives the open
+  // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,
-    options: { method?: Method; quiet?: boolean } = {},
+    options: { method?: Method; quiet?: boolean; client?: ApiClient } = {},
   ): Promise<OpenCase | { failed: string } | undefined> {
     loop.showCase();
-    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" });
+    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
     if (result.kind === "failed") {
-      if (options.quiet) return { failed: result.text };
-      loop.say("assist", result.text, undefined, options.method);
-      return undefined;
+      if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
+      return { failed: result.text };
     }
     if (result.kind !== "open") return undefined;
     const { otherScheme } = result;
-    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" });
+    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" }, options.client);
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
-    loop.showCase(openCaseReply(result.openCase, readOnly || environment === "live"), options.method);
+    loop.showCase(openCaseReply(result.openCase, readOnly), options.method);
     return result.openCase;
   }
   // A case belongs to its scheme. When the person opens another scheme, the case closes.
@@ -312,75 +627,84 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     if (caseSchemeId !== undefined && caseSchemeId !== subjectSchemeId) closeCase();
   }, [subjectSchemeId, caseSchemeId, closeCase]);
   const { view } = loop;
-  // The open of the scheme of the open case, for its rules view. The last proposal of the scheme belongs to its last open.
-  const caseSchemeRef =
-    scheme.status === "opened" && subjectSchemeId !== undefined && caseSchemeId === subjectSchemeId
+  // The last open of the open scheme, for its rules view. The last proposal of the scheme belongs to its last open.
+  const subjectRef =
+    scheme.status === "opened" && subjectSchemeId !== undefined
       ? [...loop.proposals].reverse().find((item) => item.scheme?.schemeId === subjectSchemeId)?.scheme
       : undefined;
+  const caseSchemeRef = caseSchemeId === subjectSchemeId ? subjectRef : undefined;
   // A pick of a status: from the picker, or from a request in words with the case that it opened. Both build the
   // proposal through the same pick, so before comes from the record, and start the consequences block.
-  function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1]) {
-    const openCase = via?.openCase ?? cases.openCase;
-    const id = statusChange.pick(target, via);
-    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef });
+  function pickStatus(target: TargetStatus, via?: Parameters<typeof statusChange.pick>[1], byChat?: Parameters<typeof statusChange.pick>[2]) {
+    const openCase = via?.openCase ?? byChat?.openCase ?? cases.openCase;
+    const id = statusChange.pick(target, via, byChat);
+    const job = via?.job ?? byChat?.job;
+    if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, job && caseJobs.clientOf(job));
     return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
   // Each kind sets the same controls as the person would, so each control stays editable after it.
   const caseRequest = useCaseRequest({
     session,
-    fetch,
+    jobs: caseJobs,
     loop,
     context: () => ({
       environment,
       canWrite: !readOnly,
+      accessGroup: session.identity.accessGroup,
       schemeId: scheme.subject?.schemeId ?? null,
       caseId: cases.openCase?.caseId ?? null,
     }),
     openProposal: statusChange.openProposal,
     viewKey: () => `${loop.view.kind}|${scheme.subject?.schemeId ?? ""}|${cases.openCase?.caseId ?? ""}`,
     handlers: {
-      list: (request, reply, method) => {
-        caseList.setFilter({
-          ...NO_FILTERS,
-          ...(request.statuses ? { statuses: request.statuses } : {}),
-          ...(request.types ? { types: request.types } : {}),
-          ...(request.dateType ? { dateType: request.dateType } : {}),
-          ...(request.from !== undefined ? { from: request.from } : {}),
-          ...(request.to !== undefined ? { to: request.to } : {}),
-        });
+      list: (request, reply, method, job) => {
+        const filters = listFilters(request);
         setFindTab("scheme");
-        loop.showFind();
+        // The list reads only while the find panel shows. A run that keeps the panel leaves the read to the next show.
+        if (loop.showFind()) void caseList.show(filters, caseJobs.clientOf(job)).then((failed) => caseJobs.end(job, failed ? "failed" : "not-confirmed"));
+        else {
+          caseList.setFilter(filters);
+          caseJobs.end(job, "not-confirmed");
+        }
         loop.say("assist", reply, undefined, method);
       },
-      search: (text, reply, method) => {
+      search: (text, reply, method, job) => {
         setFindTab("client");
         loop.showFind();
-        clientSearch.search(text);
+        void clientSearch.searchFor(text, caseJobs.clientOf(job)).then((failed) => caseJobs.end(job, failed ? "failed" : "not-confirmed"));
         loop.say("assist", reply, undefined, method);
       },
-      open: async (caseId, method) => {
+      open: async (caseId, method, job) => {
         setFinding(false);
-        await openCaseById(caseId, { method });
+        const result = await openCaseById(caseId, { method, client: caseJobs.clientOf(job) });
+        caseJobs.end(job, result && "failed" in result ? "failed" : "not-confirmed");
       },
-      propose: async (request, method) => {
+      propose: async (request, method, job) => {
         const caseId = request.caseId;
+        const stop = (text: string, outcome: JobOutcome = "not-confirmed") => {
+          caseJobs.end(job, outcome);
+          loop.say("assist", text, undefined, method);
+        };
         // useCaseRequest gives the open case id to a request with none. The check refused a request with no case.
-        if (caseId === undefined) return loop.say("assist", CASE_REQUEST_TEXT.noProposal, undefined, method);
+        if (caseId === undefined) return stop(CASE_REQUEST_TEXT.noProposal);
         const open = cases.openCase;
-        const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true });
-        if (opened && "failed" in opened) return loop.say("assist", `${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, undefined, method);
+        const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true, client: caseJobs.clientOf(job) });
+        if (opened && "failed" in opened) return stop(`${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, "failed");
         const openCase = opened ?? open;
         // Another open replaced this one, or the open stopped.
         if (!openCase || openCase.caseId !== caseId) {
-          return loop.say("assist", `Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`, undefined, method);
+          return stop(`Case ${caseId} did not open. ${CASE_REQUEST_TEXT.noProposal} Send the request again.`);
         }
+        const refusal = statusRefusal(session, request.status, openCase);
+        if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
         const id = pickStatus(request.status, {
           openCase,
           method,
+          job,
           reply: ({ referred, ready }) => proposeReply({ caseId, status: request.status, opened: opened !== undefined, referred, ready }),
         });
-        if (id === undefined) loop.say("assist", `${CASE_REQUEST_TEXT.noProposal} Nothing changed.`, undefined, method);
+        if (id === undefined) stop(`${CASE_REQUEST_TEXT.noProposal} Nothing changed.`);
       },
     },
   });
@@ -388,28 +712,39 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // case by itself while the rules view shows (useRuleTest). The tab changes only when the rules view shows.
   const showTestTab = requests.showTest;
   async function testRulesOnCase(ref: OpenSchemeRef) {
-    if (confirmer.running || loop.busy) return;
+    if (confirmer.running) return;
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || loop.busy || view.kind === "running";
+  const showCaseOff = confirmer.running || view.kind === "running" || buildHeld;
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
   const showCompare = loop.showCompare;
-  // It is off while any run is in progress: an open, a scheme edit, a Confirm, or the echo loop.
-  const compareOff = loop.busy || edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  // It is off while any run is in progress: an open, a scheme edit, or a Confirm.
+  const compareOff = edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
+  const showScore = () => {
+    if (!loop.showIngest()) return false;
+    setFinding(false);
+    focusHeading.current = true;
+    return true;
+  };
+  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: compareOff || resume.continuing, show: showScore });
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          startCompare(compareSchemeId);
+          void startCompare(compareSchemeId);
           showCompare();
         }
       : undefined;
 
   const replies = loop.messages.filter((message) => message.speaker === "assist");
-  const lastReply = replies.length > 0 ? replies[replies.length - 1].text : greetingText(environment);
+  const lastMessage = replies.length > 0 ? replies[replies.length - 1] : undefined;
+  const firstText = chatOn ? chatGreetingText(environment) : greetingText(environment);
+  // A chat reply shows in the dock after its end only. See chat-reply.ts.
+  const lastReply = typeof lastMessage?.chat === "object" ? dockLine(lastMessage.chat) : (lastMessage?.text ?? firstText);
   // useMemo keeps the same list while the proposals are the same, so the History report below runs only on a change.
   const items: SessionItem[] = useMemo(
     () => loop.proposals.map(({ number, proposal }) => ({ id: proposal.id, number, title: proposal.title })),
@@ -421,17 +756,67 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   // useMemo keeps the same element while the set is the same, so a composer keystroke does not render the tree.
   // After a save that passed, the tree of that proposal shows the set that Core returned.
   const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
-  const tree = useMemo(() => (questionSet ? <QuestionSetTree set={questionSet} /> : undefined), [questionSet]);
   const schemeOfShown = shown?.scheme;
+  const shownSchemeId = schemeOfShown?.schemeId ?? null;
+  const tree = useMemo(
+    () =>
+      questionSet ? (
+        <NotesScope schemeId={shownSchemeId}>
+          <QuestionSetTree set={questionSet} />
+        </NotesScope>
+      ) : undefined,
+    [questionSet, shownSchemeId],
+  );
   const openRules = rules.open;
   const schemeSource = schemeOfShown
     ? { ...schemeOfShown, set: questionSet, tree, onRules: () => void openRules(schemeOfShown) }
     : undefined;
 
+  // The notes of the open scheme (slice 13 Task 28). After a save of the set, the base has the new set. The lists of the rules
+  // and of the endorsements come from the rules view, once it read them.
+  const { openedSet } = scheme;
+  const openedName = scheme.subject?.name;
+  const notedSet = scheme.editBase?.set ?? openedSet?.set ?? null;
+  const notedRules = rules.data?.scheme.schemeId === openedSet?.schemeId ? rules.data : undefined;
+  const notesScheme = useMemo<NotesScheme | undefined>(
+    () =>
+      openedSet && openedName !== undefined
+        ? {
+            opened: openedSet,
+            name: openedName,
+            items: {
+              schemeId: openedSet.schemeId,
+              set: notedSet,
+              isPublished: openedSet.version === "published",
+              ruleIds: notedRules ? ruleIdsOf(notedRules) : null,
+              // SchemeServe can hide the endorsements of another account, so a list of them is then not whole.
+              endorsementIds: (!notedRules?.scheme.otherAccount && notedRules?.checkSources.library?.map(({ endorsementLibId }) => endorsementLibId)) || null,
+            },
+          }
+        : undefined,
+    [openedSet, openedName, notedSet, notedRules],
+  );
+  const resumeEntry = resume.entry;
+  const notesHeld = resumeEntry !== undefined && notesWait(resumeEntry.plan);
+  const notes = useNotes({ session, fetch, scheme: scheme.status === "opened" ? notesScheme : undefined });
+  const { leaveTo: leaveNoteTo } = notes;
+  useEffect(() => {
+    if (leaveNote === undefined) return;
+    leaveNote.current = (go) => leaveFilesTo(() => leaveNoteTo(go));
+    return () => void (leaveNote.current = null);
+  }, [leaveNote, leaveNoteTo, leaveFilesTo]);
+  const loadedNotes = notes.load.kind === "ready" && notes.scheme?.items.schemeId === shownSchemeId ? notes.load.notes : undefined;
+  const newQuestions = edit.newQuestions;
+  const proposalOfShown = shown?.proposal;
+  const noteWarnings = useMemo(() => {
+    const added = proposalOfShown && loadedNotes && newQuestions(proposalOfShown.id);
+    return added ? oldNoteWarnings(loadedNotes, added.names, added.set) : [];
+  }, [proposalOfShown, loadedNotes, newQuestions]);
+
   // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
   const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
-  const rulesOff = confirmer.running || loop.busy;
+  const rulesOff = confirmer.running;
   const rulesControl = useMemo<RulesControl | undefined>(
     () =>
       openRef
@@ -460,47 +845,301 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
   );
 
   const shownId = shown?.proposal.id;
+  // The top bar gets a function that stays the same, so a render of the workspace does not render the top bar again.
+  const pick = useRef((id: string) => select(id));
+  pick.current = (id) => leaveBuild({ to: "proposal", id });
+  const pickFromHistory = useCallback((id: string) => pick.current(id), []);
   useEffect(() => {
-    onHistory?.({ items, current: shownId, select });
-  }, [items, shownId, select, onHistory]);
+    onHistory?.({ items, current: shownId, ...(buildHeld ? {} : { select: pickFromHistory }) });
+  }, [items, shownId, pickFromHistory, buildHeld, onHistory]);
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
     panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
   });
 
-  // The composer sends a scheme edit when a Saved set is open, and the echo message when no scheme is open.
-  // A change applies to the Saved version only, so with the Published version open it sends nothing.
-  let onSend = loop.send;
-  let composerNote: string | undefined;
-  const subject = scheme.subject;
-  if (subject?.version === "published") composerNote = TEXT.openSaved;
-  else if (subject && scheme.editBase && scheme.isRetired(scheme.editBase)) composerNote = SAVE_TEXT.reload;
-  else if (subject && scheme.editBase) onSend = edit.send;
-  else if (subject && scheme.status !== "opening") composerNote = TEXT.setUnreadable;
-  // With the rules view open, the composer sends a request in words about the rules.
-  if (view.kind === "rules" && rules.data) {
-    onSend = requests.send;
-    composerNote = undefined;
-  }
-  // With the find panel, the case view, or a status proposal, the composer sends a request in words on cases.
-  if (view.kind === "find" || view.kind === "case" || (shown !== undefined && statusChange.isStatusProposal(shown.proposal.id))) {
-    onSend = caseRequest.send;
-    composerNote = undefined;
-  }
-  // With the submission view open, a typed yes gets a fixed reply. It calls no model, sends nothing, and changes no
-  // decision. Only the controls of the review close a decision.
-  if (view.kind === "ingest") {
-    const next = onSend;
-    onSend = async (text: string) => {
-      if (!isTypedConfirm(text)) return next(text);
-      loop.setDraft("");
-      loop.say("you", text);
-      loop.say("assist", TEXT.ingestTypedYes);
+  const { subject } = scheme;
+  const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
+  const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
+  // Slice 13 Task 10: the chat. It opens a scheme with the open of this page, and never over work that the open drops.
+  const chatOpened = useRef(0);
+  // The panels report the input that only they hold.
+  const whySeen = useRef(new Set<string>());
+  const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false, specification: false, tables: false, personal: false });
+  const reportUnsent = useMemo(() => {
+    const report = (name: keyof typeof unsent.current) => (has: boolean) => {
+      unsent.current[name] = has;
     };
+    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), synthetic: report("synthetic"), specification: report("specification"), tables: report("tables"), personal: report("personal") };
+  }, []);
+  const unsentText = (): string | undefined => {
+    const { submission, exports, endorsements, synthetic, specification, tables, personal } = unsent.current;
+    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : specification ? CHAT_UNSENT_TEXT.specification : tables ? CHAT_UNSENT_TEXT.tables : personal ? CHAT_UNSENT_TEXT.personal : undefined;
+  };
+  // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
+  // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
+  const openDraft = () => {
+    const isDraft = (item: (typeof loop.proposals)[number]) => item.proposal.id !== item.scheme?.openId && !confirmer.runs.has(item.proposal.id);
+    return loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id)).at(-1) ?? (shown && isDraft(shown) ? shown : undefined);
+  };
+  // The status proposal that waits for the person, from the chat or from the status picker.
+  const statusOpen = (): number | undefined => {
+    const id = statusChange.openProposal();
+    return id === undefined || confirmer.runs.has(id) ? undefined : loop.proposals.find(({ proposal }) => proposal.id === id)?.number;
+  };
+  // The draft that a new request of the chat replaces. A proposal with a finished run is not open, also when its save failed. A
+  // scheme edit does not replace a status proposal.
+  const chatDraft = (): number | undefined => {
+    const open = openDraft();
+    return open && !statusChange.isStatusProposal(open.proposal.id) && confirmer.runs.get(open.proposal.id)?.kind !== "finished" ? open.number : undefined;
+  };
+  // What became of each proposal of the chat.
+  const chatProposals = (): ChatProposal[] => {
+    const open = [chatDraft(), statusOpen()];
+    const stateOf = ({ number, proposal: { id, change } }: (typeof loop.proposals)[number]): ChatProposal["state"] => {
+      const run = confirmer.runs.get(id);
+      if (run?.kind !== "finished") return open.includes(number) || run ? "open" : "closed";
+      return stateAfterRun(change.steps, run.run.result.steps);
+    };
+    return loop.proposals.filter(({ fromChat }) => fromChat !== undefined).map((item) => ({ number: item.number, state: stateOf(item) }));
+  };
+  const chatBlock = (): string | undefined => {
+    if (scheme.openingChoice()) return CHAT_OPEN_TEXT.opening;
+    if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
+    if (scheme.openCount() !== chatOpened.current) return CHAT_OPEN_TEXT.byHand;
+    if (buildOpen) return CHAT_OPEN_TEXT.build;
+    if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
+    const held = unsentText();
+    if (held) return held;
+    if (generator.state.status === "ready" && generator.state.run !== null) return CHAT_OPEN_TEXT.answerSets;
+    if (cases.openCase) return CHAT_OPEN_TEXT.openCase;
+    if (ingest.state.kind !== "empty") return ingest.state.submission === null ? CHAT_OPEN_TEXT.form : CHAT_OPEN_TEXT.submission;
+    if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_OPEN_TEXT.endorsements;
+    const waits = openDraft();
+    return waits && CHAT_OPEN_TEXT.proposal(waits.number);
+  };
+  // The turn asks at the moment of a call, so it reads the last render.
+  const chatBlockNow = useRef(chatBlock);
+  chatBlockNow.current = chatBlock;
+  // Slice 13 Task 15. A write stops each tool. Other work stops a tool that changes the view, and so does a panel that loses its
+  // content when it closes. A proposal, the open case, and a submission stay in memory.
+  const chatWriting = bulkCheck.running ? BULK_TEXT.chat : confirmer.running || importRun.running || endorsementWriter.running || resume.continuing ? CHAT_VIEW_TEXT.writing : undefined;
+  const chatViewBlock = (): string | undefined => {
+    if (chatWriting) return chatWriting;
+    if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
+    if (buildOpen) return CHAT_VIEW_TEXT.build;
+    if (importer.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
+    if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_VIEW_TEXT.endorsements;
+    return unsentText();
+  };
+  const chatPage = useRef<ChatPage | undefined>(undefined);
+  // The sources that the person shares with the chat (slice 13 Task 14). Each part is that of this moment.
+  const sources = useSources(() => {
+    const now = cases.stateNow();
+    return {
+      schemeId: (scheme.openChoice() ?? scheme.openingChoice())?.schemeId,
+      caseId: now.kind === "open" ? now.openCase.caseId : now.kind === "reading" ? now.caseId : undefined,
+      submissionId: ingest.submissionId(),
+    };
+  });
+  // "Give feedback" and "Report a problem". A tool of the chat can open each one.
+  const forms = useForms(() => chatSettings.dataNow() !== "real", {
+    schemeId: subjectSchemeId,
+    caseId: cases.state.kind === "reading" ? cases.state.caseId : cases.openCase?.caseId,
+    caseShared: sources.now().case !== 0,
+  });
+  const submissionNow = (): SubmissionData | undefined => {
+    const now = ingest.state;
+    if (now.kind === "empty" || now.submission === null || ingest.submissionId() === undefined) return undefined;
+    const mapping = now.kind === "ready" ? now.review?.mapping : undefined;
+    return { submission: now.submission, stage: now.kind, mapping, review: (mapping && ingest.review) ?? undefined, decisions: ingest.reviewRows.map(({ decision }) => decision) };
+  };
+  const caseOfChat = (): Pick<ChatState, "openCase" | "openingCase"> => {
+    const now = cases.stateNow();
+    return now.kind === "open" ? { openCase: now.openCase } : now.kind === "reading" ? { openingCase: now.caseId } : {};
+  };
+  // The personal data of the open case, for "Hide personal data". The person can write a name of it, also when the chat cannot
+  // read the case.
+  const caseNow = cases.openCase;
+  const setOfCase = scheme.openedSet?.schemeId === caseNow?.record.schemeId ? (scheme.openedSet?.set ?? undefined) : undefined;
+  // The scheme of the case opens after the case, so its question set comes later.
+  const waitsForSet = caseSchemeSet(caseNow?.record.schemeId, scheme.subject, scheme.status, scheme.openedSet).kind === "wait";
+  const readingCase = cases.state.kind === "reading" ? cases.state.caseId : undefined;
+  const knownNow = useCallback((): KnownCase | undefined => {
+    if (readingCase !== undefined) return { caseId: readingCase, state: "reading", values: [] };
+    if (!caseNow) return undefined;
+    const { caseId, client, answers } = caseNow;
+    const { name, firstname, surname, detail } = client.kind === "read" ? client : { name: null, firstname: null, surname: null, detail: null };
+    // A record with no client id has no client to read. Without the question set, code does not know which answers are an address,
+    // a name, or a date of birth.
+    const isRead = setOfCase !== undefined && answers.ok && (detail !== null || (client.kind === "not-read" && client.clientId === null));
+    return { caseId, state: isRead ? "read" : waitsForSet ? "reading" : "not-read", values: knownValues({ client: detail ?? { name, firstname, surname }, answers: answers.ok ? answers.answers : [], set: setOfCase }) };
+  }, [readingCase, caseNow, setOfCase, waitsForSet]);
+  // The answers of the ingest form, for the same reason. A new form with no submission holds nothing before it is ready. A clean copy
+  // has no answers yet. The person can use the chat while they make it, if no request held the submission.
+  const { state: form, submissionId: formId, answerLists } = ingest;
+  const knownForm = useCallback((): KnownForm | undefined => {
+    if (form.kind === "empty") return undefined;
+    const id = formId();
+    if (form.kind === "cleaning") return { id, state: "cleaning", values: () => [] };
+    if (form.kind === "ready") {
+      const { loaded } = form;
+      return { id, state: "read", form: loaded, answers: answerLists, values: () => answerLists.flatMap((answers) => knownValues({ answers, set: loaded.set })) };
+    }
+    return form.submission === null ? undefined : { id, state: form.kind === "failed" ? "not-read" : "reading", values: () => [] };
+  }, [form, formId, answerLists]);
+  const chat = useChat({
+    session,
+    fetch,
+    onSessionEnded,
+    loop,
+    mode: chatSettings.mode,
+    dataNow: chatSettings.dataNow,
+    known: knownNow,
+    knownForm,
+    onStart: () => {
+      chatOpened.current = scheme.openCount();
+    },
+    state: () => ({ environment, scheme: scheme.openChoice(), opening: scheme.openingChoice(), openBlocked: chatBlockNow.current(), viewBlocked: chatPage.current?.blocked(), writing: chatPage.current?.writing, draft: chatPage.current?.draft, openStatus: chatPage.current?.openStatus, openQuote: chatPage.current?.submission.quote?.waits, proposals: chatPage.current?.proposals, openId: scheme.openCount(), shares: sources.now(), ...caseOfChat(), submission: submissionNow() }),
+    openScheme: async (choice, client, signal) => {
+      // The person can start other work while the tool reads the scheme record.
+      if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
+      return sources.byTool(async () => {
+        const opening = scheme.open(choice, client);
+        const count = scheme.openCount();
+        chatOpened.current = count;
+        const cancel = () => {
+          if (scheme.openCount() === count) scheme.cancelOpen();
+        };
+        signal.addEventListener("abort", cancel);
+        const opened = await opening;
+        signal.removeEventListener("abort", cancel);
+        // The next call reads the state of the page, so let the page render the open scheme first.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return opened !== undefined;
+      });
+    },
+    viewsFor: (client, signal, isCurrent, used) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent, used),
+  });
+  // Open a case for a tool of the chat. The sources take it as an open by a tool, so "Open case" stays off.
+  async function openCaseByChat(caseId: number, client: ApiClient, signal: AbortSignal) {
+    if (signal.aborted || chatBlockNow.current() !== undefined || cases.stateNow().kind === "reading") return undefined;
+    setFinding(false);
+    return sources.byTool(async () => {
+      const cancel = () => {
+        cases.close();
+        if (scheme.openingChoice()) scheme.cancelOpen();
+      };
+      signal.addEventListener("abort", cancel);
+      const result = await openCaseById(caseId, { quiet: true, client });
+      signal.removeEventListener("abort", cancel);
+      if (result === undefined || "failed" in result) return result;
+      chatOpened.current = scheme.openCount();
+      // The open of its scheme shows a proposal, so the case takes the view again.
+      loop.showCase();
+      return result;
+    });
   }
+  // The quote of the page for the chat: counts only (slice 13 Task 17).
+  const quoteWaits = quoteWrite.proposal !== null && !quoteWrite.confirmed && !quoteWrite.outdated;
+  const quoteNow = (): ChatPage["submission"]["quote"] => {
+    const now = ingest.state;
+    if (now.kind === "empty") return undefined;
+    const { openDecisions = 0, openFacts = 0, openRequestIssues = 0 } = ingest.quote ?? {};
+    return { form: now.submission === null, stage: now.kind, openDecisions, openFacts, issues: openRequestIssues, check: ingest.check.kind, held: ingest.check.kind === "not-checked" && ingest.check.held, waits: quoteWaits, confirmed: quoteWrite.confirmed };
+  };
+  // Why no scheme edit can start now. The words of the person belong to the scheme that was open when the person sent them.
+  const chatEditBlock = (): string | undefined => {
+    if (scheme.openCount() !== chatOpened.current) return CHAT_EDIT_TEXT.byHand;
+    if (!scheme.editBase) return EDIT_TEXT.setUnreadable;
+    if (scheme.isRetired(scheme.editBase)) return SAVE_TEXT.reload;
+    return edit.busy ? CHAT_EDIT_TEXT.busy : undefined;
+  };
+  const openCaseId = cases.openCase?.caseId;
+  const composer = useComposerSender({
+    viewKind: view.kind,
+    scheme,
+    rulesRead: rules.data !== undefined,
+    statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
+    buildOpen,
+    chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
+    senders: { schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
+    setDraft: loop.setDraft,
+    say: loop.say,
+  });
+  // The sources panel has only what is open.
+  const shares = sources.now();
+  const sourceItems: SourceItem[] = [
+    ...(scheme.openChoice() ?? scheme.openingChoice() ? [{ name: "scheme" as const, on: shares.scheme !== 0 }] : []),
+    ...(cases.openCase ? [{ name: "case" as const, on: shares.case !== 0 }] : []),
+    ...(submissionNow() ? [{ name: "submission" as const, on: shares.submission !== 0, off: chatSettings.data !== "real" }] : []),
+  ];
+  // "Give feedback" (slice 13 Task 23, first part). The comment stays in page memory only.
+  const feedback: FeedbackControl = {
+    ...forms.feedback,
+    report: (at) =>
+      feedbackReport({
+        comment: forms.feedback.comment,
+        environment,
+        at,
+        messages: loop.messages,
+        scheme: scheme.subject,
+        caseId: openCaseId,
+        settings: chatSettings,
+        sources: sourceItems.filter(({ on, off }) => on && !off).map(({ name }) => name),
+      }),
+  };
+  // "Report a problem" (slice 13 Task 23). It reads the log at the moment of use, and needs no model.
+  const report: ReportControl = {
+    ...forms.report,
+    report: (at, withConversation) =>
+      problemReport({
+        words: forms.report.words,
+        environment,
+        version: BUILD_VERSION,
+        at,
+        scheme: scheme.subject,
+        log: sessionLog(session),
+        conversation: withConversation ? conversationText(loop.messages) : undefined,
+      }),
+  };
+  const newConversation = () => {
+    chat.reset?.();
+    forms.startAgain();
+  };
+  // The microphone of the composer (slice 13 Task 25). When the text goes to the chat, the audio has the rules of the chat: no
+  // audio goes out before the data choice, and none with "Hide personal data" while the chat cannot hide the text. The recording
+  // goes on when another scheme opens, because the chat can open one, and the draft stays too.
+  const dictation = useDictation({
+    session,
+    fetch,
+    value: loop.draft,
+    onValue: loop.setDraft,
+    names: () => namesForSpeech(scheme.openedSet?.schemeId === subjectSchemeId ? scheme.openedSet?.set : undefined),
+    blocked: () => {
+      if (!chatOn) return undefined;
+      const data = chatSettings.dataNow();
+      return data === undefined ? MICROPHONE_OFF : data === "hide" ? chat.whyNot() : undefined;
+    },
+  });
+  // Before the data choice, the line shows only where the microphone can start.
+  const asSpoken = chatSettings.data === "hide";
+  // One microphone records at a time: this one, or the one of the note editor.
+  const [noteRecords, setNoteRecords] = useState(false);
+  const voice = { dictation, off: chatSettings.data === undefined ? MICROPHONE_OFF : noteRecords ? OTHER_MICROPHONE.note : undefined, asSpoken };
+  const notedQuestion = notes.editing?.item.kind === "question" ? notes.editing.item.id : undefined;
+  // The text of a note goes to SchemeServe and not to the chat, so the data choice does not hold the microphone. The line below
+  // the box says that the audio goes to the model as spoken.
+  const noteVoice = chatOn
+    ? {
+        asSpoken: chatSettings.data !== "real",
+        off: dictation.phase === "off" ? undefined : OTHER_MICROPHONE.message,
+        names: () => namesForSpeech(scheme.openedSet?.set, notedQuestion),
+        onRecording: setNoteRecords,
+      }
+    : undefined;
   const composerBusy =
-    loop.busy || edit.busy || requests.busy || caseRequest.busy || (subject !== undefined && scheme.status === "opening");
+    edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
   // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
@@ -524,11 +1163,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     const result = runRuleTest(rulesData);
     if (result) sayLine("assist", testReply(result));
   }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
-  // The import entry: never on live, and only while no scheme is open (artboard E07).
+  // The import entry: only in a session that can write, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
-  const canImport = !readOnly && environment !== "live";
-  // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
-  const importOff = loop.busy || edit.busy || confirmer.running || importRun.running || view.kind === "running";
+  const canImport = !readOnly;
   const onImport =
     canImport && !scheme.subject
       ? () => {
@@ -537,27 +1174,167 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
           loop.showImport();
         }
       : undefined;
+  // "Build from a source" (slice 11 Task 7) has the rule of the import entry. The build writes nothing. The build of a
+  // specification makes model calls (Task 22).
+  const onBuild =
+    canImport && !scheme.subject
+      ? () => {
+          if (importOff) return;
+          setFinding(false);
+          if (loop.showBuild()) setBuildOpen(true);
+        }
+      : undefined;
+  // The built bundle goes to the import panel, which checks it as it checks a loaded bundle. There is no other path to a
+  // write (slice 11 Task 15).
+  const buildActions: BuildHandOver = {
+    environment,
+    ids: builtIds,
+    off: importOff,
+    schemeOf: (bundleId) => {
+      const map = importRun.mapFor(bundleId, environment);
+      const made = map && entryOf(map, mappingKey("scheme", bundleId));
+      return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
+    },
+    onImport: ({ files }) => {
+      // The build view gives the bundle some time after the click. When the person left the view in that time, the bundle is
+      // dropped, so that it does not replace a bundle that the person loaded since.
+      if (importOff || !buildShown || !loop.showImport()) return;
+      // A new bundle drops the mappings and the target scheme of the last one, as onLoad does.
+      mapper.clear();
+      targetChooser.clear();
+      // A built bundle is always whole, so its load needs no import map.
+      void importer.loadBuilt(files).then((next) => {
+        if (next?.status === "checked") loop.say("assist", importReply(next, environment));
+      });
+    },
+  };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
-  const ingestRuns = ingest.state.kind === "loading" || ingest.state.kind === "mapping" || ingest.retrying.size > 0;
-  const exportReads = scheme.subject !== undefined && exporter.stateFor(scheme.subject.schemeId).status === "reading";
-  const startOff = importOff || composerBusy || ingestRuns || exportReads;
+  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
+  // "Load endorsements" (slice 11 Task 3): an open scheme, in a session that can write. It shows, but is off, while any run or
+  // a bundle export read is in progress, because the load reads through the queue of the export.
+  const endorsementLoadOff = compareOff || importOff || exportReads;
+  const endorsementEntry = endorsementLoadEntry({ readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
+  const onLoadEndorsements =
+    endorsementEntry === "hidden"
+      ? undefined
+      : () => {
+          if (endorsementLoadOff) return;
+          setFinding(false);
+          loop.showEndorsementLoad();
+        };
+  const onSubmission =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showIngest();
+        }
+      : undefined;
+  const onExport =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showExport();
+        }
+      : undefined;
+  const onSynthetic =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showSynthetic();
+        }
+      : undefined;
+  const onSpecification =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showSpecification();
+        }
+      : undefined;
+  const onTables =
+    compareSchemeId !== undefined
+      ? () => {
+          if (compareOff) return;
+          setFinding(false);
+          loop.showTables();
+        }
+      : undefined;
+  // What a tool of the chat can use at the moment of its call: the hooks and the controls of the last render.
+  chatPage.current = {
+    environment,
+    writing: chatWriting,
+    blocked: chatViewBlock,
+    draft: chatDraft(),
+    proposals: chatProposals(),
+    editBlocked: chatEditBlock,
+    edit: edit.sendFromChat,
+    openStatus: statusOpen(),
+    statusRefusal: (status, openCase) => statusRefusal(session, status, openCase),
+    pickStatus: readOnly
+      ? CHAT_VIEW_TEXT.noStatus
+      : (status, pick) => {
+          const job = caseJobs.open();
+          let made: StatusProposed | undefined;
+          pickStatus(status, undefined, { ...pick, job, shown: (number, ready, warnings) => (made = { proposal: number, warnings, blocked: !ready }) });
+          if (!made) caseJobs.end(job, "not-confirmed");
+          return made;
+        },
+    submission: {
+      map: quoteWrite.confirmed || quoteWrite.running ? CHAT_VIEW_TEXT.quoteRuns : ingest.mapOffer === undefined ? INGEST_TEXT.mapNothing : (ingest.mapOffer.off ?? (() => ingest.mapOpen(true))),
+      startForm: () => ingest.startForm(true),
+      quote: quoteNow(),
+    },
+    scheme: subjectRef,
+    openCase: cases.openCase,
+    view: view.kind,
+    rules,
+    requests,
+    ruleTest,
+    versions,
+    caseList,
+    clientSearch,
+    showFind: (tab) => {
+      setFinding(false);
+      setFindTab(tab);
+      return loop.showFind();
+    },
+    showCompare,
+    openCaseById: openCaseByChat,
+    forms: forms.byTool,
+    notes: notes.view,
+    canSaveNotes: !readOnly,
+    panels: {
+      export: onExport ?? CHAT_VIEW_TEXT.needsScheme,
+      "answer-sets": onSynthetic ?? CHAT_VIEW_TEXT.needsScheme,
+      specification: onSpecification ?? CHAT_VIEW_TEXT.needsScheme,
+      tables: onTables ?? CHAT_VIEW_TEXT.needsScheme,
+      submission: onSubmission ?? CHAT_VIEW_TEXT.needsScheme,
+      endorsements: onLoadEndorsements ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.needsScheme),
+      import: onImport ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
+      build: onBuild ?? (readOnly ? CHAT_VIEW_TEXT.readOnly : CHAT_VIEW_TEXT.noScheme),
+      case: cases.openCase ? () => loop.showCase() : CHAT_VIEW_TEXT.noCase,
+    },
+  };
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {
-        if (startOff || !loop.showStart()) return;
-        setFinding(false);
-        closeCase();
-        scheme.clear();
+        if (!startOff) leaveBuild({ to: "start" });
       }
     : undefined;
+  // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
+  const submissionOff = edit.busy || confirmer.running || view.kind === "running";
   let context = <NothingRead />;
-  let proposal = <EmptyProposal onRules={findForRules} onImport={onImport} />;
+  let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
   // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
   let contextRail: { sources: number; notRead: number } | undefined;
   if (view.kind === "running") {
-    proposal = <LoopProgress stage={view.stage} title={view.title} />;
+    // An open or a read of the rules can start while the call of a scheme edit is open. Only a run at Act is the edit.
+    proposal = <LoopProgress stage={view.stage} title={view.title} startedAt={view.startedAt} progress={view.stage === "Act" ? edit.progress : undefined} />;
   } else if (view.kind === "failed") {
     context = <ContextPart context={{ sources: view.sources, notRead: [] }} />;
     proposal = <LoopFailure stage={view.stage} issue={view.issue} readOnly={readOnly} />;
@@ -571,6 +1348,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         name={scheme.subject.name || `scheme ${scheme.subject.schemeId}`}
         list={versions.list}
         state={versions.state}
+        picked={versions.picked}
         onCompare={(from, to) => void versions.compare(from, to)}
       />
     );
@@ -578,17 +1356,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
     context = <CaseContext state={cases.state} questions={caseQuestions} />;
-    const openStatus = cases.openCase ? recordText(cases.openCase.record, "Status") : null;
     proposal = (
       <CaseColumn
         state={cases.state}
         questions={caseQuestions}
-        live={readOnly || environment === "live"}
+        readOnly={readOnly}
         statusControl={
           <StatusPicker
-            current={openStatus}
+            record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
+            accessGroup={session.identity.accessGroup}
             onPick={(target) => pickStatus(target)}
-            offReason={confirmer.running || loop.busy ? PICKER_TEXT.busy : undefined}
+            offReason={confirmer.running ? PICKER_TEXT.busy : undefined}
           />
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
@@ -644,13 +1422,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
     // its name and size, and the reads of the form by their counts.
     context =
-      ingest.sources.length === 0 && ingest.notRead.length === 0 ? (
+      ingest.state.kind === "empty" ? (
         <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
       ) : (
         <>
           <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
           {/* The facts review keeps the submission open in Context, with the selected quote marked (slice 5 Task 10). */}
-          {ingest.review !== null && ingest.state.kind === "ready" && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
+          {ingest.review !== null && ingest.state.kind === "ready" && ingest.state.submission !== null && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
         </>
       );
     proposal = (
@@ -662,6 +1440,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
+        onUnsent={reportUnsent.submission}
+        score={ingestScore.score && <IngestScore score={ingestScore.score} />}
+        clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -675,18 +1456,88 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
       );
     proposal = (
-      <ExportPanel
-        key={exportSubject.schemeId}
-        name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-        version={exportSubject.version}
-        state={exportState}
-        off={compareOff}
-        settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-        onRead={(version, kinds) => void exporter.read(exportSubject.schemeId, version, kinds)}
-        onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-        onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+      <>
+        <ExportPanel
+          key={exportSubject.schemeId}
+          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+          version={exportSubject.version}
+          state={exportState}
+          off={compareOff}
+          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+          onRead={(version, kinds, extras) => void exporter.read(exportSubject.schemeId, version, kinds, extras)}
+          onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
+          onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+          onUnsent={reportUnsent.exports}
+        />
+        {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
+            through the queue of the bundle export, and Read is off while a bundle read runs. */}
+        <EndorsementExport
+          key={`endorsements-${exportSubject.schemeId}`}
+          session={session}
+          queue={exporter.queue}
+          onSessionEnded={onSessionEnded}
+          schemeId={exportSubject.schemeId}
+          schemeName={exportSubject.name}
+          off={compareOff || exportReads}
+          onUnsent={reportUnsent.endorsements}
+        />
+      </>
+    );
+  } else if (view.kind === "endorsement-load" && scheme.subject && endorsementEntry !== "hidden") {
+    // The endorsement load has no proposal yet. Context lists the file and the reads of the scheme.
+    const loadSubject = scheme.subject;
+    const loadState = endorsementLoader.stateFor(loadSubject.schemeId);
+    context = <ContextPart context={{ sources: loadState.status === "ready" ? loadState.sources : [], notRead: loadState.status === "ready" ? [] : [TEXT.noEndorsementFile] }} />;
+    proposal = (
+      <EndorsementLoad
+        key={loadSubject.schemeId}
+        schemeName={loadSubject.name || `scheme ${loadSubject.schemeId}`}
+        environment={environment}
+        state={loadState}
+        onLoad={(file) => void endorsementLoader.load(file, loadSubject.schemeId, environment)}
+        run={
+          loadState.status === "ready"
+            ? {
+                state: endorsementWriter.stateFor(loadSubject.schemeId, loadState.loadId),
+                off: endorsementLoadOff,
+                onConfirm: (review) =>
+                  void endorsementWriter.confirm({
+                    schemeId: loadSubject.schemeId,
+                    schemeName: loadSubject.name || `scheme ${loadSubject.schemeId}`,
+                    environment,
+                    accountId: session.identity.accountId,
+                    loadId: loadState.loadId,
+                    sources: loadState.sources,
+                    review,
+                    insurers: loadState.target.insurers,
+                  }),
+              }
+            : undefined
+        }
       />
     );
+  } else if (view.kind === "synthetic" && scheme.subject) {
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
+    const { schemeId, name, version } = scheme.subject;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
+  } else if (view.kind === "specification" && scheme.subject) {
+    // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
+    const { schemeId, name, version } = scheme.subject;
+    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.specification} />;
+  } else if (view.kind === "tables" && scheme.subject) {
+    // Slice 13 Task 46. The key is that of the specification, for the same reason.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.tables] }} />;
+    const { schemeId, name, version } = scheme.subject;
+    proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.tables} />;
+  } else if (view.kind === "personal") {
+    // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
+    proposal = <FindPersonal session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.personal} />;
+  } else if (view.kind === "usage") {
+    // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
+    context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
+    proposal = <UsagePage session={session} fetch={fetch} onSessionEnded={onSessionEnded} />;
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
     // target after "Map to".
@@ -703,42 +1554,74 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
       );
     proposal = (
-      <ImportPanel
-        environment={environment}
-        settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
-        state={importState}
-        onLoad={(files) => {
-          // A new bundle drops the mappings of the last one.
-          mapper.clear();
-          // Task 12: the stored import map of the bundle on this environment names the batches that are done.
-          void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
-            if (next?.status === "checked") loop.say("assist", importReply(next, environment));
-          });
-        }}
-        mapping={mapRead}
-        review={mapper.review}
-        onMap={() => {
-          if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
-          void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
-            if (done?.status === "ready") {
-              const review = reviewMappings(done.mappings, new Map(), done.target);
-              loop.say("assist", mappingReply(review, environment));
-            }
-          });
-        }}
-        onChoose={mapper.choose}
-        accountId={session.identity.accountId}
-        onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
-        runner={importRun}
-        onLoadMap={(file) => {
-          const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
-          if (!manifest) return;
-          void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
-            if (map) importer.applyMap(map);
-          });
-        }}
-      />
+      <>
+        {buildOpen && (
+          <div className="build-back">
+            <button type="button" className="small-button" disabled={importOff} onClick={onBuild}>
+              {BUILD_TEXT.back}
+            </button>
+            <span className="compare__note">{BUILD_TEXT.backNote}</span>
+          </div>
+        )}
+        <ImportPanel
+          environment={environment}
+          readOnly={readOnly}
+          settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
+          state={importState}
+          onLoad={(files) => {
+            // A new bundle drops the mappings and the target scheme of the last one.
+            mapper.clear();
+            targetChooser.clear();
+            // Task 12: the stored import map of the bundle on this environment names the batches that are done.
+            void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
+              if (next?.status === "checked") loop.say("assist", importReply(next, environment));
+            });
+          }}
+          mapping={mapRead}
+          review={mapper.review}
+          choices={mapper.choices}
+          onMap={() => {
+            if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
+            void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
+              if (done?.status === "ready") {
+                const review = reviewMappings(done.mappings, new Map(), done.target);
+                loop.say("assist", mappingReply(review, environment));
+              }
+            });
+          }}
+          onChoose={mapper.choose}
+          {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
+          onEdits={mapper.keepEdits}
+          earlierLeftOut={mapper.earlierLeftOut}
+          accountId={session.identity.accountId}
+          onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
+          runner={importRun}
+          target={targetChooser}
+          onLoadMap={(file) => {
+            const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
+            if (!manifest) return;
+            void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
+              if (map) importer.applyMap(map);
+            });
+          }}
+          // Slice 2a Task 18: Close drops the bundle, the review, the run state, and the target, and forgets the kept
+          // choices of the bundle. The import map of the batches that are done stays in browser storage. Nothing is written.
+          onClose={() => {
+            if (importOff) return;
+            importer.clear();
+            mapper.forget();
+            importRun.clear();
+            targetChooser.clear();
+          }}
+          closeOff={importOff}
+        />
+      </>
     );
+  } else if (view.kind === "build" && canImport) {
+    // The build view reads no environment, so Context names no read of one.
+    context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
+    // The build panel is outside this chain, so that it stays while the import panel shows.
+    proposal = null;
   } else if (view.kind === "rules" && rules.data) {
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
@@ -762,7 +1645,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onOpenScheme={(schemeId, name) => void openSchemeRules(schemeId, name)}
       />
     );
-    proposal = <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} />;
+    proposal = (
+      <NotesScope schemeId={rules.data.scheme.schemeId}>
+        <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
+      </NotesScope>
+    );
     contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
     // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.
@@ -795,7 +1682,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -807,6 +1694,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
             />
           ) : undefined
         }
+        fromChat={shown.fromChat}
         confirmText={
           <>
             {STATUS_TEXT.confirmLead} <EnvTag environment={shownProposal.environment} />
@@ -816,11 +1704,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
       />
     );
   } else if (shown) {
+    // After the last save of a request, the read of the Saved set again is the last read, so the time and the counts of
+    // the scheme row come from the same read (plan Task 8 of slice 2a).
+    const readAfterSave = edit.savedReads.get(shown.proposal.id);
+    const shownSources = readAfterSave ? [...shown.sources, readAfterSave] : shown.sources;
     // The key gives each proposal its own open state, so a page open on one proposal is not open on the next.
     context = (
       <ContextPart
         key={shown.proposal.id}
-        context={{ sources: shown.sources, notRead: shown.proposal.context.notRead }}
+        context={{ sources: shownSources, notRead: shown.proposal.context.notRead }}
         scheme={schemeSource}
         notes={shown.contextNotes}
       />
@@ -832,26 +1724,51 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
     // Only the Confirm button runs the steps. The step functions are made when the person selects it.
     const onConfirm = edit.canConfirm(proposalId)
       ? () => {
-          const runs = edit.stepRuns(proposalId);
+          const included = (n: number) => {
+            const step = shownProposal.change.steps.find((item) => item.n === n);
+            return step === undefined || isStepIncluded(step, leftOut, shown.plain);
+          };
+          const runs = edit.stepRuns(proposalId, included);
           if (!runs) return;
           // After the run, the next change of the request shows, or the conversation says why it does not.
           // A publish step that the change requires runs whatever the include control holds.
           void confirmer.confirm(shownProposal, runs.steps, (step) => isStepIncluded(step, leftOut, shown.plain), runs.cleanup).then((run) => {
-            if (run) void edit.afterRun(proposalId, run);
+            if (!run) return;
+            const publishN = shownProposal.change.steps.find((step) => step.operation === "question-set.publish")?.n;
+            countPublish(shown.scheme?.schemeId, run.result.steps.find((step) => step.n === publishN)?.state);
+            void edit.afterRun(proposalId, run);
+            if (movesNotes) void notes.reload();
           });
         }
       : undefined;
     // One run at a time. A proposal from an older base would undo a later save.
     // A save with an unknown outcome retires its base, so no proposal from it can race that save.
-    const waitReason = confirmer.running
-      ? SAVE_TEXT.wait
-      : !onConfirm
-        ? undefined
-        : edit.isRetired(proposalId)
-          ? SAVE_TEXT.reload
-          : !edit.isCurrent(proposalId)
-            ? SAVE_TEXT.olderBase
-            : undefined;
+    // The notes step replaces the table that a save of the note editor also replaces.
+    const movesNotes = shownProposal.change.steps.some((step) => step.operation === "notes.move");
+    const noteDecision = edit.noteDecision(proposalId);
+    const waitReason = bulkCheck.running
+      ? BULK_TEXT.wait
+      : confirmer.running
+        ? SAVE_TEXT.wait
+        : !onConfirm
+          ? undefined
+          : edit.isRetired(proposalId)
+            ? SAVE_TEXT.reload
+            : !edit.isCurrent(proposalId)
+              ? SAVE_TEXT.olderBase
+              : edit.isBlockedByWrite(proposalId) || resume.continuing
+                ? WRITE_RESUME_TEXT.blocked
+                : noteDecision && !noteDecision.isDecided
+                  ? MOVE_NOTES_TEXT.decide
+                  : movesNotes && notes.isSaving
+                    ? MOVE_NOTES_TEXT.noteSaves
+                    : undefined;
+    // After the save passed its read-back, the person can write the reason (slice 13 Task 29). The run saves the set in step 1.
+    const ran = confirmer.runs.get(proposalId);
+    // While the move of the notes waits, the note is still on the old system id, and a new note would stop the move.
+    const isSaved = !notesHeld && ran?.kind === "finished" && ran.run.result.steps.find(({ n }) => n === 1)?.state === "done";
+    const { view: notesView } = notes;
+    const changed = isSaved && notesView?.load.kind === "ready" && !notesView.load.noRows && notesView.schemeId === shown.scheme?.schemeId ? edit.changedItem(proposalId) : undefined;
     // The read-back rows name a field by its path. The set of the proposal gives each page title and question text.
     const labelSet = questionSet;
     const fieldLabel = labelSet ? (field: string) => readBackFieldLabel(field, labelSet) : undefined;
@@ -865,13 +1782,33 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         : undefined;
     // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
     const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
+    // "Get quote" after a good Publish (slice 13 Task 47). The form uses the open scheme, so the button shows only for it.
+    // The page holds one submission or form, so an open one turns the button off.
+    const formOpen = ingest.state.kind !== "empty";
+    const getQuote: GetQuote | undefined =
+      shownScheme && shownScheme.schemeId === scheme.subject?.schemeId
+        ? {
+            off: compareOff || formOpen,
+            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : compareOff ? GET_QUOTE_TEXT.busy : undefined,
+            open: () => {
+              if (compareOff || formOpen) return;
+              setFinding(false);
+              if (!loop.showIngest()) return;
+              // The button goes away, so the focus goes to the title of the form.
+              focusHeading.current = true;
+              ingest.startForm();
+            },
+          }
+        : undefined;
     proposal = (
       <ProposalView
-        proposal={shownProposal}
+        // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
+        proposal={withIssues(shownProposal, noteWarnings)}
         number={shown.number}
         session={items}
         onSelect={select}
         readOnly={readOnly}
+        getQuote={getQuote}
         leftOut={leftOut}
         onInclude={(n, included) => loop.setIncluded(proposalId, n, included)}
         onConfirm={onConfirm}
@@ -880,13 +1817,54 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         onReadPublished={onReadPublished}
         waitReason={waitReason}
         plain={shown.plain}
+        fromChat={shown.fromChat}
+        coverage={shown.coverage}
+        // After its save passes the read-back, the proposal shows its own change as saved.
+        planned={shown.planned && edit.savedSets.has(proposalId) ? markCurrentSaved(shown.planned) : shown.planned}
         fieldLabel={fieldLabel}
+        resultDetail={
+          notesView && changed ? (
+            <WhyChange proposalId={proposalId} seen={whySeen.current} onOpen={() => notesView.open(changed.item, plainText(changed.name))} />
+          ) : undefined
+        }
+        needed={noteDecision && !noteDecision.isDecided && !ran ? <DecisionNeeded /> : undefined}
+        consequences={noteDecision && <NoteDecision {...noteDecision} locked={confirmer.runs.has(proposalId)} onDecide={(leave) => edit.decideNotes(proposalId, leave)} />}
       />
     );
   }
 
+  // The write of the open scheme that did not finish. It hides while a Confirm run goes, because the run records its steps.
+  const continueWrite = (leavesNotes: boolean) => {
+    const isPublished = (plan: StoredWritePlan | undefined) => plan?.steps.some(({ operation, state }) => operation === "question-set.publish" && state === "done");
+    void resume.continueRun(leavesNotes).then((plan) => {
+      const step = plan?.steps.find(({ operation }) => operation === "question-set.publish");
+      countPublish(plan?.schemeId, step?.included && !isPublished(resumeEntry?.plan) ? step.state : undefined);
+      const notesStep = plan?.steps.find(({ operation }) => operation === "notes.move");
+      if (notesStep) void notes.reload();
+      if (plan && writeFinished(plan)) loop.say("assist", notesStep?.included === false ? WRITE_RESUME_TEXT.finishedNoNotes : WRITE_RESUME_TEXT.finished);
+    });
+  };
+  const resumePanel =
+    resumeEntry && !confirmer.running ? (
+      <WriteResume
+        entry={resumeEntry}
+        messages={resume.messages}
+        continuing={resume.continuing}
+        off={readOnly || notes.isSaving}
+        onContinue={() => continueWrite(false)}
+        onLeaveNotes={() => continueWrite(true)}
+        onDismiss={resume.dismiss}
+      />
+    ) : null;
+
   return (
     <>
+      {/* The chat says here when a reply starts and ends. The text of the reply is not live. */}
+      {chatOn && (
+        <p className="visually-hidden" role="status" data-testid="chat-status">
+          {chat.status}
+        </p>
+      )}
       <SubjectBar
         session={session}
         fetch={fetch}
@@ -895,57 +1873,77 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, onHistory, width
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onShowCase={() => {
           // As for the find panel, a run in progress keeps the proposal column.
-          if (!showCaseOff) loop.showCase();
+          if (!showCaseOff) leaveBuild({ to: "case" });
         }}
         showCaseOff={showCaseOff}
         onOpen={(choice) => void openChoice(choice)}
         onVersion={scheme.changeVersion}
+        versionsOff={bulkCheck.running ? BULK_TEXT.version : undefined}
         onCompare={onCompare}
         compareOff={compareOff}
-        onSubmission={
-          compareSchemeId !== undefined
-            ? () => {
-                if (compareOff) return;
-                setFinding(false);
-                loop.showIngest();
-              }
-            : undefined
-        }
-        onExport={
-          compareSchemeId !== undefined
-            ? () => {
-                if (compareOff) return;
-                setFinding(false);
-                loop.showExport();
-              }
-            : undefined
-        }
+        onSubmission={onSubmission}
+        onExport={onExport}
+        onSynthetic={onSynthetic}
+        onSpecification={onSpecification}
+        onTables={onTables}
+        onLoadEndorsements={onLoadEndorsements}
+        loadEndorsementsOff={endorsementEntry === "off"}
         onImport={onImport}
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
+        findOff={buildHeld || bulkCheck.running}
+        onPersonal={() => leaveBuild({ to: "personal" })}
+        personalOff={usageOff}
+        onUsage={onUsage}
+        usageOff={usageOff}
         onSessionEnded={onSessionEnded}
         finding={finding}
         onFinding={onFinding}
       />
-      <Workspace
-        width={width}
-        storage={storage}
-        conversation={
-          <Conversation environment={environment} messages={loop.messages} />
-        }
-        composer={<Composer draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={onSend} note={composerNote} />}
-        lastReply={lastReply}
-        messageCount={1 + loop.messages.length}
-        context={
-          // Task 9af: a source card of Context reads its content with the session of this page, on demand.
-          <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
-            <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
-          </SourceReaderProvider>
-        }
-        contextRail={contextRail}
-        proposal={<div ref={panel}>{proposal}</div>}
-      />
+      <NotesProvider value={notes.view}>
+        <Workspace
+          width={width}
+          storage={storage}
+          conversation={
+            <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+          }
+          composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
+          lastReply={lastReply}
+          messageCount={1 + loop.messages.length}
+          context={
+            // Task 9af: a source card of Context reads its content with the session of this page, on demand.
+            <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+              <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
+            </SourceReaderProvider>
+          }
+          contextRail={contextRail}
+          proposal={
+            <div ref={panel}>
+              {notes.editing && (
+                <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
+              )}
+              {resumePanel}
+              <NotesFilePanel files={notesFiles} />
+              {leaving && buildOpen && (
+                <LeaveBuild
+                  onLeave={() => {
+                    endLeave();
+                    if (!anyRun) leaveTo(leaving);
+                  }}
+                  onCancel={endLeave}
+                />
+              )}
+              {buildOpen && canImport && (
+                <div hidden={!buildShown}>
+                  <BuildPanel handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                </div>
+              )}
+              {proposal}
+            </div>
+          }
+        />
+      </NotesProvider>
     </>
   );
 }

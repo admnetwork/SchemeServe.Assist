@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, MANY_BATCHES, uniqueLabels } from "./ExportPanel";
-import type { ExportState } from "./useExport";
+import { EXPORT_TEXT, type ExportState } from "./useExport";
 import type { ExportPlan } from "./useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
@@ -14,8 +14,8 @@ afterEach(cleanup);
 function plan(batches: number): ExportPlan {
   return {
     version: "saved",
-    // The panel shows the plan only for the kinds that it chose, which start as the question set.
-    kinds: ["question-set"],
+    // The panel shows the plan only for the kinds that it chose, which start as the question set and the ratings.
+    kinds: ["question-set", "ratings"],
     choices: [],
     chosen: [],
     insurerChoices: [],
@@ -39,6 +39,11 @@ function plan(batches: number): ExportPlan {
     unmoved: 0,
     recommended: "zip",
     sources: [],
+    accountLookups: [],
+    picked: [],
+    lookupNotes: [],
+    ratings: 0,
+    ratingNotes: [],
   };
 }
 
@@ -96,7 +101,7 @@ describe("ExportPanel while the plan builds", () => {
 describe("ExportPanel batch count", () => {
   it("warns when the plan gives more than the set number of batches", () => {
     show(MANY_BATCHES + 1);
-    screen.getByText(`The plan gives ${MANY_BATCHES + 1} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`);
+    expect(screen.getByText(`The plan gives ${MANY_BATCHES + 1} batch files. ${EXPORT_PANEL_TEXT.manyBatches}`)).toBeTruthy();
   });
 
   it("gives no warning at the set number of batches", () => {
@@ -106,7 +111,7 @@ describe("ExportPanel batch count", () => {
 
   it("states the default limits in the note", () => {
     show(1);
-    screen.getByText(/^Assist starts with 500 rules and 20 MB in a batch\./);
+    expect(screen.getByText(/^Assist starts with 500 rules and 20 MB in a batch\./)).toBeTruthy();
   });
 });
 
@@ -164,6 +169,16 @@ describe("itemLabel", () => {
 
   it("gives an endorsement its insurer", () => {
     expect(itemLabel({ kind: "endorsement", sourceId: 2201, name: "END5", insurer: "Synth Insurer", excluded: false })).toBe("Endorsement END5, Synth Insurer");
+  });
+});
+
+// Slice 10 Task 10: import creates a lookup above the request size limit from an uploaded file, so the size of a lookup
+// alone is no reason to export it as a reference only. The person can still clear it.
+describe("ExportPanel lookup note", () => {
+  it("says that a held lookup of any size moves with its rows, and still offers the reference only", () => {
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("A held lookup moves with its rows, whatever its size.");
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("from an uploaded file");
+    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("Clear a lookup to export it as a reference only");
   });
 });
 
@@ -233,7 +248,7 @@ describe("ExportPanel templates", () => {
   const TEMPLATE = { kind: "template" as const, sourceId: 8401, name: "Synth schedule", insurer: "Synth Insurer", excluded: false, bytes: 2048 };
 
   function showTemplates(onChoose = vi.fn(), fields: Partial<ExportPlan> = {}) {
-    // The panel shows a plan only for the kinds that it chose, which start as the question set.
+    // The panel shows a plan only for the kinds that it chose, which start as the question set and the ratings.
     const ready: ExportPlan = { ...plan(1), exclusions: [TEMPLATE], ...fields };
     render(
       <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />,
@@ -243,7 +258,7 @@ describe("ExportPanel templates", () => {
 
   it("offers Templates as a kind to read", () => {
     showTemplates();
-    screen.getByRole("checkbox", { name: "Templates" });
+    expect(screen.getByRole("checkbox", { name: "Templates" })).toBeTruthy();
   });
 
   it("shows each template of the cut with its insurer and file size, and clears it like an endorsement", () => {
@@ -257,7 +272,7 @@ describe("ExportPanel templates", () => {
     showTemplates(vi.fn(), {
       sources: [{ id: "export-template-files", name: "Template files", environment: "labs", path: "/documenttemplates/{id}", readAt: "2026-11-29T10:00:00Z", size: { templates: 3, bytes: 9000 } }],
     });
-    screen.getByText("Read complete: 3 templates, 1 question set.");
+    expect(screen.getByText("Read complete: 3 templates, 1 question set.")).toBeTruthy();
   });
 
   it("shows the historic group of templates under insurers that are not on the scheme", () => {
@@ -302,5 +317,180 @@ describe("ExportPanel settings warning", () => {
   it("gives no warning for an AdmSuperUser", () => {
     readCard(false);
     expect(screen.queryByText(EXPORT_PANEL_TEXT.settingsLimited)).toBeNull();
+  });
+});
+
+// Slice 10 Task 17: a rating file, a pick of lookups of the account, and the notes about lookups. Synthetic data only.
+describe("ExportPanel rating lookups", () => {
+  it("offers a rating file with the Lookups kind, and gives its text to Read", async () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    expect(screen.queryByLabelText(EXPORT_PANEL_TEXT.ratingFile)).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    const text = '"SetFeeFromLookup:Q_Key|Synth Fees"\r\n"Q_Fee|Fee"';
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File([text], "synth-rating.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [text], picked: [] });
+  });
+
+  it("lets the person pick lookups of the account, and reads again with the picks", () => {
+    const onRead = vi.fn();
+    const ready: ExportPlan = {
+      ...plan(1),
+      kinds: ["question-set", "lookups", "ratings"],
+      accountLookups: [
+        { id: 3311, name: "Synth Picked" },
+        { id: 3312, name: "Synth Other" },
+      ],
+    };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
+    fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [3311] });
+  });
+
+  it("shows each note about the lookups of the plan", () => {
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups", "ratings"], lookupNotes: [EXPORT_TEXT.noLookups] };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    expect(screen.getByText(EXPORT_TEXT.noLookups)).toBeTruthy();
+  });
+});
+
+// Review fix 1: a new plan of the same read keeps the ticks of the pick list.
+describe("ExportPanel pick list after a change of the cut", () => {
+  it("keeps a tick when the plan of the same read builds again", () => {
+    const onRead = vi.fn();
+    const ready: ExportPlan = { ...plan(1), kinds: ["question-set", "lookups", "ratings"], accountLookups: [{ id: 3311, name: "Synth Picked" }] };
+    const panel = (shown: ExportPlan) => (
+      <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: shown, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />
+    );
+    const { rerender } = render(panel(ready));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
+    rerender(panel({ ...ready, chosen: ["Contents"] }));
+    fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [3311] });
+  });
+});
+
+// Review fix 5: the rating files of the panel.
+describe("ExportPanel rating files", () => {
+  function idle(onRead = vi.fn()) {
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    return onRead;
+  }
+
+  // A file whose text the test gives later.
+  function slowFile() {
+    let give: (text: string) => void = () => {};
+    const text = new Promise<string>((resolve) => {
+      give = resolve;
+    });
+    return { file: { name: "synth-old.csv", text: () => text }, give };
+  }
+
+  it("keeps the newer choice when the text of an older choice comes later", async () => {
+    const onRead = idle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    const input = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);
+    const old = slowFile();
+    fireEvent.change(input, { target: { files: [old.file] } });
+    fireEvent.change(input, { target: { files: [new File(["synth new"], "synth-new.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    old.give("synth old");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: ["synth new"], picked: [] });
+  });
+
+  it("clears the rating files when the person clears Lookups", async () => {
+    const onRead = idle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["synth file"], "synth.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    expect(screen.queryByText("1 rating file read.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [] });
+  });
+});
+
+// Slice 12 Task 3: the Ratings kind on the Export screen. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 3.
+// Synthetic data only.
+describe("ExportPanel ratings", () => {
+  const INSURERS = [
+    { sourceId: 5, name: "Synth Insurer" },
+    { sourceId: 6, name: "Other Insurer" },
+  ];
+
+  function showPlan(fields: Partial<ExportPlan>, onChoose = vi.fn()) {
+    const ready: ExportPlan = { ...plan(1), ...fields };
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={() => {}} onChoose={onChoose} onDownload={() => {}} />);
+    return onChoose;
+  }
+
+  it("offers Ratings as a kind, chosen with the question set by default", () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    expect((screen.getByRole("checkbox", { name: "Ratings" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "ratings"], { ratingFiles: [], picked: [] });
+  });
+
+  it("reads no rating when the person clears Ratings", () => {
+    const onRead = vi.fn();
+    render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ratings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead).toHaveBeenCalledWith("saved", ["question-set"], { ratingFiles: [], picked: [] });
+  });
+
+  it("shows the count of ratings in the cut", () => {
+    showPlan({ ratings: 3 });
+    expect(screen.getByText("The cut holds 3 ratings.")).toBeTruthy();
+  });
+
+  it("shows the count of one rating", () => {
+    showPlan({ ratings: 1 });
+    expect(screen.getByText("The cut holds 1 rating.")).toBeTruthy();
+  });
+
+  it("shows the note about the account when the ratings list is empty", () => {
+    showPlan({ ratings: 0, ratingNotes: [EXPORT_TEXT.noRatingRecords] });
+    expect(screen.getByText(EXPORT_TEXT.noRatingRecords)).toBeTruthy();
+  });
+
+  it("offers the insurers to cut the ratings, with no Rules or Endorsements", () => {
+    const onChoose = showPlan({ insurerChoices: INSURERS });
+    screen.getByText(EXPORT_PANEL_TEXT.insurersRatingsNote);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Other Insurer" }));
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ insurers: [6] }));
+  });
+
+  it("names the ratings in the insurers note only with the Ratings kind", () => {
+    showPlan({ kinds: ["question-set", "endorsements"], insurerChoices: INSURERS });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ratings" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Endorsements" }));
+    screen.getByText(EXPORT_PANEL_TEXT.insurersNote);
+    expect(screen.queryByText(EXPORT_PANEL_TEXT.insurersRatingsNote)).toBeNull();
+    expect(EXPORT_PANEL_TEXT.insurersNote).not.toContain("rating");
+  });
+
+  it("says which kinds the risk-group choice does not cut", () => {
+    expect(EXPORT_PANEL_TEXT.riskGroupsRules).toBe("The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.");
+  });
+
+  it("gives the count of ratings from the panel text", () => {
+    expect(EXPORT_PANEL_TEXT.ratingsInCut(2)).toBe("The cut holds 2 ratings.");
+  });
+
+  it("says that the risk-group choice cuts the ratings too", () => {
+    showPlan({ choices: [{ sourceId: 12, name: "Contents" }] });
+    expect(screen.getByText(EXPORT_PANEL_TEXT.riskGroupsNote, { exact: false })).toBeTruthy();
+    expect(screen.getByText(EXPORT_PANEL_TEXT.riskGroupsRatings, { exact: false })).toBeTruthy();
   });
 });

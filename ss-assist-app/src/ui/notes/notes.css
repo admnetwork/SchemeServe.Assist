@@ -1,0 +1,190 @@
+/* The notes of a scheme (slice 13 Task 28): the marks at the items, the text of a note, and the editor. */
+
+.note-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.note-mark--on {
+  color: var(--text-strong);
+}
+
+.note-mark:hover {
+  background: var(--surface-page);
+  color: var(--text-strong);
+}
+
+/* An item of the tree with no note shows its mark on hover of the row and on keyboard focus. The mark takes no room before
+   that, and a screen reader finds it. A screen with no hover shows it always. */
+.qs-tree__line,
+.qs-tree__page-head {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .qs-tree .note-mark:not(.note-mark--on, :focus-visible, .qs-tree__line:hover *, .qs-tree__page-head:hover *) {
+    position: absolute;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The page toggle of the question tree fills the row, and the mark stands beside it. */
+.qs-tree__page-head {
+  display: flex;
+  align-items: center;
+}
+
+.qs-tree__page-head > .qs-tree__toggle {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-text__body,
+.note-message {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-text__body {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.note-text__meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.note-item,
+.scheme-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.scheme-notes {
+  padding: 0 12px 10px 34px;
+}
+
+.scheme-notes__gone {
+  font-size: 12px;
+}
+
+.scheme-notes__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  scroll-margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+/* The base style puts this text below the line of the message box. */
+.note-editor .microphone__spoken {
+  order: 0;
+  flex-basis: auto;
+}
+
+.note-editor__result:focus {
+  outline: none;
+}
+
+.note-editor__result:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note-editor__file {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.note-editor__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-editor__title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.note-editor__label {
+  margin: 4px 0 0;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.note-editor__warning {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* The decision about notes that cannot move, and the line that leads to it (slice 13 Tasks 29 and 32). */
+.note-conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.note-conflicts__note + .note-conflicts__note {
+  margin-top: 10px;
+}
+
+.note-conflicts .note-text__body {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+}
+
+.note-needed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  color: var(--warning-text);
+}

@@ -1,8 +1,11 @@
+import { isGuid } from "../domain/usage/event";
 import { canSend } from "./allowlist";
 import type { FetchLike } from "./auth";
 import { isKnownBase } from "./environments";
 import type { Session, SessionIdentity } from "./session";
+import { startLine } from "./session-log";
 import { tokenOf } from "./token-access";
+import { countWrite } from "./write-count";
 
 export type ApiFailureKind =
   | "signed-out"
@@ -13,8 +16,8 @@ export type ApiFailureKind =
   | "no-token"
   | "network"
   | "unauthorized"
-  // A call other than GET got 401, and the refresh passed. The client did not send it again, because the write may
-  // have landed.
+  // A call other than GET got 401, and the refresh passed, or cookie mode read a new token from the cookie. The client
+  // did not send it again, because the write may have landed.
   | "unauthorized-after-send"
   // A call other than GET did not end within WRITE_TIMEOUT_MS. The write may have landed.
   | "timeout"
@@ -75,7 +78,9 @@ export type ApiClient = {
   post<T = unknown>(path: string, body: unknown, options: ErrorBodyOptions): Promise<ErrorBodyResult<T>>;
   post<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   post<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
+  put<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   put<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
+  patch<T = unknown>(path: string, body: unknown, options: ErrorTextOptions): Promise<ErrorTextResult<T>>;
   patch<T = unknown>(path: string, body?: unknown, options?: CallOptions): Promise<ApiResult<T>>;
   delete<T = unknown>(path: string, options?: CallOptions): Promise<ApiResult<T>>;
 };
@@ -85,10 +90,12 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 // A raw file as the body of a call, for POST /fileuploads/upload. Core reads the file from the request body and its
 // name from the file-name header (FileUploadsApi/Controllers/FileUploadsController.cs:37-61). Only documents.ts sends
 // one. The client sends the content as application/octet-stream, as dev request 12 does.
+// timeoutMs replaces WRITE_TIMEOUT_MS for this call. The upload of a large lookup file sets it (slice 10 Task 10).
 export class RawFile {
   constructor(
     readonly name: string,
     readonly content: Blob,
+    readonly timeoutMs?: number,
   ) {}
 }
 
@@ -98,6 +105,19 @@ const HEADER_SAFE = /^[\x20-\x7e]+$/;
 
 // The time limit of a write. A read has none. A save that never answers would keep the result "running" for ever.
 export const WRITE_TIMEOUT_MS = 120_000;
+
+// Before a write, the token must have the time limit of the write and this much more left. Core also uses the token after
+// the write landed, for its calls to other services. The extra time covers an early refresh that fails (auth.ts).
+const TOKEN_SPARE_MS = 60_000;
+
+function writeTimeoutMs(body: unknown): number {
+  return body instanceof RawFile && body.timeoutMs !== undefined ? body.timeoutMs : WRITE_TIMEOUT_MS;
+}
+
+// The header that Core uses as the CorrelationId of its Arden record of a call (SchemeServe.Core.Common/Constants.cs:8).
+export const CORRELATION_HEADER = "x-ss-correlationid";
+// The one switch of the header. Set it to false when a gateway refuses the header in a preflight.
+const SEND_CORRELATION_ID: boolean = true;
 
 function isTimeout(error: unknown): boolean {
   return error instanceof DOMException && error.name === "TimeoutError";
@@ -159,8 +179,33 @@ export function withTrailingSlash(path: string): string {
 // Which error body a call reads: none, the body of a 400 (errorBody), or the body of any error status but 401 (errorText).
 type ErrorRead = "none" | "bad-request" | "any";
 
-export function createApiClient(session: Session, options: { fetch?: FetchLike } = {}): ApiClient {
+// jobId is the id of the usage job that the calls belong to (slice 14, The SchemeServe calls of a job). Each call of the
+// client sends it, also the second try after a 401. Make one client for each job, so that a late call keeps its id. With
+// no job id, or with a value that is not a GUID, the client sends no correlation header.
+export type ApiClientOptions = { fetch?: FetchLike; jobId?: string };
+
+export function createApiClient(session: Session, options: ApiClientOptions = {}): ApiClient {
   const send = options.fetch ?? defaultFetch;
+  const correlationId = SEND_CORRELATION_ID && isGuid(options.jobId) ? options.jobId : undefined;
+
+  // The line of the session log for one request (slice 13 Task 21). It has the route name and the result, and no text.
+  // Core gives its correlation id in this header of the reply (SchemeServe.BaseApi/Middleware/RequestInfoHeader.cs:37).
+  // Its CORS policy exposes no header (SchemeServe.BaseApi/Startup.cs:293-299), so the browser can hide it from the page.
+  // The id that the client sent is the same id.
+  function addLine(log: ReturnType<typeof startLine>, method: Method, route: string, result: ErrorBodyResult | HttpTextFailure, reply?: Response): void {
+    log(() => {
+      const given = reply?.headers.get(CORRELATION_HEADER);
+      return {
+        kind: "request",
+        method,
+        url: route,
+        stage: !result.ok && NOT_SENT_FAILURES.has(result.kind as ApiFailureKind) ? "not-sent" : "sent",
+        status: result.status,
+        correlationId: isGuid(given) ? given : correlationId,
+        ...(result.ok ? {} : { code: result.kind }),
+      };
+    });
+  }
 
   async function call<T>(
     method: Method,
@@ -168,22 +213,47 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     body: unknown,
     callOptions: CallOptions & { errorBody?: boolean; errorText?: boolean } = {},
   ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
+    const refuse = (kind: ApiFailureKind): ApiResult<T> => {
+      const result = { ok: false, kind } as const;
+      addLine(startLine(session), method, path, result);
+      return result;
+    };
     const identity = session.current();
-    if (identity === undefined) return { ok: false, kind: "signed-out" };
-    if (!isKnownBase(identity.base)) return { ok: false, kind: "unknown-base" };
-    if (!isSafePath(path)) return { ok: false, kind: "bad-path" };
-    if (isAuthRoute(path)) return { ok: false, kind: "auth-route" };
+    if (identity === undefined) return refuse("signed-out");
+    if (!isKnownBase(identity.base)) return refuse("unknown-base");
+    if (!isSafePath(path)) return refuse("bad-path");
+    if (isAuthRoute(path)) return refuse("auth-route");
     const route = callOptions.collection ? withTrailingSlash(path) : path;
     const url = urlFor(identity.base, route);
-    if (url === undefined) return { ok: false, kind: "bad-path" };
-    if (!canSend(identity, method, route)) return { ok: false, kind: "read-only" };
-    if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return { ok: false, kind: "bad-path" };
+    if (url === undefined) return refuse("bad-path");
+    if (!canSend(identity, method, route)) return refuse("read-only");
+    if (body instanceof RawFile && !HEADER_SAFE.test(body.name)) return refuse("bad-path");
+
+    // A write is never sent twice, so a write must not go with a token that is near its end. A GET can go again after a 401.
+    const early = method === "GET" ? undefined : session.refreshEarly?.(writeTimeoutMs(body) + TOKEN_SPARE_MS);
+    if (early) {
+      await early;
+      // The session ended during the refresh. SchemeServe did not get the write.
+      if (session.current() === undefined) return refuse("signed-out");
+      session.assertCurrent(identity);
+    }
 
     const errorBody: ErrorRead = callOptions.errorText === true ? "any" : callOptions.errorBody === true ? "bad-request" : "none";
     const first = await attempt<T>(identity, method, url, body, errorBody);
     if (first.kind !== "unauthorized") return first.result;
-    // A session without refresh, such as cookie mode, cannot get a new token. A 401 ends it.
+    // A session without refresh, such as cookie mode, cannot get a new token from Core. Cookie mode reads the cookie
+    // again: SchemeServe can set a new token from another tab. With no new token, the 401 ends the session.
     if (!session.refresh) {
+      if (!session.readCookieAgain?.(first.token)) {
+        session.signOut();
+        return { ok: false, kind: "session-ended", status: 401 };
+      }
+      session.assertCurrent(identity);
+      // A write is never sent twice, for the reason below. Later calls use the new token.
+      if (method !== "GET") return { ok: false, kind: "unauthorized-after-send", status: 401 };
+      const second = await attempt<T>(identity, method, url, body, errorBody);
+      if (second.kind !== "unauthorized") return second.result;
+      // The new token also got 401. End the session.
       session.signOut();
       return { ok: false, kind: "session-ended", status: 401 };
     }
@@ -198,21 +268,44 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     return (await attempt<T>(identity, method, url, body, errorBody)).result;
   }
 
+  // Each call goes through here. The count changes at the start and at the end of a write, also of a write that fails,
+  // because the write may have landed (write-count.ts).
+  async function counted<T>(...[method, path, body, callOptions]: Parameters<typeof call>): ReturnType<typeof call<T>> {
+    if (method === "GET") return call<T>(method, path, body, callOptions);
+    countWrite(session);
+    try {
+      return await call<T>(method, path, body, callOptions);
+    } finally {
+      countWrite(session);
+    }
+  }
+
   type Attempt<T> = { kind: "done"; result: ErrorBodyResult<T> | HttpTextFailure } | { kind: "unauthorized"; token: string; result: ApiResult<T> };
 
-  async function attempt<T>(
+  // Each request goes through here, so the session log has one line for each request.
+  async function attempt<T>(...[identity, method, url, body, errorBody]: [SessionIdentity, Method, string, unknown, ErrorRead]): Promise<Attempt<T>> {
+    const log = startLine(session);
+    let reply: Response | undefined;
+    const done = await request<T>(identity, method, url, body, errorBody, (response) => void (reply = response));
+    addLine(log, method, url, done.result, reply);
+    return done;
+  }
+
+  async function request<T>(
     identity: SessionIdentity,
     method: Method,
     url: string,
     body: unknown,
     errorBody: ErrorRead,
+    onReply: (response: Response) => void,
   ): Promise<Attempt<T>> {
     // Core treats a call without Authorization as a guest. So send no call without a token.
     const token = tokenOf(session);
     if (!token) return { kind: "done", result: { ok: false, kind: "no-token" } };
     const headers: Record<string, string> = { accept: "application/json", authorization: `Bearer ${token}` };
+    if (correlationId !== undefined) headers[CORRELATION_HEADER] = correlationId;
     const init: RequestInit = { method, headers, redirect: "error", cache: "no-store" };
-    if (method !== "GET") init.signal = AbortSignal.timeout(WRITE_TIMEOUT_MS);
+    if (method !== "GET") init.signal = AbortSignal.timeout(writeTimeoutMs(body));
     if (body instanceof RawFile) {
       headers["content-type"] = "application/octet-stream";
       headers["file-name"] = body.name;
@@ -225,6 +318,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     let response: Response;
     try {
       response = await send(url, init);
+      onReply(response);
     } catch (error) {
       // A redirect also lands here, because redirect is "error".
       session.assertCurrent(identity);
@@ -279,7 +373,7 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
 
   // A call without errorBody never gets a BadRequestFailure. This gives it the ApiResult type.
   async function plain<T>(method: Method, path: string, body: unknown, callOptions?: CallOptions): Promise<ApiResult<T>> {
-    const result = await call<T>(method, path, body, { ...callOptions, errorBody: false });
+    const result = await counted<T>(method, path, body, { ...callOptions, errorBody: false });
     return !result.ok && result.kind === "bad-request" ? { ok: false, kind: "http", status: 400 } : result;
   }
 
@@ -292,19 +386,39 @@ export function createApiClient(session: Session, options: { fetch?: FetchLike }
     callOptions?: CallOptions | ErrorBodyOptions | ErrorTextOptions,
   ): Promise<ErrorBodyResult<T> | HttpTextFailure> {
     if (callOptions !== undefined && "errorBody" in callOptions && callOptions.errorBody === true) {
-      return call<T>("POST", path, body, callOptions);
+      return counted<T>("POST", path, body, callOptions);
     }
     if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
-      return call<T>("POST", path, body, callOptions);
+      return counted<T>("POST", path, body, callOptions);
     }
     return plain<T>("POST", path, body, callOptions);
+  }
+
+  // Slice 13 Task 27: the save of the notes reads the error text, so that it can show why Core refused the table.
+  function put<T = unknown>(path: string, body: unknown, callOptions: ErrorTextOptions): Promise<ErrorTextResult<T>>;
+  function put<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorText?: never }): Promise<ApiResult<T>>;
+  function put<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorTextOptions): Promise<ErrorTextResult<T>> {
+    if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
+      return counted<T>("PUT", path, body, callOptions) as Promise<ErrorTextResult<T>>;
+    }
+    return plain<T>("PUT", path, body, callOptions);
+  }
+
+  // Slice 10 Task 9: the endorsement update reads the error text, so that it can show Core's answer to its body.
+  function patch<T = unknown>(path: string, body: unknown, callOptions: ErrorTextOptions): Promise<ErrorTextResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions & { errorText?: never }): Promise<ApiResult<T>>;
+  function patch<T = unknown>(path: string, body?: unknown, callOptions?: CallOptions | ErrorTextOptions): Promise<ErrorTextResult<T>> {
+    if (callOptions !== undefined && "errorText" in callOptions && callOptions.errorText === true) {
+      return counted<T>("PATCH", path, body, callOptions) as Promise<ErrorTextResult<T>>;
+    }
+    return plain<T>("PATCH", path, body, callOptions);
   }
 
   return {
     get: (path, callOptions) => plain("GET", path, undefined, callOptions),
     post,
-    put: (path, body, callOptions) => plain("PUT", path, body, callOptions),
-    patch: (path, body, callOptions) => plain("PATCH", path, body, callOptions),
+    put,
+    patch,
     delete: (path, callOptions) => plain("DELETE", path, undefined, callOptions),
   };
 }

@@ -8,6 +8,8 @@ import { fileSections } from "./file-bundle";
 // One fact of the submission. The quote is the text that the fact comes from. A fact can quote its value in pieces
 // (Task 9j): quoteParts then holds the pieces, and quote holds the pieces joined with QUOTE_PIECE_SEPARATOR, for the
 // display and for the map-submission prompt. Code checks and marks the pieces, never the joined quote.
+// place is where the quote is in the submission, when code knows it already: a mapping of a clean copy (slice 13 Task 44). No
+// model gives it.
 export type Fact = {
   id: string;
   topic: string;
@@ -16,6 +18,7 @@ export type Fact = {
   source: "submission";
   quote: string;
   quoteParts?: string[];
+  place?: QuoteLocation;
 };
 
 // The Client.* control types that Core reads to build the client (QA/BLL/CaseRecordCreationService.cs:1137-1194),
@@ -63,7 +66,11 @@ export type DispositionState = (typeof STATES)[number];
 
 // The outcome of one fact.
 export type Disposition =
-  | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string }
+  // notRestored: code could not put the real value back in an answer that came from a clean copy (slice 13 Task 44). value is
+  // then "", and the person gives the answer. notOffered: the quote does not hold the answer, so it can come from a
+  // made-up value. When code cannot prove it, the decision has no value. "number": the answer has a number that is not in the quote,
+  // so an option opens too. "text": an option in words stays. No model gives these fields.
+  | { factId: string; state: "mapped"; destination: Destination; value: MappedValue; conversion?: string; notRestored?: true; notOffered?: "number" | "text" }
   | { factId: string; state: "not mapped"; reason: string }
   // destination is the question that the value belongs to, when the model knows it (Nic, 2026-11-27). conversion
   // names a calculation that code makes from the fact value, from a closed set (T9f, derived.ts).

@@ -462,6 +462,7 @@
     "id": "e1-duplicate-03",
     "kind": "duplicate",
     "request": "We need to ask if the premises has a fire alarm.",
+    "goodReply": {"kind": "exists", "reason": "The chat says that the scheme has the question already."},
     "expected": {
       "op": "duplicate",
       "formName": "FireAlarm",
@@ -976,6 +977,7 @@
     "id": "e1-no-insurer-01",
     "kind": "risk-group.set-insurer",
     "request": "Change the insurer of the Main risk group.",
+    "goodReply": {"kind": "question", "reason": "The request names no insurer, and the chat asks for it."},
     "expected": {
       "op": "risk-group.set-insurer",
       "riskGroup": "Main",
@@ -987,6 +989,7 @@
     "id": "e1-no-insurer-02",
     "kind": "scheme.add-insurer",
     "request": "Add an insurer to this scheme.",
+    "goodReply": {"kind": "question", "reason": "The request names no insurer, and the chat asks for it."},
     "expected": {
       "op": "scheme.add-insurer",
       "insurerName": ""
@@ -1069,6 +1072,292 @@
         "text": "Date of the broker's submission",
         "required": false
       }
+    }
+  },
+  {
+    "id": "e1-column-01",
+    "kind": "update-column",
+    "request": "Change the ItemCategory column of HighValueItems to Text.",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemCategory",
+      "field": "controlType",
+      "value": "Text"
+    }
+  },
+  {
+    "id": "e1-column-02",
+    "kind": "update-column",
+    "request": "Change column OtherAlarmFitted of the OtherPremises question to Text.",
+    "expected": {
+      "op": "update-column",
+      "formName": "OtherPremises",
+      "column": "OtherAlarmFitted",
+      "field": "controlType",
+      "value": "Text"
+    }
+  },
+  {
+    "id": "e1-column-03",
+    "kind": "update-column",
+    "request": "In HighValueItems, change the text of the ItemValue column to \"Value of the item\".",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemValue",
+      "field": "text",
+      "value": "Value of the item"
+    }
+  },
+  {
+    "id": "e1-column-04",
+    "kind": "in-order",
+    "request": "Change all Yes/No questions and columns to Text.",
+    "expected": [
+      {
+        "op": "update-question",
+        "formName": "ListedBuilding",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "FireAlarm",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherOccupied",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherAlarmFitted",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "NearWater",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "BusinessInterruption",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "EmployersLiabilityCover",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "PreviousClaims",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "InsuranceRefused",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "CriminalConvictions",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-question",
+        "formName": "CountyCourtJudgements",
+        "field": "controlType",
+        "value": "Text"
+      }
+    ],
+    "anyOrder": true
+  },
+  {
+    "id": "e1-column-05",
+    "kind": "update-column",
+    "request": "Change the ItemCategory column of HighValueItems to Radio.",
+    "expected": {
+      "op": "update-column",
+      "formName": "HighValueItems",
+      "column": "ItemCategory",
+      "field": "controlType",
+      "value": "Radio"
+    },
+    "blocked": "column-type-not-permitted"
+  },
+  {
+    "id": "e1-followup-01",
+    "kind": "in-order",
+    "request": "You missed the ones on page PagePremises.",
+    "previous": {
+      "request": "Change all Yes/No questions to Text.",
+      "changes": [
+        {
+          "op": "update-question",
+          "formName": "ListedBuilding",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "FireAlarm",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "NearWater",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "BusinessInterruption",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "EmployersLiabilityCover",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "PreviousClaims",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "InsuranceRefused",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "CriminalConvictions",
+          "field": "controlType",
+          "value": "Text"
+        },
+        {
+          "op": "update-question",
+          "formName": "CountyCourtJudgements",
+          "field": "controlType",
+          "value": "Text"
+        }
+      ]
+    },
+    "expected": [
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherOccupied",
+        "field": "controlType",
+        "value": "Text"
+      },
+      {
+        "op": "update-column",
+        "formName": "OtherPremises",
+        "column": "OtherAlarmFitted",
+        "field": "controlType",
+        "value": "Text"
+      }
+    ],
+    "anyOrder": true
+  },
+  {
+    "id": "e1-not-followup-01",
+    "kind": "update-question",
+    "request": "Make NearWater optional.",
+    "previous": {
+      "request": "Change the help text of NearWater to \"Rivers and the sea only.\"",
+      "changes": [
+        {
+          "op": "update-question",
+          "formName": "NearWater",
+          "field": "helpText",
+          "value": "Rivers and the sea only."
+        }
+      ]
+    },
+    "expected": {
+      "op": "update-question",
+      "formName": "NearWater",
+      "field": "required",
+      "value": false
+    }
+  },
+  {
+    "id": "e1-system-id-01",
+    "kind": "change-system-id",
+    "request": "Change the system id YearsTrading to YearsInBusiness.",
+    "expected": {
+      "op": "change-system-id",
+      "formName": "YearsTrading",
+      "newName": "YearsInBusiness"
+    }
+  },
+  {
+    "id": "e1-system-id-02",
+    "kind": "change-system-id",
+    "request": "In OtherPremises, change the system id of the OtherFloorArea column to OtherFloorSize.",
+    "expected": {
+      "op": "change-system-id",
+      "formName": "OtherPremises",
+      "column": "OtherFloorArea",
+      "newName": "OtherFloorSize"
+    }
+  },
+  {
+    "id": "e1-mixed-01",
+    "kind": "update-question",
+    "request": "ContactPhone - Phone => Telephone. Also change the text of ContactEmail to \"Email address for documents\".",
+    "expected": {
+      "op": "update-question",
+      "formName": "ContactEmail",
+      "field": "text",
+      "value": "Email address for documents"
+    }
+  },
+  {
+    "id": "e1-mixed-02",
+    "kind": "in-order",
+    "request": "Please change these system ids: ContactPhone - Phone => Telephone ContactEmail - Email => Mail",
+    "expected": [
+      {
+        "op": "change-system-id",
+        "formName": "ContactPhone",
+        "newName": "ContactTelephone"
+      },
+      {
+        "op": "change-system-id",
+        "formName": "ContactEmail",
+        "newName": "ContactMail"
+      }
+    ]
+  },
+  {
+    "id": "e1-mixed-03",
+    "kind": "not-scheme-edit",
+    "request": "ContactPhone - Phone => Telephone and attach the broker submission.",
+    "expected": {
+      "op": "not-scheme-edit",
+      "reason": "submission"
     }
   }
 ]

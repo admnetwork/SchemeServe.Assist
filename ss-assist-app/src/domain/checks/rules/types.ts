@@ -24,7 +24,22 @@ export type RuleCheckInput = {
   templates?: readonly DocumentTemplateItem[] | null;
   // The name index of the Published set. Null or absent when Assist did not read the set.
   nameIndex?: NameIndex | null;
+  // The rules that Assist read by id with GET /rules/{id}, with only their live conditions and actions, by rule id.
+  // Only the rules that rulesToConfirm in two-document-rules.ts names. A rule that Assist did not read is absent.
+  // Null or absent when Assist read none. Reading EXCLUSIVE_EQUAL_TESTS.
+  liveRules?: ReadonlyMap<number, Rule> | null;
+  // The count of rules of the scheme that parseRules did not read. Their actions are not known, so a check that needs
+  // every action of the scheme cannot rule one out. Absent is 0.
+  rulesNotRead?: number;
+  // True when the scheme belongs to another account than the session, or when Assist does not know its account. Core lists
+  // the endorsements and the document templates of the account of the user only (EndorsementsApi/DAL/EndorsementLibsDb.cs,
+  // GetList, and DocumentTemplateDb.cs:93), and its count is the count of that list. So a name that is not in the list can
+  // be on the scheme, and no check may say that it is missing. Absent is false.
+  otherAccount?: boolean;
 };
+
+export const HIDDEN_RECORDS =
+  "The scheme belongs to another account, or Assist could not read its account. SchemeServe can hide the endorsements and the document templates of another account.";
 
 // One finding of a rule check. target is the id of the rule that the finding is about, as text.
 // ruleIds names that rule first, then each other rule that the finding names. The view counts the finding
@@ -33,7 +48,8 @@ export type RuleFinding = Finding & { ruleIds: number[] };
 
 export type RuleCheckOutcome =
   | { state: "passed"; findings: RuleFinding[] }
-  | { state: "failed"; findings: RuleFinding[] }
+  // note says what the check could not decide beside its findings.
+  | { state: "failed"; findings: RuleFinding[]; note?: string }
   | { state: "not evaluated"; findings: RuleFinding[]; reason: string };
 
 export type RuleCheck = {

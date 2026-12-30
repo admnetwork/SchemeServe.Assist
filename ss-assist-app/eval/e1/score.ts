@@ -1,4 +1,5 @@
 import { applyChange, type ApplyProblem } from "../../src/domain/change/apply";
+import { planCoverage } from "../../src/domain/change/coverage";
 import { addedInsurer, withAddedInsurer, type InsurerList } from "../../src/domain/change/insurers";
 import {
   normalizeText,
@@ -21,19 +22,34 @@ import type { ModelErrorKind } from "../../src/worker/model";
 // The E1 scorer. README.md in this folder is the one source of the scoring rules.
 // It never calls a model. It compares each reply with the expected change of its case, and counts the totals.
 
-export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
+export type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId" | "page";
 
 // One case of cases.json. expected is one change, or for a case of the kind "in-order" a list of changes in order.
 // blocked is the problem kind that the expected change gives, for a request that Assist must block, such as a request
-// to clear an insurer. README.md, "Valid".
+// to clear an insurer. README.md, "Valid". anyOrder marks an in-order case whose changes may come in any order, such as
+// the changes of "all Yes/No questions". README.md, "A list of changes". previous marks a follow-up case: the request
+// and the changes of the previous proposal. The runner sends their record (slice 2a Task 9). README.md, "The case shape".
 export type E1Case = {
   id: string;
   kind: string;
   request: string;
   expected: unknown;
   free?: FreeField[];
+  // Only in parts.json: another list of changes that is right too.
+  other?: unknown[];
   accept?: { controlType: string[] };
   blocked?: ApplyProblem["kind"];
+  anyOrder?: boolean;
+  previous?: { request: string; changes: unknown[] };
+  // Only in parts.json: the first message of a request in two messages. request starts with it, as the chat joins the messages.
+  before?: string;
+  // Only in parts.json: the reply of the chat between the two messages, when the second message answers a question in it.
+  answered?: string;
+  // Through the chat only: a reply with no change is right too. question: the chat asks for what is missing. exists: it says that the
+  // scheme has it already. Without this field, a question counts as a wrong case.
+  goodReply?: { kind: "question" | "exists"; reason: string };
+  // Only in parts.json: the proposal of the first message is still open.
+  open?: true;
 };
 
 // The reply of one run for one case: the structured value (ModelReply.value), or the kind of the ModelError. The value
@@ -60,6 +76,9 @@ export type CaseScore = {
   issues: ParseIssue[];
   // The problems of the first change that does not apply. "apply-failed" is a failed internal step of applyChange.
   problems: ApplyProblem[];
+  // Only for a request that names a kind of question: the matches of the kind in the set that the reply covers
+  // (planCoverage in src/domain/change/coverage.ts). An extra measure, not part of the E1 score. README.md, "Coverage".
+  coverage?: { covered: number; of: number };
 };
 
 // A count of correct cases, of the cases that the measure applies to. rate is in 0..1, or null when `of` is 0.
@@ -83,6 +102,9 @@ export type E1Totals = {
   errors: Partial<Record<ModelErrorKind, number>>;
   // The totals of each case group, by the id prefix. The E1 checkpoint needs the valid rate of each kind of change.
   groups: Record<string, GroupTotals>;
+  // The coverage of the cases whose request names a kind: the number of such cases, and the covered matches of all
+  // of them. README.md, "Coverage".
+  coverage: { cases: number; matches: Measure };
 };
 
 export type E1RunScore = { cases: CaseScore[]; totals: E1Totals };
@@ -102,6 +124,9 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "update-option":
       // The key names the option, so it is part of the target.
       return reply.op === "update-option" && reply.formName === expected.formName && reply.key === expected.key;
+    case "update-column":
+      // The question, the column, and the field, as for update-question.
+      return reply.op === "update-column" && reply.formName === expected.formName && reply.column === expected.column && reply.field === expected.field;
     case "add-page":
       // The place of the new page. after: null means the start of the set.
       return reply.op === "add-page" && reply.after === expected.after;
@@ -116,6 +141,12 @@ function sameTarget(reply: OneChange, expected: OneChange): boolean {
     case "not-scheme-edit":
       // The request has no target in the set, so the op alone is the target.
       return reply.op === "not-scheme-edit";
+    case "change-system-id":
+      // The question and the column. parseOneChange does not read this op yet (slice 15 Task 5), so no case has it.
+      return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column;
+    case "change-system-ids":
+      // Code makes the group from the changes of a reply. The model never gives it, so no case has it.
+      return false;
   }
 }
 
@@ -183,6 +214,13 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
       if (expected.field === "fileLookup") return reply.value === expected.value;
       return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
     }
+    case "update-column": {
+      if (reply.op !== "update-column" || reply.formName !== expected.formName || reply.column !== expected.column || reply.field !== expected.field) return false;
+      // required and the quote-type flags hold true or false.
+      if (typeof expected.value === "boolean") return reply.value === expected.value;
+      if (expected.field === "controlType") return typeof reply.value === "string" && sameControlType(reply.value, expected.value, rules);
+      return typeof reply.value === "string" && normalizeText(reply.value) === normalizeText(expected.value);
+    }
     case "add-option":
       return (
         reply.op === "add-option" &&
@@ -212,6 +250,12 @@ function sameAfterValue(reply: OneChange, expected: OneChange, rules: Rules): bo
     case "not-scheme-edit":
       // The after value is the reason, from the closed list.
       return reply.op === "not-scheme-edit" && reply.reason === expected.reason;
+    case "change-system-id":
+      // A system id is an identifier, so its match is exact.
+      return reply.op === "change-system-id" && reply.formName === expected.formName && reply.column === expected.column && reply.newName === expected.newName;
+    case "change-system-ids":
+      // Code makes the group from the changes of a reply. The model never gives it, so no case has it.
+      return false;
   }
 }
 
@@ -253,7 +297,9 @@ function renamed(expected: OneChange, renames: Renames): OneChange {
     case "risk-group.clear-insurer":
     case "scheme.add-insurer":
     case "not-scheme-edit":
-      // No change in the list adds a risk group, and an insurer name and a reason are not renamed.
+    case "change-system-ids":
+      // No change in the list adds a risk group, and an insurer name and a reason are not renamed. The model never gives
+      // a group of system id changes.
       return expected;
     default:
       return { ...expected, formName: rename(expected.formName, renames) };
@@ -303,13 +349,43 @@ function duplicateCheckOf(changes: readonly OneChange[], expected: readonly OneC
   });
 }
 
+// The changes of the reply in the order of the expected changes, for an anyOrder case with the right count. Each
+// expected change takes the first unused change of the reply with the same target. An expected change with no such
+// change gets undefined, so the case is wrong on op, target, and after value. README.md, "A list of changes".
+function inExpectedOrder(changes: readonly OneChange[], expected: readonly OneChange[]): (OneChange | undefined)[] {
+  const unused = [...changes];
+  return expected.map((item) => {
+    const index = unused.findIndex((change) => sameTarget(change, item));
+    return index < 0 ? undefined : unused.splice(index, 1)[0];
+  });
+}
+
+// The coverage of a reply, or undefined when the request names no kind. A reply that does not parse covers nothing.
+function coverageOf(c: E1Case, set: QuestionSet, changes: readonly OneChange[]): { covered: number; of: number } | undefined {
+  const statement = planCoverage(set, c.request, changes);
+  if (statement === undefined) return undefined;
+  return { covered: statement.entries.filter((entry) => entry.covered).length, of: statement.entries.length };
+}
+
+function withCoverage<T extends object>(score: T, coverage: { covered: number; of: number } | undefined): T & { coverage?: { covered: number; of: number } } {
+  return coverage === undefined ? score : { ...score, coverage };
+}
+
 // Score one reply against its case. A reply that is an error, or that does not parse, is incorrect on every measure.
 // lookups holds the ids of the E1 lookups (lookupIds of lookups.json), insurers the E1 insurer list of the scheme
 // (insurers.json), and accountInsurers the E1 insurer list of the account (account-insurers.json), which
 // checkOneChange takes.
 // A list scores the count first. Then target and after value compare each change with the expected change at the same
 // place, in order. README.md, "A list of changes".
-export function scoreCase(
+// With other in the case, a reply that is right against it gets that score.
+export function scoreCase(...[c, ...rest]: Parameters<typeof scoreExpected>): CaseScore {
+  const score = scoreExpected(c, ...rest);
+  if (c.other === undefined || (score.count && score.target && score.afterValue)) return score;
+  const second = scoreExpected({ ...c, expected: c.other }, ...rest);
+  return second.count && second.target && second.afterValue ? second : score;
+}
+
+function scoreExpected(
   c: E1Case,
   reply: E1Reply,
   set: QuestionSet,
@@ -322,9 +398,9 @@ export function scoreCase(
   // expectedChanges gives at least one change.
   const expectedOp = expected[0].op;
   const none = { id: c.id, kind: c.kind, expectedOp, parsed: false, count: false, valid: false, opMatches: false, target: false, afterValue: false, duplicateCheck: false };
-  if ("error" in reply) return { ...none, error: reply.error, issues: [], problems: [] };
+  if ("error" in reply) return withCoverage({ ...none, error: reply.error, issues: [], problems: [] }, coverageOf(c, set, []));
   const parsed = parseChanges(reply.value);
-  if (!parsed.ok) return { ...none, issues: parsed.issues, problems: [] };
+  if (!parsed.ok) return withCoverage({ ...none, issues: parsed.issues, problems: [] }, coverageOf(c, set, []));
   const changes = parsed.changes;
   const problems = listProblems(changes, set, lookups, insurers, accountInsurers);
   // A blocked case is valid when each problem is the problem of the case, so the proposal shows that blocking issue.
@@ -336,17 +412,32 @@ export function scoreCase(
   let target = count;
   let afterValue = count;
   if (count) {
-    changes.forEach((change, index) => {
+    const compared = c.anyOrder === true ? inExpectedOrder(changes, expected) : changes;
+    compared.forEach((change, index) => {
       const item = expected[index];
       if (item === undefined) return;
-      const want = renamed(item, renames);
+      if (change === undefined) {
+        ops = target = afterValue = false;
+        return;
+      }
+      const named = renamed(item, renames);
+      // With "page" free, the request names no page of the set, so any page that exists is right. valid checks that it exists.
+      const anyPlace = rules.free.has("page");
+      // A question on a page that the list adds must be on that page.
+      const isOnNew = item.op === "add-question" && renames.has(item.page);
+      const want =
+        anyPlace && !isOnNew && named.op === "add-question" && change.op === "add-question"
+          ? { ...named, page: change.page, after: change.after }
+          : anyPlace && named.op === "add-page" && change.op === "add-page"
+            ? { ...named, after: change.after }
+            : named;
       ops &&= change.op === want.op;
       target &&= sameTarget(change, want);
       afterValue &&= sameAfterValue(change, want, rules);
       recordRename(change, item, renames);
     });
   }
-  return {
+  const score = {
     id: c.id,
     kind: c.kind,
     expectedOp,
@@ -360,6 +451,7 @@ export function scoreCase(
     issues: [],
     problems,
   };
+  return withCoverage(score, coverageOf(c, set, changes));
 }
 
 function measure(count: number, of: number): Measure {
@@ -420,7 +512,14 @@ export function totalsOf(scores: readonly CaseScore[]): E1Totals {
     },
     errors,
     groups: groupTotals(scores),
+    coverage: coverageTotals(scores),
   };
+}
+
+function coverageTotals(scores: readonly CaseScore[]): E1Totals["coverage"] {
+  const measured = scores.flatMap((score) => (score.coverage === undefined ? [] : [score.coverage]));
+  const sum = (pick: (item: { covered: number; of: number }) => number) => measured.reduce((total, item) => total + pick(item), 0);
+  return { cases: measured.length, matches: measure(sum((item) => item.covered), sum((item) => item.of)) };
 }
 
 // Check that the run has exactly one reply for each case id. A broken run is a broken rule, so the function throws.

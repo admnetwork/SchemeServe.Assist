@@ -301,6 +301,10 @@
   gap: 4px;
 }
 
+.trace-row__rows {
+  flex-basis: 100%;
+}
+
 .trace-row__why-label {
   color: var(--muted);
 }

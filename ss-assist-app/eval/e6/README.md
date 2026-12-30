@@ -2,7 +2,7 @@
 
 E6 measures one `CaseRequest` from a request in words on cases. Spec: `docs/specs/done/slice-4-case-status.md`, section "Requests in words". Plan: Task 13 in `docs/specs/done/slice-4-case-status-plan.md`.
 
-- `cases.json` holds 30 cases. The agent drafted them on 2026-11-26. Nic corrects the words and the expected answers.
+- `cases.json` holds 32 cases. The agent drafted 30 of them on 2026-11-26, and 2 for the chat path (slice 13 Task 17). Nic corrects the words and the expected answers.
 - `cases.test.ts` checks the cases. `score.test.ts` checks the scorer.
 - This file is the one source of the scoring rules. `score.ts` implements them.
 
@@ -15,10 +15,10 @@ The spec asks for two scores: GLM 5.3 on the whole request, and Clef on the stat
 | List | `e6-list-NN` | 7 | list-scheme-cases |
 | Search | `e6-search-NN` | 3 | search-clients |
 | Open | `e6-open-NN` | 3 | open-case |
-| Status | `e6-status-NN` | 12 | propose-status |
-| None | `e6-none-NN` | 5 | none |
+| Status | `e6-status-NN` | 13 | propose-status |
+| None | `e6-none-NN` | 6 | none |
 
-The status cases cover each of the 10 target statuses. On Cover and NTU have two cases each.
+The status cases cover each of the 10 target statuses. On Cover, NTU, and Cancelled have two cases each.
 
 ## The case shape
 
@@ -84,6 +84,16 @@ The refusal cases are not in the status-only score, because their expected kind 
 
 `groups` gives kind and fields for each group, by the expected kind.
 
+## The chat path
+
+`pnpm eval:e6 --path chat` gives each request to the chat of the product, with the fixture context as the state of the page (slice 13 Task 17). It makes no call of the case request task.
+
+- The first call that lists cases, searches a client, or proposes a status gives the reply of the case. An open of a case counts only when no such call comes after it.
+- The tool checks run as in the page. A status that the words of the person do not name opens no proposal, so it gives no reply.
+- A turn with no such call gives `none`. A reply in words, such as a question, is thus correct for a case that expects `none`.
+- The lines go to `e6-chat.jsonl`, with the text and the tools of each turn. The totals go to `e6-chat-summary.json`.
+- The chat gets the date `today` of the fixture, as it gets the date of the person in the page. It also gets the facts `caseOpen` and `caseShared`, from the open case of the fixture. "Open case" is off in each case.
+
 ## Rules for a new case
 
 `cases.test.ts` checks these rules:
@@ -106,7 +116,7 @@ A reviewer checks what a test cannot check:
 - `e6-list-04`: a renewal date in December has no type filter. A person may mean the Renewal records instead.
 - `e6-list-05`: "from 1 October" has no end date. A reply with `to` set to today is wrong now.
 - `e6-none-04`: a change to Imminent expects `none`. A model may give a list of Imminent cases.
-- No case tests a status change on live. The model does not see the environment, so the check refuses it in the same way as `e6-none-02`.
+- No case tests a status change on live. The model does not see the environment. On live, `canWrite` alone decides, as on each environment. `cases.test.ts` checks each status case on live with `canWrite` true and false.
 - No case tests the "No scheme is open" refusal of a list, or a date range that ends before it starts.
 
 ## Notes for later tasks

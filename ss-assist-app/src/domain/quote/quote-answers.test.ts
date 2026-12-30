@@ -266,6 +266,11 @@ describe("quoteAnswers: a default with an HTML entity", () => {
     expect(sent([{ questionName: "SignsLimit", value: "&#163;9,999" }]).get("SignsLimit")).toBe("&#163;9,999");
   });
 
+  it("sends a default that is an option unchanged, also when its decoded text is another option", () => {
+    const lookups = new Map([["77", ["Shop &amp; Flat", "Shop & Flat"]]]);
+    expect(sent([{ questionName: "Kind", value: "Shop &amp; Flat" }], lookups).get("Kind")).toBe("Shop &amp; Flat");
+  });
+
   it("sends a plain valid default unchanged", () => {
     expect(sent([{ questionName: "SignsLimit", value: "£2,500" }]).get("SignsLimit")).toBe("£2,500");
   });
@@ -298,6 +303,9 @@ describe("decodeEntities", () => {
 
   it("keeps a code point that is out of range", () => {
     expect(decodeEntities("&#99999999;")).toBe("&#99999999;");
+    const kept = "&#0; &#1114112; &#xD800; &#xDFFF;";
+    expect(decodeEntities(kept)).toBe(kept);
+    expect(decodeEntities("&#1; &#x10FFFF; &#xE000;")).toBe("\u0001 \u{10FFFF} \uE000");
   });
 });
 

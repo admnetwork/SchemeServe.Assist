@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { REAL_EMAIL_ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 
 export const TYPED_REPLY_NOTE = "A typed reply never confirms. This button is the only thing that writes.";
@@ -13,14 +13,26 @@ export function emailWarning(environment: EnvironmentName): string | null {
     : null;
 }
 
+// The box on live shows this text for each kind of write (slice 13 spec, "Writes on live").
+const LIVE_NOTE = "This is live. The change affects real customers.";
+
+// The live text for a button that writes and is not in this box, such as Continue of a stored write. Null elsewhere.
+export function liveNote(environment: EnvironmentName): string | null {
+  return environment === "live" ? LIVE_NOTE : null;
+}
+
 // Only the enabled state carries a handler. A blocked box can never write.
 export type ConfirmState =
   | { kind: "enabled"; onConfirm: () => void }
   | { kind: "blocked"; reason: string }
   | { kind: "confirmed" };
 
-// Step 2 of a scheme edit, Publish, inside the box. It has no button: the one Confirm runs save, then publish.
+// The Publish step of a scheme edit inside the box. It has no button: the one Confirm runs save, then publish.
 export type PublishInBox = {
+  // The number of the Publish step and the count of steps. The default is step 2 of 2, as in slice 2. A system id change
+  // can have more steps, and on a hidden scheme Publish is the last step (slice 15 Task 13).
+  n?: number;
+  of?: number;
   // What Publish does, in plain words.
   text: string;
   included: boolean;
@@ -35,30 +47,40 @@ export type PublishInBox = {
   detail?: ReactNode;
 };
 
+export type OtherStep = { n: number; name: string };
+
 type ConfirmBoxProps = {
   count: number;
   environment: EnvironmentName;
   state: ConfirmState;
   // What the count counts. A scheme edit confirms steps: Save and Publish.
   unit?: "change" | "step";
-  // For scheme work, as design A02 shows: what step 1 saves, in plain words, and step 2, Publish.
+  // For scheme work, as design A02 shows: what step 1 saves, in plain words, and the Publish step.
   save?: string;
   publish?: PublishInBox;
+  // The other steps of scheme work, such as the move of the notes. The list above the box has their details.
+  others?: readonly OtherStep[];
   // What the write does, in plain words, beside the button. A status change says that the rules run and where
   // documents and emails go (artboards C04 and C05).
   text?: ReactNode;
-  // True when the write can make the platform send emails, such as a status change or a new quote. On labs and beta
-  // the box then adds the email warning after the text.
+  // True when the write can make the platform send emails, such as a status change or a new quote. On labs,
+  // beta, and live the box then adds the email warning after the text.
   emails?: boolean;
 };
 
 // The box at the end of part 3. Its button is the only control that writes.
-// For scheme work it holds "Step 1 of 2: save" with the button, then "Step 2 of 2: publish" with its include control.
+// For scheme work it holds "Step 1 of N: save" with the button, then the Publish step, such as "Step 2 of 2: publish",
+// with its include control.
 // The build differs from A02 in one place: Publish has an include control, not a second button, because one Confirm
 // runs save and then publish (spec "Decisions for this slice").
-export function ConfirmBox({ count, environment, state, unit = "change", save, publish, text, emails = false }: ConfirmBoxProps) {
+export function ConfirmBox({ count, environment, state, unit = "change", save, publish, others = [], text, emails = false }: ConfirmBoxProps) {
   const warning = emails ? emailWarning(environment) : null;
-  if (state.kind === "confirmed" && save === undefined && publish === undefined && text === undefined && warning === null) {
+  const note = liveNote(environment);
+  const live = note !== null;
+  // A screen reader reads the live text with the button.
+  const liveNoteId = useId();
+  const describedBy = live ? liveNoteId : undefined;
+  if (state.kind === "confirmed" && !live && save === undefined && publish === undefined && text === undefined && warning === null) {
     return (
       <div className="confirm-box confirm-box--confirmed">
         <span className="confirm-box__confirmed">Confirmed</span>
@@ -75,9 +97,16 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
   return (
     <div className={state.kind === "confirmed" ? "confirm-box confirm-box--confirmed" : "confirm-box"}>
       <div className="confirm-box__row">
+        {live && (
+          <div className="confirm-box__step">
+            <p id={liveNoteId} className="confirm-box__step-text">
+              {note}
+            </p>
+          </div>
+        )}
         {save !== undefined && (
           <div className="confirm-box__step">
-            <p className="confirm-box__step-title">{publish ? "Step 1 of 2: save" : "Save"}</p>
+            <p className="confirm-box__step-title">{publish ? `Step 1 of ${publish.of ?? 2}: save` : "Save"}</p>
             <p className="confirm-box__step-text">{save}</p>
           </div>
         )}
@@ -94,27 +123,41 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
         {state.kind === "confirmed" ? (
           <span className="confirm-box__confirmed">Confirmed</span>
         ) : enabled ? (
-          <button type="button" className="primary-button" onClick={state.onConfirm}>
+          <button type="button" className="primary-button" aria-describedby={describedBy} onClick={state.onConfirm}>
             {label}
           </button>
         ) : (
-          <button type="button" className="confirm-button--blocked" disabled aria-disabled="true">
+          <button type="button" className="confirm-button--blocked" disabled aria-disabled="true" aria-describedby={describedBy}>
             {label}
           </button>
         )}
       </div>
       {state.kind !== "confirmed" && <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>}
-      {publish && <PublishStep publish={publish} />}
+      {publish && (
+        <>
+          <OtherSteps steps={others.filter(({ n }) => n < (publish.n ?? 2))} of={publish.of ?? 2} />
+          <PublishStep publish={publish} />
+          <OtherSteps steps={others.filter(({ n }) => n > (publish.n ?? 2))} of={publish.of ?? 2} />
+        </>
+      )}
     </div>
   );
 }
 
+const OtherSteps = ({ steps, of }: { steps: readonly OtherStep[]; of: number }) =>
+  steps.map(({ n, name }) => (
+    <div key={n} className="confirm-box__publish">
+      <p className="confirm-box__step-title">{`Step ${n} of ${of}: ${name.charAt(0).toLowerCase()}${name.slice(1)}`}</p>
+    </div>
+  ));
+
 function PublishStep({ publish }: { publish: PublishInBox }) {
+  const { n = 2, of = 2 } = publish;
   return (
-    <div role="group" aria-label="Step 2: Publish the saved set" className="confirm-box__publish">
+    <div role="group" aria-label={`Step ${n}: Publish the saved set`} className="confirm-box__publish">
       <div className="confirm-box__publish-row">
         <div className="confirm-box__step">
-          <p className="confirm-box__step-title">Step 2 of 2: publish</p>
+          <p className="confirm-box__step-title">{`Step ${n} of ${of}: publish`}</p>
           <p className="confirm-box__step-text">{publish.text}</p>
           {publish.required !== undefined && <p className="confirm-box__step-text">{publish.required}</p>}
         </div>
@@ -122,7 +165,7 @@ function PublishStep({ publish }: { publish: PublishInBox }) {
           <label className="step-row__include">
             <input
               type="checkbox"
-              aria-label="Include step 2"
+              aria-label={`Include step ${n}`}
               checked={publish.required !== undefined || publish.included}
               disabled={publish.locked || publish.required !== undefined}
               onChange={(event) => publish.onInclude(event.target.checked)}

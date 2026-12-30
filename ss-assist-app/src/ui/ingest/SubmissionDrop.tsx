@@ -15,9 +15,14 @@ import {
 } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/quote-request";
+import type { JobOutcome } from "../../domain/usage/event";
+import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
+import { openJob, type Jobs } from "../usage/job";
+import { CLEAN_TEXT } from "./clean-rule";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
@@ -47,15 +52,18 @@ const EMAIL_ACCEPT = ".eml,.msg,message/rfc822,application/vnd.ms-outlook";
 
 const LIMIT = SUBMISSION_MAX_CHARACTERS.toLocaleString("en-GB");
 
+const VISION = " An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle.";
+
 export const DROP_TEXT = {
   title: "Drop a submission here, or paste its text",
   lead: (scheme: string) =>
     `The model maps it to the questions of ${scheme}. Assist then shows the facts and each decision for you. Nothing is written until you press Confirm in part 3.`,
   how: "How Assist reads the submission",
   byModel: "Map it with the model",
+  byModelNote: "The model gets the text as it is. Assist hides no personal data in it.",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
-  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser. An image of each page that Assist cannot read goes to the vision model, for one request, when the model maps the submission. This includes each PDF of a bundle. Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
+  kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser.${VISION} Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
   newBusiness: "New business",
@@ -120,6 +128,9 @@ export function quoteRequestCaseOffText(caseId: number, reason: string | null): 
   return reason === null ? lead : `${lead} ${reason}`;
 }
 
+// With no jobs prop, a job has an id only, and it sends no summary.
+const NO_SUMMARIES: Pick<Jobs, "open" | "update" | "endIfCalled"> = { open: openJob, update: () => undefined, endIfCalled: () => undefined };
+
 const NO_SCHEME_OPEN = "Open a scheme before you drop a quote request.";
 
 export const CONVERT_REFUSAL: Record<ConvertRefusal, string> = {
@@ -150,6 +161,12 @@ export type ReadMode = "model" | "manual";
 // How a dropped submission starts: the read mode, or "request" for a quote request, which code reads.
 export type DropMode = ReadMode | "request";
 
+// The pages of a converted file, for the job. 0 for a DOCX, and for a PDF that gives no count of pages. With no page
+// read, the refusal lists every page.
+function pagesOf(result: ConvertResult): number {
+  return result.ok ? (result.pages ?? 0) : (result.unread?.length ?? 0);
+}
+
 // What the submission is for.
 export type Purpose = "new-business" | "adjustment" | "renewal";
 
@@ -158,7 +175,7 @@ export type AdjustmentOfferView = { offered: true; text: string } | { offered: f
 
 export type SubmissionDropProps = {
   schemeName: string;
-  onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose) => void;
+  onSubmission: (submission: Submission, mode: DropMode, purpose: Purpose, job: JobContext) => void;
   // The open scheme. A quote request for another scheme is refused.
   schemeId?: number;
   // The open case. An adjustment or a renewal body for another case is refused (quote request plan Task 25).
@@ -170,16 +187,24 @@ export type SubmissionDropProps = {
   // Opens the facts review on the sample mapping (slice 5 Task 10), with no model call.
   // Not on live: each check on live saves a copy, and the sample is made-up data.
   onSample?: () => void;
+  // Each drop or paste opens one usage job (slice 14 Task 10). convert and onSubmission get the same job.
   // Converts a PDF or a DOCX to text through the Worker. With no convert, the drop refuses a PDF or a DOCX.
-  convert?: (file: File, kind: ConvertKind) => Promise<ConvertResult>;
+  convert?: (file: File, kind: ConvertKind, job: JobContext) => Promise<ConvertResult>;
+  // Opens each job. It also ends the job of a drop that gives no submission (slice 14 Task 12).
+  jobs?: Pick<Jobs, "open" | "update" | "endIfCalled">;
+  // Told while the drop holds a pasted text or converts a file.
+  onUnsent?: ReportUnsent;
+  // The model maps a clean copy only (slice 13 Task 44).
+  needsClean?: boolean;
 };
 
-export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal }: SubmissionDropProps) {
+export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES, onUnsent, needsClean = false }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
   const [over, setOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
+  useUnsent(converting || pasted.trim() !== "", onUnsent);
   const [mode, setMode] = useState<ReadMode>("model");
   const [chosen, setChosen] = useState<Purpose>("new-business");
   const adjustOffered = adjustment?.offered === true;
@@ -206,6 +231,41 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     };
   }, [schemeName]);
 
+  // Gives the submission to onSubmission, with its job. The job now also has the count of characters.
+  function submit(submission: Submission, how: DropMode, target: Purpose, job: JobContext) {
+    onSubmission(submission, how, target, { ...job, browserInputChars: submission.characters });
+  }
+
+  // End the job of a drop that gives no submission (slice 14 Task 12). job has the pages of the conversions.
+  function endDrop(job: JobContext, outcome: JobOutcome) {
+    jobs.update(job);
+    jobs.endIfCalled(job, outcome);
+  }
+
+  // The person left the drop during its conversion, so no submission starts.
+  function endStale(job: JobContext, converted: boolean) {
+    endDrop(job, converted ? "not-confirmed" : "failed");
+  }
+
+  // The refusal of a drop after its job opened.
+  function refuseJob(job: JobContext, text: string) {
+    endDrop(job, "failed");
+    setRefusal(text);
+  }
+
+  // The conversions of one drop. Each sends the job of the drop. jobWithPages gives the job with the pages of the files.
+  function conversionsOf(run: NonNullable<SubmissionDropProps["convert"]>, job: JobContext) {
+    let pages = 0;
+    return {
+      convert: async (file: File, kind: ConvertKind): Promise<ConvertResult> => {
+        const result = await run(file, kind, job);
+        pages += pagesOf(result);
+        return result;
+      },
+      jobWithPages: () => (pages === 0 ? job : { ...job, browserInputPages: pages }),
+    };
+  }
+
   async function takeFiles(files: FileList | readonly File[] | null) {
     const list = files ? Array.from(files) : [];
     if (list.length === 0 || busy.current) return;
@@ -224,15 +284,16 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     }
     const result = readSubmission(file.name, text);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
-    if (result.submission.kind === "quote-request") return takeRequest(result.submission);
+    const input: BrowserInput = { browserInputKind: result.submission.kind, browserInputBytes: file.size, browserInputFiles: 1 };
+    if (result.submission.kind === "quote-request") return takeRequest(result.submission, input);
     setRefusal(null);
-    onSubmission(result.submission, mode, purpose);
+    submit(result.submission, mode, purpose, jobs.open(input));
   }
 
   // A quote request: code reads the body against the open scheme, the open case, and the purpose. A refusal starts
   // nothing. A body with a SchemeId is new business. A body with a CaseId is an adjustment or a renewal of the open case
   // (Task 25), and starts with the purpose that the person picked.
-  function takeRequest(submission: Submission): boolean {
+  function takeRequest(submission: Submission, input: BrowserInput): boolean {
     if (schemeId === undefined) {
       setRefusal(NO_SCHEME_OPEN);
       return false;
@@ -243,7 +304,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
       return false;
     }
     setRefusal(null);
-    onSubmission({ ...submission, request: read.request }, "request", read.request.kind);
+    submit({ ...submission, request: read.request }, "request", read.request.kind, jobs.open(input));
     return true;
   }
 
@@ -261,17 +322,21 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     const own = generation.current;
     busy.current = true;
     setConverting(true);
+    // The bytes and the count are of the dropped files. An attachment is part of its email.
+    const job = jobs.open({ browserInputKind: "bundle", browserInputBytes: list.reduce((sum, file) => sum + file.size, 0), browserInputFiles: list.length });
+    const conversions = convert && conversionsOf(convert, job);
     let result: Awaited<ReturnType<typeof readBundle>>;
     try {
-      result = await readBundle({ files: list, convert });
+      result = await readBundle({ files: list, convert: conversions?.convert });
     } catch {
       result = { ok: false, text: DROP_TEXT.unreadable };
     }
-    if (own !== generation.current) return;
+    const ended = conversions ? conversions.jobWithPages() : job;
+    if (own !== generation.current) return endStale(ended, result.ok);
     busy.current = false;
     setConverting(false);
-    if (!result.ok) return setRefusal(result.text);
-    onSubmission(result.submission, mode, purpose);
+    if (!result.ok) return refuseJob(ended, result.text);
+    submit(result.submission, mode, purpose, ended);
   }
 
   async function convertAndTake(file: File, kind: ConvertKind, run: NonNullable<SubmissionDropProps["convert"]>) {
@@ -280,39 +345,42 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     const own = generation.current;
     busy.current = true;
     setConverting(true);
+    const conversions = conversionsOf(run, jobs.open({ browserInputKind: kind, browserInputBytes: file.size, browserInputFiles: 1 }));
     let result: ConvertResult;
     try {
-      result = await run(file, kind);
+      result = await conversions.convert(file, kind);
     } catch {
       result = { ok: false, reason: "failed" };
     }
-    if (own !== generation.current) return;
+    const job = conversions.jobWithPages();
+    if (own !== generation.current) return endStale(job, result.ok);
     busy.current = false;
     setConverting(false);
     if (!result.ok && result.reason === "not-convertible" && kind === "pdf" && mode === "model" && (result.unread?.length ?? 0) > 0) {
       const unread = result.unread ?? [];
       result = { ok: true, text: unread.map(unreadBlock).join("\n\n"), unread };
     }
-    if (!result.ok) return setRefusal(CONVERT_REFUSAL[result.reason]);
+    if (!result.ok) return refuseJob(job, CONVERT_REFUSAL[result.reason]);
     const read = convertedSubmission(file.name, kind, result.text);
-    if (!read.ok) return setRefusal(REFUSAL[read.reason]);
+    if (!read.ok) return refuseJob(job, REFUSAL[read.reason]);
     // The attach uploads the original file of a converted drop, not the converted text (Nic, 2026-11-27).
     const unreadPages = result.unread !== undefined && result.unread.length > 0 ? { unreadPages: result.unread } : {};
     const fields = (result.formFieldValues ?? 0) > 0 ? { formFieldValues: result.formFieldValues } : {};
-    onSubmission({ ...read.submission, original: file, ...unreadPages, ...fields }, mode, purpose);
+    submit({ ...read.submission, original: file, ...unreadPages, ...fields }, mode, purpose, job);
   }
 
   function usePasted() {
     if (busy.current) return;
     const result = pastedSubmission(pasted);
     if (!result.ok) return setRefusal(REFUSAL[result.reason]);
+    const input: BrowserInput = { browserInputKind: result.submission.kind, browserInputBytes: new TextEncoder().encode(pasted).length };
     if (result.submission.kind === "quote-request") {
-      if (takeRequest(result.submission)) setPasted("");
+      if (takeRequest(result.submission, input)) setPasted("");
       return;
     }
     setRefusal(null);
     setPasted("");
-    onSubmission(result.submission, mode, purpose);
+    submit(result.submission, mode, purpose, jobs.open(input));
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -378,7 +446,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             });
           }}
         />
-        <p className="submission-drop__small">{DROP_TEXT.kinds}</p>
+        <p className="submission-drop__small">{needsClean ? DROP_TEXT.kinds.replace(VISION, "") : DROP_TEXT.kinds}</p>
         {converting && (
           <WorkingLine text={DROP_TEXT.converting} size="small" />
         )}
@@ -403,7 +471,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         <legend className="submission-drop__heading">{DROP_TEXT.how}</legend>
         {(
           [
-            ["model", DROP_TEXT.byModel],
+            ["model", needsClean ? CLEAN_TEXT.makeCopy : DROP_TEXT.byModel],
             ["manual", DROP_TEXT.byHand],
           ] as const
         ).map(([value, label]) => (
@@ -411,6 +479,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             <input type="radio" name={modeName} value={value} checked={mode === value} onChange={() => setMode(value)} /> {label}
           </label>
         ))}
+        {mode === "model" && <p className="submission-drop__small">{needsClean ? CLEAN_TEXT.dropNote : DROP_TEXT.byModelNote}</p>}
         {mode === "manual" && <p className="submission-drop__small">{DROP_TEXT.byHandNote}</p>}
       </fieldset>
       <h3 className="submission-drop__heading">{DROP_TEXT.purpose}</h3>

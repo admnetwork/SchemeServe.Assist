@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { endorsementLabel } from "../../domain/bundle/endorsement-label";
 import { fieldName } from "./field-name";
 import {
   heldCreateText,
@@ -11,6 +12,7 @@ import {
   type ReviewedMapping,
   type TargetItem,
 } from "../../domain/bundle/mapping";
+import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { IdKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
 import { plural } from "../text";
@@ -59,7 +61,7 @@ export const BROKEN_GROUP_NOTE =
 const GROUPS: readonly Group[] = [
   { title: "Insurers", kinds: ["insurer"], note: "An insurer that is not resolved never becomes any insurer. Insurer 0, any insurer, stays 0." },
   { title: "Lookups", kinds: ["lookup"], note: "Lookups belong to the account. A lookup with the exact name and the same columns is used again, not created again." },
-  { title: "Templates", kinds: ["template"], note: "The import creates each template that the bundle holds on the new scheme, with its file. A template that the bundle does not hold cannot be mapped to a template of the target yet." },
+  { title: "Templates", kinds: ["template"], note: "The import creates each template that the bundle holds on the new scheme, with its file. For a template id that the bundle does not hold, pick a template to use in its place, or leave out each unit that needs it." },
   { title: "Endorsements", kinds: ["endorsement"] },
   { title: "Condition and action types", kinds: ["condition-type", "action-type"], note: "The type ids are the same on every environment. Assist checks the name where it knows the type table. It cannot create a type." },
   { title: "Primary category", kinds: ["primary-category"], note: "The category keeps its id. Give another id only to change the scheme type." },
@@ -73,9 +75,19 @@ const GROUPS: readonly Group[] = [
 // The most labels of uses that a row shows.
 const USES_SHOWN = 10;
 
+// The name of an item as the review shows it. An endorsement shows its identifier and its title (slice 10 Task 2).
+function itemName(idKind: IdKind, item: { name: string; title?: string }): string {
+  return idKind === "endorsement" && item.name !== "" ? endorsementLabel(item.name, item.title) : item.name;
+}
+
+// The button that maps an item to a candidate, in the review and beside a block in the proposal.
+export function candidateText(idKind: IdKind, item: TargetItem, environment: EnvironmentName): string {
+  return idKind === "condition-type" || idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${itemName(idKind, item)} (${environment} ${item.id})`;
+}
+
 function rowLabel(mapping: ReviewedMapping): string {
   if (mapping.count !== undefined) return `${KIND_LABEL[mapping.idKind]} ids`;
-  const name = mapping.name !== "" ? mapping.name : mapping.sourceId === null ? "with no name" : String(mapping.sourceId);
+  const name = mapping.name !== "" ? itemName(mapping.idKind, mapping) : mapping.sourceId === null ? "with no name" : String(mapping.sourceId);
   return `${KIND_LABEL[mapping.idKind]} ${name}`;
 }
 
@@ -106,14 +118,26 @@ function Uses({ mapping }: { mapping: ReviewedMapping }) {
 
 export type MappingReviewProps = {
   schemeName: string;
-  sourceEnvironment: string;
+  // Absent for a built bundle, which has no source environment.
+  sourceEnvironment?: string;
   environment: EnvironmentName;
   review: Review;
   insurers: readonly TargetItem[];
   lookups: readonly TargetItem[];
+  // Slice 10 Task 11: the templates that the person can pick in place of a template id that the bundle does not hold
+  // (template-pick.ts). Undefined while the list is not known, such as while the target read runs in existing mode: the
+  // row then shows no picker.
+  templates?: readonly TemplatePickItem[];
+  // The target id of each such template id that the import map of an earlier run holds, by mapping key. The row then
+  // says so in place of the picker.
+  mappedTemplates?: ReadonlyMap<string, number>;
+  // The mapping keys that the import map of this bundle holds. An earlier run of the import made or used these items.
+  importMapKeys?: ReadonlySet<string>;
   onChoose: (key: string, choice: MappingChoice | undefined) => void;
   // Builds the import proposal. Without it, "Build the proposal" is off.
   onBuild?: () => void;
+  // Why "Build the proposal" is off (buildOffReason). The note under the button shows it first.
+  buildOff?: string;
 };
 
 function TargetPicker({
@@ -147,6 +171,37 @@ function TargetPicker({
         </option>
       ))}
     </select>
+  );
+}
+
+// Slice 10 Task 11: the pick of a template in place of a template id that the bundle does not hold.
+function TemplatePicker({ mapping, items, environment, onChoose }: { mapping: ReviewedMapping; items: readonly TemplatePickItem[]; environment: EnvironmentName; onChoose: MappingReviewProps["onChoose"] }) {
+  if (items.length === 0) return <p className="compare__note">{TEMPLATE_PICK_TEXT.none}</p>;
+  return (
+    <>
+      {mapping.chosen && mapping.reason && <p className="compare__note">{mapping.reason}</p>}
+      <div className="export-row">
+        <select
+          className="mapping-row__picker"
+          name={fieldName("template", mapping.key)}
+          aria-label={`Template on ${environment} in place of template ${String(mapping.sourceId)}`}
+          value={pickValue(mapping.choice)}
+          onChange={(event) => onChoose(mapping.key, items.find(({ value }) => value === event.target.value)?.choice)}
+        >
+          <option value="">{TEMPLATE_PICK_TEXT.pick}</option>
+          {items.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        {mapping.choice && (
+          <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
+            Undo
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -207,20 +262,30 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
   );
 }
 
+// Slice 11 Task 15: the import does not compare the rows of a target lookup that it uses again.
+export function reusedLookupText(environment: EnvironmentName): string {
+  return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
+}
+
 function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: MappingReviewProps }) {
   const { environment, sourceEnvironment, insurers, lookups, onChoose } = props;
   const label = rowLabel(mapping);
+  const name = itemName(mapping.idKind, mapping);
+  const targetName = mapping.target ? itemName(mapping.idKind, mapping.target) : "";
   const createInsurer = mapping.create?.kind === "insurer" ? mapping.create.fields : undefined;
   const emptyLookup = mapping.create?.kind === "empty-lookup";
   const anyInsurer = mapping.idKind === "insurer" && mapping.sourceId === 0;
+  // The scheme of a built bundle has the bundle id as its source id, which is not the id of a source scheme.
+  const builtScheme = mapping.idKind === "scheme" && sourceEnvironment === undefined;
+  const showsSourceId = mapping.sourceId !== null && mapping.count === undefined && !builtScheme;
   return (
     <li className={`mapping-row mapping-row--${mapping.state}`} aria-label={label}>
       <div className="mapping-row__head">
-        <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : mapping.name || label}</span>
-        {mapping.sourceId !== null && mapping.count === undefined && <span className="mono mapping-row__source">{`source ${sourceEnvironment} ${String(mapping.sourceId)}`}</span>}
+        <span className="mapping-row__name">{mapping.count !== undefined ? `${KIND_LABEL[mapping.idKind]} ids` : name || label}</span>
+        {showsSourceId && <span className="mono mapping-row__source">{["source", ...(sourceEnvironment ? [sourceEnvironment] : []), String(mapping.sourceId)].join(" ")}</span>}
         {mapping.count !== undefined && <span className="mono mapping-row__source">{plural(mapping.count, "source id", "source ids")}</span>}
         {mapping.target && <span className="mono mapping-row__target">{`${environment} ${mapping.target.id}`}</span>}
-        {mapping.target && mapping.target.name !== "" && mapping.target.name !== mapping.name && <span className="mapping-row__target-name">{mapping.target.name}</span>}
+        {mapping.target && targetName !== "" && targetName !== name && <span className="mapping-row__target-name">{targetName}</span>}
         <span className={`mapping-pill mapping-pill--${mapping.state}`}>{STATE_TEXT[mapping.state]}</span>
       </div>
       {mapping.chosen && mapping.state === "matched" && (
@@ -239,6 +304,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         </p>
       )}
       {mapping.held && mapping.chosen && mapping.create?.kind === "lookup" && <p className="compare__note">{heldCreateText(mapping.rowCount)}</p>}
+      {mapping.idKind === "lookup" && mapping.held && mapping.state === "matched" && !mapping.chosen && !props.importMapKeys?.has(mapping.key) && <p className="export-panel__flag export-panel__flag--warning">{reusedLookupText(environment)}</p>}
       {emptyLookup && (
         <p className="export-panel__flag export-panel__flag--warning">
           Created empty, with its columns and no rows. An In_File or Not_In_File test against an empty lookup gives a different result, with no error.
@@ -249,7 +315,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         <div className="export-row">
           {mapping.candidates.map((item) => (
             <button key={item.id} type="button" className="small-button" onClick={() => onChoose(mapping.key, { kind: "use", target: item })}>
-              {mapping.idKind === "condition-type" || mapping.idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${item.name} (${environment} ${item.id})`}
+              {candidateText(mapping.idKind, item, environment)}
             </button>
           ))}
         </div>
@@ -311,12 +377,16 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
           )}
         </div>
       )}
+      {needsTemplatePick(mapping) && !mapping.choice && props.mappedTemplates?.has(mapping.key) && (
+        <p className="compare__note">{TEMPLATE_PICK_TEXT.inMap(props.mappedTemplates.get(mapping.key) ?? 0)}</p>
+      )}
+      {needsTemplatePick(mapping) && props.templates && (mapping.choice || !props.mappedTemplates?.has(mapping.key)) && <TemplatePicker mapping={mapping} items={props.templates} environment={environment} onChoose={onChoose} />}
       {(mapping.idKind === "primary-category" || mapping.idKind === "secondary-category") && (
         <div className="export-row">
           <CategoryInput mapping={mapping} environment={environment} onChoose={onChoose} />
         </div>
       )}
-      {(mapping.idKind === "condition-type" || mapping.idKind === "action-type") && mapping.choice && (
+      {(mapping.idKind === "condition-type" || mapping.idKind === "action-type" || mapping.idKind === "risk-group") && mapping.choice && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={() => onChoose(mapping.key, undefined)}>
             Undo
@@ -327,9 +397,10 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
   );
 }
 
-// The endorsements that the import creates, in one row: a real scheme can have more than 1,000.
+// The endorsements that the import creates, in one row: a real scheme can have more than 1,000. Each shows its identifier
+// and its title, one on each line, because a title can hold a comma.
 function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[] }) {
-  const names = mappings.map(({ name, sourceId }) => name || String(sourceId));
+  const names = mappings.map((mapping) => itemName("endorsement", mapping) || String(mapping.sourceId));
   const shown = names.slice(0, 20);
   return (
     <li className="mapping-row mapping-row--create" aria-label="Endorsements to create">
@@ -337,7 +408,12 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
         <span className="mapping-row__name">{plural(mappings.length, "endorsement", "endorsements")}</span>
         <span className="mapping-pill mapping-pill--create">{STATE_TEXT.create}</span>
       </div>
-      <p className="compare__note mono">{`${shown.join(", ")}${names.length > shown.length ? `, and ${names.length - shown.length} more` : ""}`}</p>
+      <ul className="compare__note" aria-label="Endorsements the import creates">
+        {shown.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+      {names.length > shown.length && <p className="compare__note">{`And ${names.length - shown.length} more.`}</p>}
       <p className="compare__note">{mappings[0]?.reason}</p>
     </li>
   );
@@ -345,6 +421,18 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
 
 function summaryText({ mappings, counts }: Review): string {
   return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved. ${counts.broken} broken on the source too.`;
+}
+
+// Nic, 2026-12-04: the note under "Build the proposal" named only the mappings, while the button was off because a batch
+// file was not loaded. This gives the real reason. Undefined when neither reason applies.
+export type BuildOffInput = { notLoaded: readonly string[]; onlyLoaded: boolean; existingMode: boolean; targetReady: boolean; targetReading: boolean };
+
+export function buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady, targetReading }: BuildOffInput): string | undefined {
+  const target = existingMode && !targetReady ? (targetReading ? "while Assist reads the target scheme." : "until you choose the target scheme above.") : undefined;
+  if (notLoaded.length === 0 || onlyLoaded) return target && `"Build the proposal" is off ${target}`;
+  const files = notLoaded.length === 1 ? notLoaded[0] : `${notLoaded.slice(0, -1).join(", ")} and ${notLoaded[notLoaded.length - 1]}`;
+  const head = `"Build the proposal" is off: ${plural(notLoaded.length, "batch file is", "batch files are")} not loaded: ${files}. Load ${notLoaded.length === 1 ? "it" : "them"}, or choose "Import only these batches" above.`;
+  return target ? `${head} It is also off ${target}` : head;
 }
 
 // The line under "Build the proposal".
@@ -359,7 +447,7 @@ export function MappingReview(props: MappingReviewProps) {
   const { review, schemeName, environment } = props;
   return (
     <section className="export-card" aria-labelledby={titleId}>
-      <h2 id={titleId} className="export-card__title">
+      <h2 id={titleId} className="export-card__title" tabIndex={-1}>
         Mapping review: {schemeName} to {environment}
       </h2>
       <p className="compare__note">{`Assist mapped each reference by name. Every id from the bundle is a source id and means nothing on ${environment}.`}</p>
@@ -388,7 +476,7 @@ export function MappingReview(props: MappingReviewProps) {
         </button>
       </div>
       <p id={nextId} className="compare__note">
-        {`${blockedText(review)} The proposal lists each unit that an open mapping blocks. You can leave such units out. Nothing is written.`}
+        {`${!props.onBuild && props.buildOff ? `${props.buildOff} ` : ""}${blockedText(review)} The proposal lists each unit that an open mapping blocks. You can leave such units out. Nothing is written.`}
       </p>
     </section>
   );

@@ -3,6 +3,28 @@ import { foldQuote, foldWhiteSpace, isDestination, mergeSameFacts, parseMapping,
 
 // Synthetic values only. No value comes from inputs/.
 
+// The time limit of the quoteFinder speed tests. Each of these tests takes about 150 ms on a machine with no other load.
+// CI runs all test files in parallel, and that load can double the time. A search that is not near linear takes
+// seconds at these text sizes. Review O2 measured about 0.4 s for the old search at the smallest size, and four times
+// as long at twice the size. So 1,000 ms keeps a wide margin and still finds that type of regression.
+const SPEED_LIMIT_MS = 1000;
+// The time-out of a speed test. It is for three runs on a machine with load. Each run builds a new long text finder,
+// and that build is not in the timed part.
+const SPEED_TEST_TIMEOUT_MS = 30_000;
+
+// The shortest time of three runs of timed, in milliseconds. Each run gets a new value from setup, so each run includes
+// the first read of the fold. The shortest run removes most of the delay from a pause of the test process.
+function fastestMs<T>(setup: () => T, timed: (value: T) => void): number {
+  let fastest = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const value = setup();
+    const started = performance.now();
+    timed(value);
+    fastest = Math.min(fastest, performance.now() - started);
+  }
+  return fastest;
+}
+
 function fact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { id: "f1", topic: "client", label: "Proposer", value: "Mr Alan Example", source: "submission", quote: "Proposer: Mr Alan Example", ...overrides };
 }
@@ -717,32 +739,38 @@ describe("quoteMatcher: a quote in pieces", () => {
   it("finds no fit in a long text with many places of the first piece, in a short time", () => {
     // Ten lines of "b" put "ZZZ" outside the window of each "a".
     const text = `${"a\n".repeat(200000)}${"b\n".repeat(10)}ZZZ`;
-    const find = quoteFinder(text);
-    const started = performance.now();
-    expect(find(["a", "ZZZ"])).toBeNull();
-    expect(performance.now() - started).toBeLessThan(300);
-  });
+    const time = fastestMs(
+      () => quoteFinder(text),
+      (find) => expect(find(["a", "ZZZ"])).toBeNull(),
+    );
+    expect(time).toBeLessThan(SPEED_LIMIT_MS);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   // Task 9x: the wrapped-label fold adds places, but keeps the search near linear.
   it("finds no fit in a long text with many places of a wrapped-label fold, in a short time", () => {
     const text = `${"Label      1\n(x):\n".repeat(50000)}${"b\n".repeat(10)}ZZZ`;
-    const find = quoteFinder(text);
-    const started = performance.now();
-    expect(find(["Label (x): 1", "ZZZ"])).toBeNull();
-    expect(performance.now() - started).toBeLessThan(300);
-  });
+    const time = fastestMs(
+      () => quoteFinder(text),
+      (find) => expect(find(["Label (x): 1", "ZZZ"])).toBeNull(),
+    );
+    expect(time).toBeLessThan(SPEED_LIMIT_MS);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   // Task 9ah: runs of pieces that are places of the fold add units to the search, but keep it near linear. The test
-  // above times the first need of the fold, so a first call here reads the fold before the timed call.
+  // above times the first need of the fold, so the setup of each run reads the fold before the timed call.
   it("finds no fit in a long text with many places of the fold in pieces, in a short time", () => {
     const text = `${"Label      1\n(x):\n".repeat(50000)}${"b\n".repeat(10)}ZZZ`;
-    const find = quoteFinder(text);
-    expect(find(["No such", "text"])).toBeNull();
-    const started = performance.now();
-    // Two runs: "Label" and "(x): 1", then "Label (x):" and "1". The last piece is outside each window.
-    expect(find(["Label", "(x): 1", "Label (x):", "1", "ZZZ"])).toBeNull();
-    expect(performance.now() - started).toBeLessThan(300);
-  });
+    const time = fastestMs(
+      () => {
+        const find = quoteFinder(text);
+        expect(find(["No such", "text"])).toBeNull();
+        return find;
+      },
+      // Two runs: "Label" and "(x): 1", then "Label (x):" and "1". The last piece is outside each window.
+      (find) => expect(find(["Label", "(x): 1", "Label (x):", "1", "ZZZ"])).toBeNull(),
+    );
+    expect(time).toBeLessThan(SPEED_LIMIT_MS);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   // Task 9aj: a rest of the label of up to 8 lines adds forms for each place. The first call reads the fold, so this time
   // includes that read.
@@ -750,13 +778,16 @@ describe("quoteMatcher: a quote in pieces", () => {
     const rest = Array.from({ length: 8 }, (_line, index) => `      part ${index + 1} of a long question\n`).join("");
     const text = `${`      Long question                    No\n${rest}`.repeat(5000)}${"b\n".repeat(10)}ZZZ`;
     const words = Array.from({ length: 8 }, (_line, index) => `part ${index + 1} of a long question`).join(" ");
-    const find = quoteFinder(text);
-    const started = performance.now();
-    expect(find(`Long question ${words} Yes`)).toBeNull();
-    expect(find([`Long question ${words} No`, "ZZZ"])).toBeNull();
-    expect(find(["Long question", "part 1 of a long question", "No", "ZZZ"])).toBeNull();
-    expect(performance.now() - started).toBeLessThan(300);
-  });
+    const time = fastestMs(
+      () => quoteFinder(text),
+      (find) => {
+        expect(find(`Long question ${words} Yes`)).toBeNull();
+        expect(find([`Long question ${words} No`, "ZZZ"])).toBeNull();
+        expect(find(["Long question", "part 1 of a long question", "No", "ZZZ"])).toBeNull();
+      },
+    );
+    expect(time).toBeLessThan(SPEED_LIMIT_MS);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it("still finds the first fit in the window near the end of a long text", () => {
     const text = `${"a\n".repeat(50000)}b\nZZZ`;

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, header, json } from "../../../test/fake-fetch";
+import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { setOf } from "../../../test/property-owners-set";
+import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
-import type { ConfirmProgress, useConfirm } from "../useConfirm";
+import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
 import type { CheckState, QuoteInput } from "./useIngest";
 import { previousRunText, useQuoteWrite } from "./useQuoteWrite";
 
@@ -61,6 +63,87 @@ describe("useQuoteWrite", () => {
     // The person can press Confirm again.
     act(() => result.current.confirm());
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+  });
+
+  it("starts no second run of one proposal while the first is not finished", async () => {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(() => new Promise<undefined>(() => {}));
+    // running stays false, so only the hook itself can stop the second run.
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    act(() => result.current.confirm());
+    await waitFor(() => expect(result.current.confirmed).toBe(true));
+    act(() => result.current.confirm());
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Slice 13 Task 3: the write follows readOnly of the session, not the environment.
+describe("useQuoteWrite on live", () => {
+  function hookOn(session: Session) {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async () => undefined);
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    return { result, confirm, calls: fake.calls };
+  }
+
+  it("builds the proposal in a cookie session, and its Confirm starts the run", async () => {
+    const { result, confirm } = hookOn(cookieLiveSession());
+    expect(result.current.writable).toBe(true);
+    expect(result.current.proposal?.change.steps[0]).toMatchObject({ operation: "quote.create", destination: { environment: "live" } });
+    act(() => result.current.confirm());
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  });
+
+  it("builds no proposal in an own session, and Confirm starts no run", async () => {
+    const { result, confirm, calls } = hookOn(await ownLiveSession());
+    expect(result.current.writable).toBe(false);
+    expect(result.current.proposal).toBeNull();
+    act(() => result.current.confirm());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// Slice 14 Task 11: the steps of a run keep the job id of the submission that the person confirmed.
+describe("the job id of useQuoteWrite", () => {
+  const FIRST = "11111111-1111-4111-8111-111111111111";
+  const SECOND = "22222222-2222-4222-8222-222222222222";
+  const RECORD_ID = 920001;
+
+  it("a late read-back of the first submission sends the first id after a second submission opened", async () => {
+    const reply = deferred<Response>();
+    const fake = fakeFetch((url) => (url.endsWith("/quote/") ? reply.promise : json(200, url.includes("/answers") ? [] : { schemeId: 55, viaAgent: false })));
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const { session } = opened;
+    // A step runner that runs step 1 only.
+    const confirm = vi.fn(async (_proposal: unknown, runs: StepFn[]) => {
+      await runs[0]!.run();
+      return undefined;
+    });
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const loop = { say: vi.fn() };
+    const { result, rerender } = renderHook(({ quote }) => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest: { quote, check: VALID } }), {
+      initialProps: { quote: { ...QUOTE, jobId: FIRST } },
+    });
+    act(() => result.current.confirm());
+    const idOf = (part: string) => fake.calls.filter((call) => call.url.includes(part)).map((call) => header(call.init, "x-ss-correlationid"));
+    await waitFor(() => expect(idOf("/quote/")).toEqual([FIRST]));
+    rerender({ quote: { ...QUOTE, submission: { ...QUOTE.submission! }, jobId: SECOND } });
+    await waitFor(() => expect(idOf("/schemes/55")).toContain(SECOND));
+    const caseRecord = {
+      siteId: 1, agentId: 7, clientId: 700001, schemeId: 55, caseId: 910001, caseRecordId: RECORD_ID, recordType: "First Premium", recordStatus: "Quotation",
+      inceptionDate: "2026-12-08T00:00:00", expiryDate: "2027-12-07T23:59:59", totalPremium: 1, policyFee: 0, commissionToAgent: 0, tax: 0, currency: "GBP", referred: false,
+    };
+    await act(async () => reply.resolve(json(200, { caseRecord })));
+    await waitFor(() => expect(idOf(`/cases/caserecords/${RECORD_ID}/answers`)).toEqual([FIRST]));
   });
 });
 
@@ -154,5 +237,54 @@ describe("previousRunText", () => {
     const detail = { result: { kind: "unknown", reason: "Synthetic" }, compared: 0 } as unknown as Parameters<typeof previousRunText>[1];
     expect(previousRunText("outcome unknown", detail)).toBe("Previous run: outcome unknown. SchemeServe may have made the quote.");
     expect(previousRunText("outcome unknown", undefined)).toBe("Previous run: outcome unknown. SchemeServe may have made the quote.");
+  });
+});
+
+// Slice 13 Task 47: a form with no submission.
+describe("useQuoteWrite with no submission", () => {
+  function hookOf(first: QuoteInput | null) {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async (_proposal: unknown, _runs: StepFn[]) => ({ result: { steps: [{ n: 1, state: "failed", message: "Synthetic" }], readBack: [], sideEffects: [] }, loadAgain: false }));
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const hook = renderHook(({ quote }) => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest: { quote, check: VALID, runAgain: () => true } }), { initialProps: { quote: first } });
+    return { ...hook, confirm, loop };
+  }
+
+  it("gives one step to the runner, and the reply names no attach", async () => {
+    const { result, confirm, loop } = hookOf({ ...QUOTE, submission: null });
+    expect(result.current.proposal?.title).toBe("New business from your answers");
+    expect(result.current.proposal?.change.steps.map((step) => step.operation)).toEqual(["quote.create"]);
+    act(() => result.current.confirm());
+    await waitFor(() => expect(loop.say).toHaveBeenCalledWith("assist", "Failed. Synthetic"));
+    expect(confirm.mock.calls[0]![1].map((run) => run.operation)).toEqual(["quote.create"]);
+    expect(result.current.runAgain).toBeUndefined();
+  });
+
+  it("starts again for the next form, with no pick and no confirmed proposal", async () => {
+    const { result, rerender } = hookOf({ ...QUOTE, submission: null, jobId: "11111111-1111-4111-8111-111111111111" });
+    act(() => result.current.pickClient({ clientId: 700001, name: "Synthetic Trading Ltd" } as never));
+    act(() => result.current.confirm());
+    await waitFor(() => expect(result.current.confirmed).toBe(true));
+    rerender({ quote: { ...QUOTE, submission: null, jobId: "22222222-2222-4222-8222-222222222222" } });
+    await waitFor(() => expect(result.current.confirmed).toBe(false));
+    expect(result.current.client).toBeNull();
+  });
+});
+
+// Slice 13 Task 47, review: a Publish after the check.
+describe("useQuoteWrite with an outdated check", () => {
+  it("keeps the proposal and starts no run", async () => {
+    const fake = fakeFetch(() => json(200, { schemeId: 55, viaAgent: false }));
+    const confirm = vi.fn(async () => undefined);
+    const confirmer = { runs: new Map(), running: false, confirm } as unknown as ReturnType<typeof useConfirm>;
+    const session = devSession();
+    const loop = { say: vi.fn() };
+    const ingest = { quote: QUOTE, check: VALID, outdated: true };
+    const { result } = renderHook(() => useQuoteWrite({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop, confirmer, ingest }));
+    expect(result.current.proposal).not.toBeNull();
+    act(() => result.current.confirm());
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

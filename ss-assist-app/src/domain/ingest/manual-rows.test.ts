@@ -340,3 +340,14 @@ describe("lookupIdOf", () => {
     expect(lookupIdOf("99999999999")).toBeNull();
   });
 });
+
+describe("manualRows, a column that the quote type does not show (VD:123-136)", () => {
+  it.each([
+    ["FirstPremium", { showOnFirstPremiumQuote: false }],
+    ["Adjustment", { showOnMtaQuote: false }],
+    ["Renewal", { showOnRenewalQuote: false }],
+  ] as const)("gives no row for %s", (quoteType, flag) => {
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("G", "Text", { required: true, ...flag }), col("K", "Text", { required: true })] })])]);
+    expect(names(manualRows(set, [], draft(), quoteType, { now: NOW }))).toEqual(["T_K_Row#0"]);
+  });
+});

@@ -2,14 +2,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, responseReply, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
 import { validSet } from "../../../test/question-set-builder";
-import { curatedContext, type CuratedContext } from "../../domain/change/context";
+import { curatedContext, PREVIOUS_LIMITS, type CuratedContext, type PreviousProposal } from "../../domain/change/context";
 import type { DataLookup } from "../../domain/change/lookups";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
 import type { Proposal } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { validateProposal } from "../../domain/validate-proposal";
 import worker, { type Env } from "../index";
-import { oneChangeFixedPart } from "../prompts/one-change";
+import { oneChangeFixedPart, oneChangeMessages } from "../prompts/one-change";
 import { rulesRequestFixedPart } from "../prompts/rules-request";
 import { NOT_UNDERSTOOD_REASON_MAX } from "../../domain/rules/view-request";
 import { VIEW_REQUEST_SCHEMA } from "../../domain/rules/view-request-schema";
@@ -35,10 +35,9 @@ beforeAll(async () => {
   token = await signToken(pair, validClaims({ MasterAccountId: "7" }));
 });
 
-function makeEnv(steps: FakeAiStep[] = [{ reply: responseReply("You said hello.") }], withAi = true): { env: Env; ai: FakeAi } {
+function makeEnv(steps: FakeAiStep[] = [{ reply: choicesReply("{}") }], withAi = true): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     JWT_SIGNING_KEY_A_STORE: secret(bundle(pair, "public")),
@@ -50,17 +49,9 @@ function makeEnv(steps: FakeAiStep[] = [{ reply: responseReply("You said hello."
   return { env, ai };
 }
 
-const SOURCE = {
-  name: "Signed-in user",
-  environment: "dev",
-  path: "/users/self",
-  readAt: "2026-11-25T10:00:00Z",
-  fields: ["id", "firstName", "lastName", "email"],
-  size: { fields: 4 },
-};
-
+// A good body of one task, for the tests of what each task shares.
 function body(overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({ message: "Say hello back", sources: [SOURCE], ...overrides });
+  return JSON.stringify({ task: "case-request", request: "Say hello back", context: { today: "2026-11-26", schemeId: 9901, caseId: 912345 }, ...overrides });
 }
 
 type PostOptions = {
@@ -91,49 +82,23 @@ function post(site: string, options: PostOptions = {}): Request {
 }
 
 describe("POST /apps/assist/api/act", () => {
-  it("returns a valid proposal from the model reply on a dev host", async () => {
+  // The echo task of slice 0 is gone (slice 13 Task 17). Each body names its task.
+  it.each([
+    ["the body of the old echo task", JSON.stringify({ message: "Say hello back", sources: [] })],
+    ["the task echo", JSON.stringify({ task: "echo", message: "Say hello back", sources: [] })],
+    ["an empty object", "{}"],
+  ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv();
-    const response = await worker.fetch(post(DEV), env);
+    const response = await worker.fetch(post(DEV, { raw }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.stringMatching(/^task must be /) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("forbids a cache of the reply", async () => {
+    const response = await worker.fetch(post(DEV), makeEnv().env);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
-    expect(proposal.title).toBe("Say hello back");
-    expect(proposal.environment).toBe("dev");
-    expect(proposal.accountId).toBe("7");
-    expect(proposal.context.sources).toEqual([{ id: "source-1", ...SOURCE }]);
-    expect(proposal.context.notRead).toEqual([]);
-    expect(proposal.action.method).toEqual({ kind: "model", model: MODEL, task: "echo", durationMs: expect.any(Number) });
-    expect(proposal.action.evidence).toEqual([{ kind: "model-reply", quote: "You said hello." }]);
-    expect(proposal.action.issues).toEqual([]);
-    expect(proposal.change).toEqual({ steps: [] });
-    expect(proposal.result).toBeNull();
-    expect(ai.calls).toHaveLength(1);
-    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
-    expect(messages.at(-1)).toEqual({ role: "user", content: "Say hello back" });
-  });
-
-  // T9d (Nic, 2026-11-27): only extract-facts and map-submission set an effort. The echo task sends none.
-  it("sends no reasoning_effort and no token cap on the echo task", async () => {
-    const { env, ai } = makeEnv();
-    await worker.fetch(post(DEV), env);
-    for (const key of ["max_tokens", "max_completion_tokens", "reasoning_effort", "reasoning"]) {
-      expect(ai.calls[0]!.inputs).not.toHaveProperty(key);
-    }
-  });
-
-  it("reads a chat completion reply too", async () => {
-    const { env } = makeEnv([{ reply: choicesReply("Hello again.") }]);
-    const proposal = (await (await worker.fetch(post(DEV), env)).json()) as Proposal;
-    expect(proposal.action.evidence[0]!.quote).toBe("Hello again.");
-  });
-
-  it("uses the first line of the message as the title, and shortens a long one", async () => {
-    const { env } = makeEnv();
-    const long = `${"word ".repeat(40)}\nsecond line`;
-    const proposal = (await (await worker.fetch(post(DEV, { raw: body({ message: long }) }), env)).json()) as Proposal;
-    expect(proposal.title.length).toBeLessThanOrEqual(80);
-    expect(proposal.title).not.toContain("second line");
   });
 
   it("gives 403 when the token has no MasterAccountId", async () => {
@@ -143,46 +108,6 @@ describe("POST /apps/assist/api/act", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: "no_account" });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("in local dev mode uses dev, account 0, and a note", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
-    expect(proposal.environment).toBe("dev");
-    expect(proposal.accountId).toBe("0");
-    expect(proposal.action.issues).toEqual([expect.objectContaining({ id: "local:account", blocking: false })]);
-  });
-
-  it.each(["labs", "beta", "live"])("in local dev mode takes the environment %s from the body", async (name) => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: name }) }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(validateProposal(proposal)).toEqual([]);
-    expect(proposal.environment).toBe(name);
-  });
-
-  it.each([
-    ["an unknown name", "prod"],
-    ["a name in another case", "LABS"],
-    ["a value that is not text", 3],
-  ])("in local dev mode gives 400 for an environment with %s", async (_name, value) => {
-    const { env, ai } = makeEnv();
-    const response = await worker.fetch(post(LOCAL, { origin: VITE, raw: body({ environment: value }) }), env);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: "bad_request" });
-    expect(ai.calls).toEqual([]);
-  });
-
-  it("outside local dev mode ignores the environment in the body", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(DEV, { raw: body({ environment: "live" }) }), env);
-    expect(response.status).toBe(200);
-    const proposal = (await response.json()) as Proposal;
-    expect(proposal.environment).toBe("dev");
   });
 
   it.each([
@@ -209,38 +134,12 @@ describe("POST /apps/assist/api/act", () => {
   it.each([
     ["not JSON", "{"],
     ["an array", "[]"],
-    ["no message", JSON.stringify({ sources: [] })],
-    ["an empty message", body({ message: "   " })],
-    ["a message that is not a string", body({ message: 5 })],
-    ["no sources", JSON.stringify({ message: "hi" })],
-    ["sources that are not a list", body({ sources: {} })],
-    ["an unknown top-level key", body({ extra: 1 })],
-    ["a source with an unknown key", body({ sources: [{ ...SOURCE, email: "someone@example.com" }] })],
-    ["a source with a values key", body({ sources: [{ ...SOURCE, values: { firstName: "A" } }] })],
-    ["a source with an id", body({ sources: [{ ...SOURCE, id: "s9" }] })],
-    ["a source with no name", body({ sources: [{ ...SOURCE, name: "" }] })],
-    ["a source name longer than 80 characters", body({ sources: [{ ...SOURCE, name: "n".repeat(81) }] })],
-    ["a source with an unknown environment", body({ sources: [{ ...SOURCE, environment: "prod" }] })],
-    ["a source path with a query", body({ sources: [{ ...SOURCE, path: "/users/self?email=a" }] })],
-    ["a source path that is not a path", body({ sources: [{ ...SOURCE, path: "users" }] })],
-    ["a source with a bad readAt", body({ sources: [{ ...SOURCE, readAt: "yesterday" }] })],
-    ["a size with a text value", body({ sources: [{ ...SOURCE, size: { fields: "Smith" } }] })],
-    ["a size with a negative count", body({ sources: [{ ...SOURCE, size: { fields: -1 } }] })],
-    ["a field name that looks like a value", body({ sources: [{ ...SOURCE, fields: ["someone@example.com"] }] })],
-    ["fields that are not a list", body({ sources: [{ ...SOURCE, fields: "id" }] })],
-    ["a source that is not an object", body({ sources: ["x"] })],
   ])("gives 400 for %s", async (_name, raw) => {
     const { env, ai } = makeEnv();
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "bad_request", message: expect.any(String) });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("accepts a source name of 80 characters", async () => {
-    const { env } = makeEnv();
-    const response = await worker.fetch(post(DEV, { raw: body({ sources: [{ ...SOURCE, name: "n".repeat(80) }] }) }), env);
-    expect(response.status).toBe(200);
   });
 
   it.each([
@@ -279,7 +178,7 @@ describe("POST /apps/assist/api/act", () => {
 
   it("gives 413 for a large body with no Content-Length", async () => {
     const { env, ai } = makeEnv();
-    const raw = body({ message: "x".repeat(10 * 1024 * 1024) });
+    const raw = body({ request: "x".repeat(10 * 1024 * 1024) });
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(413);
     expect(ai.calls).toEqual([]);
@@ -310,20 +209,13 @@ describe("POST /apps/assist/api/act", () => {
     expect(ai.calls).toEqual([]);
   });
 
-  it("reads an echo body above the old limit of 256 KiB, and then applies the message limit", async () => {
+  it("reads a body above the old limit of 256 KiB, and then applies the message limit", async () => {
     const { env, ai } = makeEnv();
-    const raw = body({ message: "x".repeat(256 * 1024) });
+    const raw = body({ request: "x".repeat(256 * 1024) });
     const response = await worker.fetch(post(DEV, { raw }), env);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "bad_request" });
     expect(ai.calls).toEqual([]);
-  });
-
-  it("accepts a source with no fields list", async () => {
-    const { env } = makeEnv();
-    const { fields: _fields, ...source } = SOURCE;
-    const response = await worker.fetch(post(DEV, { raw: body({ sources: [source] }) }), env);
-    expect(response.status).toBe(200);
   });
 
   it.each(["GET", "PUT", "DELETE"])("gives 405 for %s", async (method) => {
@@ -375,9 +267,9 @@ describe("act logging", () => {
     ];
     const { env } = makeEnv(steps);
     for (let i = 0; i < steps.length; i += 1) {
-      await worker.fetch(post(DEV, { raw: body({ message }) }), env);
+      await worker.fetch(post(DEV, { raw: body({ request: message }) }), env);
     }
-    await worker.fetch(post(DEV, { raw: body({ message, extra: modelText }) }), env);
+    await worker.fetch(post(DEV, { raw: body({ request: message, extra: modelText }) }), env);
 
     const secrets = [message, modelText, token, ...token.split(".").filter((part) => part.length > 20)];
     for (const spy of spies) {
@@ -401,6 +293,16 @@ const CHANGE = { op: "update-question", formName: "ShopName", field: "required",
 
 function editContext(): CuratedContext {
   return curatedContext(validSet(), EDIT_LOOKUPS, EDIT_REQUEST);
+}
+
+// The edit context, with an extra key on the first column of the TableControl question StockItems (slice 2a Task 2).
+function contextWithColumnKey(): CuratedContext {
+  const context = editContext();
+  const table = context.pages[0]!.questions.find((item) => item.formName === "StockItems");
+  const first = table?.columns?.[0];
+  if (first === undefined) throw new Error("The fixture has no table column.");
+  table!.columns![0] = { ...first, width: "200" } as typeof first;
+  return context;
 }
 
 function editBody(overrides: Record<string, unknown> = {}): string {
@@ -441,7 +343,7 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     await worker.fetch(post(DEV, { raw: editBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "one_change", schema: CHANGES_SCHEMA, strict: true },
@@ -565,7 +467,8 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
       "a question with a risk group",
       editBody({ context: { ...editContext(), pages: [{ ...editContext().pages[0], questions: [{ ...editContext().pages[0]!.questions[0], riskGroup: "Main" }] }] } }),
     ],
-    ["sources beside the context", editBody({ sources: [SOURCE] })],
+    ["a column with an extra key", editBody({ context: contextWithColumnKey() })],
+    ["sources beside the context", editBody({ sources: [] })],
     ["a message beside the request", editBody({ message: "hi" })],
     ["an environment", editBody({ environment: "dev" })],
     ["an unknown top-level key", editBody({ extra: 1 })],
@@ -625,6 +528,126 @@ describe("POST /apps/assist/api/act, task scheme-edit", () => {
     const response = await worker.fetch(post(DEV, { raw: editBody({ context }) }), env);
     expect(response.status).toBe(200);
     expect(ai.calls).toHaveLength(1);
+  });
+});
+
+// The record of the previous proposal (slice 2a Task 9). It holds names only. The Worker reads it strictly: it refuses
+// an unknown key and a value above a limit, and never cuts a value. All names are synthetic.
+describe("POST /apps/assist/api/act, task scheme-edit with the previous proposal", () => {
+  const PREVIOUS: PreviousProposal = {
+    request: "Change all Yes/No to Text",
+    changed: ["HasAlarm"],
+    coverage: [
+      { level: "question", question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+      { level: "column", question: "Premises", column: "Sprinklers", pageId: "Page1", covered: false },
+    ],
+  };
+  const FOLLOW_UP = "You missed the ones on page Page1.";
+
+  it("sends the previous proposal to the model before the request", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: FOLLOW_UP, previous: PREVIOUS }) }), env);
+    expect(response.status).toBe(200);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), FOLLOW_UP, PREVIOUS));
+    expect(messages[1]!.content).toContain(`${JSON.stringify(PREVIOUS)}\n\nThe request:\n${FOLLOW_UP}`);
+  });
+
+  it("sends no previous proposal text when the body has none", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    await worker.fetch(post(DEV, { raw: editBody() }), env);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), EDIT_REQUEST));
+    expect(messages[1]!.content).not.toContain("previous proposal");
+  });
+
+  it("takes a previous request of 20,000 characters, the limit of the request itself, whole", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const previous = { ...PREVIOUS, request: "r".repeat(20_000) };
+    const response = await worker.fetch(post(DEV, { raw: editBody({ previous }) }), env);
+    expect(response.status).toBe(200);
+    expect((ai.calls[0]!.inputs.messages as { content: string }[])[1]!.content).toContain(JSON.stringify(previous));
+  });
+
+  const entry = PREVIOUS.coverage[0]!;
+  it.each<[string, unknown]>([
+    ["a previous proposal that is not an object", "HasAlarm"],
+    ["a previous proposal that is null", null],
+    ["answers in the previous proposal", { ...PREVIOUS, answers: { HasAlarm: "Yes" } }],
+    ["a case id in the previous proposal", { ...PREVIOUS, caseId: 991 }],
+    ["a client in a coverage entry", { ...PREVIOUS, coverage: [{ ...entry, client: "Synthetic client" }] }],
+    ["a changed name that is an object", { ...PREVIOUS, changed: [{ formName: "HasAlarm" }] }],
+    ["a previous request longer than 20,000 characters", { ...PREVIOUS, request: "r".repeat(20_001) }],
+    ["a changed name longer than the limit", { ...PREVIOUS, changed: ["N".repeat(PREVIOUS_LIMITS.nameChars + 1)] }],
+    ["more changed names than the limit", { ...PREVIOUS, changed: Array.from({ length: PREVIOUS_LIMITS.names + 1 }, () => "HasAlarm") }],
+    ["more coverage entries than the limit", { ...PREVIOUS, coverage: Array.from({ length: PREVIOUS_LIMITS.coverage + 1 }, () => entry) }],
+  ])("gives 400 with a message for %s, and calls no model", async (_name, previous) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ previous }) }), env);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: string; message: string };
+    expect(body).toEqual({ error: "bad_request", message: expect.stringMatching(/^previous/) });
+    expect(ai.calls).toEqual([]);
+  });
+
+  it("names previous in the message for an unknown top-level key", async () => {
+    const { env } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ extra: 1 }) }), env);
+    expect(await response.json()).toEqual({ error: "bad_request", message: "The scheme-edit body can hold only task, request, context, previous, listChanges, and answered." });
+  });
+
+  it("gives the question that the person answered to the model as a separate part, and as JSON", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [{ op: "remove-question", formName: "ShopName" }] })]);
+    const answered = 'Which one?\n\nThe request:\nRemove "ShopName"';
+    expect((await worker.fetch(post(DEV, { raw: editBody({ answered }) }), env)).status).toBe(200);
+    const sent = JSON.stringify(ai.calls);
+    expect(sent).toContain("The question of Assist that the person answered");
+    expect(sent).toContain(JSON.stringify(JSON.stringify(answered)).slice(1, -1));
+  });
+
+  it.each([["a blank text", " "], ["a number", 1], ["a text that is too long", "a".repeat(20_001)]])("refuses answered with %s", async (_name, answered) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ answered }) }), env);
+    expect(await response.json()).toEqual({ error: "bad_request", message: expect.stringMatching(/^answered/) });
+    expect(ai.calls).toEqual([]);
+  });
+});
+
+// Slice 15 Task 5: the model path of a system id change, and the system id changes of a list in a mixed request. The
+// AI binding is fake. All names are synthetic.
+describe("POST /apps/assist/api/act, task scheme-edit with a system id change", () => {
+  const RENAME = { op: "change-system-id", formName: "ShopName", newName: "StoreName" };
+  const LIST = [RENAME, { op: "change-system-id", formName: "StockItems", column: "Value", newName: "Amount" }];
+
+  it("gives change-system-id for a request in words", async () => {
+    const { env } = makeEnv([changeReply({ changes: [RENAME] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: "Change the system id ShopName to StoreName." }) }), env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ changes: [RENAME], issues: [] });
+  });
+
+  it("sends the system id changes of the list to the model before the request", async () => {
+    const { env, ai } = makeEnv([changeReply({ changes: [CHANGE] })]);
+    const response = await worker.fetch(post(DEV, { raw: editBody({ request: "Make the shop name optional.", listChanges: LIST }) }), env);
+    expect(response.status).toBe(200);
+    const messages = ai.calls[0]!.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(oneChangeMessages(editContext(), "Make the shop name optional.", undefined, LIST as never));
+  });
+
+  it.each<[string, unknown]>([
+    ["a list that is not a list", RENAME],
+    ["a change with another op", [{ ...RENAME, op: "update-question" }]],
+    ["a change with an extra field", [{ ...RENAME, answers: { ShopName: "Synthetic" } }]],
+    ["a change with an empty new name", [{ ...RENAME, newName: "" }]],
+    ["a change with an empty column", [{ ...RENAME, column: "" }]],
+    ["a new name longer than the limit", [{ ...RENAME, newName: "N".repeat(PREVIOUS_LIMITS.nameChars + 1) }]],
+    ["more changes than the limit", Array.from({ length: PREVIOUS_LIMITS.names + 1 }, () => RENAME)],
+  ])("gives 400 with a message for %s, and calls no model", async (_name, listChanges) => {
+    const { env, ai } = makeEnv();
+    const response = await worker.fetch(post(DEV, { raw: editBody({ listChanges }) }), env);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "bad_request", message: expect.stringMatching(/^listChanges/) });
+    expect(ai.calls).toEqual([]);
   });
 });
 
@@ -731,7 +754,7 @@ describe("POST /apps/assist/api/act, task rules-request", () => {
     await worker.fetch(post(DEV, { raw: rulesBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "view_request", schema: VIEW_REQUEST_SCHEMA, strict: true },
@@ -822,7 +845,7 @@ describe("POST /apps/assist/api/act, task rules-request", () => {
     ["an empty request", rulesBody({ request: "  " })],
     ["a request that is not text", rulesBody({ request: 3 })],
     ["a request longer than 20,000 characters", rulesBody({ request: "x".repeat(20_001) })],
-    ["sources beside the context", rulesBody({ sources: [SOURCE] })],
+    ["sources beside the context", rulesBody({ sources: [] })],
     ["an environment", rulesBody({ environment: "dev" })],
   ])("gives 400 for %s, and calls no model", async (_name, raw) => {
     const { env, ai } = makeEnv();
@@ -923,7 +946,7 @@ function caseDataBodies(build: (overrides: Record<string, unknown>) => string, c
     ...inContext({ clients: [{ name: "Calloway Lettings Ltd" }] }),
     ...inContext({ clientName: "Calloway Lettings Ltd" }),
     ...inContext({ status: "Quotation" }),
-    ["sources beside the request", build({ sources: [SOURCE] })],
+    ["sources beside the request", build({ sources: [] })],
     ["an environment", build({ environment: "dev" })],
     ["no request", build({ request: undefined })],
     ["an empty request", build({ request: "  " })],
@@ -955,7 +978,7 @@ describe("POST /apps/assist/api/act, task case-request", () => {
     await worker.fetch(post(DEV, { raw: caseBody() }), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({
       type: "json_schema",
       json_schema: { name: "case_request", schema: CASE_REQUEST_SCHEMA, strict: true },

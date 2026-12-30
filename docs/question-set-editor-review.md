@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Question Set Editor Review
-description: A read-only review of the Mono question set editor, with a borrow, adapt, or leave-out recommendation for each feature, and the full contract of its main risk group insurer edit in Mono and Core.
+description: A read-only review of the Mono question set editor. It recommends to borrow, adapt, or leave out each feature. It also gives the full contract of its main risk group insurer edit in Mono and Core.
 tags: [reference, api, slice-2]
 timestamp: 2026-11-26T00:00:00Z
 ---

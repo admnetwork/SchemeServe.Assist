@@ -30,7 +30,7 @@ const TEXT = {
     "This is a request for a quote, not a change to the question set. Assist made no proposal. Use Add a submission to start a quote from a submission or from the manual form.",
   case: "This is a request about a case, not a change to the question set. Assist made no proposal. Use Open or find to open the case, then ask for the change in the case view.",
   other:
-    "This request is not a change to the question set. Assist made no proposal. Ask for one change to a page, a question, an option, or an insurer of the scheme.",
+    "Assist cannot do this request. Assist made no proposal. Ask for a change to a page, a question, an option, or the insurer of a risk group.",
 } as const;
 
 function scheme() {
@@ -64,7 +64,6 @@ function routes(extra: Record<string, FetchHandler> = {}) {
 function workerAct(values: unknown[]): { handler: FetchHandler; ai: FakeAi } {
   const ai = new FakeAi(values.map((value) => ({ reply: choicesReply(typeof value === "string" ? value : JSON.stringify(value)) })));
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

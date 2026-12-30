@@ -4,10 +4,12 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
 import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
+import { EXPORT_TEXT } from "./useExport";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 
@@ -98,6 +100,8 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, { ...validSet(), questionSetId: 2001 }),
     [`${LIVE}/datalookups/`]: () => json(200, page([], 100)),
     [`${LIVE}/insurers/`]: () => json(200, page([INSURER], 100)),
+    // Slice 12 Task 3: the export reads the ratings by default. The scheme has none.
+    [`${LIVE}/ratings/`]: () => json(200, page([], 100)),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -204,7 +208,7 @@ describe("Export a question set", () => {
     expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");
 
     // Export only reads.
-    expect(api.calls.filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
+    expect(withoutSummaries(api.calls).filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
     expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/questionsets/scheme/${SCHEME_ID}/published`))).toBe(true);
   });
 
@@ -273,6 +277,27 @@ describe("Export a question set", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
     await proposalPanel().findByText("Assist could not read the insurers of the scheme from SchemeServe. SchemeServe returned status 403.");
     expect(downloads).toEqual([]);
+  });
+
+  // Slice 12 Task 3 review: the default kinds read the ratings list. A failed list read says how to export without
+  // the ratings, and an export with Ratings cleared reads no rating.
+  it("says that the person can clear Ratings when the ratings list read fails with the default kinds", async () => {
+    await start(routes({ [`${LIVE}/ratings/`]: () => json(403, { error: "synthetic" }) }));
+    await openExport();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Read" }));
+    await proposalPanel().findByText(`${EXPORT_TEXT.ratingsUnreadable} SchemeServe returned status 403. ${EXPORT_TEXT.ratingsClear}`);
+    expect(downloads).toEqual([]);
+  });
+
+  it("exports with Ratings cleared, and reads no rating", async () => {
+    const api = await start(routes({ [`${LIVE}/ratings/`]: () => json(403, { error: "synthetic" }) }));
+    await openExport();
+    fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Ratings" }));
+    await readSet();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
+    await proposalPanel().findByText(/^Assist made /);
+    expect(downloads.length).toBeGreaterThan(0);
+    expect(api.calls.some((call) => call.url.includes("/ratings"))).toBe(false);
   });
 
   it("offers no Export with no scheme open", async () => {

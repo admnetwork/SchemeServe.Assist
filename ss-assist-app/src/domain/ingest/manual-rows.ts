@@ -1,4 +1,4 @@
-import { parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
@@ -17,7 +17,8 @@ export type RowControl =
   // A FileLookup question. Its options are the first column of its data lookup. lookupId is null when the question
   // names no id that Assist can read.
   | { kind: "lookup"; lookupId: number | null }
-  // A CheckBox. A tick sends "checked", the form that Core stores for a ticked box (VD:244-267). No tick sends nothing.
+  // A CheckBox. A tick sends "checked", the form that Core stores for a ticked box (VD:244-267). A box that the person did
+  // not touch sends nothing. A tick that the person takes off sends an empty value (tick-box.ts).
   | { kind: "tick" }
   | { kind: "date" }
   | { kind: "number" }
@@ -110,8 +111,6 @@ export function lookupIdOf(raw: string): number | null {
   const id = Number(match[1]);
   return Number.isSafeInteger(id) && id <= MAX_ID ? id : null;
 }
-
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 
 const NUMBER_TYPES: readonly ControlType[] = [
   "Money",
@@ -212,7 +211,9 @@ export function rowParts(source: PartSource, control: RowControl): RowPart[] {
     label: PART_LABELS[part] ?? part,
     required: required && tested.includes(part),
     control: partControl(part, control),
-    // Core compares <name>_Email with <name>_ConfirmEmail, in a multi-page too (ValidationData.cs:466-488).
+    // Core compares <name>_Email with <name>_ConfirmEmail (ValidationData.cs:466-488). For a column it compares
+    // <table>_<column>_Email_Row#n with <table>_<column>_ConfirmEmail, which has no row (RuleEvaluationService.cs:171-178).
+    // So Core refuses each email in a column, and the copy does not help there.
     ...(part === "Email" ? { copies: [`${formName}_ConfirmEmail${suffix}`] } : {}),
   }));
 }

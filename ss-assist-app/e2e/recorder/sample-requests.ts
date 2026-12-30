@@ -21,7 +21,6 @@ const unusedStore = {
 export async function modelCallOf(body: Record<string, unknown>): Promise<ModelCall> {
   const ai = new FakeAi([{ error: new Error("synthetic refusal") }]);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,

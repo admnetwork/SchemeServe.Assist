@@ -1,15 +1,24 @@
 import type { SessionIdentity } from "../client/session";
+import { ADD_INSURER_AVAILABLE } from "../domain/change/add-insurer-available";
 import { applyChange } from "../domain/change/apply";
 import type { CuratedContext } from "../domain/change/context";
-import { diffSets, type DiffEntry } from "../domain/change/diff";
+import { kindLabel, type CoverageEntry, type CoverageStatement } from "../domain/change/coverage";
+import { diffRename, diffSets, type DiffEntry } from "../domain/change/diff";
 import { addedInsurer, type InsurerList, type SchemeInsurer } from "../domain/change/insurers";
 import { lookupIds, type DataLookup } from "../domain/change/lookups";
-import type { AddInsurer, OneChange } from "../domain/change/one-change";
+import { type AddInsurer, type OneChange } from "../domain/change/one-change";
+import type { RuleTestValueEdit } from "../domain/change/rule-test-values";
+import { keyText } from "../domain/notes/table";
+import { planNoteMoves, type NoteMoves, type NotesRead } from "../domain/notes/move";
+import type { OutsideReads } from "../domain/change/system-id-references";
+import { buildWritePlan, ruleTestValueKey, textTokenKey, type PublishPlace, type WritePlan, type WriteStep } from "../domain/change/write-steps";
+import { tokenContexts, type TextPlace, type TextRecordEdit } from "../domain/change/text-tokens";
 import { pageLabel } from "../domain/checks/plain-words";
 import { ALL_CHECKS, checkIssues, runChecks } from "../domain/checks/run-checks";
 import type { CheckResult } from "../domain/checks/types";
 import { ENVIRONMENTS } from "../domain/environments";
-import type { Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
+import type { Coverage, Destination, Evidence, Issue, Proposal, RecordValues, Source, Step } from "../domain/proposal";
+import { isRulePatchUnsafe } from "../domain/change/live-rule-patch";
 import type { InsurerCheck } from "./save-step";
 import { buildNameIndex, formNames } from "../domain/question-set/names";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -17,8 +26,13 @@ import { DUPLICATE_ISSUE_ID } from "../domain/validate-proposal";
 import { removeEffects } from "../domain/change/remove-effects";
 import { orderNote } from "./change-order";
 import { problemText } from "./change-problems";
+import { outsideIssues, ratingNamePlan, ruleTestValuePlan, systemIdRenames, textTokenPlan } from "./system-id-outside-issues";
+import { ratingChangeKey, type RatingEdit } from "../domain/change/rating-names";
+import { systemIdWarnings } from "./system-id-warnings";
 import { describeChange, NO_CHANGE, REMOVE_TEXT, type PlainChange } from "./plain-change";
-import { NO_INSURER } from "./plain-values";
+import { NO_INSURER, pageName, questionName } from "./plain-values";
+import { applyIssues } from "./system-id-list-issues";
+import { PUBLISH_KIND_TEXT, publishKindIssue, publishPlace } from "./system-id-publish";
 import type { OpenSchemeRef } from "./useLoop";
 
 // The proposal of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
@@ -28,7 +42,7 @@ import type { OpenSchemeRef } from "./useLoop";
 const MAX_TITLE_CHARS = 80;
 
 // What Publish does (QSA/DAL/QuestionSetsData.cs, as the spec "Contracts" lists it). The slice reads no published
-// set before the change, so step 2 has no before values.
+// set before the change, so the Publish step has no before values.
 export const PUBLISH_COMMENT =
   "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
   "Assist did not read the published set, so it shows no risk groups before.";
@@ -48,6 +62,12 @@ const TEXT = {
   repeatedTitle: "Assist cannot show the change",
   repeatedReason: "Two changed items have the same path, so Assist cannot show each value before and after.",
   lookupsNotRead: "Data lookups: Assist could not read the list, so no change can set a lookup",
+  // Slice 13 Task 2, on live only (isRulePatchUnsafe).
+  unsafeRulesTitle: "Assist cannot make this change on live",
+  unsafeRulesReason: (ruleIds: readonly number[]) =>
+    `The change needs an update of these rules: ${ruleIds.map((id) => `Rule ${id}`).join(", ")}. ` +
+    "Their actions have parameters, or Assist cannot tell if they have. " +
+    "SchemeServe has an error: an update of such a rule can change an unrelated rule. So Assist gives no steps for this change.",
   noDifferenceTitle: "The change makes no difference",
   noDifferenceReason: "The question set after the change is the same as before. Assist has nothing to save.",
 } as const;
@@ -55,7 +75,7 @@ const TEXT = {
 export const DATA_LOOKUPS_SOURCE_ID = "data-lookups";
 export const INSURERS_SOURCE_ID = "insurers";
 
-// Why step 2 cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
+// Why the Publish step cannot be left out for a risk group insurer change. The save writes defaultInsurer in the saved file only.
 // Publish patches the risk group record (QSA/DAL/QuestionSetsData.cs:478-485), and the quote reads the record.
 // Publish publishes the whole saved file (QSD:68-71), so it also publishes each earlier save that was not published.
 export const PUBLISH_REQUIRED =
@@ -67,12 +87,8 @@ const INSURERS_NOT_READ_LINE = "Insurers: Assist could not read all the insurers
 export const ACCOUNT_INSURERS_SOURCE_ID = "account-insurers";
 const ACCOUNT_INSURERS_NOT_READ_LINE = "Account insurers: Assist could not read all the insurers of this account, so no change can add an insurer";
 
-// Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25. Core cannot add an insurer to an existing scheme:
-// PATCH /schemes/{id} always calls SchemeSettingsService.Update, which throws NotImplementedException
-// (SchemesApi/BLL/SchemesService.cs:107, SchemesApi/BLL/SchemeSettingsService.cs:53-56). Nic saw the 500 on dev on
-// 2026-11-26. See docs/core-issues/r12-scheme-patch-not-implemented.md. Each add proposal with steps holds this
-// blocking issue, so Confirm stays blocked. When R12 ships, part B removes this issue and ADD_INSURER_AVAILABLE.
-export const ADD_INSURER_AVAILABLE = false;
+// Each add proposal with steps holds this blocking issue while the switch in domain/change/add-insurer-available.ts is off, so Confirm
+// stays blocked. When R12 ships, part B removes the issue and the switch.
 export const ADD_INSURER_NOT_AVAILABLE: Issue = {
   id: "scheme-edit:add-insurer-not-available",
   title: "Assist cannot add an insurer yet",
@@ -146,6 +162,7 @@ export function withLookups(open: OpenBase, read: LookupsRead, environment: Sour
     ...rest,
     sources,
     notRead,
+    schemeHidden: open.scheme.hidden ?? null,
     ...(read.ok ? { lookups: read.list } : {}),
     ...(insurers === undefined ? {} : { insurers }),
     ...(accountInsurers === undefined ? {} : { accountInsurers }),
@@ -172,6 +189,8 @@ export type EditBase = {
   // The read of the account's insurers. Undefined when it did not finish. An add of an insurer is refused unless the
   // list is loaded.
   accountInsurers?: InsurersRead;
+  // The Disabled flag of the scheme record: true for a hidden scheme. Null or undefined when Assist did not read it.
+  schemeHidden?: boolean | null;
 };
 
 // The reply of the act route for the scheme-edit task: the changes in the order that they must apply. See
@@ -184,7 +203,7 @@ export type ChangeReply = { change: OneChange | null; model: string; durationMs:
 
 export type SchemeEditInput = {
   id: string;
-  identity: Pick<SessionIdentity, "environment" | "accountId">;
+  identity: Pick<SessionIdentity, "environment" | "accountId" | "readOnly">;
   request: string;
   base: EditBase;
   // The curated context that went to the Worker. Part 1 shows its lookup counts.
@@ -194,19 +213,60 @@ export type SchemeEditInput = {
   // follow, or that this is the last one. A later proposal also names its place in its title. afterSave is false when
   // the change before it needed no save. Absent for a reply with one change.
   order?: { n: number; of: number; afterSave?: boolean };
+  // The coverage of the request kind, built once by requestCoverage from the set that the request read and every change of the
+  // reply. Absent when the request names no kind. Each proposal of one request gets the same statement.
+  coverage?: RequestCoverage;
+  // True when code read the change from the request with no model call, as the list reader of slice 15 does. The
+  // proposal then has the method "code", no model time, and no note about the context that went to the model.
+  byCode?: boolean;
+  // The issues of the list reader for the items of the request (system-id-list-issues.ts). Only the first proposal of
+  // the request holds them.
+  listIssues?: Issue[];
+  // The reads of the places outside the set, for a system id change (system-id-outside-read.ts). Undefined when Assist
+  // did not read them. Each place is then not checked, and the save is blocked.
+  outside?: OutsideReads;
+  // The read of the notes, for a system id change (slice 13 Task 29). Undefined counts as a failed read.
+  notes?: NotesRead;
+  // The changes of the model that the change comes from, as the model gave them (requestChanges, slice 15 Task 5). The
+  // evidence quotes them, not the group or the mapped change that code made. Absent: the evidence quotes the change.
+  modelQuotes?: readonly OneChange[];
 };
 
 // The plain words of the proposal for the view with Debug off. The proposal contract has no field for them.
 // change describes step 1 from the diff and the sets. modelReason is the reason of a duplicate, in the words of the
 // model. The view labels it as the words of the model.
-// publishRequired is the reason why step 2 cannot be left out, for a risk group insurer change. insurers is the
-// scheme's insurer list, so that the read-back rows can name an insurer.
-export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequired?: string; insurers?: InsurerList };
+// publishRequired is the reason why Publish cannot be left out, for a risk group insurer change and for a system id
+// change on a visible scheme. publishOrder says when Publish runs, when it is not the step after the set save. insurers
+// is the scheme's insurer list, so that the read-back rows can name an insurer.
+export type PlainEdit = { change: PlainChange; modelReason?: string; publishRequired?: string; publishOrder?: string; insurers?: InsurerList };
 
 // The proposal, the plain lines for part 1, and the plain words for parts 2 and 3. The proposal contract has no field
 // for them. newSet is the set that step 1 saves. It is present only when the proposal has steps. It stays in memory only.
 // insurerCheck is the record check after Publish, for a risk group insurer change with steps.
-export type SchemeEdit = { proposal: Proposal; contextNotes: string[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+// coverage is the coverage of the request kind in plain words, present only when the request names a kind.
+// writePlan is the write as a list of steps (write-steps.ts), present only when the proposal has steps.
+export type SchemeEdit = {
+  proposal: Proposal;
+  contextNotes: string[];
+  plain?: PlainEdit;
+  newSet?: QuestionSet;
+  insurerCheck?: InsurerCheck;
+  coverage?: PlainCoverage;
+  writePlan?: WritePlan;
+  // The moves of the notes, for a system id change with steps. When they need a decision, Confirm waits for the person.
+  noteMoves?: NoteMoves;
+};
+
+// One match of the coverage in plain words. reason is present only for a match that is not covered.
+export type PlainCoverageItem = { text: string; reason?: string };
+export type PlainCoverageGroup = { page: string; items: PlainCoverageItem[] };
+// The coverage of the request kind for the view: a summary line, then the covered matches and the matches that are
+// not covered, each by page, in the order of the set.
+export type PlainCoverage = { summary: string; covered: PlainCoverageGroup[]; notCovered: PlainCoverageGroup[] };
+
+// The coverage of one request: the statement of names, its plain view, and the units of the proposal coverage. The
+// page names and the texts come from the set that the request read, so each proposal of the request shows the same.
+export type RequestCoverage = { statement: CoverageStatement; plain: PlainCoverage; units: Coverage[] };
 
 // True when the step runs at Confirm: it is included, and the person did not leave it out. A publish step that the
 // change requires stays included, whatever the include control holds.
@@ -273,30 +333,41 @@ function runAllChecks(base: EditBase, set: QuestionSet): CheckResult[] {
   );
 }
 
-// The two steps: save the new set, then publish it. Step 2 depends on step 1, and the person can leave it out.
-function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: RecordValues; after: RecordValues }, checks: readonly CheckResult[]): Step[] {
+// The steps, in the order of the write plan: save the new set, publish it, and the steps outside the set (slice 15 Tasks
+// 6, 8, and 9). The write plan gives the place of Publish (Task 13). Each step of the proposal has the same number, the
+// same operation, and the same dependsOn as the step of the write plan.
+function steps(
+  input: SchemeEditInput,
+  newSet: QuestionSet,
+  values: { before: RecordValues; after: RecordValues },
+  checks: readonly CheckResult[],
+  writePlan: WritePlan,
+): Step[] {
   const { identity, base, reply } = input;
   const destination: Destination = {
     environment: identity.environment,
     base: ENVIRONMENTS[identity.environment].base,
     accountId: String(identity.accountId),
   };
-  const save: Step = {
-    n: 1,
-    operation: "question-set.save",
-    target: `scheme ${base.schemeId}, saved question set`,
-    destination,
-    before: values.before,
-    after: values.after,
-    checks: checks.map((check) => ({ name: check.title, passed: check.state === "passed" })),
-    included: true,
+  const save = (planned: WriteStep): Step => {
+    const step: Step = {
+      n: planned.n,
+      operation: "question-set.save",
+      target: `scheme ${base.schemeId}, saved question set`,
+      destination,
+      before: values.before,
+      after: values.after,
+      checks: checks.map((check) => ({ name: check.title, passed: check.state === "passed" })),
+      included: true,
+    };
+    if (reply.change?.op === "remove-question") {
+      const effects = removeEffectLines(base.set, reply.change.formName);
+      if (effects.length > 0) step.comment = effects.join("\n");
+    }
+    return step;
   };
-  if (reply.change?.op === "remove-question") {
-    const effects = removeEffectLines(base.set, reply.change.formName);
-    if (effects.length > 0) save.comment = effects.join("\n");
-  }
-  const publish: Step = {
-    n: 2,
+  const publish = (planned: WriteStep): Step => ({
+    n: planned.n,
     operation: "question-set.publish",
     target: `scheme ${base.schemeId}, published question set`,
     destination,
@@ -304,13 +375,124 @@ function steps(input: SchemeEditInput, newSet: QuestionSet, values: { before: Re
     after: { riskGroups: riskGroupNames(newSet) },
     checks: [],
     included: true,
-    dependsOn: [1],
+    dependsOn: planned.dependsOn,
     comment: reply.change?.op === "risk-group.set-insurer" ? `${PUBLISH_COMMENT}\n${PUBLISH_REQUIRED}` : PUBLISH_COMMENT,
+  });
+  const rules = (planned: WriteStep): Step => {
+    const ruleEdits = planned.records.flatMap((record) => (record.kind === "rule" ? record.conditions.map((condition) => ({ ruleId: record.ruleId, ...condition })) : []));
+    return {
+      n: planned.n,
+      operation: "rules.update",
+      target: `scheme ${base.schemeId}, rules ${[...new Set(ruleEdits.map((edit) => edit.ruleId))].join(", ")}`,
+      destination,
+      before: Object.fromEntries(ruleEdits.map((edit) => [ruleTestValueKey(edit.ruleId, edit.conditionId), edit.before])),
+      after: Object.fromEntries(ruleEdits.map((edit) => [ruleTestValueKey(edit.ruleId, edit.conditionId), edit.after])),
+      checks: [],
+      included: true,
+      dependsOn: planned.dependsOn,
+    };
   };
-  return [save, publish];
+  return writePlan.steps.flatMap((planned): Step[] => {
+    switch (planned.operation) {
+      case "question-set.save":
+        return [save(planned)];
+      case "question-set.publish":
+        return [publish(planned)];
+      case "rules.update":
+        return [rules(planned)];
+      case "ratings.replace":
+        return [ratingsStepOf(planned, base.schemeId, destination)];
+      case "endorsements.update":
+      case "email-templates.update":
+        return textStepOf(planned, base.schemeId, destination);
+      case "notes.move":
+        return [notesStepOf(planned, base.schemeId, destination)];
+    }
+  });
 }
 
-type Act = { evidence: Evidence[]; issues: Issue[]; checks?: CheckResult[]; steps: Step[]; plain?: PlainEdit; newSet?: QuestionSet; insurerCheck?: InsurerCheck };
+// The notes step of the proposal (slice 13 Task 29): the key of each note that moves, before and after.
+function notesStepOf(planned: WriteStep, schemeId: number, destination: Destination): Step {
+  const moves = planned.records.flatMap((record) => (record.kind === "note" ? [record] : []));
+  return {
+    n: planned.n,
+    operation: "notes.move",
+    target: `scheme ${schemeId}, notes`,
+    destination,
+    before: Object.fromEntries(moves.map(({ n, from }) => [`Note ${n}`, keyText(from)])),
+    after: Object.fromEntries(moves.map(({ n, to }) => [`Note ${n}`, keyText(to)])),
+    checks: [],
+    included: true,
+    dependsOn: planned.dependsOn,
+  };
+}
+
+// The ratings step of the proposal (slice 15 Task 8): each changed name of each rating, with the value before from the
+// record and the value after.
+function ratingsStepOf(planned: WriteStep, schemeId: number, destination: Destination): Step {
+  const records = planned.records.flatMap((record) => (record.kind === "rating" ? [record] : []));
+  const fields = records.flatMap((record) => record.changes.map((change) => [ratingChangeKey(record.ratingId, change), change] as const));
+  return {
+    n: planned.n,
+    operation: "ratings.replace",
+    target: `scheme ${schemeId}, ratings ${records.map((record) => record.ratingId).join(", ")}`,
+    destination,
+    before: Object.fromEntries(fields.map(([key, change]) => [key, change.before])),
+    after: Object.fromEntries(fields.map(([key, change]) => [key, change.after])),
+    checks: [],
+    included: true,
+    dependsOn: planned.dependsOn,
+  };
+}
+
+// The proposal step of an endorsement step or an email template step of the write plan (slice 15 Task 9). Each value
+// is a short part of the record around one token, before and after, keyed by the record, the field, and the token.
+function textStepOf(planned: WriteStep, schemeId: number, destination: Destination): Step[] {
+  if (planned.operation !== "endorsements.update" && planned.operation !== "email-templates.update") return [];
+  const place: TextPlace = planned.operation === "endorsements.update" ? "endorsements" : "email-templates";
+  const records = planned.records.flatMap((record) => {
+    if (record.kind === "endorsement") return [{ recordId: record.endorsementLibId, fields: record.fields }];
+    if (record.kind === "email-template") return [{ recordId: record.emailTemplateId, fields: record.fields }];
+    return [];
+  });
+  const before: Record<string, string> = {};
+  const after: Record<string, string> = {};
+  for (const { recordId, fields } of records) {
+    for (const field of fields) {
+      tokenContexts(field).forEach((context, index) => {
+        const key = textTokenKey(place, recordId, field.field, index + 1);
+        before[key] = context.before;
+        after[key] = context.after;
+      });
+    }
+  }
+  const label = place === "endorsements" ? "endorsements" : "email templates";
+  return [
+    {
+      n: planned.n,
+      operation: planned.operation,
+      target: `scheme ${schemeId}, ${label} ${records.map((record) => record.recordId).join(", ")}`,
+      destination,
+      before,
+      after,
+      checks: [],
+      included: true,
+      dependsOn: planned.dependsOn,
+    },
+  ];
+}
+
+type Act = {
+  evidence: Evidence[];
+  issues: Issue[];
+  checks?: CheckResult[];
+  steps: Step[];
+  plain?: PlainEdit;
+  newSet?: QuestionSet;
+  insurerCheck?: InsurerCheck;
+  writePlan?: WritePlan;
+  noteMoves?: NoteMoves;
+};
 
 // The insurer names of a loaded list, in its order.
 function insurerNames(insurers: InsurersRead | undefined): string[] {
@@ -349,8 +531,8 @@ function actAddInsurer(input: SchemeEditInput, change: AddInsurer, evidence: Evi
       questions: 0,
     },
   };
-  // Live is read-only, so a proposal on live has no steps.
-  if (identity.environment === "live") return { evidence, issues: [], steps: [], plain };
+  // A read-only session never writes, so its proposal has no steps.
+  if (identity.readOnly) return { evidence, issues: [], steps: [], plain };
   const step: Step = {
     n: 1,
     operation: "scheme.add-insurer",
@@ -376,12 +558,19 @@ function insurerCheckOf(change: OneChange, set: QuestionSet): InsurerCheck | und
 function act(input: SchemeEditInput): Act {
   const { base, reply, identity } = input;
   const change = reply.change;
-  if (change === null) return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
+  if (change === null) {
+    // A list whose items give no change has its own issues, so the proposal needs no issue about the model reply.
+    if (input.listIssues !== undefined && input.listIssues.length > 0) return { evidence: [], issues: [], steps: [] };
+    return { evidence: [], issues: [blocking("act:unreadable-change", TEXT.unreadableTitle, TEXT.unreadableReason)], steps: [] };
+  }
 
-  const evidence: Evidence[] = [{ kind: "model-reply", quote: JSON.stringify(change, null, 2) }];
+  // A change that code read has no model reply to show. Each other change quotes the changes of the model as they came.
+  const quoted = input.byCode ? [] : (input.modelQuotes ?? [change]);
+  const evidence: Evidence[] = quoted.map((item) => ({ kind: "model-reply", quote: JSON.stringify(item, null, 2) }));
   const applied = applyChange(base.set, change, base.lookups ? lookupIds(base.lookups) : undefined, base.insurers, base.accountInsurers);
   if (!applied.ok) {
-    const issues = applied.problems.map((problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)));
+    const group = change.op === "change-system-ids" ? change.items : undefined;
+    const issues = applyIssues(applied.problems, (problem, index) => blocking(`apply:${index + 1}:${problem.kind}`, TEXT.applyTitle, problemText(problem)), group);
     return { evidence, issues, steps: [] };
   }
   if (change.op === "scheme.add-insurer") return actAddInsurer(input, change, evidence);
@@ -392,13 +581,60 @@ function act(input: SchemeEditInput): Act {
 
   const checks = runAllChecks(base, applied.set);
   const issues = checkIssues(checks);
-  const entries = diffSets(base.set, applied.set);
+  let ruleEdits: RuleTestValueEdit[] = [];
+  let renames: { from: string; to: string }[] = [];
+  let ratingEdits: RatingEdit[] = [];
+  let textEdits: TextRecordEdit[] = [];
+  // Slice 15 Task 13: the place of Publish. A change that is not a system id change keeps the Publish of slice 2.
+  let publish: PublishPlace = "separate";
+  let unsafeRules: number[] = [];
+  let noteMoves: NoteMoves | undefined;
+  const systemIdChange = change.op === "change-system-id" || change.op === "change-system-ids";
+  if (systemIdChange) {
+    const changes = change.op === "change-system-id" ? [change] : change.items.map((item) => item.change);
+    // Slice 15 Task 3: the references to the old system ids outside the set. Each one, and each place that Assist could
+    // not read, blocks the save until the slice 15 task of its place. A document template gives a warning (Task 11).
+    // Task 6: the rules step changes the rule test values. A reference in a rule parameter blocks (Core issue R2).
+    const ruleTests = ruleTestValuePlan(base.set, applied.set, changes, input.outside);
+    ruleEdits = ruleTests.edits;
+    const readRules = input.outside?.rules.status === "read" ? input.outside.rules.records : [];
+    unsafeRules = identity.readOnly
+      ? []
+      : [...new Set(ruleEdits.map((edit) => edit.ruleId))].filter((ruleId) => isRulePatchUnsafe(identity.environment, readRules.find((rule) => rule.ruleId === ruleId)));
+    renames = systemIdRenames(changes);
+    // Task 8: the ratings step posts each rating again with the new system ids. A rating that Assist cannot rebuild
+    // exactly blocks.
+    const ratingPlan = ratingNamePlan(base.set, applied.set, changes, input.outside);
+    ratingEdits = ratingPlan.edits;
+    // Task 9: the endorsement and email template steps change the tokens in place.
+    const textTokens = textTokenPlan(base.set, applied.set, changes, input.outside);
+    textEdits = textTokens.edits;
+    noteMoves = planNoteMoves(input.notes ?? { ok: false, message: "" }, changes, base.set);
+    // Task 13: a visible scheme publishes in the write. A hidden scheme keeps Publish as a separate step. When Assist did
+    // not read the Disabled flag, the issue blocks the save, and the steps show the order of a visible scheme.
+    publish = publishPlace(base.schemeHidden) ?? "in-write";
+    // The issues name the steps by their numbers in the write plan. With an unsafe rule, no step runs.
+    const planned = unsafeRules.length > 0 ? [] : buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, noteMoves: noteMoves?.records, publish }).steps;
+    const numberOf = (operation: WriteStep["operation"]) => planned.find((item) => item.operation === operation)?.n;
+    const rulesStep = numberOf("rules.update");
+    const textSteps: Partial<Record<TextPlace, number>> = { endorsements: numberOf("endorsements.update"), "email-templates": numberOf("email-templates.update") };
+    issues.unshift(
+      ...outsideIssues(base.set, changes, input.outside, ruleTests, rulesStep, { plan: ratingPlan, step: numberOf("ratings.replace") }, { plan: textTokens, steps: textSteps }),
+    );
+    // Slice 15 Task 14: the warnings of a system id change. They never block sign-off.
+    issues.push(...systemIdWarnings({ set: base.set, changes, hidden: base.schemeHidden }));
+    const kind = publishKindIssue(base.schemeHidden);
+    if (kind.blocking) issues.unshift(kind);
+    else issues.push(kind);
+    if (unsafeRules.length > 0) issues.unshift(blocking("scheme-edit:live-rule-patch", TEXT.unsafeRulesTitle, TEXT.unsafeRulesReason(unsafeRules)));
+  }
+  const entries = diffSets(base.set, applied.set, diffRename(change));
   if (entries.length === 0) {
     issues.unshift({ id: "scheme-edit:no-difference", title: TEXT.noDifferenceTitle, reason: TEXT.noDifferenceReason, blocking: false });
     return { evidence, issues, checks, steps: [] };
   }
-  // Live is read-only, so a proposal on live has no steps.
-  if (identity.environment === "live") return { evidence, issues, checks, steps: [] };
+  // A read-only session never writes, so its proposal has no steps. The unsafe rules block the change on live.
+  if (identity.readOnly || unsafeRules.length > 0) return { evidence, issues, checks, steps: [] };
   if (!base.riskGroupsRead) issues.unshift(blocking("scheme-edit:risk-groups-not-read", TEXT.riskGroupsTitle, TEXT.riskGroupsReason));
   // The save sends the parsed set, which leaves out each unknown field. The debug view alone names the fields.
   if (base.unknownFields.length > 0) {
@@ -407,15 +643,67 @@ function act(input: SchemeEditInput): Act {
       debug: `Unknown fields: ${base.unknownFields.join(", ")}`,
     });
   }
+  const writePlan = buildWritePlan({ schemeId: base.schemeId, renames, ruleEdits, ratingEdits, textEdits, noteMoves: noteMoves?.records, publish });
+  const publishLast = writePlan.steps.length > 2 && writePlan.steps.at(-1)?.operation === "question-set.publish";
   const plain: PlainEdit = {
     change: describeChange({ entries, before: base.set, after: applied.set, lookups: base.lookups, insurers: base.insurers }),
     ...(change.op === "risk-group.set-insurer" ? { publishRequired: PUBLISH_REQUIRED } : {}),
+    ...(systemIdChange && publish === "in-write" ? { publishRequired: PUBLISH_KIND_TEXT.required } : {}),
+    ...(publishLast ? { publishOrder: PUBLISH_KIND_TEXT.separateOrder } : {}),
     ...(base.insurers ? { insurers: base.insurers } : {}),
   };
   const values = diffValues(entries);
   if (values.repeated.length > 0) issues.unshift(blocking("scheme-edit:repeated-path", TEXT.repeatedTitle, TEXT.repeatedReason));
   const insurerCheck = insurerCheckOf(change, applied.set);
-  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks), plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}) };
+  return { evidence, issues, checks, steps: steps(input, applied.set, values, checks, writePlan), writePlan, plain, newSet: applied.set, ...(insurerCheck ? { insurerCheck } : {}), ...(noteMoves ? { noteMoves } : {}) };
+}
+
+function countOf(value: number, one: string, many: string): string {
+  return `${value} ${value === 1 ? one : many}`;
+}
+
+// "2 questions and 1 column match", "2 questions match", or "1 column matches". A zero count is left out.
+function matchText(questions: number, columns: number): string {
+  const parts = [...(questions > 0 ? [countOf(questions, "question", "questions")] : []), ...(columns > 0 ? [countOf(columns, "column", "columns")] : [])];
+  return `${parts.join(" and ")} ${questions + columns === 1 ? "matches" : "match"}`;
+}
+
+// The view of the coverage. set must be the set that the request read: each entry names its page and its question by
+// their positions in that set. The caller builds it once for each request, before any change of the request saves.
+export function requestCoverage(statement: CoverageStatement, set: QuestionSet): RequestCoverage {
+  const label = statement.kinds.map(kindLabel).join(", ");
+  const { entries } = statement;
+  const pageOf = (entry: CoverageEntry) => pageName(set.questionPages[entry.pageIndex], set.questionPages);
+  const textOf = (entry: CoverageEntry): string => {
+    const question = set.questionPages[entry.pageIndex]?.questions[entry.questionIndex];
+    if (entry.level === "question") return `Question ${questionName(question, entry.question)}`;
+    const column = entry.columnIndex === null ? undefined : question?.columns[entry.columnIndex];
+    const shown = column?.text?.trim() ? column.text.trim() : (entry.column ?? "with no text");
+    const owner = entry.question ?? questionName(question, null);
+    return entry.name === null ? `Column ${shown} of ${owner}` : `Column ${shown} of ${owner} (${entry.name})`;
+  };
+  const groups = (covered: boolean): PlainCoverageGroup[] => {
+    const byPage = new Map<number, PlainCoverageGroup>();
+    for (const entry of entries.filter((item) => item.covered === covered)) {
+      let group = byPage.get(entry.pageIndex);
+      if (!group) {
+        group = { page: pageOf(entry), items: [] };
+        byPage.set(entry.pageIndex, group);
+      }
+      group.items.push({ text: textOf(entry), ...(entry.reason === undefined ? {} : { reason: entry.reason }) });
+    }
+    return [...byPage.values()];
+  };
+  const questions = entries.filter((entry) => entry.level === "question").length;
+  const covered = entries.filter((entry) => entry.covered).length;
+  const summary =
+    entries.length === 0
+      ? `${label}: no question or column in the set matches.`
+      : `${label}: ${matchText(questions, entries.length - questions)}. The planned changes cover ${covered} of ${entries.length}.`;
+  const units = entries.map(
+    (entry): Coverage => ({ unit: `${pageOf(entry)}: ${entry.name ?? textOf(entry)}`, covered: entry.covered, ...(entry.reason === undefined ? {} : { reason: entry.reason }) }),
+  );
+  return { statement, plain: { summary, covered: groups(true), notCovered: groups(false) }, units };
 }
 
 // Build the proposal of one scheme edit. It never calls the network. The caller validates the proposal.
@@ -425,7 +713,10 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
   const { order } = input;
   const note = order ? orderNote(order.n, order.of, order.afterSave) : undefined;
   const suffix = order && order.n > 1 ? ` (change ${order.n} of ${order.of})` : "";
-  const issues = note ? [...result.issues, note] : result.issues;
+  const issues = [...(input.listIssues ?? []), ...result.issues, ...(note ? [note] : [])];
+  // The coverage comes from code only: the set that the request read and the changes of the reply. No model text.
+  // It does not use base.set, which is the set after the earlier saves for a later proposal of the request.
+  const { coverage } = input;
   const proposal: Proposal = {
     id: input.id,
     title: titleOf(input.request, suffix),
@@ -433,8 +724,8 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     accountId: String(identity.accountId),
     context: { sources: base.sources, notRead: base.notRead },
     action: {
-      method: { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
-      coverage: [],
+      method: input.byCode ? { kind: "code" } : { kind: "model", model: reply.model, task: "scheme-edit", durationMs: reply.durationMs },
+      coverage: coverage?.units ?? [],
       evidence: result.evidence,
       questions: [],
       issues,
@@ -444,12 +735,15 @@ export function buildSchemeEditProposal(input: SchemeEditInput): SchemeEdit {
     result: null,
   };
   const { sent, total } = context.lookups;
-  const contextNotes = base.lookups ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
+  const contextNotes = base.lookups && !input.byCode ? [`${count(sent)} of ${count(total)} data lookups sent to the model, matched by words in the request`] : [];
   return {
     proposal,
     contextNotes,
     ...(result.plain ? { plain: result.plain } : {}),
     ...(result.newSet ? { newSet: result.newSet } : {}),
     ...(result.insurerCheck ? { insurerCheck: result.insurerCheck } : {}),
+    ...(coverage ? { coverage: coverage.plain } : {}),
+    ...(result.writePlan ? { writePlan: result.writePlan } : {}),
+    ...(result.noteMoves ? { noteMoves: result.noteMoves } : {}),
   };
 }

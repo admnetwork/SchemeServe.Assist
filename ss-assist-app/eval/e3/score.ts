@@ -1,19 +1,15 @@
-import { foldWhiteSpace, parseMapping, quoteMatcher, quotePieces, type ClientType, type CoverField, type Destination, type Disposition, type Mapping, type MappedValue } from "../../src/domain/ingest/facts";
 import type { Derivation } from "../../src/domain/ingest/derived";
-import { upper } from "../../src/domain/ingest/rule-match";
+import { parseMapping, type Destination, type MappedValue } from "../../src/domain/ingest/facts";
+import { destinationKey, fold, keptDispositions, pairsOf, questionOf, readReply, scoreFact, sharedNames, type FactScore, type Reply, type SchemeAliases } from "../../src/domain/synthetic/compare-answers";
 import type { ModelErrorKind } from "../../src/worker/model";
+
+export { destinationKey, type FactScore, type SchemeAliases };
 
 // The E3 scorer. README.md in this folder is the one source of the scoring rules.
 // It never calls a model. It compares each mapping reply with the expected facts, misfits, and gates of its case, and
 // counts the totals. It also gives a separate Clef score at each threshold, as E6 does for the status.
+// The comparison of a fact is in src/domain/synthetic/compare-answers.ts, and Assist uses the same code (slice 13 Task 39).
 // It compares the destination and the value, never the quote span (docs/specs/doing/model-analysis.md, "Scorer rules").
-
-// The question that a client type or a cover field goes to in one scheme. checkMapping finds it by control type. The
-// scorer has no question set, so the cases give it.
-export type SchemeAliases = {
-  client: Partial<Record<ClientType, string>>;
-  cover: Partial<Record<CoverField, string>>;
-};
 
 // Another destination and value that is also correct for an expected fact.
 export type E3Alternative = { destination: Destination; value: MappedValue };
@@ -77,13 +73,6 @@ export function noJoinReports(): JoinReportCounts {
 export type E3Reply =
   | { value: unknown; notCovered?: string[]; failedUnits?: FailedUnit[]; quoteDrops?: number; joinReports?: JoinReportCounts }
   | { error: ModelErrorKind };
-
-// The score of one expected fact. destination: the reply maps a value to each name of the expected fact.
-// value: each value that the reply maps to those names is the expected value.
-// notCovered: the fact is on a page of a failed unit. It counts in no measure of the facts.
-// shared: present and true when another expected fact of the case names the same answer name (Task 9q). The value of a
-// shared fact is correct only when the reply maps the expected value there from as many facts as the case expects.
-export type FactScore = { label: string; destination: boolean; value: boolean; notCovered: boolean; shared?: true };
 
 // clarified: the reply gives needs clarification with the destination, and maps no value to it.
 // guessed: the reply maps a value to the destination. A guess is wrong, even beside a clarification.
@@ -159,104 +148,6 @@ export type E3Totals = {
 
 export type E3RunScore = { cases: CaseScore[]; totals: E3Totals };
 
-function fold(text: string): string {
-  return upper(foldWhiteSpace(text));
-}
-
-// The key of a destination without its part: the question name, or the table and column with the row. A client or a
-// cover destination takes the question of its alias. The match ignores case, as Core does.
-export function destinationKey(destination: Destination, aliases: SchemeAliases): string {
-  switch (destination.kind) {
-    case "question":
-    case "part":
-      return fold(destination.name);
-    case "cell":
-      return `${fold(`${destination.table}_${destination.column}`)}#${destination.row}`;
-    case "client": {
-      const name = aliases.client[destination.type];
-      return name === undefined ? `CLIENT:${fold(destination.type)}` : fold(name);
-    }
-    case "cover": {
-      const name = aliases.cover[destination.field];
-      return name === undefined ? `COVER:${fold(destination.field)}` : fold(name);
-    }
-  }
-}
-
-// The question name of a destination, with no row and no part, in upper case: the name that notCovered holds.
-function questionOf(destination: Destination, aliases: SchemeAliases): string {
-  return destination.kind === "cell" ? fold(`${destination.table}_${destination.column}`) : destinationKey(destination, aliases);
-}
-
-function partOf(destination: Destination): string | null {
-  if (destination.kind === "part") return destination.part;
-  return destination.kind === "cell" || destination.kind === "client" ? (destination.part ?? null) : null;
-}
-
-// The answer names and values that one mapped value gives. A value with parts gives one name for each part.
-function pairsOf(destination: Destination, value: MappedValue, aliases: SchemeAliases): [string, string][] {
-  const key = destinationKey(destination, aliases);
-  if (typeof value !== "string") return Object.entries(value).map(([part, text]) => [`${key}/${fold(part)}`, fold(text)]);
-  const part = partOf(destination);
-  return [[part === null ? key : `${key}/${fold(part)}`, fold(value)]];
-}
-
-type Reply = {
-  // The folded values that the reply maps to each answer name.
-  answers: Map<string, string[]>;
-  // The destination keys that the reply maps a value to.
-  mapped: Set<string>;
-  // The destination keys of the clarifications that name one.
-  clarified: Set<string>;
-  // The fact ids that map each folded value to each answer name (Task 9q).
-  factsAt: Map<string, Map<string, Set<string>>>;
-  // The calculation names of the clarifications, by destination key.
-  derivations: Map<string, Set<string>>;
-};
-
-function readReply(dispositions: readonly Disposition[], aliases: SchemeAliases): Reply {
-  const answers = new Map<string, string[]>();
-  const mapped = new Set<string>();
-  const clarified = new Set<string>();
-  const derivations = new Map<string, Set<string>>();
-  const factsAt = new Map<string, Map<string, Set<string>>>();
-  for (const disposition of dispositions) {
-    if (disposition.state === "needs clarification" && disposition.destination !== undefined) {
-      const key = destinationKey(disposition.destination, aliases);
-      clarified.add(key);
-      if (disposition.conversion !== undefined) derivations.set(key, new Set([...(derivations.get(key) ?? []), disposition.conversion]));
-    }
-    if (disposition.state !== "mapped") continue;
-    mapped.add(destinationKey(disposition.destination, aliases));
-    for (const [name, value] of pairsOf(disposition.destination, disposition.value, aliases)) {
-      answers.set(name, [...(answers.get(name) ?? []), value]);
-      const values = factsAt.get(name) ?? new Map<string, Set<string>>();
-      values.set(value, (values.get(value) ?? new Set()).add(disposition.factId));
-      factsAt.set(name, values);
-    }
-  }
-  return { answers, mapped, clarified, derivations, factsAt };
-}
-
-// The number of expected facts of a case that name each answer name, by the main destination of each fact.
-function sharedNames(c: E3Case, aliases: SchemeAliases): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const fact of c.facts) for (const [name] of pairsOf(fact.destination, fact.value, aliases)) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return counts;
-}
-
-function scoreFact(fact: E3Fact, reply: Reply, aliases: SchemeAliases, shared: ReadonlyMap<string, number>): FactScore {
-  const alternatives = [{ destination: fact.destination, value: fact.value }, ...(fact.accept ?? [])].map((item) => pairsOf(item.destination, item.value, aliases));
-  const destination = alternatives.some((pairs) => pairs.every(([name]) => reply.answers.has(name)));
-  // Two facts that give one name different values conflict, so every value at the name must be correct.
-  let value = alternatives.some((pairs) => pairs.every(([name, expected]) => (reply.answers.get(name) ?? []).length > 0 && reply.answers.get(name)?.every((given) => given === expected)));
-  // Two expected facts that name one answer need a fact of the reply each (Task 9q, map rule 23).
-  const main = pairsOf(fact.destination, fact.value, aliases);
-  const isShared = main.some(([name]) => (shared.get(name) ?? 0) > 1);
-  if (isShared) value = value && main.every(([name, expected]) => (reply.factsAt.get(name)?.get(expected)?.size ?? 0) >= (shared.get(name) ?? 1));
-  return { label: fact.label, destination, value, notCovered: false, ...(isShared ? { shared: true as const } : {}) };
-}
-
 function scoreMisfit(misfit: E3Misfit, reply: Reply | null, aliases: SchemeAliases): MisfitScore {
   const name = destinationKey(misfit.destination, aliases);
   const outcome: MisfitOutcome = reply === null ? "no-reply" : reply.mapped.has(name) ? "guessed" : reply.clarified.has(name) ? "clarified" : "missed";
@@ -304,15 +195,6 @@ function expectedKeys(c: E3Case, aliases: SchemeAliases): Set<string> {
   return new Set(destinations.map((destination) => destinationKey(destination, aliases)));
 }
 
-// The dispositions that checkMapping keeps: each of a fact whose quote, or each of its quote pieces, quoteMatcher finds
-// in the submission.
-// A disposition of a fact that does not exist is dropped too. The scorer never compares the quote span.
-function keptDispositions(mapping: Mapping, submission: string): { dispositions: Disposition[]; failed: number } {
-  const inSubmission = quoteMatcher(submission);
-  const found = new Set(mapping.facts.filter((fact) => inSubmission(quotePieces(fact))).map((fact) => fact.id));
-  return { dispositions: mapping.dispositions.filter((d) => found.has(d.factId)), failed: mapping.facts.length - found.size };
-}
-
 // Score one reply against its case. submission is the text of the case's submission file. A reply that is an error,
 // or that does not parse, is incorrect on every measure.
 export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission: string): CaseScore {
@@ -326,7 +208,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
       destination: false,
       value: false,
       notCovered: false,
-      ...(pairsOf(fact.destination, fact.value, aliases).some(([name]) => (sharedNames(c, aliases).get(name) ?? 0) > 1) ? { shared: true as const } : {}),
+      ...(pairsOf(fact.destination, fact.value, aliases).some(([name]) => (sharedNames(c.facts, aliases).get(name) ?? 0) > 1) ? { shared: true as const } : {}),
     })),
     misfits: c.misfits.map((misfit) => scoreMisfit(misfit, null, aliases)),
     gates: c.gates.map((gate) => scoreGate(gate, null, aliases)),
@@ -346,7 +228,7 @@ export function scoreCase(cases: E3Cases, c: E3Case, reply: E3Reply, submission:
   const notCovered = new Set(reply.notCovered ?? []);
   const off = (destination: Destination) => notCovered.has(questionOf(destination, aliases));
   const drops = reply.quoteDrops ?? 0;
-  const shared = sharedNames(c, aliases);
+  const shared = sharedNames(c.facts, aliases);
   return {
     id: c.id,
     parsed: true,

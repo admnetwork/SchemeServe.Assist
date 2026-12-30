@@ -91,10 +91,42 @@ function readPageOf(read: readonly unknown[], sent: unknown): unknown {
   return read.find((page) => isObject(page) && pageLabel(page) === pageLabel(sent));
 }
 
+// One condition as text: the action, and each rule with its question, its test, and its value. Core gives the other fields
+// of a rule its own values on a read, such as the value type, so they are not compared. An XML attribute also changes a
+// line end to a space.
+function conditionText(trigger: Json): string {
+  const rules = listOf(trigger.rules).map((rule) => `${String(rule.testQuestionName ?? "")} ${String(rule.testType ?? "")} "${String(rule.testValue ?? "").replace(/\s+/g, " ")}"`);
+  return `${String(trigger.action ?? "")} when ${rules.join(" and ")}`;
+}
+
+function listOf(value: unknown): Json[] {
+  return Array.isArray(value) ? value.filter(isObject) : [];
+}
+
+type Condition = { target: string; text: string };
+
+// The conditions of a page that Core keeps: of the page itself, and of its questions and their columns. Core does not
+// write a trigger with no rule (SER:1272, :1419), and its read leaves out a trigger whose target is not on the page
+// (QSA/Models/SchemeServeObjects/TemplateParser.cs:196-221, :485-509, :559-583). So a missing one of these is no loss.
+function conditionsOf(set: Json, page: unknown): Condition[] {
+  if (!isObject(page)) return [];
+  const targets = new Set<unknown>();
+  for (const question of listOf(page.questions)) {
+    if (textOf(question.formName) === undefined) continue;
+    targets.add(question.formName);
+    for (const column of listOf(question.columns)) targets.add(`${String(question.formName)}_${String(column.formName ?? "")}`);
+  }
+  const id = textOf(page.questionPageId);
+  const own = listOf(set.pageTriggers).filter((trigger) => id !== undefined && trigger.pageName === id).map((trigger) => ({ trigger, target: "" }));
+  const ofQuestions = listOf(page.questionTriggers).filter((trigger) => targets.has(trigger.targetQuestion)).map((trigger) => ({ trigger, target: String(trigger.targetQuestion) }));
+  return [...own, ...ofQuestions].filter(({ trigger }) => listOf(trigger.rules).length > 0).map(({ trigger, target }) => ({ target, text: conditionText(trigger) }));
+}
+
 export type SetCheck = { rows: ReadBackRow[]; missing: string[] };
 
 // The read-back of a saved or a published set against the save body: each page with each of its questions, by name,
-// and each risk group, by name. The read keeps every question of a page, so a missing question is a difference. Other
+// and each risk group, by name. The read keeps every question of a page, so a missing question is a difference. It also
+// compares the conditions of the page and its questions, in any order: a lost one changes what a quote asks. Other
 // fields are not compared here: Core changes some of them on a save (src/domain/change/read-back.ts).
 export function checkSet(sent: SaveBody, read: unknown, label = "Question set"): SetCheck {
   const rows: ReadBackRow[] = [];
@@ -111,6 +143,18 @@ export function checkSet(sent: SaveBody, read: unknown, label = "Question set"):
     rows.push({ field: `${label}: page ${name}`, intended: want, readBack: got, matches });
     if (found === undefined) missing.push(`page ${name}`);
     else for (const question of lost) missing.push(`question ${question} on page ${name}`);
+    const conditions = conditionsOf(sent, page);
+    if (found === undefined || conditions.length === 0) continue;
+    const left = conditionsOf(set, found);
+    const lines = (list: readonly Condition[]) => list.map(({ target, text }) => (target === "" ? text : `${target}: ${text}`));
+    const back = lines(left);
+    const gone = conditions.filter(({ target, text }) => {
+      const at = left.findIndex((item) => item.target === target && item.text === text);
+      if (at >= 0) left.splice(at, 1);
+      return at < 0;
+    });
+    rows.push({ field: `${label}: conditions of page ${name}`, intended: lines(conditions), readBack: back, matches: gone.length === 0 });
+    for (const { target } of gone) missing.push(target === "" ? `a condition of page ${name}` : `a condition of ${target} on page ${name}`);
   }
   const readGroups = Array.isArray(set.riskGroups) ? set.riskGroups : [];
   for (const group of sent.riskGroups) {

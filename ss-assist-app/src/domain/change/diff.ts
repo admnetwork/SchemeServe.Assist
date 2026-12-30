@@ -1,4 +1,5 @@
-import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../question-set/types";
+import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup, TableColumn } from "../question-set/types";
+import type { OneChange } from "./one-change";
 
 // The differences between two question sets. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // diffSets works on any two sets, not only on a set that applyChange made. The read-back compare also uses it.
@@ -8,8 +9,9 @@ import type { QuestionOption, QuestionPage, QuestionSet, RiskGroup } from "../qu
 export type DiffKind = "added" | "removed" | "changed";
 
 // "set" is a field of the set. "page" is a page or a field of a page. "question" and "option" are the same for a
-// question or an option. "risk-group" is a risk group or a field of a risk group.
-export type DiffLevel = "set" | "page" | "question" | "option" | "risk-group";
+// question or an option. "column" is a column of a question or a field of a column. "risk-group" is a risk group or a
+// field of a risk group.
+export type DiffLevel = "set" | "page" | "question" | "option" | "column" | "risk-group";
 
 export type DiffPath = {
   level: DiffLevel;
@@ -23,10 +25,14 @@ export type DiffPath = {
   // risk-group level. diffList matches the nth risk group with a name to the nth one in the other set.
   riskGroup?: string | null;
   riskGroupOccurrence?: number;
-  // The field that changed. Null for an added or a removed page, question, option, or risk group.
+  // The form name of the column, and its place among the columns of the question with that form name, from 0. Present
+  // only at the column level. diffList matches the nth column with a form name to the nth one in the other set.
+  column?: string | null;
+  columnOccurrence?: number;
+  // The field that changed. Null for an added or a removed page, question, option, column, or risk group.
   field: string | null;
-  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value" or
-  // "riskGroups[Main] / defaultInsurer".
+  // The path as text for the UI, for example "Page1 / ShopType / options[Retail] / value",
+  // "Page1 / StockItems / columns[Description] / controlType", or "riskGroups[Main] / defaultInsurer".
   display: string;
 };
 
@@ -35,7 +41,7 @@ export type DiffPath = {
 export type DiffEntry = { kind: DiffKind; path: DiffPath; before: unknown; after: unknown };
 
 // The field "order" shows a move. A list is the pages of the set, the questions of a page, or the options of a
-// question. When the items that are in both sets have a different order, the list gives one changed entry for
+// question. The columns of a question use the field "columnOrder" (COLUMN_ORDER). When the items that are in both sets have a different order, the list gives one changed entry for
 // "order" on its owner: the set, the page, or the question. Its before and after values are the ids of those items
 // in the order of each set. An insert or a remove alone does not change the order. The order entry comes before
 // the entries of the items. For the set, the order entry of the pages comes before the page entries, and the other
@@ -51,8 +57,9 @@ function displayOf(location: Location, field: string | null): string {
   const parts: string[] = [];
   if (location.level === "risk-group") parts.push(`riskGroups[${String(location.riskGroup)}]`);
   else if (location.level !== "set") parts.push(String(location.page));
-  if (location.level === "question" || location.level === "option") parts.push(String(location.formName));
+  if (location.level === "question" || location.level === "option" || location.level === "column") parts.push(String(location.formName));
   if (location.level === "option") parts.push(`options[${String(location.optionKey)}]`);
+  if (location.level === "column") parts.push(`columns[${String(location.column)}]`);
   if (field !== null) parts.push(field);
   return parts.join(" / ");
 }
@@ -187,7 +194,80 @@ function optionEntries(before: unknown, after: unknown, question: Location): Dif
   );
 }
 
-function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPage[]): DiffEntry[] {
+// A change of a system id, so that the diff pairs the item under its old form name with the item under its new form
+// name. formName is the question form name before the change. column is the column form name before the change, for a
+// column change. newName is the new form name of the question, or of the column. Slice 15 Task 2.
+export type DiffRename = { formName: string; column?: string; newName: string };
+
+// One rename, or the renames of a group of system id changes that apply together (slice 15 Task 15).
+export type DiffRenames = DiffRename | readonly DiffRename[];
+
+function oneRename(change: { formName: string; column?: string; newName: string }): DiffRename {
+  return { formName: change.formName, ...(change.column === undefined ? {} : { column: change.column }), newName: change.newName };
+}
+
+// The renames that diffSets needs to pair each old item with its new one, for a change of a system id or a group of
+// them. Undefined for each other change.
+export function diffRename(change: OneChange): DiffRenames | undefined {
+  if (change.op === "change-system-id") return oneRename(change);
+  if (change.op === "change-system-ids") return change.items.map((item) => oneRename(item.change));
+  return undefined;
+}
+
+// The new form names of the renamed items: the questions by their old form name, and the columns by the old form name
+// of their question, then by their old form name.
+type RenameMaps = { questions: ReadonlyMap<string, string>; columns: ReadonlyMap<string, ReadonlyMap<string, string>> };
+
+function renameMaps(renames: DiffRenames | undefined): RenameMaps {
+  const list: readonly DiffRename[] = renames === undefined ? [] : Array.isArray(renames) ? renames : [renames as DiffRename];
+  const questions = new Map<string, string>();
+  const columns = new Map<string, Map<string, string>>();
+  for (const rename of list) {
+    if (rename.column === undefined) questions.set(rename.formName, rename.newName);
+    else columns.set(rename.formName, new Map([...(columns.get(rename.formName) ?? []), [rename.column, rename.newName]]));
+  }
+  return { questions, columns };
+}
+
+// The id of an item for the match. An item of the before list that a rename names gets its new form name. An item of
+// the after list keeps its own form name, so that a swap of two names pairs each item with its own new name.
+function renamedIdOf<T extends { formName: string | null }>(before: readonly T[], map: ReadonlyMap<string, string> | undefined): (item: T) => string | null {
+  const old = new Set(before);
+  return (item) => (item.formName !== null && old.has(item) ? (map?.get(item.formName) ?? item.formName) : item.formName);
+}
+
+// The order field of the columns of a question. It differs from "order", the order of the options, so that the two
+// never mix.
+export const COLUMN_ORDER = "columnOrder";
+
+// The place of the item among the items with its id, in the list that holds it.
+function occurrenceIn<T>(item: T, before: readonly T[], after: readonly T[], idOf: (item: T) => string | null): number {
+  const list = after.includes(item) ? after : before;
+  return list.slice(0, list.indexOf(item)).filter((other) => idOf(other) === idOf(item)).length;
+}
+
+// The entries of the columns of a question, matched by form name. Each changed field of a column gives one entry at the
+// column level. The options of a column are one field. A move gives the question field columnOrder. Plan:
+// docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4.
+function columnEntries(before: unknown, after: unknown, question: Location, renames?: ReadonlyMap<string, string>): DiffEntry[] {
+  if (!Array.isArray(before) || !Array.isArray(after)) {
+    return sameJson(before, after) ? [] : [entry("changed", question, "columns", before, after)];
+  }
+  const a = before as TableColumn[];
+  const b = after as TableColumn[];
+  const idOf = renamedIdOf(a, renames);
+  return listEntries<TableColumn>(
+    question,
+    a,
+    b,
+    idOf,
+    (column) => ({ ...question, level: "column", column: column.formName, columnOccurrence: occurrenceIn(column, a, b, idOf) }),
+    (x, y, location) => fieldEntries(x, y, location),
+    COLUMN_ORDER,
+  );
+}
+
+function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPage[], maps: RenameMaps): DiffEntry[] {
   return listEntries(
     SET_LOCATION,
     before,
@@ -200,9 +280,13 @@ function pageEntries(before: readonly QuestionPage[], after: readonly QuestionPa
         pageLocation,
         a.questions,
         b.questions,
-        (question) => question.formName,
+        renamedIdOf(a.questions, maps.questions),
         (question) => ({ ...pageLocation, level: "question", formName: question.formName }),
-        (qa, qb, location) => [...fieldEntries(qa, qb, location, "options"), ...optionEntries(qa.options, qb.options, location)],
+        (qa, qb, location) => [
+          ...fieldEntries(qa, qb, location, "options", "columns"),
+          ...optionEntries(qa.options, qb.options, location),
+          ...columnEntries(qa.columns, qb.columns, location, qa.formName === null ? undefined : maps.columns.get(qa.formName)),
+        ],
       ),
     ],
   );
@@ -215,11 +299,7 @@ export const RISK_GROUP_ORDER = "riskGroupOrder";
 // entry at the risk-group level. The modifiers of a risk group are one field. A move gives the set field
 // riskGroupOrder. Publish also matches a risk group to its record by name (QSA/DAL/QuestionSetsData.cs:478).
 function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGroup[]): DiffEntry[] {
-  // The place of the risk group among the risk groups with its name, in the list that holds it.
-  const occurrence = (group: RiskGroup): number => {
-    const list = after.includes(group) ? after : before;
-    return list.slice(0, list.indexOf(group)).filter((item) => item.name === group.name).length;
-  };
+  const occurrence = (group: RiskGroup): number => occurrenceIn(group, before, after, (item) => item.name);
   return listEntries(
     SET_LOCATION,
     before,
@@ -233,10 +313,11 @@ function riskGroupEntries(before: readonly RiskGroup[], after: readonly RiskGrou
 
 // The differences from before to after. The order entry of the pages, if any, comes first. Then come the page
 // entries in page order, each with its question entries in question order. The risk group entries follow, in the
-// order of the risk groups. The other set fields come last.
-export function diffSets(before: QuestionSet, after: QuestionSet): DiffEntry[] {
+// order of the risk groups. The other set fields come last. With a rename, the renamed question or column gives a
+// changed entry for formName in place of a removed entry and an added entry.
+export function diffSets(before: QuestionSet, after: QuestionSet, rename?: DiffRenames): DiffEntry[] {
   return [
-    ...pageEntries(before.questionPages, after.questionPages),
+    ...pageEntries(before.questionPages, after.questionPages, renameMaps(rename)),
     ...riskGroupEntries(before.riskGroups, after.riskGroups),
     ...fieldEntries(before, after, SET_LOCATION, "questionPages", "riskGroups"),
   ];

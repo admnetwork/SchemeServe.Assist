@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from "react";
-import type { EnvironmentName } from "../domain/environments";
 import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
@@ -10,14 +9,17 @@ import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
+import type { ModelProgress } from "./parts/model-progress";
 import { StepDiff, Value } from "./StepDiff";
-import { isStepIncluded, type PlainEdit } from "./scheme-edit-proposal";
+import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";
 import { changeCount } from "./plain-change";
+import type { PlannedChanges } from "./planned-changes";
 import {
   AssistSays,
   ChangeTiles,
   PlainChangeList,
+  PlannedChangesSection,
   PUBLISH_AFTER_SAVE,
   PUBLISH_ORDER,
   publishText,
@@ -28,9 +30,12 @@ import {
 } from "./SchemeEditParts";
 import type { ConfirmProgress } from "./useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
+import type { FromChat } from "./useLoop";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
+
+export type GetQuote = { open: () => void; off: boolean; offReason?: string };
 
 type ProposalViewProps = {
   proposal: Proposal;
@@ -52,17 +57,29 @@ type ProposalViewProps = {
   // Opens the Published version of the scheme. Part 4 offers it when a publish step is "failed" or its outcome is unknown,
   // because the Published set may not be what the person expects. It only reads.
   onReadPublished?: () => void;
+  // "Get quote" of part 4 (slice 13 Task 47). It shows only when the read-back of a publish step passed, in a session that
+  // can write. It opens a form and writes nothing. off is true while it cannot open one. offReason says why.
+  getQuote?: GetQuote;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
   // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
   plain?: PlainEdit;
+  // The coverage of the request kind of a scheme edit. Absent when the request names no kind.
+  coverage?: PlainCoverage;
+  // The list of planned changes of a scheme edit with more than one change. Part 3 shows it above the current change.
+  // It is read-only.
+  planned?: PlannedChanges;
   // The plain label of a read-back field. Only a scheme edit gives one.
   fieldLabel?: (field: string) => string;
   // What the write does, in the Confirm box. A status change gives it (artboards C04 and C05).
   confirmText?: ReactNode;
+  // A line below the title that says what the person must decide, with a link to it.
+  needed?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
+  // Present when the chat made the proposal (slice 13 Task 16). Its words show directly above Confirm.
+  fromChat?: FromChat;
   // A view of the result after the step results, such as the status before and after of a status change.
   resultDetail?: ReactNode;
 };
@@ -77,6 +94,45 @@ export const EMAIL_OPERATIONS: ReadonlySet<Operation> = new Set<Operation>(["cas
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+const USED_WORDS = { case: "a case", submission: "a submission" } as const;
+
+// The messages of the person that made the change, and a note when the chat used a case or a submission. A text in a case or a
+// submission can lead the model, so the person checks the change before Confirm.
+// The height of the box shows about 10 lines, so a longer text needs a scroll.
+const isLong = (text: string): boolean => text.length > 600 || text.split("\n").length > 8;
+
+function ChatOrigin({ fromChat: { words, answered, notNamed = [], used, kind } }: { fromChat: FromChat }) {
+  return (
+    <div className="chat-origin">
+      <p className="proposal-part__text">
+        {kind === "status" ? "The chat started this change, because of these words of yours" : `The chat started this change. It used ${answered === undefined ? "only " : ""}these words of yours`}
+        {answered === undefined ? ":" : kind === "status" ? " and the question that you answered:" : ", and the question that you answered:"}
+      </p>
+      <ul className="chat-origin__words" aria-label="Your words for this change">
+        {words.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+      {answered !== undefined && (
+        <figure className="chat-origin__question" aria-label="The question that you answered">
+          <figcaption>The chat wrote this question. Check that the change has only what you chose{isLong(answered) ? ". The text is long, so scroll in the box to read all of it:" : ":"}</figcaption>
+          <blockquote tabIndex={0}>{answered}</blockquote>
+        </figure>
+      )}
+      {notNamed.length > 0 && (
+        <p className="chat-origin__used">
+          Your words do not name the page {notNamed.map((title) => `"${title}"`).join(" or ")}. Assist chose it for the new question. Check that it is the right page.
+        </p>
+      )}
+      {used.length > 0 && (
+        <p className="chat-origin__used">
+          The chat used {used.map((name) => USED_WORDS[name]).join(" and ")} in this conversation. Check that the change is what you asked for, and that it holds no personal data.
+        </p>
+      )}
+    </div>
+  );
 }
 
 // One numbered part of the proposal column. The ingest column uses it too.
@@ -143,14 +199,16 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
   "quote.adjust": "Create the adjustment",
   "quote.renew": "Create the renewal",
   "case.attach-file": "Attach the file",
+  "rules.update": "Change the rule test values",
+  "ratings.replace": "Change the system ids in the ratings",
+  "endorsements.update": "Change the endorsement tokens",
+  "email-templates.update": "Change the email template tokens",
+  "notes.move": "Move the notes to the new system ids",
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
 export const NO_APPLY = "Assist has no way to apply this proposal";
 export const LIVE_READ_ONLY = "Live is read-only";
-
-// The environments that take a write. Live is read-only.
-const WRITABLE: ReadonlySet<EnvironmentName> = new Set(["dev", "labs", "beta"]);
 
 // The risk group names of a publish step, for the raw view.
 function riskGroupText(values: Step["before"]): string {
@@ -219,7 +277,7 @@ type PlainStepRowProps = {
 // it lands, and the change in plain words. After Confirm the result takes the place of the state, as in A10.
 // Debug adds the target, the raw diff with its paths, and the notes with page ids.
 // The build differs from B02 in one place: "Lands on" names the question set, or the scheme insurers for an add of an
-// insurer, not the scheme id and page id, so that no id shows with Debug off. Publish is not a card: it is step 2 in
+// insurer, not the scheme id and page id, so that no id shows with Debug off. Publish is not a card: its step is in
 // the Confirm box, as A02 shows.
 function PlainStepRow({ step, included, notIncluded, plain, debug, result }: PlainStepRowProps) {
   const label = OPERATION_LABEL[step.operation] ?? step.operation;
@@ -239,11 +297,11 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
       <div className="step-row__lands">
         <span className="step-row__lands-label">Lands on</span>
         <EnvTag environment={step.destination.environment} />
-        <span>{step.operation === "scheme.add-insurer" ? "Scheme insurers" : "Saved question set"}</span>
+        <span>{LANDS_ON[step.operation] ?? "Saved question set"}</span>
         {debug && <code className="step-row__target">{step.target}</code>}
       </div>
       {step.dependsOn && step.dependsOn.length > 0 && <p className="step-row__depends">Depends on step {step.dependsOn.join(", ")}</p>}
-      <PlainChangeList change={plain.change} />
+      {VALUE_LINES.has(step.operation) ? <RuleValues step={step} /> : <PlainChangeList change={plain.change} />}
       {step.checks.length > 0 && (
         <span className={failedChecks === 0 ? "check-pill check-pill--passed" : "check-pill check-pill--failed"}>
           {failedChecks === 0 ? "Checks passed" : `${failedChecks} ${failedChecks === 1 ? "check did" : "checks did"} not pass`}
@@ -265,7 +323,37 @@ function PlainStepRow({ step, included, notIncluded, plain, debug, result }: Pla
   );
 }
 
-// The Debug detail of step 2 in the Confirm box: the target, the dependency, the risk groups, and the notes.
+// Where a step of a scheme edit lands, other than the saved question set.
+const LANDS_ON: Partial<Record<Operation, string>> = {
+  "scheme.add-insurer": "Scheme insurers",
+  "rules.update": "Scheme rules",
+  "ratings.replace": "Scheme ratings",
+  "endorsements.update": "Scheme endorsements",
+  "email-templates.update": "Scheme email templates",
+  "notes.move": "Notes of the scheme",
+};
+
+// The steps that show their values before and after as lines (RuleValues), not as a change of the set.
+const VALUE_LINES: ReadonlySet<Operation> = new Set<Operation>(["rules.update", "ratings.replace", "endorsements.update", "email-templates.update", "notes.move"]);
+
+// The rule test values of a rules step (slice 15 Task 6): each rule, condition, and field, with the value before from the
+// record and the value after. Code made both from the record, never from model text. The ratings step (slice 15 Task 8)
+// shows each changed name of each rating in the same form. The endorsement and email template steps (Task 9) use it too:
+// each token with a short part of the record around it, before and after.
+function RuleValues({ step }: { step: Step }) {
+  const keys = Object.keys(step.after ?? {});
+  return (
+    <ul className="step-row__comments" aria-label={`${step.operation === "ratings.replace" ? "Rating" : "Rule"} changes of step ${step.n}`}>
+      {keys.map((key) => (
+        <li key={key}>
+          {key}: {String(step.before?.[key] ?? "")} to {String(step.after?.[key] ?? "")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// The Debug detail of the Publish step in the Confirm box: the target, the dependency, the risk groups, and the notes.
 function PublishDebug({ step }: { step: Step }) {
   const comments = step.comment ? step.comment.split("\n") : [];
   return (
@@ -346,21 +434,25 @@ export function ProposalView({
   progress,
   onLoadAgain,
   onReadPublished,
+  getQuote,
   waitReason,
   plain,
+  coverage,
+  planned,
   fieldLabel,
   confirmText,
+  needed,
   consequences,
+  fromChat,
   resultDetail,
   onSelect,
 }: ProposalViewProps) {
   const { debug } = useDebug();
   // Validate before anything shows as ready. A proposal with any issue never enables Confirm.
-  const issues = validateProposal(proposal);
+  const issues = validateProposal(proposal, { readOnly });
   const malformed = issues.some((issue) => issue.id === "validate:shape");
-  if (malformed) return <MalformedProposal number={number} issues={issues} proposal={proposal} readOnly={readOnly} />;
+  if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  const live = readOnly || proposal.environment === "live";
   // A note with the id of a blocking issue is left out, so one id shows one state.
   const blockingIds = new Set(issues.map((issue) => issue.id));
   const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
@@ -375,7 +467,7 @@ export function ProposalView({
   const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
-  // Confirm is enabled only for a valid proposal with included steps, on dev, labs, or beta, with a handler.
+  // Confirm is enabled only for a valid proposal with included steps and a handler, in a session that can write.
   // The reason names the first issue that blocks sign-off, such as a failed fail check. After Confirm the box says
   // Confirmed, so the button cannot start a second run.
   const firstBlocking = issues.find((issue) => issue.blocking);
@@ -386,13 +478,13 @@ export function ProposalView({
       ? { kind: "blocked", reason: "Nothing to confirm" }
       : firstBlocking
         ? { kind: "blocked", reason: firstBlocking.title }
-        : issues.length > 0 || !onConfirm || !WRITABLE.has(proposal.environment)
+        : issues.length > 0 || !onConfirm
           ? { kind: "blocked", reason: NO_APPLY }
           : waitReason
             ? { kind: "blocked", reason: waitReason }
             : { kind: "enabled", onConfirm };
 
-  const applyStatus = live
+  const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"
       ? "running"
@@ -407,14 +499,16 @@ export function ProposalView({
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
   const stepByN = new Map(steps.map((step) => [step.n, step]));
-  // In the plain view of a scheme edit, step 2, Publish, sits in the Confirm box, as design A02 shows. Debug adds its
-  // target, risk groups, and notes there.
+  // In the plain view of a scheme edit, the Publish step sits in the Confirm box, as design A02 shows. Debug adds its
+  // target, risk groups, and notes there. Publish is step 2, or the last step on a hidden scheme (slice 15 Task 13).
   const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
   const publishResult = publishStep ? result?.steps.find((item) => item.n === publishStep.n) : undefined;
   const publishIncluded = publishStep !== undefined && isIncluded(publishStep);
   const publishRequired = plain?.publishRequired;
   const publishBox: PublishInBox | undefined = publishStep && {
-    text: `${publishText(publishStep)} ${publishRequired === undefined ? PUBLISH_ORDER : PUBLISH_AFTER_SAVE}`,
+    text: `${publishText(publishStep)} ${plain?.publishOrder ?? (publishRequired === undefined ? PUBLISH_ORDER : PUBLISH_AFTER_SAVE)}`,
+    n: publishStep.n,
+    of: steps.length,
     included: publishIncluded,
     locked: progress !== undefined,
     ...(publishRequired === undefined ? {} : { required: publishRequired }),
@@ -433,6 +527,9 @@ export function ProposalView({
     progress.run.result.steps.some(
       (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
     );
+  const publishPassed =
+    progress?.kind === "finished" &&
+    progress.run.result.steps.some((item) => item.state === "done" && item.check === "matches" && stepByN.get(item.n)?.operation === "question-set.publish");
   const dependsOnLeftOut = (step: Step) =>
     (step.dependsOn ?? []).some((n) => {
       const other = stepByN.get(n);
@@ -454,13 +551,15 @@ export function ProposalView({
         </h1>
         <SessionStrip items={session} current={proposal.id} onSelect={onSelect} />
         <LoopStrip stages={stages} />
+        {needed}
       </header>
 
-      {live && <Banner kind="read-only" />}
+      {readOnly && <Banner kind="read-only" />}
 
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
         {checks && <CheckList results={checks} notes={proposal.action.checkNotes} />}
+        {coverage && <CoverageSection coverage={coverage} />}
         {plain?.modelReason !== undefined && <AssistSays text={plain.modelReason} />}
         {evidence.length > 0 && (
           <ul className="evidence-list" aria-label="Evidence">
@@ -477,8 +576,12 @@ export function ProposalView({
       </Part>
 
       <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
-        {live ? (
-          <LiveChange />
+        {planned && <PlannedChangesSection list={planned} />}
+        {readOnly ? (
+          <>
+            <LiveChange />
+            {fromChat && <ChatOrigin fromChat={fromChat} />}
+          </>
         ) : (
           <>
             {steps.length === 0 ? (
@@ -488,9 +591,8 @@ export function ProposalView({
                 <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
                 <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
                 <ol className="step-list" aria-label="Changes">
-                  {steps
-                    .filter((step) => step !== publishStep)
-                    .map((step, index) => (
+                  {steps.map((step, index) =>
+                    step !== publishStep ? (
                       <PlainStepRow
                         key={index}
                         step={step}
@@ -500,19 +602,27 @@ export function ProposalView({
                         debug={debug}
                         result={result?.steps.find((item) => item.n === step.n)}
                       />
-                    ))}
+                    ) : step !== steps.at(-1) ? (
+                      // Publish runs before other steps, as on a visible scheme (slice 15 Task 13). A line keeps the run
+                      // order. Its control stays in the Confirm box.
+                      <li key={index} className="step-row" aria-label={`Step ${step.n}: Publish`}>
+                        {`Step ${step.n}: publish (in the Confirm box below)`}
+                      </li>
+                    ) : null,
+                  )}
                 </ol>
               </>
             ) : (
               <ol className="step-list" aria-label="Changes">
                 {steps.map((step, index) => (
                   // This view has no plain words, so it is never a scheme edit, and no step here is a required Publish. A
-                  // scheme edit shows step 2 in the Confirm box, with Debug on or off.
+                  // scheme edit shows the Publish step in the Confirm box, with Debug on or off.
                   <StepRow key={index} step={step} included={isIncluded(step)} locked={progress !== undefined} onInclude={(value) => include(step.n, value)} />
                 ))}
               </ol>
             )}
             {consequences}
+            {fromChat && <ChatOrigin fromChat={fromChat} />}
             <ConfirmBox
               count={included}
               environment={proposal.environment}
@@ -520,6 +630,7 @@ export function ProposalView({
               unit={plain ? "step" : "change"}
               save={plain && publishStep ? saveText(changeCount(plain.change), proposal.environment) : undefined}
               publish={publishBox}
+              others={plain && publishStep ? steps.filter((step) => step !== publishStep && step.n !== 1).map(({ n, operation }) => ({ n, name: OPERATION_LABEL[operation] ?? operation })) : undefined}
               text={confirmText}
               emails={steps.some((step) => EMAIL_OPERATIONS.has(step.operation))}
             />
@@ -568,6 +679,7 @@ export function ProposalView({
                 {READ_PUBLISHED}
               </button>
             )}
+            {publishPassed && !readOnly && getQuote && <GetQuoteButton {...getQuote} />}
           </>
         )}
       </Part>
@@ -575,8 +687,67 @@ export function ProposalView({
   );
 }
 
+// The matches of one coverage list, by page. Each match that is not covered shows its reason.
+function CoverageList({ label, groups }: { label: string; groups: PlainCoverageGroup[] }) {
+  return (
+    <>
+      <p className="coverage__label">{label}</p>
+      <ul className="coverage__list" aria-label={label}>
+        {groups.map((group, index) => (
+          <li key={index} className="coverage__page">
+            <span className="coverage__page-name">{group.page}</span>
+            <ul className="coverage__items">
+              {group.items.map((item, itemIndex) => (
+                <li key={itemIndex}>{item.reason === undefined ? item.text : `${item.text}: ${item.reason}`}</li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// The coverage of the request kind (slice 2a Task 1): a summary, then the matches that are not covered and the
+// matches that the planned changes cover. Code finds the matches. The model text never sets them.
+function CoverageSection({ coverage }: { coverage: PlainCoverage }) {
+  const headingId = useId();
+  return (
+    <section className="coverage" aria-labelledby={headingId}>
+      <h3 id={headingId} className="coverage__title">
+        Coverage
+      </h3>
+      <p className="proposal-part__text">{coverage.summary}</p>
+      {coverage.notCovered.length > 0 && <CoverageList label="Not covered" groups={coverage.notCovered} />}
+      {coverage.covered.length > 0 && <CoverageList label="Covered" groups={coverage.covered} />}
+    </section>
+  );
+}
+
 const APPLYING = "Assist is applying the change.";
 export const READ_PUBLISHED = "Read the published set";
+
+export const GET_QUOTE_TEXT = {
+  button: "Get quote",
+  busy: "Assist is busy with other work. Wait for it to finish.",
+  formOpen: "A submission or a form is open. Remove it before you start a new quote.",
+} as const;
+
+function GetQuoteButton({ open, off, offReason }: GetQuote) {
+  const reasonId = useId();
+  return (
+    <>
+      <button type="button" className="small-button" disabled={off} aria-describedby={offReason === undefined ? undefined : reasonId} onClick={open}>
+        {GET_QUOTE_TEXT.button}
+      </button>
+      {offReason !== undefined && (
+        <p id={reasonId} className="proposal-part__text">
+          {offReason}
+        </p>
+      )}
+    </>
+  );
+}
 
 // The plain words of a read-back result.
 const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = {
@@ -682,12 +853,12 @@ function ReadBackTable({
   );
 }
 
-// Part 3 on live. Slice 0 has no subject, so the text does not name a scheme.
+// Part 3 in a read-only session, which is local dev on live. The text does not name a scheme.
 function LiveChange() {
   return (
     <>
       <p className="proposal-part__strong">No change can be signed off here</p>
-      <p className="proposal-part__text">Live has no sign-off control, in any proposal, for any user.</p>
+      <p className="proposal-part__text">In local dev, live has no sign-off control, in any proposal.</p>
       <p className="confirm-box__reason">{LIVE_READ_ONLY}</p>
     </>
   );
@@ -714,21 +885,19 @@ function IssueList({ issues, questions, blocked = issues.some((issue) => issue.b
 }
 
 // A proposal outside the contract. Show only its issues and a blocked Confirm.
-// It reads no field other than the environment, and only with a guard.
-function MalformedProposal({ number, issues, proposal, readOnly }: { number: number; issues: Issue[]; proposal: unknown; readOnly: boolean }) {
-  const environment = typeof proposal === "object" && proposal !== null ? (proposal as { environment?: unknown }).environment : undefined;
-  const live = readOnly || environment === "live";
+// It reads no field of the proposal.
+function MalformedProposal({ number, issues, readOnly }: { number: number; issues: Issue[]; readOnly: boolean }) {
   return (
     <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">Proposal {number}</h1>
       </header>
-      {live && <Banner kind="read-only" />}
+      {readOnly && <Banner kind="read-only" />}
       <Part n={2} title="Action" subtitle="how the change was produced">
         <IssueList issues={issues} questions={0} />
       </Part>
       <Part n={3} title="Change" subtitle="the exact thing to sign off">
-        {live ? (
+        {readOnly ? (
           <LiveChange />
         ) : (
           <p className="confirm-box__reason">Nothing to confirm</p>
@@ -741,8 +910,10 @@ function MalformedProposal({ number, issues, proposal, readOnly }: { number: num
   );
 }
 
-// The proposal panel while a loop runs. It shows the stage that runs now.
-export function LoopProgress({ stage, title = "Working on your message" }: { stage: "Load" | "Act"; title?: string }) {
+// The proposal panel while a loop runs. It shows the stage that runs now. startedAt is the start of the run, which the
+// loop view keeps. The working line counts from it, so its time does not reset when the panel mounts again. With the progress
+// of its model call, the line is a live region, so that a screen reader hears each phase.
+export function LoopProgress({ stage, title = "Working on your message", startedAt, progress }: { stage: "Load" | "Act"; title?: string; startedAt: number; progress?: ModelProgress }) {
   const loading = stage === "Load";
   const stages: Stage[] = [
     { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
@@ -750,10 +921,10 @@ export function LoopProgress({ stage, title = "Working on your message" }: { sta
     { name: "Apply", status: "waiting", done: false, current: false },
   ];
   return (
-    <article className="proposal" aria-busy="true">
+    <article className="proposal">
       <header className="proposal__header">
         <h1 className="proposal__title">
-          <WorkingLine text={title} as="span" live={false} />
+          <WorkingLine text={title} as="span" live={progress !== undefined} startedAt={startedAt} progress={progress} />
         </h1>
         <LoopStrip stages={stages} />
       </header>

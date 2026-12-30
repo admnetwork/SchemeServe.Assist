@@ -14,6 +14,7 @@
 //
 // The core is eval/vision-runner.ts. This script loads it through the Vite dev server API, as eval/run-e1.mjs does.
 
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +44,8 @@ async function main() {
     const pdf = resolve(process.cwd(), args.pdf);
     const images = resolve(process.cwd(), args.images);
     const outDir = args.outDir === undefined ? join(repoRoot, "inputs", "eval-runs", `${today()}-vision`) : resolve(process.cwd(), args.outDir);
+    const { refuseOtherRuns } = await server.ssrLoadModule("/eval/active-runs.ts");
+    refuseOtherRuns(execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }), process.pid);
     mkdirSync(outDir, { recursive: true });
     const summary = await runner.runVision({ ...args, pdf, images }, outDir, {
       fetch: (url, init) => fetch(url, init),

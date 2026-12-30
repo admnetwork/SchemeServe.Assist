@@ -7,6 +7,7 @@ import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
 import { pickProposal } from "../../test/history";
 
 // Changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in order".
@@ -18,7 +19,6 @@ import { pickProposal } from "../../test/history";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -70,13 +70,14 @@ const TEXT = {
   otherSave: "Another change saved the question set first. Assist did not make a proposal for change 2 of 2.",
   retired: "Assist does not know if an earlier save landed. Assist did not make a proposal for change 2 of 2.",
   doesNotApply: "Change 2 of 3 does not apply to the question set. Assist did not make a proposal for change 3 of 3.",
-  live: "Live is read-only. Assist did not make a proposal for change 2 of 2.",
+  readOnly: "This session is read-only. Assist did not make a proposal for change 2 of 2.",
   noSave: "Change 1 of 2 needs no save, so Assist made a proposal for change 2 of 2 from the same question set.",
   sameSet: "Assist made this change from the same question set as change 1 of 2. This is the last change of your request.",
   skipNote: "This change needs no save, so Assist shows the next change now.",
   dropNote: "Assist does not make a proposal for the later changes. The conversation says why.",
   firstDoesNotApply: "Change 1 of 2 does not apply to the question set. Assist did not make a proposal for change 2 of 2.",
-  saved: "SchemeServe saved change 1 of 2 (proposal 2), and the read-back matches.",
+  saved: "Saved change 1 of 2 (proposal 2): added page Claims.",
+  savedLast: "Saved change 2 of 2 (proposal 3): added question Has the client had a claim in the last five years? (ClaimsLastFiveYears) on Claims.",
 } as const;
 
 type QuestionSetJson = { questionPages: { questionPageId: string; questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
@@ -114,12 +115,12 @@ function acts(...replies: OneChange[][]): FetchHandler {
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
 // Publish writes a new template row with a new id. After it, the saved read gives the published template, because
 // its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
-function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
-  let saved: Record<string, unknown> = validSet();
-  let published: Record<string, unknown> = validSet();
+function server(extra: Record<string, FetchHandler> = {}, base = DEV, initial: () => QuestionSetJson = validSet) {
+  let saved: Record<string, unknown> = initial();
+  let published: Record<string, unknown> = initial();
   let nextId = 3002;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -265,20 +266,57 @@ describe("changes in order", () => {
     await confirmAndWait();
     // The saved set changed with the publish of proposal 2. The check of the saved set still passes, because the base
     // is the published set that Assist read back.
-    expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
-      `POST ${TAKE_URL}`,
-      `GET ${SAVED_URL}`,
-      `POST ${SAVE_URL}`,
-      `POST ${PUBLISH_URL}`,
-      `GET ${PUBLISHED_URL}`,
-      `POST ${RELEASE_URL}`,
-    ]);
+    await waitFor(() =>
+      expect(api.calls.slice(before).filter((call) => call.url.startsWith(DEV)).map((call) => `${call.init.method ?? "GET"} ${call.url}`)).toEqual([
+        `POST ${TAKE_URL}`,
+        `GET ${SAVED_URL}`,
+        `POST ${SAVE_URL}`,
+        `POST ${PUBLISH_URL}`,
+        `GET ${PUBLISHED_URL}`,
+        `POST ${RELEASE_URL}`,
+        // After the last save of the request, Assist reads the saved set again (plan Task 8 of slice 2a).
+        `GET ${SAVED_URL}`,
+      ]),
+    );
     expect(stepResult(1).getByText("done")).toBeTruthy();
     expect(stepResult(2).getByText("done")).toBeTruthy();
     const second = sentSet(posts(api)[1]);
     expect(pageOf(second, "PageClaims")?.questions.map((question) => question.formName)).toEqual(["ClaimsLastFiveYears"]);
     expect(posts(api)).toHaveLength(2);
     expect(actCalls(api)).toHaveLength(1);
+    // The save of the last change passed its read-back too, so it gets a saved line. The line of change 1 folds.
+    expect(await messages().findByText(TEXT.savedLast)).toBeTruthy();
+    expect(messages().queryByText(TEXT.saved)).toBeNull();
+    expect(messages().getByRole("button", { name: "Show 1 earlier saved change" })).toBeTruthy();
+  });
+
+  it("gives no saved line for the last change when its save fails", async () => {
+    // The first save and its publish pass. The second save fails.
+    let saves = 0;
+    let saved: Record<string, unknown> = validSet();
+    const api = server({
+      [SAVED_URL]: () => json(200, saved),
+      [SAVE_URL]: (_url, init) => {
+        saves += 1;
+        if (saves > 1) return json(400, { title: "One or more validation errors occurred.", errors: { Page: ["Refused."] } });
+        saved = savedReply(init.body);
+        return json(200, saved);
+      },
+      [PUBLISH_URL]: () => {
+        saved = { ...saved, questionSetId: 3002 };
+        return json(200, saved);
+      },
+      [PUBLISHED_URL]: () => json(200, saved),
+    });
+    await start(api);
+    request();
+    await proposal(2);
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    await confirmAndWait();
+    expect(stepResult(1).getByText("failed")).toBeTruthy();
+    expect(messages().getByText(TEXT.saved)).toBeTruthy();
+    expect(messages().queryByText(/^Saved change 2 of 2/)).toBeNull();
   });
 
   it("shows no order note for a reply with one change", async () => {
@@ -463,15 +501,29 @@ describe("changes in order", () => {
     expect(screen.queryByRole("heading", { name: /change 2 of 2/ })).toBeNull();
   });
 
-  it("drops the later change on live, where the session is read-only, and says why", async () => {
-    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+  it("with a cookie session on live, shows change 2 after the save of change 1", async () => {
+    const api = server();
+    await startOnLive("cookie", api);
+    await openScheme();
     request();
     await proposal(2);
-    expect(await messages().findByText(TEXT.live)).toBeTruthy();
+    expect(part("Action").getByText(TEXT.next)).toBeTruthy();
+    fireEvent.click(confirmButton());
+    await proposal(3, LATER);
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it("with an own session on live, drops the later change and says why", async () => {
+    const api = server();
+    await startOnLive("own", api);
+    await openScheme();
+    request();
+    await proposal(2);
+    expect(await messages().findByText(TEXT.readOnly)).toBeTruthy();
     // The note of change 1 matches the conversation: no proposal follows.
     expect(part("Action").getByText(TEXT.dropNote)).toBeTruthy();
     expect(part("Action").queryByText(TEXT.next)).toBeNull();
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("gives one save and one proposal for change 2 after a double click on Confirm", async () => {
@@ -575,5 +627,360 @@ describe("changes in order", () => {
     await proposal(2);
     expect(part("Action").getByText(TEXT.skipNote)).toBeTruthy();
     expect(part("Action").queryByText(TEXT.next)).toBeNull();
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1. The coverage comes from the set that the request
+// read, so each proposal of one request shows the same coverage, also after a save adds a page at the start.
+describe("the coverage of a request kind, in changes in order", () => {
+  const YES_NO_REQUEST = "Change all Yes/No to Text";
+  const YES_NO = [
+    { key: "Yes", value: "Yes" },
+    { key: "No", value: "No" },
+  ];
+  const FIRST_PAGE: OneChange = { ...ADD_PAGE, after: null } as OneChange;
+  const TO_TEXT: OneChange = { op: "update-question", formName: "HasAlarm", field: "controlType", value: "Text" };
+
+  // The fixture with a Yes/No question on page 1 and a Yes/No column in the TableControl StockItems.
+  function yesNoSet(): QuestionSetJson {
+    const raw = validSet();
+    const questions = raw.questionPages[0].questions;
+    questions.splice(1, 0, { ...questions[0], formName: "HasAlarm", text: "Has alarm", controlType: "Radio", options: YES_NO });
+    const stock = questions.find((item) => item.formName === "StockItems") as { columns: Record<string, unknown>[] };
+    stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: YES_NO };
+    return raw;
+  }
+
+  function coverageText(): string[] {
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    return coverage.getAllByRole("listitem").map((item) => item.textContent ?? "");
+  }
+
+  it("shows the same coverage on proposal 3, after the save of a new first page, as on proposal 2", async () => {
+    await start(server({ [ACT_URL]: acts([FIRST_PAGE, TO_TEXT]) }, DEV, yesNoSet));
+    request(YES_NO_REQUEST);
+    await proposal(2, YES_NO_REQUEST);
+    const summary = "Yes/No: 1 question and 1 column match. The planned changes cover 1 of 2.";
+    expect(within(part("Action").getByRole("region", { name: "Coverage" })).getByText(summary)).toBeTruthy();
+    const first = coverageText();
+    expect(first.join("\n")).toContain("Shop details");
+    expect(first.join("\n")).not.toContain("Claims");
+
+    fireEvent.click(confirmButton());
+    await proposal(3, `${YES_NO_REQUEST} (change 2 of 2)`);
+    expect(within(part("Action").getByRole("region", { name: "Coverage" })).getByText(summary)).toBeTruthy();
+    expect(coverageText()).toEqual(first);
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 6. A request with more than one change shows the
+// list of all planned changes above the current change, grouped by page. The list is read-only. Confirm writes only
+// the current change.
+describe("the list of planned changes", () => {
+  const THREE = [ADD_PAGE, UPDATE_REQUIRED, ADD_QUESTION];
+  const PLAN_NOTE =
+    "Assist calculated the values of each planned change from the set that your request read, with the changes before it applied. " +
+    "The proposal of each change shows its values from its own set.";
+
+  function planned() {
+    return within(part("Change").getByRole("region", { name: "Planned changes" }));
+  }
+
+  // The rows of the list, by their names. A row name starts with "Change n of m:".
+  function rowNames(scope = planned()): string[] {
+    return scope
+      .getAllByRole("listitem")
+      .map((item) => item.getAttribute("aria-label") ?? "")
+      .filter((name) => /^Change \d+ of \d+:/.test(name));
+  }
+
+  function row(n: number, of = 3) {
+    return within(planned().getByRole("listitem", { name: new RegExp(`^Change ${n} of ${of}:`) }));
+  }
+
+  function open(n: number, of = 3) {
+    const summary = planned().getByRole("listitem", { name: new RegExp(`^Change ${n} of ${of}:`) }).querySelector("summary");
+    if (!summary) throw new Error(`no summary for change ${n}`);
+    fireEvent.click(summary);
+  }
+
+  it("groups every change of the request by page, in the order of the pages in the set", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent)).toEqual(["Shop details", "Claims"]);
+    expect(rowNames(within(planned().getByRole("list", { name: "Shop details" })))).toEqual(["Change 2 of 3: Change question Shop name (ShopName)"]);
+    const claims = rowNames(within(planned().getByRole("list", { name: "Claims" })));
+    expect(claims).toHaveLength(2);
+    expect(claims[0]).toBe("Change 1 of 3: Add page Claims");
+    expect(claims[1]).toMatch(/^Change 3 of 3: Add question .*ClaimsLastFiveYears/);
+  });
+
+  it("shows the before and after of a change before its turn, from the set that the request read", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().getByText(PLAN_NOTE)).toBeTruthy();
+    open(2);
+    expect(within(row(2).getByRole("group", { name: "Before" })).getByText("yes")).toBeTruthy();
+    expect(within(row(2).getByRole("group", { name: "After" })).getByText("no")).toBeTruthy();
+  });
+
+  it("marks the current change, and marks each saved change after its save", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(row(1).getByText("Current change")).toBeTruthy();
+    expect(row(2).getByText("Planned")).toBeTruthy();
+    expect(row(3).getByText("Planned")).toBeTruthy();
+
+    fireEvent.click(confirmButton());
+    await proposal(3, `${REQUEST} (change 2 of 3)`);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Current change")).toBeTruthy();
+    expect(row(3).getByText("Planned")).toBeTruthy();
+
+    fireEvent.click(confirmButton());
+    await proposal(4, `${REQUEST} (change 3 of 3)`);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Saved")).toBeTruthy();
+    expect(row(3).getByText("Current change")).toBeTruthy();
+
+    // The last change shows as saved after its save passes the read-back.
+    await confirmAndWait();
+    expect(row(3).getByText("Saved")).toBeTruthy();
+    // An earlier proposal shows its own change as saved too.
+    pickProposal(2);
+    await proposal(2);
+    expect(row(1).getByText("Saved")).toBeTruthy();
+    expect(row(2).getByText("Planned")).toBeTruthy();
+  });
+
+  it("marks a change that cannot apply", async () => {
+    const missing: OneChange = { op: "update-question", formName: "NoSuchQuestion", field: "required", value: false };
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED, missing]) }));
+    request();
+    await proposal(2);
+    expect(row(2, 2).getByText("Cannot apply")).toBeTruthy();
+    expect(planned().getByRole("listitem", { name: "Change 2 of 2: Change question NoSuchQuestion: Assist cannot apply this change" })).toBeTruthy();
+  });
+
+  it("marks a change that needs no save as such", async () => {
+    const duplicate: OneChange = { op: "duplicate", formName: "ShopName", reason: "The set asks for the shop name." };
+    await start(server({ [ACT_URL]: acts([duplicate, UPDATE_REQUIRED]) }));
+    request();
+    await proposal(3, LATER);
+    expect(row(1, 2).getByText("No save needed")).toBeTruthy();
+    expect(row(2, 2).getByText("Current change")).toBeTruthy();
+  });
+
+  it("has no Confirm or other write action, and opening each row writes nothing", async () => {
+    const api = await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    expect(planned().queryAllByRole("button")).toEqual([]);
+    expect(planned().queryAllByRole("checkbox")).toEqual([]);
+    expect(planned().queryByText(/Confirm/)).toBeNull();
+    for (const n of [1, 2, 3]) open(n);
+    await act(async () => {});
+    expect(posts(api)).toEqual([]);
+    expect(part("Change").getAllByRole("button", { name: /^Confirm/ })).toHaveLength(1);
+  });
+
+  it("shows no list for a reply with one change", async () => {
+    await start(server({ [ACT_URL]: acts([UPDATE_REQUIRED]) }));
+    request("Make the shop name optional.");
+    await proposal(2, "Make the shop name optional.");
+    expect(part("Change").queryByRole("region", { name: "Planned changes" })).toBeNull();
+  });
+});
+
+// Plan Task 8 (slice 2a): James's steps. A request gives a queue of changes, and the person confirms each one. Then the
+// person sends a new request. After the last save of the queue, Assist reads the question set from Core again. The
+// context pane and the next request use that read. Here the read holds a page that the saves did not write, as when
+// another person changes the set in SchemeServe, so the test can tell the read from the set that the save returned.
+describe("context after a save", () => {
+  const ADD_PAGE_B = { ...ADD_PAGE, page: { ...ADD_PAGE.page, questionPageId: "PageLosses", pageTitle: "Losses", stubTitle: "Losses" }, after: "PageClaims" } as OneChange;
+  const ADD_QUESTION_B = {
+    ...ADD_QUESTION,
+    page: "PageLosses",
+    question: { ...(ADD_QUESTION as Extract<OneChange, { op: "add-question" }>).question, formName: "LossesLastFiveYears", text: "Has the client had a loss in the last five years?" },
+  } as OneChange;
+  const QUEUE = [ADD_PAGE, ADD_QUESTION, ADD_PAGE_B, ADD_QUESTION_B];
+  const NEXT = "Make the shop name optional.";
+  // The fixture shows 1 page and 4 questions. The queue adds 2 pages and 2 questions. The read adds 1 page and 1 question.
+  const READ_COUNTS = "4 pages, 7 questions";
+  const READ_AGAIN = "Question set, saved, read after the save";
+  const TEXT_8 = {
+    readFailed: "Assist could not read the question set again after the save. SchemeServe returned status 500. The context shows the set that the save returned.",
+    otherOpen: "You opened the scheme again, or another scheme or version. Send the request again.",
+    otherSave: "Another change saved the question set first. Send the request again.",
+    loadFailed: "Assist could not read the question set again from SchemeServe. SchemeServe returned status 500. Assist did not send the request. Send it again.",
+  } as const;
+
+  // The set with one more page, as SchemeServe holds it after a change outside Assist.
+  function withExtraPage(set: Record<string, unknown>): Record<string, unknown> {
+    const copy = JSON.parse(JSON.stringify(set)) as QuestionSetJson;
+    const first = copy.questionPages[0]!;
+    const extra = { ...first, questionPageId: "PageExtra", pageTitle: "Extra", stubTitle: "Extra", validators: [], questionTriggers: [] };
+    extra.questions = [{ ...first.questions[0], formName: "ExtraQuestion", text: "Extra question" }];
+    copy.questionPages = [...copy.questionPages, extra];
+    return copy;
+  }
+
+  // The server double of the describe above, with a read of the saved set that changes after the fourth save.
+  // afterLast gives the reply to each read of the saved set after the fourth save.
+  function queueServer(afterLast: (saved: Record<string, unknown>) => Response | Promise<Response>) {
+    let saved: Record<string, unknown> = validSet();
+    let saves = 0;
+    return server({
+      [ACT_URL]: acts(QUEUE, [UPDATE_REQUIRED]),
+      [SAVED_URL]: () => (saves >= 4 ? afterLast(saved) : json(200, saved)),
+      [SAVE_URL]: (_url, init) => {
+        saves += 1;
+        saved = savedReply(init.body);
+        return json(200, saved);
+      },
+      [PUBLISH_URL]: () => {
+        saved = { ...saved, questionSetId: 3000 + saves };
+        return json(200, saved);
+      },
+      [PUBLISHED_URL]: () => json(200, saved),
+    });
+  }
+
+  function counts(): string {
+    return document.querySelector(".scheme-source__counts")?.textContent ?? "";
+  }
+
+  function savedReads(api: { calls: FetchCall[] }, from = 0): FetchCall[] {
+    return api.calls.slice(from).filter((call) => (call.init.method ?? "GET") === "GET" && call.url === SAVED_URL);
+  }
+
+  async function runQueue(api: { calls: FetchCall[] }): Promise<number> {
+    request();
+    await proposal(2);
+    let afterLastSave = 0;
+    for (let n = 1; n <= 4; n += 1) {
+      if (n === 4) afterLastSave = api.calls.length;
+      await confirmAndWait();
+      if (n < 4) await proposal(n + 2, `${REQUEST} (change ${n + 1} of 4)`);
+    }
+    await messages().findByText(/^Saved change 4 of 4/);
+    return afterLastSave;
+  }
+
+  it("reads the set again after the last save of a queue, and the context pane shows the counts of that read", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    const from = await runQueue(api);
+    expect(posts(api)).toHaveLength(4);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    // The read comes after the save and the publish of the last change.
+    const calls = api.calls.slice(from).map((call) => `${call.init.method ?? "GET"} ${call.url}`);
+    expect(calls.lastIndexOf(`GET ${SAVED_URL}`)).toBeGreaterThan(calls.indexOf(`POST ${PUBLISH_URL}`));
+  });
+
+  it("starts a new request after a queue from the fresh read of the set", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    await runQueue(api);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    request(NEXT);
+    await proposal(6, NEXT);
+    expect(counts()).toBe(READ_COUNTS);
+    const body = JSON.stringify((JSON.parse(String(actCalls(api)[1]?.init.body)) as { context: unknown }).context);
+    expect(body).toContain("LossesLastFiveYears");
+    expect(body).toContain("ExtraQuestion");
+  });
+
+  it("shows the read after the last save as a read, with its time and its counts", async () => {
+    const api = await start(queueServer((saved) => json(200, withExtraPage(saved))));
+    await runQueue(api);
+    await waitFor(() => expect(counts()).toBe(READ_COUNTS));
+    fireEvent.click(screen.getByRole("button", { name: "Debug" }));
+    const reads = within(await screen.findByRole("list", { name: "Reads" }));
+    const row = reads.getByText(READ_AGAIN).closest("li")!;
+    // The size of a read counts the two pages that SchemeServe makes too: the calculation page with 1 question and the
+    // underwriting page. The count rules stay as they are (a decision for Nic).
+    expect(row.textContent).toContain("6 pages, 8 questions");
+    const time = row.querySelector("time")!.getAttribute("dateTime");
+    expect(document.querySelector(".scheme-source__head time")?.getAttribute("dateTime")).toBe(time);
+  });
+
+  it("keeps a waiting queue when a new request mid-queue reads a set equal to the save response", async () => {
+    const api = await start(queueServer((saved) => json(200, saved)));
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    const before = savedReads(api).length;
+    request(NEXT);
+    await proposal(4, NEXT);
+    // The base of proposal 3 came from a save, so the request read the set first. The read equals the save response.
+    expect(savedReads(api).length).toBe(before + 1);
+    expect(messages().queryByText(/Assist did not make a proposal for change 3 of 4/)).toBeNull();
+    pickProposal(3);
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    await confirmAndWait();
+    await proposal(5, `${REQUEST} (change 3 of 4)`);
+  });
+
+  it("says that another change saved first when a save ends the read of a new request", async () => {
+    let saved: Record<string, unknown> = validSet();
+    let hold = false;
+    const held = deferred<Response>();
+    const api = await start(
+      server({
+        [ACT_URL]: acts(QUEUE, [UPDATE_REQUIRED]),
+        [SAVED_URL]: () => {
+          if (!hold) return json(200, saved);
+          hold = false;
+          return held.promise;
+        },
+        [SAVE_URL]: (_url, init) => {
+          saved = savedReply(init.body);
+          return json(200, saved);
+        },
+        [PUBLISH_URL]: () => {
+          saved = { ...saved, questionSetId: 3100 };
+          return json(200, saved);
+        },
+        [PUBLISHED_URL]: () => json(200, saved),
+      }),
+    );
+    request();
+    await proposal(2);
+    await confirmAndWait();
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    // The base of proposal 3 came from a save, so the new request reads the set first. That read waits.
+    hold = true;
+    request(NEXT);
+    await waitFor(() => expect(hold).toBe(false));
+    pickProposal(3);
+    await proposal(3, `${REQUEST} (change 2 of 4)`);
+    await confirmAndWait();
+    expect(await messages().findByText(TEXT_8.otherSave)).toBeTruthy();
+    held.resolve(json(200, saved));
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("ends a request that waits for a read that hangs when the person opens another version", async () => {
+    const api = await start(queueServer(() => new Promise<Response>(() => {})));
+    await runQueue(api);
+    request(NEXT);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    expect(await messages().findByText(TEXT_8.otherOpen)).toBeTruthy();
+    expect(actCalls(api)).toHaveLength(1);
+  });
+
+  it("says so when the read after the last save fails, and sends no request from the old set", async () => {
+    const api = await start(queueServer(() => json(500, {})));
+    const from = await runQueue(api);
+    expect(await messages().findByText(TEXT_8.readFailed)).toBeTruthy();
+    expect(savedReads(api, from).length).toBeGreaterThan(1);
+    request(NEXT);
+    // The request reads the set again first. That read fails too, so no act request goes out.
+    expect((await screen.findAllByText(TEXT_8.loadFailed)).length).toBeGreaterThan(0);
+    expect(actCalls(api)).toHaveLength(1);
   });
 });

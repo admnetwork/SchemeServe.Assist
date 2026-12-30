@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextInsurance, contextLookups, curatedContext } from "../src/domain/change/context";
+import { contextInsurance, contextLookups, curatedContext, type PreviousProposal } from "../src/domain/change/context";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
@@ -51,12 +51,23 @@ describe("e1Messages sends the production prompt", () => {
     },
   );
 
-  it("sends the help text, the info text, the quote-type flags, and the lookup of each question", () => {
+  // Slice 15 Task 5: a request with list items and other words sends the other words, with the item changes, as the
+  // browser does.
+  it("sends the other words and the item changes of a mixed request, as the browser does", () => {
+    const request = 'ContactPhone - Phone => Telephone. Also change the text of ContactEmail to "Email address for documents".';
+    const rest = 'Also change the text of ContactEmail to "Email address for documents".';
+    const context = curatedContext(set, lookups, rest, insurers, accountInsurers);
+    const listChanges = [{ op: "change-system-id" as const, formName: "ContactPhone", newName: "ContactTelephone" }];
+    expect(e1Messages(set, lookups, request, insurers, accountInsurers)).toEqual(oneChangeMessages(context, rest, undefined, listChanges));
+  });
+
+  // Slice 2a Task 2 adds the columns of each multi-row question. The E1 set has one TableControl.
+  it("sends the help text, the info text, the quote-type flags, the lookup, and the columns of each question", () => {
     const user = e1Messages(set, lookups, "Any request.", insurers, accountInsurers)[1]?.content ?? "";
-    for (const key of ["helpText", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote", "fileLookup"]) {
+    for (const key of ["helpText", "infoText", "showOnFirstPremiumQuote", "showOnMtaQuote", "showOnRenewalQuote", "fileLookup", "columns"]) {
       expect(user, key).toContain(`"${key}"`);
     }
-    for (const key of ["group", "cancellationCalculation", "columns", "schemeId", "defaultInsurer", "insurerId", "modifiers"]) expect(user, key).not.toContain(`"${key}"`);
+    for (const key of ["group", "cancellationCalculation", "width", "sum", "schemeId", "defaultInsurer", "insurerId", "modifiers"]) expect(user, key).not.toContain(`"${key}"`);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15. The model needs the names to set an insurer.
@@ -105,6 +116,15 @@ describe("e1Messages", () => {
     const request = "Change the text of YearBuilt.";
     expect(shortlistLookups(lookups, request).sent).toBe(0);
     expect(e1Messages(set, lookups, request, insurers, accountInsurers)[1]?.content).toContain("\n[]\n");
+  });
+
+  // Slice 2a Task 9: a follow-up case sends the record of the previous proposal, as the act route does.
+  it("sends the record of the previous proposal of a follow-up case with the messages of the act route", () => {
+    const request = "You missed the ones on page PagePremises.";
+    const previous: PreviousProposal = { request: "Change all Yes/No questions to Text.", changed: ["FireAlarm"], coverage: [] };
+    expect(e1Messages(set, lookups, request, insurers, accountInsurers, previous)).toEqual(
+      oneChangeMessages(curatedContext(set, lookups, request, insurers, accountInsurers), request, previous),
+    );
   });
 
   it("keeps the same prefix for each request, so cached input applies", () => {
@@ -161,8 +181,25 @@ describe("e1PromptHash", () => {
     // risk-group.set-insurer, its rules, the risk group names with their insurer names, and the E1 insurers: hash
     // 236cac2e…ea1d, E1 59/59. Task 25 adds the ops scheme.add-insurer and risk-group.clear-insurer, rules 23 to 26,
     // and the E1 account insurer names: hash 6cc499ea…cc52. Task T3b adds the op not-scheme-edit with its closed list of
-    // reasons, and rule 28. E1 has not run with this hash yet.
-    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("10c094bfbcb3148026381d12c4c49f7068ae920d44329725ad7070e25fac8170");
+    // reasons, and rule 28: hash 10c094bf…8170, E1 71/71. Slice 2a Task 2 adds the columns of each multi-row question
+    // to the curated context (the key only on a multi-row question), and a line in the task that says where the
+    // columns are: hash 23e6f77e…d9db, E1 71/71. Slice 2a Task 3 adds the op update-column, rules 29 to 31, and column
+    // form names in rule 27: hash 4a81c8ba…8f64, E1 did not run. The Task 3 review adds the column types that each parent
+    // permits (schema and rule 30), one change for each column and field, and the Yes/No shape and the request scope in
+    // rule 31: hash 134edcf2…f386, E1 71/71. Slice 2a Task 4 removes the composite column types and the column types
+    // that need a setting from rule 30 and the schema: hash ae93e914…bcfc, E1 71/71. Slice 2a Task 5 adds the MultiPage
+    // question OtherPremises with Radio Yes/No columns to the E1 set, and a sentence to rule 30: a request for a column
+    // type that the parent does not permit gets that change, so that Assist shows a blocking issue: hash d44b722a…2256,
+    // E1 76/76 on 2026-12-04. Slice 2a Task 9 adds rule 32, which says how to use the record of the previous proposal
+    // for a follow-up request. The rule for a JSON reply only is now rule 33: hash b1395324…37c4, E1 77/77. The
+    // Task 9 review puts first in rule 32 that a request that does not refer to the record ignores it, limits the rest
+    // to a follow-up, and lets a match with covered false take a change when its name is in changed: hash
+    // 8d0cab8a…31c3, E1 78/78 on 2026-12-04. Slice 15 Task 5 adds the op change-system-id with two schema variants, a
+    // sentence in rule 28, rule 33 for a system id change, and rule 34 for the system id changes of a list. The rule for
+    // a JSON reply only is now rule 35: hash 1d86db37…6b2d, E1 did not run. The Task 5 review moves the sentence on the
+    // names of a later change into rule 33, says in rule 33 that rule 5 does not apply to a swap, and says in rule 34
+    // that rule 28 wins when the other words are not a scheme edit.
+    expect(await e1PromptHash(set, lookups, insurers, accountInsurers)).toBe("d4f1adfaaf1ff074777bd3eb55689775aae90b0def11f908e63784a6a0f903ec");
   });
 
   it("changes when the insurer list changes", async () => {

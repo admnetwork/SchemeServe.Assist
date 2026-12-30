@@ -192,7 +192,7 @@ describe("checkIssues", () => {
     const failing = runChecks(input(), [check({ id: "fail-failed", run: () => failed([finding]) })]);
     const p = makeProposal();
     p.action = { ...p.action, checks: failing, issues: checkIssues(failing) };
-    const issues = validateProposal(p);
+    const issues = validateProposal(p, { readOnly: false });
     expect(issues.map((issue) => [issue.id, issue.blocking])).toEqual([["check:fail-failed", true]]);
   });
 
@@ -201,6 +201,6 @@ describe("checkIssues", () => {
     const p = makeProposal();
     p.action = { ...p.action, checks: warning, issues: checkIssues(warning) };
     expect(p.action.issues).toHaveLength(1);
-    expect(validateProposal(p)).toEqual([]);
+    expect(validateProposal(p, { readOnly: false })).toEqual([]);
   });
 });

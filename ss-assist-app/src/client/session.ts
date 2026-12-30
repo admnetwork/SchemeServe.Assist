@@ -10,7 +10,8 @@ export type SessionIdentity = Readonly<{
   userId: number;
   revision: number;
   readOnly: boolean;
-  // The AccessGroup claim of the token, when the token has one. For a warning only (Task 10a). sameIdentity does not
+  // The AccessGroup claim of the token, when the token has one. For a warning (Task 10a), and for the statuses that the page
+  // offers (slice 13 Task 17). Core stays the guard. sameIdentity does not
   // compare it, because the user and the account of a session do not change.
   accessGroup?: string;
 }>;
@@ -23,6 +24,8 @@ export class StaleSessionError extends Error {
   }
 }
 
+export type CookieCheck = "changed" | "kept" | "ended";
+
 // What the API client needs from a session. Own mode (auth.ts) gives refresh.
 // Cookie mode (cookie-session.ts) gives no refresh, so a 401 ends that session.
 // The session object holds no token. Each mode binds its token with bindToken in token-access.ts.
@@ -33,6 +36,20 @@ export interface Session {
   // Get a new access token. `used` is the token that got the 401.
   // Return true when a token newer than `used` is ready. Return false when the session ended.
   refresh?(used: string | undefined): Promise<boolean>;
+  // Own mode only: get a new access token when the current one has less than `neededMs` left. Undefined when no refresh is
+  // necessary. The session can be over after the promise ends, so the caller checks current() again.
+  refreshEarly?(neededMs: number): Promise<void> | undefined;
+  // Cookie mode only: the expiry of the token in milliseconds since 1970, or undefined when the token has no valid
+  // exp claim or the session ended. Own mode does not give it.
+  expiresAt?(): number | undefined;
+  // Cookie mode only: read the cookie again after a 401. `used` is the token that got the 401. Return true when the
+  // cookie holds a new valid token for the same user and account, and the session now uses it. Otherwise end the
+  // session and return false.
+  readCookieAgain?(used: string | undefined): boolean;
+  // Cookie mode only: read the cookie again at a check of the time left. "changed": the session now uses a new valid
+  // token for the same user and account. "kept": the session keeps its token. "ended": the cookie holds a valid token
+  // of another user or account, so the session ended, or the session ended before.
+  checkCookie?(): CookieCheck;
   signOut(): void;
 }
 
@@ -59,6 +76,12 @@ export function sameIdentity(a: SessionIdentity, b: SessionIdentity): boolean {
   );
 }
 
+// The one rule for writes on live: the own login never writes there. A cookie session has the rights of its user.
+// Every other check reads readOnly (slice 13 spec, "Writes on live"). The sign-in panel uses this rule before a session exists.
+export function isReadOnly(mode: SessionIdentity["mode"], environment: EnvironmentName): boolean {
+  return mode === "own" && environment === "live";
+}
+
 export function openSession(fields: {
   mode: SessionMode;
   environment: EnvironmentName;
@@ -73,7 +96,7 @@ export function openSession(fields: {
     accountId: fields.accountId,
     userId: fields.userId,
     revision: ++lastRevision,
-    readOnly: fields.environment === "live",
+    readOnly: isReadOnly(fields.mode, fields.environment),
     ...(fields.accessGroup === undefined ? {} : { accessGroup: fields.accessGroup }),
   });
   let current: SessionIdentity | undefined = identity;

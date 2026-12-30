@@ -155,7 +155,8 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
     else answers.set(questionName, [value]);
   }
   const setBy = new Map<string, number[]>();
-  const unknownAnswers = new Map<string, string>();
+  // The value is undefined after a later rule sets the answer.
+  const unknownAnswers = new Map<string, string | undefined>();
   const endorsementChanges: EndorsementChange[] = [];
   const unknownMatrix = new Map<string, MatrixUnknown>();
   const unknownWhere: MatrixUnknownWhere[] = [];
@@ -307,7 +308,7 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
     now: () => inputs.now,
     setAnswer(name, value, ruleId) {
       answers.set(name, [value]);
-      unknownAnswers.delete(name);
+      unknownAnswers.set(name, undefined);
       const list = setBy.get(name);
       if (list) list.push(ruleId);
       else setBy.set(name, [ruleId]);

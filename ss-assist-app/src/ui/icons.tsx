@@ -79,6 +79,15 @@ export function CopyIcon({ done, size = 13 }: { done: boolean; size?: number }) 
   );
 }
 
+// A page with a folded corner: the note of an author. An item with a note has the lines in it, and one with no note has a plus.
+export function NoteIcon({ full }: { full: boolean }) {
+  return (
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon">
+      <path d={full ? "M5 4h14v10l-6 6H5zM13 20v-6h6M8 8h8M8 12h4" : "M5 4h14v10l-6 6H5zM13 20v-6h6M12 7v6M9 10h6"} />
+    </svg>
+  );
+}
+
 // A tick: a done state, such as the picked client of artboard C02.
 export function TickIcon() {
   return (
@@ -146,6 +155,20 @@ export function CaseMarkIcon({ name, size = 14 }: { name: keyof typeof CASE_MARK
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
       <path d={CASE_MARK_PATHS[name]} />
+    </svg>
+  );
+}
+
+// What a press on the microphone button does. The two marks have different shapes, so the state does not depend on colour.
+const MICROPHONE_PATHS = {
+  start: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3",
+  stop: "M7 7h10v10H7z",
+} as const;
+
+export function MicrophoneIcon({ name }: { name: keyof typeof MICROPHONE_PATHS }) {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d={MICROPHONE_PATHS[name]} />
     </svg>
   );
 }

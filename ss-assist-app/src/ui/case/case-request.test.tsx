@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openAct } from "../../../test/act-stream";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
+import { ownLiveSession } from "../../../test/live-sessions";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 
 // Slice 4 Task 16: requests in words on cases. The composer sends the typed request and the curated context to
 // /api/act. A fake act route gives the CaseRequest, as the fake model would. The browser checks it and runs it.
@@ -133,6 +138,11 @@ async function start(api: Server, env: Env = "dev") {
   await screen.findByText("Test Person");
 }
 
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Server) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+}
+
 function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
@@ -230,6 +240,24 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+describe("a request in progress", () => {
+  // Slice 11 Task 38: the workspace gives the progress of the request to the conversation.
+  it("shows what the model does, and no line after the reply", async () => {
+    const api = server();
+    const reply = openAct(actPhaseLine("waiting"));
+    api.table[ACT_URL] = () => reply.response;
+    await schemeAndFind(api);
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "All cases" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await messages().findByText(`Assist is working on your request. ${PHASE_TEXT.waiting}`)).toBeTruthy();
+    reply.send(actPhaseLine("thinking"));
+    expect(await messages().findByText(`Assist is working on your request. ${PHASE_TEXT.thinking}`)).toBeTruthy();
+    reply.end({ request: { kind: "list-scheme-cases" }, model: MODEL, durationMs: 4000, issues: [] });
+    await waitFor(() => expect(lastReplyText()).toContain("I cleared the filters"));
+    await waitFor(() => expect(messages().queryByText(/Assist is working on your request/)).toBeNull());
+  });
 });
 
 describe("a list request", () => {
@@ -350,11 +378,22 @@ describe("a status request", () => {
     expect(setStatusCalls(api)).toHaveLength(0);
   });
 
-  it("refuses a status request on live with the fixed reason, and builds no proposal", async () => {
+  it("builds the proposal on live in a cookie session, and writes nothing", async () => {
     const api = server("live");
     await schemeAndFind(api, "live");
     await ask(api, `Put case ${CASE_ID} on User Saved`, { request: { kind: "propose-status", caseId: CASE_ID, status: "User Saved" } });
-    expect(lastReplyText()).toBe("I did not run the request. Live is read-only. Assist does not change a status on live. Nothing changed.");
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
+    expect(lastReplyText()).toContain(`I opened case ${CASE_ID} and built a proposal to set its latest record to User Saved.`);
+    expect(setStatusCalls(api)).toHaveLength(0);
+  });
+
+  it("refuses a status request in an own session on live with the fixed reason, and builds no proposal", async () => {
+    const api = server("live");
+    await startOwnLive(api);
+    await openScheme();
+    await showFind();
+    await ask(api, `Put case ${CASE_ID} on User Saved`, { request: { kind: "propose-status", caseId: CASE_ID, status: "User Saved" } });
+    expect(lastReplyText()).toBe("I did not run the request. This session cannot write. Assist does not change a status. Nothing changed.");
     expect(api.calls.some((call) => call.url.endsWith(CASE_PATH))).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { formatDuration, MethodBadge } from "../parts/MethodBadge";
+import type { ModelProgress } from "../parts/model-progress";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
 
@@ -9,6 +11,7 @@ import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type R
 // sees what code dropped. The list is information only. The person cannot accept a dropped fact.
 
 export const RUN_TEXT = {
+  retrying: (count: number, atWork: string) => `Assist maps ${plural(count, "unit", "units")} again${atWork}.`,
   heading: "How the model mapped the submission",
   coverage: "Coverage",
   calls: "Model calls",
@@ -110,7 +113,7 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
   const repairedList = repairedFacts(run.calls);
   if (notCovered === 0 && droppedCount === 0 && repaired === null) return null;
   return (
-    <div className="mapping-run__notes">
+    <div className="mapping-run__notes" data-clarity-mask="true">
       {notCovered > 0 && (
         <p className="error" role="alert">
           {notCoveredText(notCovered)}
@@ -152,6 +155,7 @@ type RetryProps = {
   // Absent when the run cannot retry a unit, such as a fixed review.
   onRetry?: (unitId: string) => void;
   retrying?: ReadonlySet<string>;
+  progress?: ModelProgress;
 };
 
 function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titles: ReadonlyMap<string, string> } & RetryProps) {
@@ -177,6 +181,14 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
             {RUN_TEXT.retry}
           </button>
         )}
+      </li>
+    );
+  }
+  if (call.kind === "list") {
+    return (
+      <li className="mapping-run__call">
+        <span className="mapping-run__label">{`List of ${plural(call.options, "option", "options")}: ${plural(call.values, "value", "values")}`}</span>
+        <MethodBadge method={{ kind: "model", model: call.model, task: call.task, durationMs: call.durationMs }} />
       </li>
     );
   }
@@ -221,10 +233,10 @@ export function callsSummary(run: MappingResult): string {
 }
 
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
-export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResult } & RetryProps) {
+export function MappingRunDetails({ run, onRetry, retrying, progress }: { run: MappingResult } & RetryProps) {
   const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
   return (
-    <section className="review-section mapping-run" aria-label={RUN_TEXT.heading}>
+    <section className="review-section mapping-run" aria-label={RUN_TEXT.heading} data-clarity-mask="true">
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
       <h4 className="mapping-run__heading">{RUN_TEXT.coverage}</h4>
       <ul className="mapping-run__list" aria-label={RUN_TEXT.coverage}>
@@ -243,10 +255,11 @@ export function MappingRunDetails({ run, onRetry, retrying }: { run: MappingResu
           <span className="review-group__counts">{callsSummary(run)}</span>
         </summary>
         <div className="review-group__body">
+          {retrying !== undefined && retrying.size > 0 && <WorkingLine text={(atWork) => RUN_TEXT.retrying(retrying.size, atWork)} progress={progress} size="small" />}
           <ul className="mapping-run__list" aria-label={RUN_TEXT.calls}>
             {run.calls.map((call) => (
               <CallItem
-                key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : "extract"}
+                key={call.kind === "unit" ? call.unitId : call.kind === "clef" ? call.key : call.kind === "list" ? `list-${call.number}` : "extract"}
                 call={call}
                 titles={run.titles}
                 onRetry={run.units === undefined ? undefined : onRetry}

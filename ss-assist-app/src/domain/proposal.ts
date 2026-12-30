@@ -86,6 +86,11 @@ export type Method =
 // case.attach-file puts a file on the case record that a quote step makes (slice 5 Task 15).
 // quote.adjust makes an adjustment of an open case, so a new case record (slice 5 Task 16).
 // quote.renew makes a renewal of an open case, so a new case record (slice 5 Task 17).
+// rules.update changes the test values of existing rules for a system id change (slice 15 Task 6).
+// ratings.replace posts each rating that names an old system id again, with the new system ids (slice 15 Task 8).
+// endorsements.update and email-templates.update change the tokens of existing records for a system id change (slice 15
+// Task 9).
+// notes.move gives the notes of the scheme the new system ids (slice 13 Task 29).
 export type Operation =
   | "create"
   | "update"
@@ -97,7 +102,12 @@ export type Operation =
   | "quote.create"
   | "quote.adjust"
   | "quote.renew"
-  | "case.attach-file";
+  | "case.attach-file"
+  | "rules.update"
+  | "ratings.replace"
+  | "endorsements.update"
+  | "email-templates.update"
+  | "notes.move";
 
 export type Destination = {
   environment: EnvironmentName;

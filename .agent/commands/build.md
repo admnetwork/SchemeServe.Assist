@@ -17,6 +17,12 @@ Follow the incremental-implementation skill (read `.agent/skills/incremental-imp
 
 Note: autonomous mode is not faster *per task* — it runs the same test-driven loop — it only removes the human stepping *between* tasks.
 
+## The machine is shared
+
+Before the first task, run `.agent/tools/run-heavy.sh --status`. If the machine is busy, tell the user in one line, and go on with work that is not heavy.
+
+You and each sub-agent run the full suite, a type check, and the build only through `.agent/tools/run-heavy.sh -- <command>`. For the rule, see "Check the Machine Before a Heavy Command" in `.agent/skills/incremental-implementation/SKILL.md`. Put this rule in the brief of each sub-agent, because it does not read this file. Exit code 75 means that the command did not run. It is a blocker to report, not a pass and not a reason to skip the queue.
+
 ## Resolving the task list
 
 If `.agent/harness.config.json` → `adapters.ticketTracker` is `none`: the task list is the plan document `/plan` produced (or wrote to). Read it directly — there's no ticket ID to resolve.
@@ -48,7 +54,7 @@ Pick the next pending task from the plan. Then:
    - **Doc-only tasks are exempt from RED.** If the task changes only documentation, prose, or static configuration with no executable behavior — the case the test-driven-development skill's own "When NOT to use" covers — there is nothing a test can assert, and a fabricated test is worse than none. Skip the RED commit and instead satisfy the task's written acceptance criteria, recording the evidence for each. Judge this by what the task changes, not by file extension: a shell script, template, or config file that *does* something executable is not doc-only.
    - Implement the minimum code to pass the test (GREEN).
    - Refactor while keeping the tests green (REFACTOR).
-   - Run the project's full test suite for regressions and its build, using the commands from `CLAUDE.md` → Common Commands. If this project defines no such commands, use its documented manual verification procedure instead and say in the report which steps were run — never report a suite as passing when none exists.
+   - Run the project's full test suite for regressions and its build, using the commands from `CLAUDE.md` → Common Commands, each through `.agent/tools/run-heavy.sh -- <command>`. If this project defines no such commands, use its documented manual verification procedure instead and say in the report which steps were run — never report a suite as passing when none exists.
    - Commit the implementation following the git-workflow-and-versioning skill: conventional commit type, lowercase subject, staging only the files this task touched (never `git add -A`).
    - Return a structured report: files changed, tests added, **the RED commit hash with its captured failing output**, the implementation commit hash, test/build results, and any deviations from the acceptance criteria or blockers hit.
 
@@ -70,7 +76,7 @@ Use this once an approved plan exists (a local plan document, or a spec ticket w
    - Enable auto-merge on the PR if this project's branch protection allows it: `gh pr merge <pr-number> --auto --merge` (pick a merge method consistent with this project's existing history on trunk — a method is required when running non-interactively). CI and branch protection gate the merge.
    - **Wait for the PR to merge before starting a task that depends on it** (poll `gh pr view <pr-number> --json state,mergedAt`). After merge: invoke the `update-ticket-status` skill to move it to "Done", then remove that task's worktree if one was used (per the git-workflow-and-versioning skill's configured adapter).
    - **Independent tasks do not serialize, if this project's git-workflow-and-versioning adapter provides worktree isolation.** Tasks with no dependency edge between them can then build concurrently: create a worktree per task off the latest trunk and launch their implementation sub-agents in parallel (multiple Agent calls in one message). You remain the single manager coordinating many worktrees. Only dependency edges force ordering — a dependent task's worktree branches from trunk *after* its prerequisite's PR has merged. Under the `plain` git-workflow adapter (no worktree tooling), run tasks one at a time instead — a single working tree can only have one branch checked out.
-   - Bound the fan-out to a sane number of concurrent worktrees when parallelizing; prefer a handful in flight over launching the entire plan at once.
+   - Bound the fan-out to a sane number of concurrent worktrees when parallelizing; prefer a handful in flight over launching the entire plan at once. Run `.agent/tools/run-heavy.sh --status` before you add one. With no room, start no new sub-agent until a running one ends. The sub-agents write code in parallel, and `run-heavy.sh` puts their suites and builds in a queue.
    - **Ticket-tracker interactions must not wait on a human in auto mode.** When a column-name match is ambiguous, take the exact case-insensitive match; if none exists, treat it as a blocker — stop and report (as in step 5), never wait silently.
    - If the merge is blocked (failing CI, required human review, auto-merge disallowed), stop and report the PR URL and the blocker. After the user resolves or merges it, they re-invoke `/build auto` — it resumes from the next pending task.
    - Rollback is per task: close the PR or revert its merge commit; no other task's work is entangled with it.

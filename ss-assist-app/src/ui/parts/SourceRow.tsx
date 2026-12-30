@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
+import { useReadOnly } from "../read-only";
 import { useRulesControl, useSourceReader, viewerOf, type ViewableSource } from "./source-reader";
 import { canView, SourceViewer } from "./SourceViewer";
 
@@ -17,11 +18,15 @@ export function formatSize(size: Record<string, number>): string {
     .join(", ");
 }
 
+// One formatter for every row. toLocaleTimeString makes a new formatter for each call, and that took most of the time of
+// each redraw of a long source list.
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
 // The time read, in the person's local time.
 export function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return TIME.format(date);
 }
 
 export type SourceRowProps = {
@@ -62,7 +67,8 @@ export function SourceShow({ source }: { source: ViewableSource }) {
 // Task 9af: a source of a kind with a viewer has a Show control. Open, the card reads the source again, one page at a
 // time. Hide unmounts the viewer, so the data that it read goes. Slice 7 Task 19: document templates have Show in debug
 // only.
-export function SourceRow({ source }: SourceRowProps) {
+// It is a memo, because a tick in the export draws the page again and the sources do not change.
+export const SourceRow = memo(function SourceRow({ source }: SourceRowProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const reader = useSourceReader();
@@ -72,7 +78,7 @@ export function SourceRow({ source }: SourceRowProps) {
   const kind = viewerOf(source);
   const opensRules =
     rulesControl !== undefined && kind?.kind === "rules" && kind.schemeId === rulesControl.schemeId && reader !== null && source.environment === reader.environment;
-  const readOnly = source.environment === "live";
+  const readOnly = useReadOnly();
   const fields = source.fields ?? [];
 
   return (
@@ -122,7 +128,7 @@ export function SourceRow({ source }: SourceRowProps) {
       )}
     </li>
   );
-}
+});
 
 // A part of the record that the Load stage did not read. It is always listed with the sources.
 export function NotReadRow({ text }: { text: string }) {

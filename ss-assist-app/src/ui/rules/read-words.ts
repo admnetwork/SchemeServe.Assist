@@ -22,11 +22,23 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
       const table = condition.parameters.find((item) => item.name === "QuestionName")?.value?.trim() ?? "the table";
       return [text(`The case has no rows in ${table}, so the condition is false.`)];
     }
+    const leftOut = read.leftOut ?? 0;
+    // A condition by ColumnIndex stops at the first row with no answer. Reading COLUMN_INDEX.
+    const stops = condition.conditionTypeName === "Get Table Column" || condition.conditionTypeName === "Get Multipage";
+    const why = stops ? "because it stops at the first row with no answer" : `because ${leftOut === 1 ? "it has" : "they have"} no answer`;
+    if (leftOut === read.total) {
+      const table = condition.parameters.find((item) => item.name === "QuestionName")?.value?.trim() ?? "the table";
+      return [text(stops ? `The first row of ${table} has no answer, so the condition reads no row and is false.` : `No row of ${table} has an answer to read, so the condition is false.`)];
+    }
+    const deleted = read.deleted ?? 0;
+    const end = text(
+      `.${leftOut === 0 ? "" : ` The condition does not read ${leftOut} ${leftOut === 1 ? "row" : "rows"}, ${why}.`}${deleted === 0 ? "" : ` The table also has ${deleted} deleted ${deleted === 1 ? "row, and Assist does not know its answers" : "rows, and Assist does not know their answers"}.`}`,
+    );
     const head = text(`In ${read.rows.length} of ${read.total} ${read.total === 1 ? "row" : "rows"}, the value`);
     const tail: Words = phrase ?? [text(` makes the condition ${outcome}`)];
-    if (read.rows.length > ROWS_LISTED) return [head, ...tail, text(".")];
-    const rows = read.rows.flatMap(({ row, value }, index) => [text(`${index > 0 ? ", " : ""}row ${row} is `), caseValue(value)]);
-    return [head, ...tail, text(": "), ...rows, text(".")];
+    if (read.rows.length > ROWS_LISTED) return [head, ...tail, end];
+    const rows = read.rows.flatMap(({ row, value }, index) => [text(`${index > 0 ? ", " : ""}row ${row} is `), value === "" ? text("empty") : caseValue(value)]);
+    return [head, ...tail, text(": "), ...rows, end];
   }
   const value = String(read.value);
   // Reading CONDITION_EMPTY_ANSWER: a missing answer reads as an empty text. A fixed word names it.

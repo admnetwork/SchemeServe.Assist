@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, type FakeAiStep } from "../../../test/fake-ai";
 import { AUDIENCE, ISSUER, bundle, makeKeyPair, secret, signToken, validClaims, type TestKeyPair } from "../../../test/jwt";
@@ -26,7 +27,6 @@ beforeAll(async () => {
 function makeEnv(steps: FakeAiStep[]): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,
@@ -79,7 +79,7 @@ describe("POST /apps/assist/api/act, task read-page", () => {
     const call = ai.calls[0]!;
     expect(call.model).toBe(VISION_MODEL);
     expect(VISION_MODEL).toBe("@cf/meta/llama-4-scout-17b-16e-instruct");
-    expect(Object.keys(call.inputs).sort()).toEqual(["max_tokens", "messages", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["max_tokens", "messages", "response_format", "stream", "stream_options"]);
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: READ_PAGE_SCHEMA });
     expect(call.inputs.messages).toEqual(readPageMessages(PNG, OPTIONS));
     const max = call.inputs.max_tokens as number;
@@ -97,6 +97,20 @@ describe("POST /apps/assist/api/act, task read-page", () => {
     const parts = scan?.content as { type: string; text?: string }[];
     expect(parts.map((part) => part.type)).toEqual(["text", "image_url"]);
     expect(parts[0]?.text).not.toContain("option words");
+  });
+
+  // docs/model-results.md has the measured results of the prompt of a submission.
+  it("keeps the prompt of a submission as it was, byte for byte", () => {
+    const hash = createHash("sha256").update(JSON.stringify(readPageMessages("i", ["Bells"]))).digest("hex");
+    expect(hash).toBe("4dff6900542dbef00ccb015478aae5ec1300bba7ca012592baf8bd8aa45bdd38");
+  });
+
+  it("sends the same prompt for a page of a specification, and takes no other document", async () => {
+    const { env, ai } = makeEnv([reply({ lines: LINES })]);
+    expect((await worker.fetch(post(DEV, body({ document: "specification" })), env)).status).toBe(200);
+    expect(ai.calls[0]!.inputs.messages).toEqual(readPageMessages(PNG, OPTIONS));
+    for (const document of ["submission", "", 1]) expect((await worker.fetch(post(DEV, body({ document })), env)).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
   });
 
   it("takes a JPEG and a page with no option words", async () => {

@@ -1,4 +1,4 @@
-import { parseControlType, type ControlType } from "../question-set/control-types";
+import { DATE_TYPES, parseControlType } from "../question-set/control-types";
 import { upper } from "./rule-match";
 import type { RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behaviour";
 
@@ -8,9 +8,9 @@ import type { RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behavi
 //
 // Source: ../SchemeServe.Core. RES is SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs. IVS is
 // SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs.
-// - A trigger holds only when each of its rules holds: the first rule that does not match stops the loop (IVS:345-365).
+// - A trigger holds only when each of its rules holds: the first rule that does not match stops the loop (IVS:345-364).
 //   A Show trigger that does not hold gives "not visible" (IVS:367-376).
-// - The Show triggers of one question join with OR, and a Hide trigger joins with AND (IVS:215-225, IVS:245-255). So a
+// - The Show triggers of one question join with OR, and a Hide trigger joins with AND (IVS:214-224, IVS:248-258). So a
 //   question with only Show triggers, none of which can hold, never shows. A Hide trigger shows its target when its
 //   rules do not hold, so a target with a Hide trigger stays in the context.
 // - Each page trigger sets the visibility of its page (IVS:318-323). A page with only Show triggers, none of which can
@@ -20,9 +20,6 @@ import type { RuleBehaviour, SetBehaviour, TriggerBehaviour } from "./set-behavi
 //   "" when the request has none (RES:141-143).
 
 export type NeverShown = { pages: string[]; questions: string[] };
-
-// The control types whose valid answer is a date.
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
 
 // The date words that Core accepts in place of a date (RES:20).
 const DATE_TOKENS: ReadonlySet<string> = new Set(["[NOW]", "TODAY"]);

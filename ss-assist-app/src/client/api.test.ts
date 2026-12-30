@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, header, json, tokenResponse } from "../../test/fake-fetch";
-import { createApiClient } from "./api";
+import { createApiClient, RawFile, WRITE_TIMEOUT_MS } from "./api";
 import { signIn } from "./auth";
 import { bindToken } from "./token-access";
 import { openSession, StaleSessionError, type Session, type SessionIdentity } from "./session";
@@ -338,6 +338,49 @@ describe("createApiClient", () => {
   });
 });
 
+describe("401 and a new cookie", () => {
+  // A hand-made session that reads a new token from the cookie on a 401, as cookie mode does.
+  function rereadSession(next: string | undefined) {
+    const token = { value: "t-1" as string | undefined };
+    const session = handSession({}, token);
+    const used: (string | undefined)[] = [];
+    session.readCookieAgain = (seen) => {
+      used.push(seen);
+      if (next === undefined || next === seen) return false;
+      token.value = next;
+      return true;
+    };
+    return { session, used };
+  }
+
+  it("sends a GET once more with the new token", async () => {
+    const fake = fakeFetch((_url, init) => (header(init, "authorization") === "Bearer t-1" ? json(401, {}) : json(200, { a: 1 })));
+    const { session, used } = rereadSession("t-2");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: true, status: 200, data: { a: 1 } });
+    expect(used).toEqual(["t-1"]);
+    expect(fake.calls.map((call) => header(call.init, "authorization"))).toEqual(["Bearer t-1", "Bearer t-2"]);
+  });
+
+  it("never sends a write again", async () => {
+    const fake = fakeFetch(() => json(401, {}));
+    const { session } = rereadSession("t-2");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.post("/questionsets/scheme/1/", { a: 1 })).toEqual({ ok: false, kind: "unauthorized-after-send", status: 401 });
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("ends the session when the cookie has no new token", async () => {
+    const fake = fakeFetch(() => json(401, {}));
+    const { session } = rereadSession(undefined);
+    const signOut = vi.spyOn(session, "signOut");
+    const api = createApiClient(session, { fetch: fake.fetch });
+    expect(await api.get("/users/self")).toEqual({ ok: false, kind: "session-ended", status: 401 });
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
 describe("401 and refresh", () => {
   it("refreshes once for parallel calls and retries each call once", async () => {
     const first = fakeAccessToken({ n: 1 });
@@ -403,6 +446,26 @@ describe("401 and refresh", () => {
     expect(fake.calls[1].init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  // Slice 10 Task 10 review: the upload of a large lookup file can take longer than WRITE_TIMEOUT_MS.
+  it("gives a raw file its own time limit when it has one, and WRITE_TIMEOUT_MS when it has none", async () => {
+    const timeouts: number[] = [];
+    const original = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return original(ms);
+    });
+    try {
+      const fake = fakeFetch(() => json(202, {}));
+      const api = createApiClient(handSession(), { fetch: fake.fetch });
+      await api.post("/fileuploads/upload", new RawFile("a.json", new Blob(["{}"]), 600_000));
+      await api.post("/fileuploads/upload", new RawFile("b.json", new Blob(["{}"])));
+      expect(fake.calls).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(timeouts).toEqual([600_000, WRITE_TIMEOUT_MS]);
+  });
+
   it("gives the kind timeout when a write takes too long", async () => {
     const fake = fakeFetch(() => {
       throw new DOMException("The operation timed out.", "TimeoutError");
@@ -464,5 +527,72 @@ describe("stale identity", () => {
     identity = Object.freeze({ ...identity, revision: identity.revision + 1 });
     gate.resolve(json(200, {}));
     await expect(call).rejects.toBeInstanceOf(StaleSessionError);
+  });
+});
+
+// Slice 14 Task 11: a client with a job id sends it on each SchemeServe call, so that Core logs the call under the job.
+describe("the correlation header of a job", () => {
+  const JOB_ID = "3f0c5a1e-6b2d-4c7f-8a9e-1d2c3b4a5f60";
+  const HEADER = "x-ss-correlationid";
+
+  type Api = ReturnType<typeof createApiClient>;
+  const CALLS: [string, (api: Api) => Promise<unknown>][] = [
+    ["a GET", (api) => api.get("/users/self")],
+    ["a GET of a collection", (api) => api.get("/schemes?Search=a", { collection: true })],
+    ["a POST", (api) => api.post("/questionsets/scheme/1/", { a: 1 })],
+    ["a POST that reads the error body", (api) => api.post("/questionsets/scheme/1/", { a: 1 }, { errorBody: true })],
+    ["a POST that reads the error text", (api) => api.post("/quote/", { a: 1 }, { errorText: true })],
+    ["an upload", (api) => api.post("/fileuploads/upload", new RawFile("a.md", new Blob(["a"])))],
+    ["a PUT", (api) => api.put("/datalookups/71", {})],
+    ["a PUT that reads the error text", (api) => api.put("/datalookups/71", {}, { errorText: true })],
+    ["a PATCH", (api) => api.patch("/rules/31001", [])],
+    ["a PATCH that reads the error text", (api) => api.patch("/rules/31001", [], { errorText: true })],
+  ];
+
+  it.each(CALLS)("sends the job id on %s", async (_name, run) => {
+    const fake = fakeFetch(() => json(200, {}));
+    await run(createApiClient(handSession(), { fetch: fake.fetch, jobId: JOB_ID }));
+    expect(fake.calls).toHaveLength(1);
+    expect(header(fake.calls[0].init, HEADER)).toBe(JOB_ID);
+    expect(header(fake.calls[0].init, "authorization")).toBe("Bearer t-1");
+  });
+
+  it.each(CALLS)("sends no header on %s with no job id", async (_name, run) => {
+    const fake = fakeFetch(() => json(200, {}));
+    await run(createApiClient(handSession(), { fetch: fake.fetch }));
+    expect(fake.calls).toHaveLength(1);
+    expect(new Headers(fake.calls[0].init.headers).has(HEADER)).toBe(false);
+  });
+
+  it.each(["", "job-1", `${JOB_ID} `, `{${JOB_ID}}`, `${JOB_ID}\r\nx-other: 1`, JOB_ID.replaceAll("-", "")])("sends the call with no header when the job id is not a GUID: %j", async (jobId) => {
+    const fake = fakeFetch(() => json(200, {}));
+    expect((await createApiClient(handSession(), { fetch: fake.fetch, jobId }).get("/users/self")).ok).toBe(true);
+    expect(new Headers(fake.calls[0].init.headers).has(HEADER)).toBe(false);
+  });
+
+  it("sends the job id again on the second try after a refresh, and not on the auth calls", async () => {
+    const second = fakeAccessToken({ n: 2 });
+    const { fake, session } = await ownSession("dev", (url, init) => {
+      if (url.endsWith("/auth/token")) return tokenResponse(fakeAccessToken({ n: 1 }), "refresh-1");
+      if (url.endsWith("/auth/refresh")) return tokenResponse(second, "refresh-2");
+      return header(init, "authorization") === `Bearer ${second}` ? json(200, {}) : json(401, {});
+    });
+    expect((await createApiClient(session, { fetch: fake.fetch, jobId: JOB_ID }).get("/a")).ok).toBe(true);
+    expect(fake.calls.map((call) => [new URL(call.url).pathname, header(call.init, HEADER)])).toEqual([
+      ["/auth/token", undefined],
+      ["/a", JOB_ID],
+      ["/auth/refresh", undefined],
+      ["/a", JOB_ID],
+    ]);
+  });
+
+  it("does not change the write rules or the environment rules", async () => {
+    const fake = fakeFetch(() => json(200, {}));
+    const options = { fetch: fake.fetch, jobId: JOB_ID };
+    expect(await createApiClient(handSession(), options).put("/rules/31001", {})).toEqual({ ok: false, kind: "read-only" });
+    expect(await createApiClient(handSession({ readOnly: true }), options).post("/quote/", {})).toEqual({ ok: false, kind: "read-only" });
+    expect(await createApiClient(handSession({ base: "https://example.test" }), options).get("/a")).toEqual({ ok: false, kind: "unknown-base" });
+    expect(await createApiClient(handSession(), options).get("/auth/token")).toEqual({ ok: false, kind: "auth-route" });
+    expect(fake.calls).toHaveLength(0);
   });
 });

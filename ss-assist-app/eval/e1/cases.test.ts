@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { InsurerList, SchemeInsurer } from "../../src/domain/change/insurers";
 import { lookupIds, shortlistLookups, type DataLookup } from "../../src/domain/change/lookups";
 import { applyChange } from "../../src/domain/change/apply";
+import { previousProposal } from "../../src/domain/change/context";
+import { findMatches, planCoverage, requestKinds, requestTarget } from "../../src/domain/change/coverage";
 import { checkOneChange, parseOneChange, QUOTE_TYPE_FLAGS, type OneChange } from "../../src/domain/change/one-change";
 import { ALL_CHECKS, runChecks } from "../../src/domain/checks/run-checks";
 import { CONTROL_TYPES } from "../../src/domain/question-set/control-types";
@@ -12,6 +14,7 @@ import accountInsurersRaw from "./account-insurers.json?raw";
 import casesRaw from "./cases.json?raw";
 import insurersRaw from "./insurers.json?raw";
 import lookupsRaw from "./lookups.json?raw";
+import { isListOnly, readSystemIdList } from "../../src/domain/change/system-id-list";
 import { says, wordsOf } from "./request-text";
 import { nextInsurers } from "./score";
 import setRaw from "./question-set.json?raw";
@@ -19,7 +22,19 @@ import setRaw from "./question-set.json?raw";
 // One E1 case. README.md in this folder gives the case shape and the scoring rules for Task 12.
 type FreeField = "question.formName" | "question.text" | "options.key" | "option.key" | "page.questionPageId";
 // blocked names the one problem kind that the expected change must give, for a request that Assist must block.
-type Case = { id: string; kind: string; request: string; expected: unknown; free?: FreeField[]; accept?: { controlType: string[] }; blocked?: string };
+// anyOrder marks an in-order case whose changes may come in any order (README.md, "A list of changes").
+type Case = {
+  id: string;
+  kind: string;
+  request: string;
+  expected: unknown;
+  free?: FreeField[];
+  accept?: { controlType: string[] };
+  blocked?: string;
+  anyOrder?: boolean;
+  // A follow-up case: the request and the changes of the previous proposal. The runner sends its record (slice 2a Task 9).
+  previous?: { request: string; changes: unknown[] };
+};
 
 const FREE_FIELDS: readonly string[] = ["question.formName", "question.text", "options.key", "option.key", "page.questionPageId"];
 
@@ -43,6 +58,13 @@ function statesType(request: string, controlType: string): boolean {
 function statesQuestion(request: string, set: QuestionSet, formName: string): boolean {
   const question = set.questionPages.flatMap((page) => page.questions).find((item) => item.formName === formName);
   return says(request, formName) || says(request, wordsOf(formName)) || (question?.text != null && says(request, question.text));
+}
+
+// True when the request names the column of the question: by its form name, the words of the form name, or its text.
+function statesColumn(request: string, set: QuestionSet, formName: string, column: string): boolean {
+  const question = set.questionPages.flatMap((page) => page.questions).find((item) => item.formName === formName);
+  const text = question?.columns.find((item) => item.formName === column)?.text;
+  return says(request, column) || says(request, wordsOf(column)) || (text != null && says(request, text));
 }
 
 // True when the request states the page and the place of a new question.
@@ -142,6 +164,17 @@ describe("the E1 question set", () => {
     expect(set.riskGroups.map((group) => group.name)).toContain("Main");
   });
 
+  // Slice 2a Task 5: James's "all Yes/No to Text" needs Yes/No columns of a multi-page question.
+  it("has one MultiPage question with Radio Yes/No columns and other columns", () => {
+    const questions = e1Set().questionPages.flatMap((page) => page.questions);
+    const multiPage = questions.filter((q) => q.controlType === "MultiPage");
+    expect(multiPage).toHaveLength(1);
+    const columns = multiPage[0]?.columns ?? [];
+    const yesNo = columns.filter((column) => column.controlType === "Radio" && column.options.map((option) => option.value).join("/") === "Yes/No");
+    expect(yesNo.length).toBeGreaterThanOrEqual(2);
+    expect(columns.length).toBeGreaterThan(yesNo.length);
+  });
+
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 15.
   it("has Main with no insurer and a second risk group whose insurer is on the E1 list", () => {
     const groups = e1Set().riskGroups;
@@ -185,16 +218,17 @@ describe("the E1 insurers", () => {
 });
 
 describe("the E1 cases", () => {
-  it("has 71 cases with unique ids", () => {
-    expect(cases).toHaveLength(71);
-    expect(new Set(cases.map((c) => c.id)).size).toBe(71);
+  it("has 83 cases with unique ids", () => {
+    expect(cases).toHaveLength(83);
+    expect(new Set(cases.map((c) => c.id)).size).toBe(83);
   });
 
-  it("has 17 add-question, 14 update-question, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 4 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, and 5 not-scheme-edit cases", () => {
+  it("has 17 add-question, 16 update-question, 4 update-column, 4 remove-question, 6 add-option, 4 update-option, 4 duplicate, 5 add-page, 7 in-order, 4 risk-group.set-insurer, 1 risk-group.clear-insurer, 3 scheme.add-insurer, 6 not-scheme-edit, and 2 change-system-id cases", () => {
     const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
     const kinds = [
       "add-question",
       "update-question",
+      "update-column",
       "remove-question",
       "add-option",
       "update-option",
@@ -205,8 +239,9 @@ describe("the E1 cases", () => {
       "risk-group.clear-insurer",
       "scheme.add-insurer",
       "not-scheme-edit",
+      "change-system-id",
     ];
-    expect(kinds.map(count)).toEqual([17, 14, 4, 6, 4, 4, 5, 4, 4, 1, 3, 5]);
+    expect(kinds.map(count)).toEqual([17, 16, 4, 4, 6, 4, 4, 5, 7, 4, 1, 3, 6, 2]);
   });
 
   // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 25.
@@ -287,7 +322,7 @@ describe("the E1 cases", () => {
     expect(close.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("has the 30 slice 1 cases, 34 slice 2 cases, and 7 slice 5 cases, grouped by the id", () => {
+  it("has the 30 slice 1 cases, 34 slice 2 cases, 7 slice 5 cases, 7 slice 2a cases, and 5 slice 15 cases, grouped by the id", () => {
     const count = (prefix: string) => cases.filter((c) => new RegExp(`^${prefix}-\\d+$`).test(c.id)).length;
     const groups = [
       "e1-add",
@@ -306,8 +341,13 @@ describe("the E1 cases", () => {
       "e1-no-insurer",
       "e1-not-edit",
       "e1-near",
+      "e1-column",
+      "e1-followup",
+      "e1-not-followup",
+      "e1-system-id",
+      "e1-mixed",
     ];
-    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2]);
+    expect(groups.map(count)).toEqual([12, 8, 6, 4, 4, 4, 2, 4, 4, 4, 3, 4, 3, 2, 5, 2, 5, 1, 1, 2, 3]);
   });
 
   it("covers each field of update-question except showOnRenewalQuote, which an add covers", () => {
@@ -374,10 +414,117 @@ describe("the E1 cases", () => {
     }
   });
 
+  // Slice 2a Task 5: the column cases.
+  it("has column cases: a TableControl column and a MultiPage column to Text, a text change, and a refused type", () => {
+    const set = e1Set();
+    const parentType = (formName: string) => set.questionPages.flatMap((page) => page.questions).find((q) => q.formName === formName)?.controlType;
+    const columnCases = cases.filter((c) => c.kind === "update-column");
+    const changes = columnCases.map((c) => [c, changesOf(c)[0]] as const).flatMap(([c, item]) => (item?.op === "update-column" ? [{ c, item }] : []));
+    const toText = changes.filter(({ c, item }) => c.blocked === undefined && item.field === "controlType" && item.value === "Text");
+    expect(toText.map(({ item }) => parentType(item.formName)).sort()).toEqual(["MultiPage", "TableControl"]);
+    expect(changes.some(({ item }) => item.field === "text")).toBe(true);
+    expect(changes.filter(({ c }) => c.blocked !== undefined).map(({ c }) => c.blocked)).toEqual(["column-type-not-permitted"]);
+  });
+
+  // Slice 2a Task 5: the list of an "all of a kind" case holds one change for each match that code finds, so the list
+  // never misses a Yes/No column. Each change sets the type that the request names.
+  it("gives each anyOrder case one change for each match of the request kind, each to the target type", () => {
+    const set = e1Set();
+    // A follow-up case names no kind. Its own test below checks its list.
+    const anyOrder = cases.filter((c) => c.anyOrder === true && c.previous === undefined);
+    expect(anyOrder.map((c) => c.id)).toEqual(["e1-column-04"]);
+    for (const c of anyOrder) {
+      expect(c.kind, c.id).toBe("in-order");
+      const target = requestTarget(c.request);
+      expect(target, c.id).toEqual({ kind: "control-type", controlType: "Text" });
+      const matches = findMatches(set, requestKinds(c.request)).map((match) => match.name);
+      const named = changesOf(c).map((item) => {
+        if (item.op === "update-question" && item.field === "controlType") return [item.formName, item.value];
+        if (item.op === "update-column" && item.field === "controlType") return [`${item.formName}_${item.column}`, item.value];
+        throw new Error(`${c.id}: an anyOrder change must change a control type.`);
+      });
+      expect(named.map(([name]) => name).sort(), c.id).toEqual([...matches].sort());
+      expect(new Set(named.map(([, value]) => value)), c.id).toEqual(new Set(["Text"]));
+      expect(matches.some((name) => name?.includes("_")), c.id).toBe(true);
+    }
+  });
+
+  // Slice 2a Task 9: the previous request changed the Yes/No questions to Text and missed the Yes/No columns of the
+  // MultiPage OtherPremises. The follow-up names the page. It expects an update-column for exactly the columns that the
+  // previous plan does not cover, and no change that the previous plan made.
+  it("has a follow-up case that expects exactly the columns that the previous proposal missed on the named page", () => {
+    const set = e1Set();
+    const followUps = cases.filter((c) => c.previous !== undefined && /^e1-followup-\d+$/.test(c.id));
+    expect(followUps.map((c) => c.id)).toEqual(["e1-followup-01"]);
+    for (const c of followUps) {
+      const previous = c.previous!;
+      expect(c.kind, c.id).toBe("in-order");
+      expect(c.anyOrder, c.id).toBe(true);
+      expect(requestKinds(c.request), c.id).toEqual([]);
+      const previousChanges = previous.changes.map(parsed);
+      let after = set;
+      for (const change of previousChanges) {
+        const applied = applyChange(after, change, ids, insurers, accountInsurers);
+        expect(applied.ok, c.id).toBe(true);
+        if (applied.ok) after = applied.set;
+      }
+      const statement = planCoverage(set, previous.request, previousChanges);
+      expect(statement, c.id).toBeDefined();
+      const missed = statement!.entries.filter((entry) => !entry.covered);
+      expect(missed.length, c.id).toBeGreaterThan(0);
+      expect(missed.every((entry) => entry.level === "column"), c.id).toBe(true);
+      expect(statement!.entries.some((entry) => entry.covered), c.id).toBe(true);
+      const pageIds = [...new Set(missed.map((entry) => entry.pageId))];
+      expect(pageIds, c.id).toHaveLength(1);
+      expect(says(c.request, pageIds[0]!), c.id).toBe(true);
+      const named = changesOf(c).map((item) => {
+        if (item.op === "update-column" && item.field === "controlType") return [`${item.formName}_${item.column}`, item.value];
+        throw new Error(`${c.id}: a follow-up change must change the control type of a column.`);
+      });
+      expect(named.map(([name]) => name).sort(), c.id).toEqual(missed.map((entry) => entry.name).sort());
+      expect(new Set(named.map(([, value]) => value)), c.id).toEqual(new Set(["Text"]));
+      expect(requestTarget(previous.request), c.id).toEqual({ kind: "control-type", controlType: "Text" });
+    }
+  });
+
+  // Review R3 of Task 9: a case with a record and a request that does not refer to it. The request changes a name in
+  // "changed" again, with another field, so the record must not stop that change.
+  it("has a case with a record and an unrelated request that changes a name of the record again", () => {
+    const set = e1Set();
+    const unrelated = cases.filter((c) => /^e1-not-followup-\d+$/.test(c.id));
+    expect(unrelated.map((c) => c.id)).toEqual(["e1-not-followup-01"]);
+    for (const c of unrelated) {
+      expect(c.previous, c.id).toBeDefined();
+      const previousChanges = c.previous!.changes.map(parsed);
+      const record = previousProposal(set, c.previous!.request, previousChanges);
+      const [expected] = changesOf(c);
+      expect(changesOf(c), c.id).toHaveLength(1);
+      expect(expected?.op, c.id).toBe("update-question");
+      if (expected?.op !== "update-question") continue;
+      expect(record.changed, c.id).toContain(expected.formName);
+      expect(previousChanges.some((item) => item.op === "update-question" && item.field === expected.field), c.id).toBe(false);
+      expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+      expect(requestKinds(c.request), c.id).toEqual([]);
+    }
+  });
+
+  // Review O1: the any-order match pairs changes by target only. It does not rename free names or reorder duplicates.
+  // So an anyOrder list holds no two changes with one target, no free field, and no duplicate op.
+  it("gives each anyOrder case unique targets, no free field, and no duplicate op", () => {
+    for (const c of cases.filter((item) => item.anyOrder === true)) {
+      expect(c.free, c.id).toBeUndefined();
+      const changes = changesOf(c);
+      expect(changes.some((item) => item.op === "duplicate" || item.op === "add-question" || item.op === "add-page"), c.id).toBe(false);
+      const targets = changes.map((item) => JSON.stringify([item.op, "formName" in item ? item.formName : null, "column" in item ? item.column : null, "field" in item ? item.field : null]));
+      expect(new Set(targets).size, c.id).toBe(targets.length);
+    }
+  });
+
   // Task T3b: requests that are not a scheme edit, one case for each reason and two for a broker submission.
   it("has not-scheme-edit cases for each reason of the closed list", () => {
     const reasons = cases.filter((c) => c.kind === "not-scheme-edit").map((c) => (c.expected as { reason: string }).reason);
-    expect(reasons).toEqual(["submission", "submission", "case", "quote", "other"]);
+    // Slice 15 Task 5 adds e1-mixed-03: a list item and other words that ask to attach a broker submission.
+    expect(reasons).toEqual(["submission", "submission", "case", "quote", "other", "submission"]);
     expect(cases.find((c) => c.id === "e1-not-edit-01")?.request).toBe("Add a submission");
   });
 
@@ -461,6 +608,13 @@ describe("the E1 cases", () => {
         expect(says(c.request, expected.value), c.id).toBe(true);
       }
       if (expected.op === "remove-question") expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+      // A column change names the question and the column, and states a text value. An anyOrder case names a kind
+      // instead, and the anyOrder test checks its list.
+      if (expected.op === "update-column" && c.anyOrder !== true) {
+        expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+        expect(statesColumn(c.request, set, expected.formName, expected.column), c.id).toBe(true);
+        if (typeof expected.value === "string") expect(says(c.request, expected.value), c.id).toBe(true);
+      }
       if (expected.op === "update-option") {
         expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
         expect(says(c.request, expected.value), c.id).toBe(true);
@@ -477,7 +631,41 @@ describe("the E1 cases", () => {
       if ((expected.op === "risk-group.set-insurer" || expected.op === "scheme.add-insurer") && expected.insurerName !== "") {
         expect(says(c.request, expected.insurerName), c.id).toBe(true);
       }
+      // A system id change in words says "system id", names the question and the column, and states the new name.
+      // The change of a list item in a mixed case comes from the list. The mixed case test checks it.
+      if (expected.op === "change-system-id" && !/^e1-mixed-\d+$/.test(c.id)) {
+        expect(says(c.request, "system id"), c.id).toBe(true);
+        expect(statesQuestion(c.request, set, expected.formName), c.id).toBe(true);
+        if (expected.column !== undefined) expect(statesColumn(c.request, set, expected.formName, expected.column), c.id).toBe(true);
+        expect(says(c.request, expected.newName), c.id).toBe(true);
+      }
     }
+  });
+
+  // Slice 15 Task 5. Code reads the list items of a mixed request, and the model gets the other words. So the expected
+  // changes are those of the other words only.
+  it("has system id cases in words, and mixed cases: a change in other words, no other change, and other words that are not a scheme edit", () => {
+    const set = e1Set();
+    const inWords = cases.filter((c) => /^e1-system-id-\d+$/.test(c.id));
+    for (const c of inWords) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
+    const changes = inWords.flatMap(changesOf).flatMap((item) => (item.op === "change-system-id" ? [item] : []));
+    expect(changes.map((item) => item.column !== undefined)).toEqual([false, true]);
+    const mixed = cases.filter((c) => /^e1-mixed-\d+$/.test(c.id));
+    expect(mixed.map((c) => c.id)).toEqual(["e1-mixed-01", "e1-mixed-02", "e1-mixed-03"]);
+    for (const c of mixed) {
+      const list = readSystemIdList(c.request, set);
+      expect(list.changes.length, c.id).toBeGreaterThan(0);
+      expect(list.problems, c.id).toEqual([]);
+      expect(isListOnly(list), c.id).toBe(false);
+      // The model gives a system id change only to repeat the whole list, when the other words ask for no other change
+      // (prompt rule 34). Code keeps one copy of each.
+      const systemIds = changesOf(c).filter((item) => item.op === "change-system-id");
+      if (systemIds.length > 0) expect(changesOf(c), c.id).toEqual(list.changes);
+    }
+    const kinds = mixed.map((c) => changesOf(c).map((item) => item.op).join(","));
+    expect(kinds).toEqual(["update-question", "change-system-id,change-system-id", "not-scheme-edit"]);
+    // No other case has a list item, so its messages are the same as before.
+    for (const c of cases.filter((item) => !/^e1-mixed-\d+$/.test(item.id))) expect(readSystemIdList(c.request, set).items, c.id).toEqual([]);
   });
 
   it("marks the cases that the review named", () => {

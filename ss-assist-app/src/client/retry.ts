@@ -30,7 +30,13 @@ export class ReadStoppedError extends Error {
   }
 }
 
+// The pause and the wait of a queue. Two queues with one pace keep the wait of a 429 together.
+export type ReadPace = { pause?: number; nextReadAt?: number };
+
 export type PacedReadOptions = {
+  // The pace of an earlier queue, for a queue that takes its place while one of its GETs is still open. pauseMs is then only for
+  // a pace with no pause.
+  pace?: ReadPace;
   // The first pause between two reads. Tests of the whole page set 0. A 429 still doubles it to READ_PAUSE_MS at least.
   pauseMs?: number;
 };
@@ -41,6 +47,9 @@ export type RunReadOptions = {
   isCurrent: () => boolean;
   // Called before each wait, with the wait in milliseconds, the number of the retry from 1, and the reason.
   onWait?: (ms: number, retry: number, reason: RetryReason) => void;
+  // The client that sends the calls of this run, such as the client of its usage job. The default is the client of the
+  // queue. The pace stays that of the queue.
+  api?: ApiClient;
 };
 
 // "rate-limit": an explicit 429. "unavailable": a network failure, or a 500, 502, 503, or 504.
@@ -79,27 +88,29 @@ function sleep(ms: number): Promise<void> {
 // One queue for a session API, as the experiment has one for each client. Make it once for each session, so that the
 // pause and the wait after a 429 stay for the next run, and a new run waits for an open GET of an earlier run.
 // A read that is no longer current rejects with ReadStoppedError.
-export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedReadOptions = {}): ReadQueue {
-  let pause = pauseMs;
-  let nextReadAt = 0;
+export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS, pace: given = {} }: PacedReadOptions = {}): ReadQueue {
+  given.pause ??= pauseMs;
+  given.nextReadAt ??= 0;
+  const pace = given as Required<ReadPace>;
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function read<T>(path: string, options: CallOptions | undefined, { isCurrent, onWait }: RunReadOptions): Promise<ApiResult<T>> {
+  async function read<T>(path: string, options: CallOptions | undefined, { isCurrent, onWait, api: client = api }: RunReadOptions): Promise<ApiResult<T>> {
     const check = () => {
       if (!isCurrent()) throw new ReadStoppedError();
     };
     for (let retry = 0; ; retry += 1) {
       // Wait until nextReadAt. Check isCurrent before and during the wait.
       check();
-      for (let left = nextReadAt - Date.now(); left > 0; left = nextReadAt - Date.now()) {
+      for (let left = pace.nextReadAt - Date.now(); left > 0; left = pace.nextReadAt - Date.now()) {
         await sleep(Math.min(left, WAIT_CHECK_MS));
         check();
       }
       let result: ApiResult<T>;
       try {
-        result = await api.get<T>(path, options);
+        result = await client.get<T>(path, options);
       } finally {
-        nextReadAt = Date.now() + pause;
+        // A GET of the earlier queue can end during a longer wait. It does not make that wait shorter.
+        pace.nextReadAt = Math.max(pace.nextReadAt, Date.now() + pace.pause);
       }
       // The caller handles the end of the session, so the queue gives that result as it is.
       if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) return result;
@@ -107,12 +118,12 @@ export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedRea
       const reason = retryReason(result);
       if (reason === undefined || result.ok) return result;
       // Only a 429 doubles the pause. It is the one sign that the reads come too fast.
-      if (reason === "rate-limit") pause = Math.min(READ_PAUSE_MAX_MS, Math.max(READ_PAUSE_MS, pause * 2));
+      if (reason === "rate-limit") pace.pause = Math.min(READ_PAUSE_MAX_MS, Math.max(READ_PAUSE_MS, pace.pause * 2));
       // Retry-After can only make the wait longer.
       const asked = result.kind === "http" ? (retryAfterMs(result.retryAfter, Date.now()) ?? 0) : 0;
-      const wait = Math.max(pause, Math.min(READ_WAIT_MAX_MS, READ_WAIT_FIRST_MS * 2 ** retry), asked);
+      const wait = Math.max(pace.pause, Math.min(READ_WAIT_MAX_MS, READ_WAIT_FIRST_MS * 2 ** retry), asked);
       // The last failure also sets the full wait, so the next read of the session waits too.
-      nextReadAt = Date.now() + wait;
+      pace.nextReadAt = Math.max(pace.nextReadAt, Date.now() + wait);
       if (retry >= READ_RETRIES) return result;
       onWait?.(wait, retry + 1, reason);
     }
@@ -124,7 +135,7 @@ export function pacedReads(api: ApiClient, { pauseMs = READ_PAUSE_MS }: PacedRea
       tail = pending.catch(() => undefined);
       return pending;
     }
-    return { ...api, get };
+    return { ...(run.api ?? api), get };
   }
 
   return { reads };

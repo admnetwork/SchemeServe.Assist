@@ -40,6 +40,12 @@ describe("missing-manual-twin", () => {
     }
   });
 
+  it("does not run on a scheme of another account, because SchemeServe can hide the manual twin", () => {
+    const outcome = missingManualTwin.run({ rules: [rule(5, { actions: [include("SYN02A")] })], library: WITH_PAIR, otherAccount: true });
+    expect(outcome).toMatchObject({ state: "not evaluated", findings: [] });
+    if (outcome.state === "not evaluated") expect(outcome.reason).toMatch(/hide the endorsements/);
+  });
+
   it("does not run when the library holds no twin pair", () => {
     const outcome = missingManualTwin.run({ rules: [rule(5, { actions: [include("SYN02A")] })], library: library("SYN01A", "SYN02A", "SYN03M") });
     expect(outcome.state).toBe("not evaluated");

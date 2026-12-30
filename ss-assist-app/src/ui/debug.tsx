@@ -3,9 +3,8 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 // The key holds "true" or "false" only. It is a per-browser preference, not case or client data.
 export const DEBUG_KEY = "ss-assist.debug";
 
-// The groups that may open Assist. Each of them may also use Debug (Nic, 2026-11-26).
-// The same list as ALLOWED_GROUPS in src/worker/access.ts, which decides on the server.
-const ASSIST_GROUPS: readonly string[] = ["Administrators", "AdmSuperUsers"];
+// The groups that may open Assist may also use Debug (Nic, 2026-11-26). claims.ts holds the list.
+export { hasAssistGroup } from "../client/claims";
 
 export type DebugStorage = {
   getItem(key: string): string | null;
@@ -23,13 +22,6 @@ export type DebugState = {
 const OFF: DebugState = { debug: false, available: false, setDebug: () => {} };
 
 const DebugContext = createContext<DebugState>(OFF);
-
-// True when the access group names a group that may open Assist. The same split as the Worker's access check in
-// src/worker/access.ts.
-export function hasAssistGroup(accessGroup: unknown): boolean {
-  if (typeof accessGroup !== "string") return false;
-  return accessGroup.split(/[,\s|]+/).some((group) => ASSIST_GROUPS.includes(group));
-}
 
 function browserStorage(): DebugStorage | null {
   try {

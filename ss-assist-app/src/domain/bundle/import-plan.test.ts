@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { BLOCKED_UNITS, extraRule, keyOf, MANIFEST, OFFSET, plan, RESOLVING, TEMPLATE_31_BODY, variantPlan } from "../../../test/import-plan";
+import { BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
+import { TARGET_SCHEME } from "../../../test/target-scheme";
 import { validateProposal } from "../validate-proposal";
 import { importProposal, planUnitKey, type ImportPlan } from "./import-plan";
-import { SAME_ID_KINDS } from "./mapping";
+import { mappingKey, SAME_ID_KINDS, type MappingChoice } from "./mapping";
 import type { BundleRecord } from "./types";
+import { RECORDS, SCHEME_10A, TARGET } from "../../../test/import-plan";
+import { buildImportPlan, NO_EDITS, type ImportEdits } from "./import-plan";
+import { buildMappings, NOTES_LOOKUP_TEXT, reviewMappings } from "./mapping";
+import { SETTINGS_ACCESS_TEXT, WITHOUT_SETTINGS_CODE } from "./settings-access";
+import { TEMPLATE_IDS_TEXT } from "./template-ids";
 
 // Slice 7 Task 8: the import proposal. The fixture is in test/import-plan.ts.
 
@@ -38,6 +45,22 @@ describe("buildImportPlan: the steps", () => {
     expect(built.steps.map(({ n }) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
+  it("does not make the lookups of an exported bundle wait for the scheme step", () => {
+    const built = READY();
+    const { n } = step(built, "scheme");
+    for (const key of ["empty-lookups", "lookups:lookups-1.json", "lookups:lookups-2.json"]) expect(step(built, key).dependsOn).not.toContain(n);
+  });
+
+  it("makes each lookup of a built bundle wait for the scheme step, also one that the person creates empty", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    for (const [kind, choices] of [["lookups", []], ["empty-lookups", [[mappingKey("lookup", 8103), { kind: "create", empty: true }]]]] as [string, [string, MappingChoice][]][]) {
+      const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(choices), TARGET);
+      const { steps } = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, edits: NO_EDITS, settingsReadable: true });
+      const scheme = steps.find((item) => item.kind === "scheme");
+      expect(steps.find((item) => item.kind === kind)?.dependsOn).toContain(scheme?.n);
+    }
+  });
+
   it("creates a held lookup that the person empties in the empty-lookups step, and sends none of its parts", () => {
     const built = plan([...RESOLVING, [keyOf("lookup", 5), { kind: "create", empty: true }]], { leftOutUnits: BLOCKED_UNITS });
     expect(step(built, "empty-lookups").count).toBe(2);
@@ -70,6 +93,75 @@ describe("buildImportPlan: the steps", () => {
     const rule46 = planUnitKey({ kind: "rule", sourceId: 46 });
     expect(built.leftOut.some(({ key }) => key === rule46)).toBe(false);
     expect(built.ready).toBe(true);
+  });
+
+  // Slice 10 Task 12: template 32 is under insurer 60, which is not on the source scheme. The bundle holds its record.
+  describe("an insurer of a held template that is not on the source scheme", () => {
+    const SPARE = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const template32: BundleRecord = {
+      unit: { kind: "template", sourceId: 32 },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: 32 },
+        { path: "insurerId", idKind: "insurer", sourceId: 60 },
+      ],
+      body: { ...TEMPLATE_31_BODY, name: "Old schedule", documentTemplateId: 32, insurerId: 60 },
+    };
+    const variant = (create: boolean) =>
+      variantPlan(
+        {
+          records: (records) => [...records, template32],
+          references: [
+            { kind: "template", sourceId: 32, name: "Old schedule", held: true },
+            { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true },
+          ],
+          units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+          scheme: { templateInsurers: [SPARE] },
+        },
+        (key) => [...RESOLVING, ...(create ? [[key("insurer", 60), { kind: "create" }] as [string, MappingChoice]] : [])],
+        () => ({ leftOutUnits: BLOCKED_UNITS }),
+      );
+    const template32Key = planUnitKey({ kind: "template", sourceId: 32 });
+
+    it("creates the insurer in the insurers step, but the new scheme does not get it", () => {
+      const built = variant(true);
+      const insurerKey = mappingKey("insurer", 60);
+      expect(step(built, "insurers").count).toBe(2);
+      expect(built.templateInsurers).toEqual([{ key: insurerKey, name: "Spare Insurer", create: true, open: false }]);
+      expect(built.insurers.map(({ key }) => key)).not.toContain(insurerKey);
+      expect(step(built, "insurers").after).toEqual({ insurers: ["Calder Re", "Spare Insurer"] });
+      expect(step(built, "insurers").notes).toEqual(["The new scheme does not get Spare Insurer. It is not an insurer of the source scheme. Only templates of the bundle use it."]);
+      expect(step(built, "scheme").needs.some(({ key }) => key === insurerKey)).toBe(false);
+      expect(built.leftOut.some(({ key }) => key === template32Key)).toBe(false);
+      expect(step(built, "templates:templates-1.json").count).toBe(2);
+      expect(built.ready).toBe(true);
+    });
+
+    it("creates no insurer that no kept unit needs", () => {
+      const built = variantPlan(
+        {
+          records: (records) => [...records, template32],
+          references: [
+            { kind: "template", sourceId: 32, name: "Old schedule", held: true },
+            { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true },
+          ],
+          units: [{ kind: "template", sourceId: 32, batch: "templates-1.json" }],
+          scheme: { templateInsurers: [SPARE] },
+        },
+        (key) => [...RESOLVING, [key("insurer", 60), { kind: "create" }]],
+        () => ({ leftOutUnits: [...BLOCKED_UNITS, template32Key] }),
+      );
+      expect(built.templateInsurers ?? []).toEqual([]);
+      expect(step(built, "insurers").count).toBe(1);
+      expect(step(built, "insurers").notes).toBeUndefined();
+      expect(built.ready).toBe(true);
+    });
+
+    it("blocks the template until the person creates or picks the insurer", () => {
+      const built = variant(false);
+      expect(built.templateInsurers ?? []).toEqual([]);
+      expect(step(built, "templates:templates-1.json").open.map(({ idKind, sourceId }) => `${idKind} ${String(sourceId)}`)).toContain("insurer 60");
+      expect(built.ready).toBe(false);
+    });
   });
 
   it("has no insurer step when no insurer is created", () => {
@@ -116,7 +208,7 @@ describe("buildImportPlan: the steps", () => {
     expect(step(READY(), "publish").included).toBe(false);
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, publish: true });
     expect(step(built, "publish").included).toBe(true);
-    expect(validateProposal(proposalOf(built))).toEqual([]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
   });
 });
 
@@ -130,7 +222,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(open("rules:rules-1.json")).toEqual(["insurer 9", "lookup 14"]);
     expect(open("rules:rules-2.json")).toEqual(["insurer 12"]);
     expect(open("question-set:question-set-1.json")).toEqual([]);
-    const ids = validateProposal(proposalOf(built)).map(({ id }) => id);
+    const ids = validateProposal(proposalOf(built), { readOnly: false }).map(({ id }) => id);
     expect(ids).toContain("check:import:mappings");
     expect(ids.some((id) => id.startsWith("validate:"))).toBe(false);
   });
@@ -170,6 +262,20 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
   });
 
+  // Nic, 2026-12-04: SchemeServe refused an endorsement create with an empty body after Confirm. The plan blocks it.
+  const emptyBody = (records: BundleRecord[]) =>
+    records.map((record) => (record.unit.kind === "endorsement" && record.unit.sourceId === 21 ? { ...record, body: { ...(record.body as Record<string, unknown>), body: "" } } : record));
+
+  it("blocks a held endorsement to create with an empty body, and is ready when the person leaves it out", () => {
+    const built = variantPlan({ records: emptyBody }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    const blocked = built.blocked.find(({ label }) => label === "Endorsement END1: Synth flood exclusion");
+    expect(blocked?.open[0].reason).toContain("SchemeServe refuses to create endorsement END1");
+    const out = variantPlan({ records: emptyBody }, () => RESOLVING, () => ({ leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "endorsement", sourceId: 21 })] }));
+    expect(out.ready).toBe(true);
+    expect(out.leftOut.some(({ label }) => label === "Endorsement END1: Synth flood exclusion")).toBe(true);
+  });
+
   // Review R1 of Task 14: a template whose file the step would refuse blocks the proposal before Confirm.
   const badTemplate = (change: Record<string, unknown>) => (records: BundleRecord[]) =>
     records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), ...change } } : record));
@@ -192,6 +298,48 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(by.get("Rule 46")).toBe("dependency");
   });
 
+  // Slice 10 Task 13: a PDF, DOC, or DOCX file under another type. The person can set the type to that of the file.
+  const TEMPLATE_KEY = planUnitKey({ kind: "template", sourceId: 31 });
+
+  it("offers to set the type of a template to that of its file, and says why the step would refuse the file", () => {
+    const built = variantPlan({ records: badTemplate({ type: "DOCX" }) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS }));
+    expect(built.ready).toBe(false);
+    expect(built.templateTypes).toEqual([{ key: TEMPLATE_KEY, name: "Schedule", from: "DOCX", to: "PDF", set: false }]);
+    const reason = built.blocked.find(({ label }) => label === "Template Schedule")?.open[0].reason ?? "";
+    expect(reason).toMatch(/type DOCX needs the file extension docx/);
+    expect(reason).toMatch(/set the type to PDF/);
+  });
+
+  it("is ready when the person sets the type to that of the file, and the template step names the change", () => {
+    const built = variantPlan({ records: badTemplate({ type: "DOCX" }) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] }));
+    expect(built.ready).toBe(true);
+    expect(built.blocked.find(({ label }) => label === "Template Schedule")).toBeUndefined();
+    expect(built.templateTypes).toEqual([{ key: TEMPLATE_KEY, name: "Schedule", from: "DOCX", to: "PDF", set: true }]);
+    const templates = step(built, "templates:templates-1.json");
+    expect(templates.included).toBe(true);
+    // Slice 10 Task 14: the PDF file is listed as not checked for source ids.
+    expect(templates.notes).toEqual(["Import sets the type of template Schedule from DOCX to PDF, the type of its file.", TEMPLATE_IDS_TEXT.notChecked("Schedule", TEMPLATE_IDS_TEXT.notRead("pdf"))]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a QSD file", { file: { fileExtension: "qsd", size: 3, base64: "QUJD" } }],
+    ["a file extension in capitals", { file: { fileExtension: "PDF", size: 3, base64: "QUJD" } }],
+    ["a type that SchemeServe does not know", { type: "XLSX" }],
+  ])("offers no type change for %s, so the person can only leave out the template", (_name, change) => {
+    const built = variantPlan({ records: badTemplate(change) }, () => RESOLVING, () => ({ leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] }));
+    expect(built.ready).toBe(false);
+    expect(built.templateTypes).toEqual([]);
+    expect(built.blocked.find(({ label }) => label === "Template Schedule")?.open[0].reason).not.toMatch(/set the type/);
+  });
+
+  it("offers no type change and has no type note for a template whose file matches its type", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] });
+    expect(built.templateTypes).toEqual([]);
+    // Slice 10 Task 14: the only note lists the PDF file as not checked for source ids.
+    expect(step(built, "templates:templates-1.json").notes).toEqual([TEMPLATE_IDS_TEXT.notChecked("Schedule", TEMPLATE_IDS_TEXT.notRead("pdf"))]);
+  });
+
   it("titles the template step with its count and batch, and lists the template names", () => {
     const templates = step(READY(), "templates:templates-1.json");
     expect(templates.title).toBe("Create 1 template from templates-1.json");
@@ -203,7 +351,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
     expect(built.blocked).toEqual([]);
     const proposal = proposalOf(built);
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     const leftOut = new Map(built.leftOut.map(({ label, by, reason }) => [label, { by, reason }]));
     expect(leftOut.get("Rule 45")?.by).toBe("you");
     for (const label of ["Rule 46", "Page Documents", "Template Schedule"]) expect(leftOut.has(label), label).toBe(false);
@@ -215,7 +363,7 @@ describe("buildImportPlan: blocked, then ready", () => {
     expect(built.ready).toBe(true);
     expect(built.steps.some(({ key }) => key === "insurers")).toBe(false);
     const leftOut = new Map(built.leftOut.map(({ label, by }) => [label, by]));
-    expect(leftOut.get("Endorsement END2")).toBe("insurer");
+    expect(leftOut.get("Endorsement END2: Synth theft cover")).toBe("insurer");
     expect(leftOut.get("Rule 43")).toBe("insurer");
   });
 });
@@ -231,7 +379,7 @@ describe("buildImportPlan: leaving out a part", () => {
       expect(item.leftOut?.reason, key).toMatch(/step 8/);
     }
     expect(built.ready).toBe(true);
-    expect(validateProposal(proposalOf(built))).toEqual([]);
+    expect(validateProposal(proposalOf(built), { readOnly: false })).toEqual([]);
   });
 
   it("leaves out the whole lookup, and each unit that needs it, when a step with one part of it is left out", () => {
@@ -274,6 +422,32 @@ describe("buildImportPlan: broken on the source too", () => {
     const built = plan([...RESOLVING, [keyOf("lookup", 16), { kind: "use", target: { id: 99 + OFFSET, name: "Synth Other" } }]], { leftOutUnits: BLOCKED_UNITS });
     expect(built.leftOut.some(({ label }) => label === "Page Flood")).toBe(false);
     expect(built.broken.some(({ sourceId }) => sourceId === 16)).toBe(false);
+  });
+});
+
+// Slice 13 Task 28.
+describe("buildImportPlan: the notes lookup of the source scheme", () => {
+  const NAME = "Assist notes - scheme 501";
+  const planOf = (name: string) => {
+    const manifest = { ...MANIFEST, references: MANIFEST.references.map((item) => (item.kind === "lookup" && item.sourceId === 3 ? { ...item, name } : item)) };
+    const records = RECORDS.map((record) => (record.unit.kind === "lookup" && record.unit.sourceId === 3 ? { ...record, body: { ...(record.body as object), displayName: name } } : record));
+    const target = { ...TARGET, lookups: TARGET.lookups.filter(({ id }) => id !== 3 + OFFSET) };
+    const review = reviewMappings(buildMappings(manifest, records, target), new Map(RESOLVING), target);
+    return buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, edits: NO_EDITS, settingsReadable: true });
+  };
+  const LOOKUP = planUnitKey({ kind: "lookup", sourceId: 3 });
+  const sent = (built: ImportPlan) => JSON.stringify(built.steps.filter(({ included, kind }) => included && kind === "lookups").map(({ after }) => after));
+
+  it("does not go to the target, and the reason says why", () => {
+    const built = planOf(NAME);
+    expect(built.leftOut.find(({ key }) => key === LOOKUP)?.reason).toBe(NOTES_LOOKUP_TEXT);
+    expect(sent(built)).not.toContain(NAME);
+  });
+
+  it("another lookup goes", () => {
+    const built = planOf("Synth New");
+    expect(built.leftOut.some(({ key }) => key === LOOKUP)).toBe(false);
+    expect(sent(built)).toContain("Synth New");
   });
 });
 
@@ -324,7 +498,7 @@ describe("buildImportPlan: checks", () => {
 describe("importProposal", () => {
   it("gives a proposal that validateProposal accepts, with a create step for each kind and a save step for the question set", () => {
     const proposal = proposalOf(READY());
-    expect(validateProposal(proposal)).toEqual([]);
+    expect(validateProposal(proposal, { readOnly: false })).toEqual([]);
     expect(proposal.environment).toBe("dev");
     expect(proposal.accountId).toBe("4471");
     expect(proposal.result).toBeNull();
@@ -528,5 +702,82 @@ describe("buildImportPlan: risk-group ids in text (Task 11)", () => {
     expect(step(keep, "question-set:question-set-1.json").dependsOn).toEqual([2, 4, 5, 7]);
     const out = plan(RESOLVING, { leftOutUnits: [...BLOCKED_UNITS, planUnitKey({ kind: "page", sourceId: "p-1" })] });
     expect(step(out, "question-set:question-set-1.json").dependsOn).toEqual([2, 7]);
+  });
+});
+
+// Slice 10 Task 3: the role check at load. "Without its settings" leaves out each scheme setting with a reason code.
+// The block at import:settings-access stays as the last guard.
+describe("buildImportPlan: a new scheme without its settings (slice 10 Task 3)", () => {
+  const manifest = { ...MANIFEST, scheme: SCHEME_10A };
+  const planOf = (settingsReadable: boolean, edits: Partial<ImportEdits> = {}) => {
+    const review = reviewMappings(buildMappings(manifest, RECORDS, TARGET), new Map(RESOLVING), TARGET);
+    return buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, ...edits } });
+  };
+
+  it("keeps the block at import:settings-access when the person makes no choice", () => {
+    const built = planOf(false);
+    expect(built.issues.map(({ id }) => id)).toContain("import:settings-access");
+    expect(built.ready).toBe(false);
+  });
+
+  it("removes the block, sends no setting, and lists each setting as left out with the reason code", () => {
+    const built = planOf(false, { withoutSettings: true });
+    expect(built.issues.map(({ id }) => id)).not.toContain("import:settings-access");
+    expect(built.ready).toBe(true);
+    expect(built.scheme.settings).toEqual([]);
+    expect(built.scheme.leftOutSettings).toEqual(
+      ["DaysQuoteValid", "AddressLookup", "RatingVersion"].map((key) => ({ key, code: WITHOUT_SETTINGS_CODE, reason: SETTINGS_ACCESS_TEXT.leftOut })),
+    );
+    const scheme = step(built, "scheme");
+    expect(scheme.after).toMatchObject({ settings: 0 });
+    for (const key of ["DaysQuoteValid", "AddressLookup", "RatingVersion"]) {
+      expect(scheme.notes?.some((note) => note.startsWith(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE}):`))).toBe(true);
+    }
+    // The fields still go: the choice leaves out the settings only.
+    expect(built.scheme.fields.length).toBeGreaterThan(0);
+  });
+
+  it("changes nothing for an AdmSuperUsers session that makes no choice", () => {
+    const built = planOf(true);
+    expect(built.scheme.settings).toHaveLength(3);
+    expect(built.scheme.leftOutSettings).toBeUndefined();
+    expect(built.issues.map(({ id }) => id)).not.toContain("import:settings-access");
+  });
+});
+
+// Slice 11 Task 9: the plan of a built bundle. Its question-set unit keeps the scheme id of the reference bundle in its
+// own slot, as in any export.
+describe("buildImportPlan: a built bundle", () => {
+  async function planBuilt(bundleId?: string, input: Partial<Parameters<typeof buildImportPlan>[0]> = {}) {
+    const { manifest, records } = await builtBundle(bundleId);
+    const mappings = buildMappings(manifest, records, TARGET);
+    const review = reviewMappings(mappings, new Map(), TARGET);
+    const built = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS, ...input });
+    return { manifest, built, scheme: mappings.find(({ idKind }) => idKind === "scheme") };
+  }
+
+  it("is ready, with the scheme, the lookup, the question set, and Publish, and no blocked unit", async () => {
+    const { manifest, built } = await planBuilt();
+    expect(built.blocked).toEqual([]);
+    expect(built.ready).toBe(true);
+    expect(built.steps.map(({ key }) => key)).toEqual(["scheme", "lookups:lookups-1.json", "question-set:question-set-1.json", "publish"]);
+    expect(built.schemeName).toBe(BUILT_SCHEME);
+    const proposal = importProposal(built, { manifest, accountId: 4471, sources: [], notRead: [] });
+    expect(proposal.title).toBe(`Import ${BUILT_SCHEME}`);
+    expect(validateProposal(proposal, { readOnly: false }).filter(({ blocking }) => blocking)).toEqual([]);
+  });
+
+  it("gives each built bundle of one workbook its own scheme key", async () => {
+    const first = await planBuilt("b-built-1");
+    const second = await planBuilt("b-built-2");
+    expect(first.scheme?.key).toBe(mappingKey("scheme", "b-built-1"));
+    expect(second.scheme?.key).toBe(mappingKey("scheme", "b-built-2"));
+    expect(first.scheme?.name).toBe(BUILT_SCHEME);
+  });
+
+  it("takes an existing scheme of the target, and then leaves out the question set", async () => {
+    const { built } = await planBuilt("b-built-1", { targetScheme: TARGET_SCHEME });
+    expect(built.later).toMatchObject({ existing: true, schemeId: TARGET_SCHEME.schemeId });
+    expect(built.leftOut.map(({ by }) => by)).toEqual(["target", "target"]);
   });
 });

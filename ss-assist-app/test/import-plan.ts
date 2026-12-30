@@ -2,7 +2,7 @@ import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits, type ImportPl
 import { buildMappings, reviewMappings, type MappingChoice, type MappingTarget } from "../src/domain/bundle/mapping";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "../src/domain/bundle/scheme";
 import { SCHEME_LEFT_OUT_TEXT } from "../src/domain/bundle/scheme-record";
-import type { BundleRecord, BundleScheme, Manifest, ManifestUnit, SourceId, UnitKey } from "../src/domain/bundle/types";
+import type { BundleRecord, BundleScheme, ExportedManifest, Manifest, ManifestUnit, SourceId, UnitKey } from "../src/domain/bundle/types";
 
 // A synthetic bundle and target for the import proposal tests, slice 7 Task 8. No value comes from inputs/.
 // Every target id differs from its source id by a fixed offset, so that a leaked source id fails a test. The exceptions
@@ -66,7 +66,7 @@ export const RECORDS: BundleRecord[] = [
       { path: "schemeId", idKind: "scheme", sourceId: 501 },
       { path: "insurerId", idKind: "insurer", sourceId: 7 },
     ],
-    body: { schemeId: 501, insurerId: 7, identifier: "END1" },
+    body: { schemeId: 501, insurerId: 7, identifier: "END1", title: "Synth flood exclusion", body: "Synth text one.", type: "Conditions" },
   },
   {
     unit: { kind: "endorsement", sourceId: 22 },
@@ -75,7 +75,7 @@ export const RECORDS: BundleRecord[] = [
       { path: "schemeId", idKind: "scheme", sourceId: 501 },
       { path: "insurerId", idKind: "insurer", sourceId: 9 },
     ],
-    body: { schemeId: 501, insurerId: 9, identifier: "END2" },
+    body: { schemeId: 501, insurerId: 9, identifier: "END2", title: "Synth theft cover", body: "Synth text two.", type: "Conditions" },
   },
   {
     unit: { kind: "template", sourceId: 31 },
@@ -152,7 +152,7 @@ const BATCH_OF: [string, UnitKey[]][] = [
   ["rules-2.json", [{ kind: "rule", sourceId: 45 }, { kind: "rule", sourceId: 46 }]],
 ];
 
-export const MANIFEST: Manifest = {
+export const MANIFEST: ExportedManifest = {
   format: { name: "schemeserve-assist-bundle", version: 1 },
   bundleId: "b-plan-1",
   source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-30T10:00:00Z" },
@@ -238,7 +238,7 @@ export function reviewOf(choices: [string, MappingChoice][] = []) {
 
 // A variant of the fixture: changed records and references, mapped again against the same target.
 export function variantPlan(
-  change: { records?: (records: BundleRecord[]) => BundleRecord[]; references?: Manifest["references"]; units?: ManifestUnit[]; dropKinds?: readonly string[] },
+  change: { records?: (records: BundleRecord[]) => BundleRecord[]; references?: Manifest["references"]; units?: ManifestUnit[]; dropKinds?: readonly string[]; scheme?: Partial<Manifest["scheme"]> },
   choices: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => [string, MappingChoice][] = () => [],
   edits: (keyOf: (idKind: string, sourceId: SourceId | null) => string) => Partial<ImportEdits> = () => ({}),
 ): ImportPlan {
@@ -247,6 +247,7 @@ export function variantPlan(
   const records = change.records ? change.records(kept.map((record) => structuredClone(record))) : kept;
   const manifest: Manifest = {
     ...MANIFEST,
+    scheme: { ...MANIFEST.scheme, ...change.scheme },
     units: [...MANIFEST.units.filter((unit) => !dropped(unit.kind)), ...(change.units ?? [])],
     references: [...MANIFEST.references, ...(change.references ?? [])],
   };

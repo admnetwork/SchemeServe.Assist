@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT } from "../domain/bundle/historic";
 import type { Manifest } from "../domain/bundle/types";
 import { EXPORT_PANEL_TEXT, ExportPanel } from "./bundle/ExportPanel";
 import { ImportPanel } from "./bundle/ImportPanel";
 import type { ExportPlan } from "./bundle/useExport";
+import { Conversation } from "./Conversation";
+import { MappingRunDetails, RUN_TEXT } from "./ingest/MappingRunView";
+import { PHASE_TEXT, type ModelProgress } from "./parts/model-progress";
+import { Search } from "./privacy/FindPersonal";
+import { SUGGEST_TEXT } from "./build/SpecSuggestions";
 import { CaseAnswers } from "./case/CaseAnswers";
 import { CaseColumn } from "./case/CaseContext";
 import { ClientSearch } from "./case/ClientSearch";
@@ -36,14 +41,71 @@ function lineOf(text: string): Element | null {
 
 const NONE = () => {};
 
+const progressOf = (state: ReturnType<ModelProgress["get"]>): ModelProgress => ({ get: () => state, subscribe: () => NONE, begin: () => ({ sign: NONE, end: NONE }) });
+const THINKS = progressOf({ atWork: 1, phase: "thinking" });
+const TWO_WORK = progressOf({ atWork: 2, phase: "working" });
+
+// Slice 11 Task 38. SpecBuild.test.tsx and job.test.ts check the way from the reply to the line.
+describe("the phase of the model in each long model call", () => {
+  it("LoopProgress: in the heading, in a live region", () => {
+    render(<LoopProgress stage="Act" startedAt={Date.now()} progress={THINKS} />);
+    expect(screen.getByRole("status").textContent).toBe(`Working on your message. ${PHASE_TEXT.thinking}`);
+  });
+
+  it("Conversation: a request in words on cases or rules", () => {
+    const { rerender } = render(<Conversation environment="dev" messages={[]} working={THINKS} />);
+    expect(screen.getByRole("status").textContent).toBe(`Assist is working on your request. ${PHASE_TEXT.thinking}`);
+    expect(screen.getByRole("status").closest("li")?.getAttribute("aria-live")).toBe("off");
+    rerender(<Conversation environment="dev" messages={[]} />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Search: the parts of the search for personal data", () => {
+    const part = { number: 1, start: 0, end: 4, fromLine: 1, toLine: 1, items: null, failure: null };
+    const run = { status: "working" as const, parts: [{ ...part, state: "working" as const }, { ...part, number: 2, state: "working" as const }], startedAt: Date.now(), isAgain: false };
+    render(<Search document={{ name: "made-up.txt", text: "Made-up", characters: 7, unread: [], input: {} }} run={run} progress={TWO_WORK} onFind={NONE} onStop={NONE} line={{ current: null }} />);
+    expect(screen.getByRole("status").textContent).toBe(`Assist has the answer for 0 of 2 parts, 2 at work. ${PHASE_TEXT.working}`);
+  });
+
+  it("MappingRunDetails: a new try of a unit has a line", () => {
+    const run = { calls: [], coverage: [], titles: new Map() } as unknown as Parameters<typeof MappingRunDetails>[0]["run"];
+    const { rerender } = render(<MappingRunDetails run={run} retrying={new Set(["a", "b"])} progress={TWO_WORK} />);
+    expect(lineOf(`${RUN_TEXT.retrying(2, ", 2 at work")} ${PHASE_TEXT.working}`)).not.toBeNull();
+    rerender(<MappingRunDetails run={run} retrying={new Set()} progress={TWO_WORK} />);
+    expect(document.querySelector(".working-line")).toBeNull();
+  });
+
+  it("the suggestions: the parts at work", () => {
+    expect(SUGGEST_TEXT.progress(1, 4, ", 3 at work")).toBe("1 of 4 parts of the specification are complete, 3 at work.");
+  });
+});
+
 describe("the working line in each in-progress state", () => {
-  it("LoopProgress: in the heading, with the heading name and aria-busy kept", () => {
-    const { container } = render(<LoopProgress stage="Load" />);
+  it("LoopProgress: in the heading, with the heading name kept", () => {
+    const { container } = render(<LoopProgress stage="Load" startedAt={Date.now()} />);
     expect(lineOf("Working on your message")).not.toBeNull();
     expect(screen.getByRole("heading", { name: "Working on your message" })).toBeTruthy();
-    expect(container.querySelector("article")?.getAttribute("aria-busy")).toBe("true");
+    // A screen reader can hold the changes of a live region inside a busy part.
+    expect(container.querySelector("[aria-busy]")).toBeNull();
     // The panel had no live region, and it gets none.
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("LoopProgress: counts from startedAt, so the time does not reset when the panel mounts again", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-04T10:00:00Z"));
+      const startedAt = Date.now();
+      vi.setSystemTime(startedAt + 75_000);
+      const first = render(<LoopProgress stage="Act" startedAt={startedAt} />);
+      expect(first.container.querySelector(".working-line__time")?.textContent).toBe("1 min 15 s");
+      first.unmount();
+      vi.setSystemTime(startedAt + 80_000);
+      const again = render(<LoopProgress stage="Act" startedAt={startedAt} />);
+      expect(again.container.querySelector(".working-line__time")?.textContent).toBe("1 min 20 s");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("QuoteResultPart: while the quote write runs", () => {
@@ -92,7 +154,7 @@ describe("the working line in each in-progress state", () => {
   });
 
   it("CaseColumn: while the case is read, with the heading kept", () => {
-    render(<CaseColumn state={{ kind: "reading", caseId: 4242 }} questions={{ kind: "reading" }} live={false} onFindAnother={NONE} />);
+    render(<CaseColumn state={{ kind: "reading", caseId: 4242 }} questions={{ kind: "reading" }} readOnly={false} onFindAnother={NONE} />);
     expect(screen.getByRole("heading", { name: "Opening case 4242" })).toBeTruthy();
     expect(lineOf("Reading case 4242")).not.toBeNull();
   });
@@ -161,12 +223,12 @@ describe("the working line in each in-progress state", () => {
   });
 
   it("ImportPanel: while the files are checked, and while the target is read", () => {
-    const mapProps = { mapping: { status: "idle" as const }, review: undefined, onMap: NONE, onChoose: NONE };
-    render(<ImportPanel environment="dev" state={{ status: "checking" }} onLoad={NONE} {...mapProps} />);
+    const mapProps = { mapping: { status: "idle" as const }, review: undefined, onMap: NONE, onChoose: NONE, choices: new Map() };
+    render(<ImportPanel environment="dev" readOnly={false} state={{ status: "checking" }} onLoad={NONE} {...mapProps} />);
     expect(lineOf("Assist is checking the files against the manifest.")).not.toBeNull();
     cleanup();
     const checked = { status: "checked", files: new Map(), check: { problems: [], manifest: manifest() }, format: undefined } as never;
-    render(<ImportPanel environment="dev" state={checked} onLoad={NONE} {...mapProps} mapping={{ status: "reading" }} />);
+    render(<ImportPanel environment="dev" readOnly={false} state={checked} onLoad={NONE} {...mapProps} mapping={{ status: "reading" }} />);
     expect(lineOf("Assist is reading the insurers and the lookups of dev.")).not.toBeNull();
   });
 });
@@ -174,7 +236,7 @@ describe("the working line in each in-progress state", () => {
 function plan(): ExportPlan {
   return {
     version: "saved",
-    kinds: ["question-set"],
+    kinds: ["question-set", "ratings"],
     choices: [],
     chosen: [],
     insurerChoices: [],
@@ -191,6 +253,11 @@ function plan(): ExportPlan {
     unmoved: 0,
     recommended: "zip",
     sources: [],
+    accountLookups: [],
+    picked: [],
+    lookupNotes: [],
+    ratings: 0,
+    ratingNotes: [],
   };
 }
 

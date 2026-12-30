@@ -190,6 +190,13 @@ afterEach(() => {
 });
 
 describe("the Client name tab", () => {
+  it("says beside the box that the name goes into the address of a request", async () => {
+    await start();
+    await openClientTab();
+    const box = proposalPanel().getByLabelText("Client name");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toContain("The name goes into the address of a SchemeServe request, and SchemeServe keeps the address in its log.");
+  });
+
   it("searches with GET /clients/?search=<text>, one page of 100, and lists each client with name and client reference", async () => {
     const api = await start();
     await openClientTab();
@@ -253,7 +260,7 @@ describe("the Client name tab", () => {
     await start();
     await openClientTab();
     expect(
-      proposalPanel().getByText("Type part of the name. SchemeServe finds each client whose name or search text holds this text."),
+      proposalPanel().getByText(/^Type part of the name\. SchemeServe finds each client whose name or search text holds this text\./),
     ).toBeTruthy();
   });
 

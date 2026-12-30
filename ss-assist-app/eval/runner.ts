@@ -1,4 +1,4 @@
-// The core of the E1, E3, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
+// The core of the E1, E3, E4, E5, and E6 runner. eval/run-e1.mjs gives it the real fetch, clock, sleep, and file. A test gives doubles.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The run". E5: docs/specs/done/slice-3-rules-view-plan.md, Task 19.
 // E6: docs/specs/done/slice-4-case-status-plan.md, Task 15. E3: docs/specs/doing/slice-5-ingestion-and-quotes-plan.md,
 // Task 9.
@@ -12,33 +12,44 @@
 // - It waits at least intervalMs between the starts of two calls, so it stays under 20 calls a minute. Calls in flight
 //   may overlap, up to concurrency calls. E3 runs UNIT_PARALLEL_LIMIT calls at one time. The other sets run one.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
+// - E4 makes a call one more time when the adapter stopped it because the model gave no sign, as the browser does
+//   (src/ui/build/again-if-silent.ts). Each line has the times of the chunks: firstChunkMs and longestGapMs.
+// - Each set makes a call one more time when the eval Worker gives no byte (noAnswerTries). A call has one second try in total.
 // - It appends one JSON line for each result as the result arrives.
 // - Only a value or a bad-reply is a model result. rate-limited, unavailable, failed, and no-binding are setup or
 //   platform errors. The line records them, but the pair is not done, so a resume calls it again.
 // - It stops after maxSetupErrors setup errors in a row, for example when the login has expired.
 // - Before the first call it compares the prompt hash of eval/prompt.ts with the hash of the lines in the file.
 // - It stops when the eval Worker refuses a request or does not answer. The file keeps the lines so far.
+// E4 builds one question set (docs/specs/doing/slice-11-build-from-specification-plan.md, Task 18). It posts the plan
+// call to /e4, then one call for each section of each page (Task 28), with the scheduler of the product (Task 39). Each section
+// gets the names of the sections that it needs, so its body comes from their lines (e4/build.ts). E4 starts only when no other test run is active.
 // Progress text holds counts only. It never holds request text or a reply.
 
+import { ACT_ACCEPT, ActNoAnswer, type ModelPhase } from "../src/domain/act-stream";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
-import type { LoadedLookups } from "../src/domain/change/one-change";
+import { parseOneChange, type LoadedLookups, type OneChange } from "../src/domain/change/one-change";
+import { previousProposal, type PreviousProposal } from "../src/domain/change/context";
 import { buildNameIndex, type NameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { isReasoningEffort, REASONING_EFFORTS, type ModelErrorKind, type ReasoningEffort } from "../src/worker/model";
+import { isReasoningEffort, REASONING_EFFORTS, type ChunkTimes, type ModelErrorKind, type ReasoningEffort } from "../src/worker/model";
 import casesJson from "./e1/cases.json";
+import partsJson from "./e1/parts.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
+import { chatPathBody, chatPathHash, chatPathLine, chatPathSummary, type ChatPathLine, type ChatPathSummary } from "./e1/chat";
 import { scoreRun, type CaseScore, type E1Case, type E1Reply, type E1Totals } from "./e1/score";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import { scoreRun as scoreE5Run, viewRequestContext, type CaseScore as E5CaseScore, type E5Case, type E5Context, type E5Totals } from "./e5/score";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
-import { e1PromptHash, e5PromptHash } from "./prompt";
+import { e1PromptHash, e3InputHash, e3PromptHash, e4ListWorkerHash, e4InputHash, e4BuildWorkerHash, e4SectionsPromptHash, e5PromptHash, e6PromptHash, PRODUCT_EFFORTS, type E4Efforts } from "./prompt";
 import e6CasesJson from "./e6/cases.json";
+import { chatCaseLine, chatCaseSummary, type ChatCaseLine, type ChatCaseSummary } from "./e6/chat";
 import {
   scoreRun as scoreE6Run,
   scoreStatusRun,
@@ -48,13 +59,14 @@ import {
   type Measure,
   type StatusScore,
 } from "./e6/score";
-import { e6PromptHash } from "./prompt";
 import type { E1CallResult, EvalMethod } from "./worker";
-import type { Fact } from "../src/domain/ingest/facts";
+import type { Fact, Mapping } from "../src/domain/ingest/facts";
+import { cleanRun } from "./e3/clean";
+import { costsOf, measuredAct, seconds, unitsWaitMs, usageOf, type CallUsage, type Costs } from "./measures";
 import { curatedContext, namedLookupIds, type MappingContext } from "../src/domain/ingest/mapping-context";
 import { longListsOf, matchLongLists } from "../src/domain/ingest/long-lists";
 import { lookupOptions, setBehaviour, type QuestionBehaviour, type QuoteType, type SetBehaviour } from "../src/domain/ingest/set-behaviour";
-import { joinUnits, sliceForModel, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
+import { joinUnits, sliceForModel, UNIT_MAX_QUESTIONS, UNIT_PARALLEL_LIMIT, unknownIdDrops, type UnitResult } from "../src/domain/ingest/units";
 import { factsFromExtraction, parseExtraction, parseUnitReply } from "../src/domain/ingest/extraction";
 import type { NeverShown } from "../src/domain/ingest/never-show";
 import { upper } from "../src/domain/ingest/rule-match";
@@ -75,12 +87,19 @@ import {
   noJoinReports,
   type E3Totals,
 } from "./e3/score";
-import { e3InputHash, e3PromptHash } from "./prompt";
+import { refuseOtherRuns } from "./active-runs";
+import { MAX_FAILED_CALLS } from "../src/domain/build/spec-correct-loop";
+import { specChecklist } from "../src/domain/build/spec-checklist";
+import { earlySections } from "../src/domain/build/spec-early-reads";
+import { CALLS_IN_FLIGHT, runPool } from "../src/domain/build/spec-schedule";
+import { E4_PLAN_ID, E4_SPECS, dividedInput, isFailedFix, listBody, loadE4, nextCorrection, planBody, planOf, runSections, sectionsCalls, summarizeE4, type E4SpecName, type E4Summary, type TimedLine } from "./e4/build";
+import { listId, listedSection } from "./e4/list-id";
+import { runSuggestions, suggestFileOf, type SuggestRun } from "./e4/suggest";
 
 export { e1PromptHash, e3PromptHash, e5PromptHash, e6PromptHash };
 
 // The evaluation sets that the runner runs. Each one has its path on the eval Worker.
-export const EVAL_SETS = ["e1", "e5", "e6", "e3"] as const;
+export const EVAL_SETS = ["e1", "e5", "e6", "e3", "e4"] as const;
 export type EvalSet = (typeof EVAL_SETS)[number];
 
 export type Configuration = { key: string; method: EvalMethod; strict?: boolean };
@@ -94,7 +113,7 @@ export const CONFIGURATIONS: readonly Configuration[] = [
   { key: "json", method: "json" },
 ];
 
-// The configurations of a run with no --methods. tools with strict on hangs to the time limit of about 235 s
+// The configurations of a run with no --methods. tools with strict on did not finish when a call did not stream
 // (docs/model-results.md), so only its name in --methods runs it.
 export const DEFAULT_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key !== "tools:strict-on");
 
@@ -112,6 +131,9 @@ export const E3_DEFAULT_CONFIGURATIONS: readonly Configuration[] = [
   CLEF_FLASH_CONFIGURATION,
 ];
 
+// E4 measures the build of the act route, which has one method for the plan call and the section call.
+export const E4_CONFIGURATIONS: readonly Configuration[] = CONFIGURATIONS.filter((config) => config.key === "response_format:strict-on");
+
 function isClef(config: Configuration): boolean {
   return config.method === "clef" || config.method === "clef-flash";
 }
@@ -119,6 +141,7 @@ function isClef(config: Configuration): boolean {
 // The configurations of a run with no --methods, for each set. E6 runs GLM 5.3 and Clef.
 function defaultConfigurations(evalSet: EvalSet): readonly Configuration[] {
   if (evalSet === "e3") return E3_DEFAULT_CONFIGURATIONS;
+  if (evalSet === "e4") return E4_CONFIGURATIONS;
   return evalSet === "e6" ? [...DEFAULT_CONFIGURATIONS, CLEF_CONFIGURATION] : DEFAULT_CONFIGURATIONS;
 }
 
@@ -129,7 +152,7 @@ export const DEFAULT_MAX_SETUP_ERRORS = 3;
 // One line of the results file: the record of the eval Worker, the configuration, the number of 429 answers
 // before the result, the number of calls for the pair, and the duration that the eval Worker gave for each call.
 // durationMs is the duration of the final call.
-export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & {
+export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> & Pick<CallUsage, "cachedPromptTokens" | "reasoningTokens" | "atLimit"> & {
   configuration: string;
   model: string | null;
   promptHash: string | null;
@@ -137,14 +160,29 @@ export type E1Line = Omit<E1CallResult, "promptHash" | "durationMs" | "model"> &
   rateLimited: number;
   attempts: number;
   attemptDurationsMs: number[];
+  // E4 only: the times of the chunks of each try that the adapter stopped, because the model gave no sign, and that has another try after it.
+  silentTries?: Partial<ChunkTimes>[];
+  // The times of each try that the adapter stopped because the model repeated itself.
+  repeatedTries?: Partial<ChunkTimes>[];
+  // The time in milliseconds of each try that got no byte from the eval Worker, not even its working line. It is another cause than a silent
+  // model: the connection or wrangler hung. With two of them, or with the last try here, the call failed.
+  noAnswerTries?: number[];
+  // E3 only: the hash of the inputs of the case of this line (e3CaseHash). --score compares it.
+  caseHash?: string;
+  // The fixed text of a 400 of the eval Worker (recordRefusals). The Worker made no model call.
+  refusal?: string;
 };
 
 export type RunOptions = {
+  // The effort in the address of each call (E1, E5, and E6).
+  effort?: ReasoningEffort;
   baseUrl: string;
   configurations: readonly Configuration[];
   cases: readonly { id: string }[];
   // The lines that the results file holds when the run starts.
   existing: readonly E1Line[];
+  // E3 only: the hash of the inputs of the case of a call.
+  caseHashOf?: (id: string) => string | undefined;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -161,8 +199,12 @@ export type RunOptions = {
   maxSetupErrors?: number;
   maxRetries?: number;
   backoffMs?: number;
-  // The other fields of the body of a case, such as the context and the submission of an E3 unit.
-  extraBody?: (caseId: string) => Record<string, unknown>;
+  // The other fields of the body of a case, such as the context and the submission of an E3 unit. The runner calls it just
+  // before the call of the case, with each line so far.
+  extraBody?: (caseId: string, lines: readonly E1Line[]) => Record<string, unknown>;
+  // E4 sections only: a 400 of the eval Worker gives a line with its text, and the run continues. The model wrote a part of
+  // the body, so the 400 is a result of the build. In another set, a 400 is a fault of the runner and stops the run.
+  recordRefusals?: boolean;
   // The most calls in flight at one time. Default 1. intervalMs still spaces the starts.
   concurrency?: number;
 };
@@ -175,6 +217,7 @@ const ERROR_KIND_SET = {
   "bad-reply": true,
   "bad-request": true,
   "too-large": true,
+  repeated: true,
   failed: true,
 } as const satisfies Record<ModelErrorKind, true>;
 const ERROR_KINDS = Object.keys(ERROR_KIND_SET) as readonly ModelErrorKind[];
@@ -192,9 +235,13 @@ export function isModelResult(line: { error?: ModelErrorKind }): boolean {
   return line.error === undefined || line.error === "bad-reply";
 }
 
-// A pair is done when it has a line with a model result.
+// A pair is done when it has a line with a model result, or a line of a refusal. The same body gets the same refusal.
+export function isDone(line: Pick<E1Line, "error" | "refusal">): boolean {
+  return isModelResult(line) || line.refusal !== undefined;
+}
+
 function donePairs(lines: readonly E1Line[]): Set<string> {
-  return new Set(lines.filter(isModelResult).map((line) => pairKey(line.configuration, line.caseId)));
+  return new Set(lines.filter(isDone).map((line) => pairKey(line.configuration, line.caseId)));
 }
 
 // Read the body of an eval Worker answer for the pair, or throw with fixed text.
@@ -207,8 +254,34 @@ function readResult(body: unknown, caseId: string, method: EvalMethod, status: n
   return body as E1CallResult;
 }
 
+// The record of the previous proposal of an E1 follow-up case, built as the browser builds it: previousProposal with the
+// set, the previous request, and the previous changes of the case (slice 2a Task 9). Undefined for another case.
+export function e1Previous(c: E1Case, set: QuestionSet): PreviousProposal | undefined {
+  if (c.previous === undefined) return undefined;
+  const changes = c.previous.changes.map((item): OneChange => {
+    const parsed = parseOneChange(item);
+    if (!parsed.ok) throw new Error(`A previous change of ${c.id} does not parse.`);
+    return parsed.change;
+  });
+  return previousProposal(set, c.previous.request, changes);
+}
+
+// The other fields of the body of each E1 case: previous for a follow-up case, and nothing for another case.
+export function e1ExtraBody(input: Pick<E1Input, "cases" | "set">): (caseId: string) => Record<string, unknown> {
+  const records = new Map<string, PreviousProposal>();
+  for (const c of input.cases) {
+    const previous = e1Previous(c, input.set);
+    if (previous !== undefined) records.set(c.id, previous);
+  }
+  return (caseId) => {
+    const previous = records.get(caseId);
+    return previous === undefined ? {} : { previous };
+  };
+}
+
+// The E1 run. A follow-up case sends the record of its previous proposal, unless the options give their own extraBody.
 export function runE1(options: RunOptions): Promise<E1Line[]> {
-  return runSet("e1", options);
+  return runSet("e1", { ...options, extraBody: options.extraBody ?? e1ExtraBody(loadE1()) });
 }
 
 // The E5 run. The lines have the format of E1Line.
@@ -221,16 +294,31 @@ export function runE6(options: RunOptions): Promise<E1Line[]> {
   return runSet("e6", options);
 }
 
+// The reason of a failed fetch. Node puts the real one in cause, such as UND_ERR_BODY_TIMEOUT.
+function causeOf(error: unknown): string {
+  const { message, cause } = error as { message?: string; cause?: { code?: string; message?: string } };
+  return [message, cause?.code ?? cause?.message].filter((part) => part !== undefined).join(", ");
+}
+
+// One or more calls of a specification build. The lines have the format of E1Line. The round trip uses it (eval/round-trip/run.ts).
+export function runE4Calls(options: RunOptions): Promise<E1Line[]> {
+  return runSet("e4", options);
+}
+
 async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> {
   const intervalMs = Math.max(options.intervalMs ?? MIN_INTERVAL_MS, MIN_INTERVAL_MS);
   const maxRetries = options.maxRetries ?? 4;
   const backoffMs = options.backoffMs ?? 15_000;
   const maxSetupErrors = options.maxSetupErrors ?? DEFAULT_MAX_SETUP_ERRORS;
-  const url = `${options.baseUrl.replace(/\/+$/, "")}/${evalSet}`;
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/${evalSet}${options.effort === undefined ? "" : `?effort=${options.effort}`}`;
   const lines = [...options.existing];
   const done = donePairs(lines);
   if (lines.some((line) => line.promptHash !== options.promptHash)) {
     throw new Error("The results file holds lines of another prompt hash. Use a new output folder.");
+  }
+  // E3 has its effort in the hash. E4 has it too, and each kind of its calls has its own. A line of a run before 2026-12-26 has no effort, and its call sent none.
+  if (evalSet !== "e3" && evalSet !== "e4" && lines.some((line) => (line.effort ?? undefined) !== options.effort)) {
+    throw new Error("The results file holds lines of another effort. Use a new output folder.");
   }
   // The start time of the next call. Each call takes its start before it waits, so calls in flight keep the interval.
   let nextStart: number | undefined;
@@ -244,26 +332,61 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
     if (start > now) await options.sleep(start - now);
   };
 
-  const post = async (body: Record<string, unknown>): Promise<Response> => {
+  // Null when the eval Worker took the request and gave no byte (ACT_SILENCE_LIMIT_MS).
+  const post = async (body: Record<string, unknown>) => {
+    const sentAt = Date.now();
+    let working = 0;
+    let last: ModelPhase | undefined;
     try {
-      return await options.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    } catch {
-      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker.`);
+      return await measuredAct(options.fetch, url, { method: "POST", headers: { "Content-Type": "application/json", Accept: ACT_ACCEPT }, body: JSON.stringify(body) }, (phase) => void ((working += 1), (last = phase ?? last)));
+    } catch (error) {
+      if (error instanceof ActNoAnswer) return null;
+      throw new Error(`The eval Worker did not answer at ${options.baseUrl}. Start it with pnpm eval:worker. The cause: ${causeOf(error)}, after ${Math.round((Date.now() - sentAt) / 1000)} s and ${working} working lines${last === undefined ? "" : `, the last phase was ${last}`}.`);
     }
   };
 
   // One case of one configuration: the call, the retries on 429, and the line. It throws to stop the run.
   const runPair = async (config: Configuration, c: { id: string }, counts: { count: number; total: number }) => {
-    const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }), ...options.extraBody?.(c.id) };
+    const body = { caseId: c.id, method: config.method, ...(config.strict === undefined ? {} : { strict: config.strict }), ...options.extraBody?.(c.id, lines) };
     let rateLimited = 0;
     let attempts = 0;
     const attemptDurationsMs: number[] = [];
+    const silentTries: Partial<ChunkTimes>[] = [];
+    const repeatedTries: Partial<ChunkTimes>[] = [];
+    const noAnswerTries: number[] = [];
+    // One second try for the call, whatever the cause of the first silence is.
+    const canTryAgain = () => silentTries.length + noAnswerTries.length + repeatedTries.length === 0;
     let result: E1CallResult;
+    let usage: CallUsage;
     for (;;) {
       await pace();
       attempts += 1;
-      const response = await post(body);
+      const sentAt = Date.now();
+      const reply = await post(body);
+      if (reply === null) {
+        const durationMs = Date.now() - sentAt;
+        const isLast = !canTryAgain();
+        noAnswerTries.push(durationMs);
+        attemptDurationsMs.push(durationMs);
+        options.progress(`${evalSet} ${config.key}: the eval Worker gave no answer${isLast ? "" : ", second and last try"}`);
+        if (!isLast) continue;
+        result = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash, durationMs, error: "unavailable", ...(options.effort === undefined ? {} : { effort: options.effort }) };
+        usage = usageOf(null);
+        break;
+      }
+      const { response } = reply;
+      usage = reply.usage;
       const parsed: unknown = await response.json().catch(() => undefined);
+      if (options.recordRefusals === true && response.status === 400 && isObject(parsed) && typeof parsed.message === "string") {
+        const refused = { caseId: c.id, method: config.method, strict: config.strict ?? null, model: null, promptHash: options.promptHash };
+        const line: E1Line = { ...refused, durationMs: null, error: "bad-request", refusal: parsed.message, configuration: config.key, rateLimited, attempts, attemptDurationsMs };
+        await options.append(`${JSON.stringify(line)}\n`);
+        lines.push(line);
+        setupErrors = 0;
+        counts.count += 1;
+        options.progress(`${evalSet} ${config.key}: ${counts.count}/${counts.total}, the eval Worker refused the input`);
+        return;
+      }
       if (response.status !== 200 && response.status !== 429 && response.status !== 502) {
         throw new Error(`The eval Worker answered ${response.status}. The run stops.`);
       }
@@ -273,6 +396,18 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       }
       result = { ...result, promptHash: options.promptHash };
       attemptDurationsMs.push(result.durationMs);
+      if (evalSet === "e4" && result.error === "repeated" && canTryAgain()) {
+        const { firstChunkMs, longestGapMs } = result;
+        repeatedTries.push({ firstChunkMs, longestGapMs });
+        options.progress(`${evalSet} ${config.key}: the model repeated itself, second and last try`);
+        continue;
+      }
+      if (evalSet === "e4" && result.silent && canTryAgain()) {
+        const { firstChunkMs, longestGapMs } = result;
+        silentTries.push({ firstChunkMs, longestGapMs });
+        options.progress(`${evalSet} ${config.key}: the model gave no sign, second and last try`);
+        continue;
+      }
       if (result.error !== "rate-limited") break;
       rateLimited += 1;
       if (rateLimited > maxRetries) break;
@@ -280,7 +415,9 @@ async function runSet(evalSet: EvalSet, options: RunOptions): Promise<E1Line[]> 
       options.progress(`${evalSet} ${config.key}: 429, retry ${rateLimited} of ${maxRetries} in ${Math.round(wait / 1000)} s`);
       await options.sleep(wait);
     }
-    const line: E1Line = { ...result, configuration: config.key, rateLimited, attempts, attemptDurationsMs };
+    const caseHash = options.caseHashOf?.(c.id);
+    const { model: _model, ...tokens } = usage;
+    const line: E1Line = { ...result, ...tokens, configuration: config.key, rateLimited, attempts, attemptDurationsMs, ...(silentTries.length === 0 ? {} : { silentTries }), ...(repeatedTries.length === 0 ? {} : { repeatedTries }), ...(noAnswerTries.length === 0 ? {} : { noAnswerTries }), ...(caseHash === undefined ? {} : { caseHash }) };
     await options.append(`${JSON.stringify(line)}\n`);
     lines.push(line);
     if (isModelResult(line)) {
@@ -365,7 +502,7 @@ export type ConfigurationSummary<Totals = E1Totals, Score = CaseScore> = {
   errors: Partial<Record<ModelErrorKind, number>>;
 };
 
-export type E1Summary = { cases: number; configurations: ConfigurationSummary[] };
+export type E1Summary = { cases: number; configurations: ConfigurationSummary[]; chat?: ChatPathSummary };
 
 // The nearest-rank percentile of sorted values.
 function percentile(sorted: readonly number[], p: number): number | null {
@@ -506,6 +643,9 @@ export type E1Input = {
   accountInsurers: InsurerList;
 };
 
+// The small set beside E1: requests with a part that Assist cannot build (slice 13 Task 16).
+export const E1_PARTS = partsJson as E1Case[];
+
 // The bundled E1 cases, set, lookups, and insurers, for run-e1.mjs. lookups goes to the prompt, and lookupIds to the
 // scorer. insurers and accountInsurers go to both.
 export function loadE1(): E1Input {
@@ -541,8 +681,25 @@ export type RunArgs = {
   // E3 only: the question set file, and the file of saved lookups. run-e1.mjs gives the defaults in inputs/.
   questionSet?: string;
   lookups?: string;
-  // E3 only: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
+  // E1, E3, E5, and E6: the reasoning effort of the GLM calls. Absent means no reasoning_effort, so the model default max applies.
   effort?: ReasoningEffort;
+  // E3 only: the most questions of a unit. Absent means the size of the product (UNIT_MAX_QUESTIONS).
+  unitQuestions?: number;
+  // E3 only: the model gets a clean copy of each submission, and the scorer gets the real values (slice 13 Task 44).
+  clean?: boolean;
+  // E3 only: the folders whose saved replies get a new score. No call goes out.
+  score?: string[];
+  // E3 only: the cases of the run. Absent means all.
+  caseIds?: string[];
+  // E1: "chat" gives each request to the chat first, and its words to the E1 call (eval/e1/chat.ts). E6: the chat gives the reply of
+  // each case, with no call of the case request task (eval/e6/chat.ts).
+  path?: "chat";
+  // E4 only: the specification. Absent means the default one.
+  spec?: E4SpecName;
+  // E4 only: the reasoning effort of each kind of call that an option sets. Each other kind has the effort of the product (PRODUCT_EFFORTS).
+  efforts?: E4Efforts;
+  // E1 only: "parts" runs the small set of eval/e1/parts.json in place of the 83 cases.
+  cases?: "parts";
 };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -571,8 +728,8 @@ function readConfigurations(value: string): Configuration[] {
   return [...new Set(all)];
 }
 
-// Read the command line: --set <e1, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
-// --max-setup-errors <n>, --out <folder>, and for E3 --question-set, --lookups, and --effort. With no --methods, the configurations are the defaults of the set.
+// Read the command line: --set <e1, e3, e4, e5, or e6>, --base <url>, --methods <names>, --interval-ms <ms>,
+// --max-setup-errors <n>, --out <folder>, --effort, for E3 --question-set and --lookups, and for E4 --spec and an option for the effort of each kind of call, such as --plan-effort. With no --methods, the configurations are the defaults of the set.
 // The name clef is valid with --set e6 only.
 export function parseRunArgs(argv: readonly string[]): RunArgs {
   let methods: Configuration[] | undefined;
@@ -616,26 +773,82 @@ export function parseRunArgs(argv: readonly string[]): RunArgs {
       case "--out":
         args.outDir = value;
         break;
+      case "--path":
+        if (value !== "chat") throw new Error("--path takes chat.");
+        args.path = value;
+        break;
+      case "--cases":
+        // The set can come after this option, so the check of the names is below.
+        if (value === "parts") args.cases = value;
+        else args.caseIds = value.split(",");
+        break;
+      case "--spec":
+        args.spec = readSpec(value);
+        break;
+      case "--sections-effort":
+      case "--list-effort":
+      case "--suggest-effort":
+      case "--plan-effort":
+      case "--page-effort":
+      case "--correct-effort":
+        if (!isReasoningEffort(value)) throw new Error(`${flag} takes ${REASONING_EFFORTS.join(", ")}.`);
+        args.efforts = { ...args.efforts, [flag.slice(2, -"-effort".length)]: value };
+        break;
       case "--question-set":
         args.questionSet = value;
         break;
       case "--lookups":
         args.lookups = value;
         break;
+      case "--clean":
+        if (value !== "yes") throw new Error("--clean takes yes.");
+        args.clean = true;
+        break;
+      case "--unit-questions":
+        if (value !== "none" && !/^[1-9]\d*$/.test(value)) throw new Error("--unit-questions takes a whole number of 1 or more, or none.");
+        args.unitQuestions = value === "none" ? Number.POSITIVE_INFINITY : Number(value);
+        break;
+      case "--score":
+        args.score = value.split(",");
+        break;
       case "--effort":
         if (!isReasoningEffort(value)) throw new Error(`--effort takes ${REASONING_EFFORTS.join(", ")}.`);
         args.effort = value;
         break;
       default:
-        throw new Error("Use --set, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, or --effort.");
+        throw new Error("Use --set, --path, --cases, --base, --methods, --interval-ms, --max-setup-errors, --out, --question-set, --lookups, --effort, --unit-questions, --clean, --spec, --sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, --correct-effort, or --score.");
     }
   }
   if (methods?.includes(CLEF_CONFIGURATION) && args.set !== "e6" && args.set !== "e3") throw new Error("--methods clef needs --set e6 or --set e3.");
   if (methods?.includes(CLEF_FLASH_CONFIGURATION) && args.set !== "e3") throw new Error("--methods clef-flash needs --set e3.");
   if ((args.questionSet !== undefined || args.lookups !== undefined) && args.set !== "e3") throw new Error("--question-set and --lookups need --set e3.");
-  if (args.effort !== undefined && args.set !== "e3") throw new Error("--effort needs --set e3.");
-  args.configurations = methods ?? defaultConfigurations(args.set);
+  if (args.unitQuestions !== undefined && args.set !== "e3") throw new Error("--unit-questions needs --set e3.");
+  if (args.clean && args.set !== "e3") throw new Error("--clean needs --set e3.");
+  if (args.caseIds !== undefined) {
+    if (args.set !== "e3") throw new Error("--cases takes parts, or case ids with --set e3.");
+    const known = new Set((e3CasesJson as E3Cases).cases.map(({ id }) => id));
+    if (args.caseIds.some((id) => !known.has(id))) throw new Error("--cases has a case that E3 does not have.");
+  }
+  if (args.score !== undefined && args.set !== "e3") throw new Error("--score needs --set e3.");
+  if (args.effort !== undefined && (args.set === "e4" || args.path !== undefined)) throw new Error("--effort needs --set e1, e3, e5, or e6, with no --path.");
+  if (args.efforts !== undefined && args.set !== "e4") throw new Error("--sections-effort, --list-effort, --suggest-effort, --plan-effort, --page-effort, and --correct-effort need --set e4.");
+  // A specification with headings makes no call that finds sections.
+  if (args.efforts?.sections !== undefined && (args.spec ?? "tables") === "tables") throw new Error("--sections-effort needs --spec plain, --spec plain-pdf, or --spec motor-trade-pdf.");
+  if (args.spec !== undefined && args.set !== "e4") throw new Error("--spec needs --set e4.");
+  if (args.set === "e4" && methods?.some((config) => !E4_CONFIGURATIONS.includes(config))) throw new Error("--set e4 takes response_format:strict-on only.");
+  if (args.path !== undefined && args.set !== "e1" && args.set !== "e6") throw new Error("--path chat needs --set e1 or --set e6.");
+  if (args.path !== undefined && args.set === "e6" && methods !== undefined) throw new Error("--path chat with --set e6 takes no --methods.");
+  if (args.cases !== undefined && args.set !== "e1") throw new Error("--cases parts needs --set e1.");
+  // The chat path uses the method of the act route.
+  args.configurations = methods ?? (args.path === "chat" ? E4_CONFIGURATIONS : defaultConfigurations(args.set));
+  if (args.effort !== undefined && args.set === "e6" && args.configurations.includes(CLEF_CONFIGURATION)) throw new Error("--effort with --set e6 needs --methods with no clef.");
+  if (args.clean && args.configurations.some(isClef)) throw new Error("--clean needs --methods response_format:strict-on, because the Clef items hold the original values.");
   return args;
+}
+
+export function readSpec(value: string): E4SpecName {
+  if (!Object.hasOwn(E4_SPECS, value)) throw new Error("--spec takes tables, plain, plain-pdf, or motor-trade-pdf.");
+  return value as E4SpecName;
 }
 
 // What the command needs from outside: the real fetch, clock, sleep, console, and files in run-e1.mjs, doubles in a test.
@@ -644,19 +857,59 @@ export type CommandIo = Pick<RunOptions, "fetch" | "now" | "sleep" | "progress">
   read: (path: string) => string | undefined;
   append: (path: string, text: string) => void;
   write: (path: string, text: string) => void;
+  // The process list, as ps -eo pid=,args= gives it.
+  processes: () => string;
+  // The process id of the runner.
+  ownPid: number;
 };
 
 // The files of one set in the output folder. E1 keeps the names of its first runs.
-function filesOf(evalSet: EvalSet, outDir: string): { resultsFile: string; summaryFile: string } {
+function filesOf(evalSet: EvalSet | "e1-chat" | "e6-chat" | "e1-parts" | "e1-parts-chat" | `e4-${E4SpecName}`, outDir: string): { resultsFile: string; summaryFile: string } {
   const dir = outDir.replace(/\/+$/, "");
   return { resultsFile: `${dir}/${evalSet}.jsonl`, summaryFile: `${dir}/${evalSet === "e1" ? "summary.json" : `${evalSet}-summary.json`}` };
 }
 
-// The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
+const fileNameOf = ({ set, path, cases, spec }: RunArgs) => (spec !== undefined && spec !== "tables" ? (`e4-${spec}` as const) : cases === "parts" ? (path === "chat" ? "e1-parts-chat" : "e1-parts") : path === "chat" ? (set === "e6" ? "e6-chat" : "e1-chat") : set);
+
+// A set of cases through the chat, one case at a time. A second run with the same file keeps each line with no error.
+type RouteLine = { caseId: string; chatHash: string; modelCalls: number; error?: string };
+async function chatPath<Case extends { id: string }, Line extends RouteLine>(
+  args: RunArgs,
+  file: string,
+  io: CommandIo,
+  cases: readonly Case[],
+  lineOf: (c: Case, chatHash: string) => Promise<Line>,
+  about: (line: Line) => string,
+): Promise<Map<string, Line>> {
+  const chatHash = await chatPathHash();
+  const text = io.read(file) ?? "";
+  const lines = text.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line) as Line);
+  if (lines.some((line) => line.chatHash !== chatHash)) throw new Error("The file of the chat holds lines of another chat prompt. Use a new output folder.");
+  const routes = new Map(lines.map((line) => [line.caseId, line]));
+  let failures = 0;
+  for (const c of cases) {
+    if (routes.has(c.id) && routes.get(c.id)?.error === undefined) continue;
+    const started = io.now();
+    const line = await lineOf(c, chatHash);
+    io.append(file, `${JSON.stringify(line)}\n`);
+    routes.set(c.id, line);
+    io.progress(`${args.set} chat: ${c.id}, ${line.error ?? about(line)}`);
+    failures = line.error === undefined ? 0 : failures + 1;
+    if (failures >= args.maxSetupErrors) throw new Error(`The run stops after ${failures} chat errors in a row. Check the eval Worker, then run again to resume.`);
+    // The chat can make some model calls for one case. This keeps the run below the limit of 20 requests a minute.
+    await io.sleep(Math.max(0, args.intervalMs * line.modelCalls - (io.now() - started)));
+  }
+  return routes;
+}
+
+// The command of pnpm eval:e1, pnpm eval:e3, pnpm eval:e4, pnpm eval:e5, and pnpm eval:e6. It runs the set of args against the eval Worker, appends
 // each line to the results file, and writes the summary. A second run with the same folder resumes.
 // E6 runs the GLM configurations on all cases first, then Clef on the status cases. Both append to e6.jsonl.
 export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): Promise<{ resultsFile: string; summaryFile: string }> {
-  const files = filesOf(args.set, outDir);
+  // Another run changes the time of each call and shares the rate limit, so an evaluation runs alone. The check comes before
+  // any call and any file. A new score of saved replies makes no call.
+  if (args.score === undefined) refuseOtherRuns(io.processes(), io.ownPid);
+  const files = filesOf(fileNameOf(args), outDir);
   const existing = readLines(io.read(files.resultsFile) ?? "");
   const run = (
     cases: readonly { id: string }[],
@@ -666,6 +919,10 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     extraBody?: RunOptions["extraBody"],
     workerHash?: string,
     concurrency?: number,
+    recordRefusals?: boolean,
+    caseHashOf?: RunOptions["caseHashOf"],
+    append = (text: string): void | Promise<void> => io.append(files.resultsFile, text),
+    maxSetupErrors = args.maxSetupErrors,
   ) => {
     io.progress(`${args.set}: ${configurations.length} configurations, ${cases.length} cases, results in ${outDir}`);
     const options: RunOptions = {
@@ -676,27 +933,52 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
       fetch: io.fetch,
       now: io.now,
       sleep: io.sleep,
-      append: (text) => io.append(files.resultsFile, text),
+      append,
       progress: io.progress,
       promptHash,
       intervalMs: args.intervalMs,
-      maxSetupErrors: args.maxSetupErrors,
+      maxSetupErrors,
       extraBody,
       workerHash,
       concurrency,
+      recordRefusals,
+      caseHashOf,
+      // E3 sends its effort in the body.
+      ...(args.effort === undefined || args.set === "e3" ? {} : { effort: args.effort }),
     };
     return runSet(args.set, options);
   };
-  let summary: E1Summary | E3Summary | E5Summary | E6Summary;
+  let summary: E1Summary | E3Summary | E4Summary | E5Summary | E6Summary | ChatCaseSummary;
   if (args.set === "e3") {
-    const input = loadE3();
-    const plan = e3Plan(input, readQuestionSetFile(io, args.questionSet), readLookups(io, args.lookups));
+    const all = loadE3();
+    const input = args.caseIds === undefined ? all : { ...all, cases: { ...all.cases, cases: all.cases.cases.filter(({ id }) => args.caseIds!.includes(id)) } };
+    const clean = args.clean ? cleanRun(input.cases, input.submissions) : undefined;
+    const set = readQuestionSetFile(io, args.questionSet);
+    const lookups = readLookups(io, args.lookups);
+    const planOf = (one: E3Input) => e3Plan(clean === undefined ? one : { ...one, submissions: clean.texts }, set, lookups, undefined, args.unitQuestions);
+    const plan = { ...planOf(input), restore: clean?.restore };
     // The ids of the lookups not read, so that a person can save the replies of GET /datalookups/{id}.
     if (plan.lookupsNotRead.length > 0) {
       io.progress(`e3: ${plan.lookupsNotRead.length} lookups not read: ${plan.lookupsNotRead.join(", ")}. ${plan.clefNotRun.length} Clef items not run.`);
     }
     // Each line holds the hash of the inputs. The eval Worker gives the hash of the fixed prompt only.
     const hash = await e3InputHash(plan, args.effort);
+    const caseHashes = new Map(await Promise.all(input.cases.cases.map(async ({ id }) => [id, await e3CaseHash(plan, id, args.effort)] as const)));
+    if (args.score !== undefined) {
+      const saved = args.score.map((folder) => filesOf("e3", folder).resultsFile);
+      if (saved.includes(files.resultsFile)) throw new Error("--score needs another folder in --out, so that the summary of the run stays.");
+      const lines = savedReplies(saved.map((file) => readLines(io.read(file) ?? "")), caseHashes, hash);
+      const has = new Set(lines.map(caseOf));
+      const scored = input.cases.cases.filter(({ id }) => has.has(id));
+      const left = input.cases.cases.filter(({ id }) => !has.has(id)).map(({ id }) => id);
+      const own = { ...input, cases: { ...input.cases, cases: scored } };
+      const again = summarizeE3(lines, args.configurations, own, { ...planOf(own), restore: clean?.restore });
+      const opened = clean === undefined ? {} : { notRestored: Object.fromEntries([...clean.open].filter(([id]) => has.has(id))), notOffered: Object.fromEntries([...clean.notOffered].filter(([id]) => has.has(id))) };
+      io.write(files.summaryFile, `${JSON.stringify({ ...again, ...opened, ...(left.length > 0 ? { notScored: left } : {}) }, null, 2)}\n`);
+      io.progress(`e3: scored ${lines.length} saved replies of ${scored.length} cases, and wrote ${files.summaryFile}${left.length > 0 ? `. Not scored, because no reply has these inputs: ${left.join(", ")}` : ""}`);
+      return files;
+    }
+    const caseHashOf = (id: string) => caseHashes.get(caseOf({ caseId: id }));
     const workerHash = await e3PromptHash();
     const glm = args.configurations.filter((config) => !isClef(config));
     const clef = args.configurations.filter(isClef);
@@ -708,7 +990,7 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     // with those facts (Nic, 2026-11-27, extract once). The calls run in parallel up to the bound of the browser.
     let lines = existing;
     for (const config of glm) {
-      lines = await run(plan.extract, hash, [config], lines, (id) => extractBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
+      lines = await run(plan.extract, hash, [config], lines, (id) => extractBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT, undefined, caseHashOf);
       const facts = extractedFacts(lines, config, plan);
       // A case with no fact runs no unit, because the schema of a unit call needs a fact id (Task 9h).
       const units = plan.glm.filter((item) => (facts.get(item.caseId)?.facts?.length ?? 0) > 0);
@@ -718,10 +1000,105 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
         if (item === undefined || own === undefined) return {};
         return { submission: item.submission, context: item.context, facts: own.map(({ id: factId, label, value, quote }) => ({ id: factId, label, value, quote })), ...effortField };
       };
-      lines = await run(units, hash, [config], lines, unitBody, workerHash, UNIT_PARALLEL_LIMIT);
+      lines = await run(units, hash, [config], lines, unitBody, workerHash, UNIT_PARALLEL_LIMIT, undefined, caseHashOf);
     }
-    if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT);
+    if (clef.length > 0) lines = await run(plan.clef, hash, clef, lines, (id) => clefBodies.get(id) ?? {}, workerHash, UNIT_PARALLEL_LIMIT, undefined, caseHashOf);
     summary = summarizeE3(lines, args.configurations, input, plan);
+    if (clean !== undefined) summary = { ...summary, notRestored: Object.fromEntries(clean.open), notOffered: Object.fromEntries(clean.notOffered) };
+  } else if (args.set === "e4") {
+    const loaded = loadE4(args.spec);
+    let input = dividedInput(loaded, existing);
+    const efforts: E4Efforts = { ...PRODUCT_EFFORTS, ...args.efforts };
+    const withEffort = (kind: keyof E4Efforts, body: Record<string, unknown>) => (efforts[kind] === undefined ? body : { ...body, effort: efforts[kind] });
+    const hash = await e4InputHash(loaded, efforts);
+    const workerHash = await e4BuildWorkerHash();
+    const checklistHash = await e4ListWorkerHash();
+    let lines = existing;
+    // One call that can run at the same time as others. The line also has the time of its start and its end. The caller counts the
+    // errors in a row, so the limit of the runner does not apply.
+    const timed = async (file: string, id: string, body: Record<string, unknown>, lineHash: string, promptHash: string, runAt: number): Promise<TimedLine> => {
+      const startMs = io.now() - runAt;
+      let line: TimedLine | undefined;
+      const append = async (text: string) => {
+        line = { ...(JSON.parse(text) as TimedLine), runAt, startMs, endMs: io.now() - runAt };
+        await io.append(file, `${JSON.stringify(line)}\n`);
+      };
+      await run([{ id }], lineHash, args.configurations, [], () => body, promptHash, 1, true, undefined, append, Number.POSITIVE_INFINITY);
+      return line!;
+    };
+    try {
+      // A specification with no heading first gets its sections (slice 11 Task 35). A resume keeps the sections that a plan call used.
+      // A resume keeps the sections that a plan call or a list call used, because other sections have other ids.
+      const calls = sectionsCalls(loaded);
+      const endedIds = () => new Set(lines.filter(isDone).map(({ caseId }) => caseId));
+      if (calls.length > 0 && !lines.some(({ caseId }) => caseId === E4_PLAN_ID || listedSection(caseId) !== null)) {
+        const [sectionsHash, sectionsAt, ended] = [await e4SectionsPromptHash(), io.now(), endedIds()];
+        await runPool(calls.filter(({ id }) => !ended.has(id)), async ({ id, body }) => {
+          const line = await timed(files.resultsFile, id, withEffort("sections", body), hash, sectionsHash, sectionsAt);
+          lines = [...lines, line];
+          return "next";
+        });
+        input = dividedInput(loaded, lines);
+      }
+      const makeCall = (id: string, body: Record<string, unknown>, runAt: number) => {
+        const isList = listedSection(id) !== null;
+        return timed(files.resultsFile, id, withEffort(isList ? "list" : id === E4_PLAN_ID ? "plan" : "page", body), hash, isList ? checklistHash : workerHash, runAt);
+      };
+      // The calls that list the questions run before the plan call, which gets them, as in the product.
+      if (calls.length > 0 && !endedIds().has(E4_PLAN_ID)) {
+        const [checklist, ended, listsAt] = [specChecklist(input.sections), endedIds(), io.now()];
+        await runPool(
+          earlySections(checklist, input.sections, input.changes).filter((id) => !ended.has(listId(id))),
+          async (id) => {
+            const line = await makeCall(listId(id), listBody(checklist, input, id), listsAt);
+            lines = [...lines, line];
+            return isDone(line) ? "next" : "failed";
+          },
+          { maxFailed: args.maxSetupErrors },
+        );
+        // The product goes on with no list. A run of the test stops, so that a resume can make the calls.
+        const left = earlySections(checklist, input.sections, input.changes).filter((id) => !endedIds().has(listId(id)));
+        if (left.length > 0) throw new Error(`The run stops, because ${left.length} of the calls that list questions failed. Check the eval Worker, then run again to resume.`);
+        lines = [...lines, await makeCall(E4_PLAN_ID, planBody(input, lines), io.now())];
+      } else {
+        lines = await run([{ id: E4_PLAN_ID }], hash, args.configurations, lines, () => withEffort("plan", planBody(input, lines)), workerHash);
+      }
+      const read = planOf(lines, input);
+      if (read.ok) {
+        lines = await runSections(read.plan, lines, input, isDone, io.now, args.maxSetupErrors, makeCall);
+        // The correction of the faults. Each call has its own id, and its line moves the correction on.
+        let failed = 0;
+        for (let fix = nextCorrection(read.plan, lines, input, isDone); fix !== null; fix = nextCorrection(read.plan, lines, input, isDone)) {
+          if (failed >= MAX_FAILED_CALLS) throw new Error(`The run stops after ${failed} failed correction calls in a row. Check the eval Worker, then run again to resume.`);
+          const { id, body } = fix;
+          lines = await run([{ id }], hash, args.configurations, lines, () => withEffort("correct", body), workerHash, 1, true);
+          failed = isFailedFix(lines.at(-1)!) ? failed + 1 : 0;
+        }
+      } else {
+        io.progress(`e4: no usable plan (${read.error}), so no section call.`);
+      }
+    } catch (error) {
+      // A run that stops also gives its report, because section time-outs can stop each resume. The lines are in the file.
+      // The lines of other inputs give no report of this build, so the report in the folder stays.
+      const kept = readLines(io.read(files.resultsFile) ?? "");
+      if (kept.every((line) => line.promptHash === hash)) {
+        const reason = error instanceof Error ? error.message : "The run failed.";
+        io.write(files.summaryFile, `${JSON.stringify(summarizeE4(kept, dividedInput(loaded, kept), isDone, reason), null, 2)}\n`);
+        io.progress(`e4: wrote an incomplete ${files.summaryFile}`);
+      }
+      throw error;
+    }
+    const built = summarizeE4(lines, input, isDone, null);
+    // One failed call does not stop the others.
+    const suggestFile = suggestFileOf(files.resultsFile);
+    const suggest: SuggestRun = (id, body, suggestHash, promptHash, runAt) => timed(suggestFile, id, body, suggestHash, promptHash, runAt);
+    const suggestions = await runSuggestions(built.complete, lines, input, io.read(suggestFile), io.now, suggest, efforts.suggest);
+    io.progress(`e4: the state of the suggestions is ${suggestions.state}`);
+    summary = { ...built, suggestions };
+  } else if (args.set === "e6" && args.path === "chat") {
+    const { cases } = loadE6();
+    const lines = await chatPath<E6Case, ChatCaseLine>(args, files.resultsFile, io, cases, (c, hash) => chatCaseLine(c, args.baseUrl, hash, io.fetch), ({ value }) => value.kind);
+    summary = chatCaseSummary([...lines.values()], cases);
   } else if (args.set === "e6") {
     const { cases } = loadE6();
     const hash = await e6PromptHash();
@@ -731,9 +1108,22 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
     if (clef.length > 0) lines = await run(statusCasesOf(cases), hash, clef, lines);
     summary = summarizeE6(lines, args.configurations, cases);
   } else if (args.set === "e1") {
-    const { cases, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
-    const lines = await run(cases, await e1PromptHash(set, lookups, insurers, accountInsurers));
-    summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
+    const { cases: all, set, nameIndex, lookups, lookupIds: ids, insurers, accountInsurers } = loadE1();
+    const cases = args.cases === "parts" ? E1_PARTS : all;
+    const hash = await e1PromptHash(set, lookups, insurers, accountInsurers);
+    const bodyOf = e1ExtraBody({ cases, set });
+    if (args.path === "chat") {
+      const file = `${outDir.replace(/\/+$/, "")}/${fileNameOf(args)}-words.jsonl`;
+      const about = ({ words, sameWords }: ChatPathLine) => (words === null ? "no call" : sameWords ? "the words of the case" : "other words");
+      const routes = await chatPath<E1Case, ChatPathLine>(args, file, io, cases, (c, chatHash) => chatPathLine(c, args.baseUrl, chatHash, io.fetch), about);
+      const sent = cases.filter(({ id }) => routes.get(id)?.words);
+      const lines = await run(sent, hash, args.configurations, existing, (id) => chatPathBody(routes.get(id), bodyOf(id)));
+      // The score covers the cases that reached the scheme edit. chat names the other cases.
+      summary = { ...summarize(lines, args.configurations, sent, set, nameIndex, ids, insurers, accountInsurers), chat: chatPathSummary([...routes.values()], cases) };
+    } else {
+      const lines = await run(cases, hash, args.configurations, existing, bodyOf);
+      summary = summarize(lines, args.configurations, cases, set, nameIndex, ids, insurers, accountInsurers);
+    }
   } else {
     const { cases, context } = loadE5();
     const lines = await run(cases, await e5PromptHash(context.worker as RulesRequestContext));
@@ -745,6 +1135,48 @@ export async function runCommand(args: RunArgs, outDir: string, io: CommandIo): 
 }
 
 // --- E3 ---
+
+// The case of a line. The id of a call is the case id with the step after a "~", or with the Clef item after a "/".
+const caseOf = ({ caseId }: { caseId: string }) => caseId.split(/[~/]/)[0]!;
+
+// The hash of the inputs of one case: the prompts, the effort, the text, and the context of each unit.
+export async function e3CaseHash(plan: Pick<E3Plan, "glm" | "clef">, caseId: string, effort?: ReasoningEffort): Promise<string> {
+  return e3InputHash({ glm: plan.glm.filter((item) => item.caseId === caseId), clef: plan.clef.filter(({ id }) => caseOf({ caseId: id }) === caseId) }, effort);
+}
+
+// The case hashes of the clean runs of 85d0c86a, by the hash of the run. Their lines have no caseHash. The copy of e3-s3 was wrong
+// ("Yes" became a name), so its hash is not the hash of now.
+const CASE_HASHES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "9f3a76c1515c98696adf2a4a2aa3060a89ce5e774e831f170c1608368d7827f9": {
+    "e3-s1": "f5cad766775e46e4dad0b7459476beaf7502bea1f97c6356cffe49c487309860",
+    "e3-s2": "061d04ff2ea2ba68d682853d49b2e057dd716947c031b51215e3e06115b7ed75",
+    "e3-s3": "7f6edc66420398715084f8d1e1dcab9ac45a5a47b0d4c66f3c28132a884dee8c",
+    "e3-s4": "7f27d0fec0f6be8eba8140e45210285ef664e15cce7aeab0c9c1d5d1899f077f",
+    "e3-s5": "3b38d594283f26882b9c4540894b34613ecd89f3b4d8f6b503621136a8088286",
+    "e3-s6": "03c97004bfe27a40833af8d01e519a8cd948428bce3adc061dfd36ee386b0c06",
+    "e3-s7": "96e13acee744c9ec482f8a852bafd179cfbb2acb0855c7b2933c3fa5ca6b47d3",
+    "e3-s8": "506238da5f356b758238e95823e97c6dcb232209fd88c04b9a216e29c7483bf9",
+    "e3-s9": "9423176c0534ee9022fb4124659e824eaa050a79b6b75952ccbd14c2faec0c8f",
+  },
+};
+
+// The saved lines whose case has the inputs of now. runHash is the hash of a run with the inputs of now.
+export function savedReplies(files: readonly (readonly E1Line[])[], caseHashes: ReadonlyMap<string, string>, runHash: string): E1Line[] {
+  if (files.some((lines) => lines.length === 0)) throw new Error("A folder of --score has no saved reply.");
+  const from = new Map<string, number>();
+  const lines = files.flatMap((all, index) =>
+    all.filter((line) => {
+      const id = caseOf(line);
+      const now = caseHashes.get(id);
+      const isSame = now !== undefined && (line.promptHash === runHash || (line.caseHash ?? CASE_HASHES[line.promptHash ?? ""]?.[id]) === now);
+      if (isSame && (from.get(id) ?? index) !== index) throw new Error(`Two folders of --score have replies of ${id}. Give one of them.`);
+      if (isSame) from.set(id, index);
+      return isSame;
+    }),
+  );
+  if (lines.length === 0) throw new Error("The saved replies are of other inputs. Give the same --clean, --effort, --unit-questions, --question-set, and --lookups as the run.");
+  return lines;
+}
 
 export type E3Input = { cases: E3Cases; submissions: Map<string, string> };
 
@@ -828,6 +1260,8 @@ export type E3ClefNotRunReason = "no-question" | "no-options" | "lookup-not-read
 // the values of the model against them before the scorer reads a reply, as checkMapping does in the browser.
 // neverShown holds the pages and questions that code left out of the context of each quote type (never-show.ts).
 export type E3Plan = {
+  // Puts the real values back in the mapping of a clean copy, before the scorer reads it (eval/e3/clean.ts).
+  restore?: (caseId: string, mapping: Mapping) => Mapping;
   extract: E3ExtractItem[];
   glm: E3GlmItem[];
   neverShown: Map<QuoteType, NeverShown>;
@@ -851,10 +1285,10 @@ function behaviourName(destination: E3Cases["cases"][number]["misfits"][number][
 }
 
 // The calls of an E3 run on one question set. Each case gets the curated context of its quote type. Code slices it into
-// units of whole pages with at most UNIT_MAX_QUESTIONS questions that fit the window, and each unit gets the whole
+// units of whole pages with at most unitQuestions questions that fit the window, and each unit gets the whole
 // submission. A submission or a page that does not fit stops the run before any call. windowTokens is for a test. The
 // run uses the GLM 5.3 window.
-export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS): E3Plan {
+export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<string, readonly string[]>, windowTokens = MODEL_WINDOW_TOKENS, unitQuestions = UNIT_MAX_QUESTIONS): E3Plan {
   const contexts = new Map<QuoteType, MappingContext>();
   const neverShown = new Map<QuoteType, NeverShown>();
   const longLists = new Map<QuoteType, Map<string, string[]>>();
@@ -883,7 +1317,7 @@ export function e3Plan(input: E3Input, set: QuestionSet, lookups: ReadonlyMap<st
   for (const c of input.cases.cases) {
     const submission = input.submissions.get(c.submission);
     if (submission === undefined) throw new Error("An E3 case has no submission file.");
-    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens);
+    const slice = sliceForModel(contextOf(c.quoteType), submission, windowTokens, unitQuestions);
     if (!slice.ok) throw new Error(`The submission of an E3 case does not fit the model window: ${slice.reason}.`);
     extract.push({ id: `${c.id}~extract`, caseId: c.id, submission });
     for (const unit of slice.units) glm.push({ id: `${c.id}~${unit.id}`, caseId: c.id, unitId: unit.id, pageIds: unit.pageIds, submission, context: unit.context });
@@ -1007,7 +1441,7 @@ function caseReplies(plan: E3Plan, replies: ReadonlyMap<string, E1Reply>, quoteT
     const failedIds = new Set(failedUnits.map((unit) => unit.unitId));
     const notCovered = units.filter((unit) => failedIds.has(unit.unitId)).flatMap((unit) => unit.context.pages.flatMap((page) => page.questions.map((question) => upper(question.name))));
     const lists = plan.longLists.get(quoteType) ?? new Map<string, string[]>();
-    result.set(item.caseId, { value: matchLongLists(joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops, joinReports });
+    result.set(item.caseId, { value: matchLongLists(plan.restore?.(item.caseId, joined.mapping) ?? joined.mapping, lists), notCovered, failedUnits, quoteDrops: caseFacts.quoteDrops, joinReports });
   }
   return result;
 }
@@ -1024,7 +1458,15 @@ export type E3Summary = {
   neverShown: Partial<Record<QuoteType, NeverShown>>;
   clefItems: number;
   clefNotRun: E3Plan["clefNotRun"];
+  // With --clean: the answers of each case that code could not put back.
+  notRestored?: Record<string, number>;
+  // With --clean: the answers of each case with a number that the quote does not hold (eval/e3/clean.ts).
+  notOffered?: Record<string, number>;
+  // With --score: the cases with no saved reply of the inputs of now.
+  notScored?: string[];
   lookupsNotRead: string[];
+  // The cost and the waiting time of each GLM configuration.
+  measures: E3Measures[];
   configurations: (ConfigurationSummary<E3Totals, E3CaseScore> | ConfigurationSummary<E3ClefTotals, ClefScore>)[];
 };
 
@@ -1034,6 +1476,46 @@ export type E3Summary = {
 function glmItems(lines: readonly E1Line[], config: Configuration, plan: E3Plan): { id: string }[] {
   const facts = extractedFacts(lines, config, plan);
   return [...plan.extract, ...plan.glm.filter((unit) => facts.get(unit.caseId) === undefined || (facts.get(unit.caseId)?.facts?.length ?? 0) > 0)];
+}
+
+// The cost of each submission, and the time that a person waits for it alone: the extract call, and then its units with the
+// parallel calls of the browser. A failed call that ran again counts in both. The Clef calls do not count.
+// The time is an estimate from the duration of each call, so a run and a later --score give the same figures. It is null when a
+// call has no line. The browser sends a unit again after a bad reply, and this runner does not, so the lines have no such call.
+export type E3Measures = {
+  configuration: string;
+  total: Costs & { meanEstimatedWaitSeconds: number | null; longestEstimatedWaitSeconds: number | null };
+  cases: (Costs & { id: string; estimatedWaitSeconds: number | null })[];
+};
+
+function e3Measures(lines: readonly E1Line[], config: Configuration, plan: E3Plan): E3Measures {
+  const items = glmItems(lines, config, plan);
+  const linesOf = new Map(items.map(({ id }) => [id, lines.filter((line) => line.configuration === config.key && line.caseId === id)]));
+  const costOf = (own: readonly E1Line[]) =>
+    costsOf(
+      own.flatMap((line): CallUsage[] => {
+        const { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit } = line;
+        // A line has the tokens of its last call. The calls before it got a 429.
+        return [...line.attemptDurationsMs.slice(1).map(() => ({ model })), { model, promptTokens, cachedPromptTokens, completionTokens, reasoningTokens, atLimit }];
+      }),
+    );
+  const cases = plan.extract.map(({ id: extractId, caseId }) => {
+    const ids = items.map(({ id }) => id).filter((id) => caseOf({ caseId: id }) === caseId);
+    const callsOf = (id: string) => linesOf.get(id)!.flatMap((line) => line.attemptDurationsMs);
+    const isWhole = ids.every((id) => callsOf(id).length > 0);
+    const waitMs = callsOf(extractId).reduce((total, ms) => total + ms, 0) + unitsWaitMs(ids.filter((id) => id !== extractId).map(callsOf));
+    return { id: caseId, ...costOf(ids.flatMap((id) => linesOf.get(id)!)), estimatedWaitSeconds: isWhole ? seconds(waitMs) : null };
+  });
+  const waits = cases.flatMap(({ estimatedWaitSeconds }) => estimatedWaitSeconds ?? []);
+  return {
+    configuration: config.key,
+    total: {
+      ...costOf([...linesOf.values()].flat()),
+      meanEstimatedWaitSeconds: waits.length === 0 ? null : seconds((waits.reduce((total, wait) => total + wait, 0) / waits.length) * 1000),
+      longestEstimatedWaitSeconds: waits.length === 0 ? null : Math.max(...waits),
+    },
+    cases,
+  };
 }
 
 // Score each configuration of an E3 run. A GLM configuration takes the units and scores each case with its units'
@@ -1059,6 +1541,7 @@ export function summarizeE3(lines: readonly E1Line[], configurations: readonly C
     clefItems: plan.clef.length + plan.clefNotRun.length,
     clefNotRun: plan.clefNotRun,
     lookupsNotRead: plan.lookupsNotRead,
+    measures: configurations.filter((config) => !isClef(config)).map((config) => e3Measures(lines, config, plan)),
     configurations: configurations.map((config) => (isClef(config) ? summarizeConfiguration(lines, config, plan.clef, clef) : summarizeConfiguration(lines, config, glmItems(lines, config, plan), glm))),
   };
 }

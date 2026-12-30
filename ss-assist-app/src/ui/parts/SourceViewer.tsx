@@ -40,7 +40,7 @@ function LookupViewer({ reader, id, name }: { reader: SourceReader; id: number; 
   const [filter, setFilter] = useState("");
   const shown: LookupRows = { columns: columns.current, rows: pages.items.filter((row) => matches(row, filter)) };
   return (
-    <div className="source-viewer">
+    <div className="source-viewer" data-clarity-mask="true">
       {pages.items.length > 0 && (
         <FilterBox label="Filter rows" hint={`Filters the ${pages.items.length} ${pages.items.length === 1 ? "row" : "rows"} read so far.`} value={filter} onChange={setFilter} />
       )}
@@ -158,7 +158,7 @@ function LookupListViewer({ reader, name }: { reader: SourceReader; name: string
   const [filter, setFilter] = useState("");
   const shown = pages.items.filter((lookup) => matches([lookup.id, lookup.name], filter));
   return (
-    <div className="source-viewer">
+    <div className="source-viewer" data-clarity-mask="true">
       {pages.items.length > 0 && (
         <FilterBox
           label="Filter lookups"
@@ -182,7 +182,7 @@ function LookupRecordsViewer({ name, reader, lookups }: { reader: SourceReader; 
   // The list is whole, so More shows while records remain under the cap. last only tells PageControls that a page was full.
   const pages: Pages<SourceRecord> = { status: "read", items, total: lookups.length, last: VIEW_PAGE_SIZE, size: VIEW_PAGE_SIZE };
   return (
-    <div className="source-viewer">
+    <div className="source-viewer" data-clarity-mask="true">
       {items.length > 0 && <LookupTable reader={reader} name={name} lookups={items} />}
       <PageControls pages={pages} noun="Lookups" onMore={() => setCount((value) => value + VIEW_PAGE_SIZE)} onRetry={() => {}} />
     </div>

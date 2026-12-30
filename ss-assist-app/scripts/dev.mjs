@@ -1,5 +1,7 @@
 // Local dev: start wrangler dev and the Vite dev server together.
-// Vite sends /apps/assist/api/* to wrangler dev on 127.0.0.1:8788 (see vite.config.ts).
+// wrangler dev runs the UI Worker and the API Worker in one process (see dev-env.mjs).
+// Vite sends /apps/assist/api/* to the UI Worker on 127.0.0.1:8788 (see vite.config.ts). The UI Worker sends it to the
+// API Worker through the service binding API.
 // ASSIST_PORT (Vite, default 5174) and ASSIST_WORKER_PORT (wrangler, default 8788) override the ports.
 // When one process stops, this script stops the other one and exits.
 import { spawn } from "node:child_process";

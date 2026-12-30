@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { curatedContext } from "../src/domain/change/context";
+import { curatedContext, previousProposal } from "../src/domain/change/context";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
+import type { E1Case } from "./e1/score";
+import e1CasesJson from "./e1/cases.json";
 import type { DataLookup } from "../src/domain/change/lookups";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import { RULES_REQUEST_CONTEXT_KEYS, readRulesRequestContext } from "../src/domain/rules/request-context";
@@ -40,8 +43,10 @@ describe("the copy to the Workers repo", () => {
 describe("E1 fixture and the act route", () => {
   // The context size of the E1 set, in bytes of the act body, measured on 2026-11-26. Each page has its post-quote mark.
   // Since plan Task 15, the context also holds the risk group names with their insurer names, and the E1 insurer names.
-  // Since plan Task 25, it also holds the E1 account insurer names.
-  const E1_BODY_BYTES = 13_039;
+  // Since plan Task 25, it also holds the E1 account insurer names. Since slice 2a Task 2, the one TableControl holds
+  // its 3 columns. No other question has the columns key (13,039 bytes before). Since slice 2a Task 5, the set also
+  // has the MultiPage question OtherPremises with 4 columns (13,861 bytes before).
+  const E1_BODY_BYTES = 15_270;
 
   it("records the size of the act body for the E1 set, which is far below the limit", () => {
     const parsed = parseQuestionSet(e1SetJson);
@@ -51,6 +56,32 @@ describe("E1 fixture and the act route", () => {
     const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context })).length;
     expect(bytes).toBe(E1_BODY_BYTES);
     expect(bytes).toBeLessThan(MAX_BODY_BYTES / 100);
+  });
+});
+
+describe("E1 cases with a record of the previous proposal and the act route", () => {
+  // The size of the act body of each case with the record of the previous proposal (slice 2a Task 9). The record adds
+  // the previous request, the changed names, and the coverage list. Measured on 2026-12-04.
+  const BODY_BYTES: Readonly<Record<string, number>> = { "e1-followup-01": 16_612, "e1-not-followup-01": 15_349 };
+
+  it("records the size of each act body with the record of the previous proposal, which is far below the limit", () => {
+    const parsed = parseQuestionSet(e1SetJson);
+    if (!parsed.ok) throw new Error("The E1 question set does not parse.");
+    const withPrevious = (e1CasesJson as E1Case[]).filter((c) => c.previous !== undefined);
+    expect(withPrevious.map((c) => c.id)).toEqual(Object.keys(BODY_BYTES));
+    for (const c of withPrevious) {
+      const changes = c.previous!.changes.map((item): OneChange => {
+        const change = parseOneChange(item);
+        if (!change.ok) throw new Error("A previous change does not parse.");
+        return change.change;
+      });
+      const previous = previousProposal(parsed.set, c.previous!.request, changes);
+      const request = c.request;
+      const context = curatedContext(parsed.set, e1LookupsJson as DataLookup[], request, { status: "loaded", list: e1InsurersJson }, { status: "loaded", list: e1AccountInsurersJson });
+      const bytes = new TextEncoder().encode(JSON.stringify({ task: "scheme-edit", request, context, previous })).length;
+      expect(bytes, c.id).toBe(BODY_BYTES[c.id]);
+      expect(bytes, c.id).toBeLessThan(MAX_BODY_BYTES / 100);
+    }
   });
 });
 

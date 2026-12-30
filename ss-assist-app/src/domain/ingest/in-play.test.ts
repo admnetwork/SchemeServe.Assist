@@ -82,7 +82,7 @@ describe("questionsInPlay on the property owners shape", () => {
     expect(names(result)).not.toContain("MP_AdditionalTradeDescription_Row#1");
   });
 
-  it("gives no cell of the _Row0 form for a multi-page, IVS:55-58", () => {
+  it("gives no cell of the _Row0 form for a multi-page, IVS:86-93", () => {
     const result = questionsInPlay(propertyOwnersSet(), { "MP_PropertyType_Row#0": "Residential - Flats" }, "FirstPremium", { now: NOW });
     expect(result.questions.some((question) => question.row === "_Row0")).toBe(false);
   });
@@ -132,6 +132,62 @@ describe("questionsInPlay on the property owners shape", () => {
   });
 });
 
+// Core gives each multi-page the row "_Row#0", and never reads "_Row#0" of a table for a rule outside the row
+// (IVS:71-129, TableChild.cs:5). Core changed this from "_Row0" in 892c59cc9, 8ad3bdf92, and 46427ee66.
+describe("questionsInPlay, row 0 of a multi-page and of a table", () => {
+  const rows = (type: "MultiPage" | "TableControl", trigger: ReturnType<typeof show>, columns = [col("C", "Radio", { required: true, options: yesNo() })]) =>
+    setOf([page("Page1", [q("T", type, { columns }), q("D", "Text", { required: true })], [trigger])]);
+  const play = (set: ReturnType<typeof setOf>, answers: Record<string, string>) => questionsInPlay(set, answers, "FirstPremium", { now: NOW });
+
+  it("multi-page: reads no empty row beside the one row, for a Hide trigger on any row", () => {
+    const set = rows("MultiPage", hide("D", rule("T_C", "NOT_EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No" }))).not.toContain("D");
+  });
+
+  it("multi-page: reads no empty row beside the one row, for a Show trigger on any row", () => {
+    const set = rows("MultiPage", show("D", rule("T_C", "NOT_EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No" }))).toContain("D");
+  });
+
+  it("table: a rule outside the table does not read row 0, and reads each later row", () => {
+    const set = rows("TableControl", show("D", rule("T_C", "EQUAL", "String", "Yes")));
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "Yes", "T_C_Row#1": "No" }))).not.toContain("D");
+    expect(names(play(set, { "T_C_Row#0": "No", "T_C_Row#1": "Yes" }))).toContain("D");
+  });
+
+  it("multi-page with no rows: gives the questions of row 0, as Core checks them", () => {
+    const set = rows("MultiPage", show("D", rule("T_C", "EQUAL", "String", "Yes")));
+    expect(required(play(set, {}))).toEqual(["T_C_Row#0"]);
+  });
+
+  it("hidden multi-page with no rows: gives no question of row 0", () => {
+    const set = rows("MultiPage", show("T", rule("D", "EQUAL", "String", "Yes")));
+    expect(names(play(set, {}))).toEqual(["D"]);
+  });
+
+  it("table: a cell of a multi-page whose name starts with the name of the table gives the table no row 0", () => {
+    const set = setOf([
+      page("Page1", [
+        q("Prop", "TableControl", { columns: [col("Kind", "Text", { required: true }), col("Site", "Address")] }),
+        q("Prop_Units", "MultiPage", { columns: [col("Flag", "Radio", { options: yesNo() })] }),
+      ]),
+    ]);
+    expect(required(play(set, { "Prop_Units_Flag_Row#0": "Yes" }))).toEqual(["Prop_Kind"]);
+    // A part of a composite column is a cell of the table.
+    expect(required(play(set, { "Prop_Site_Postcode_Row#0": "AB1 2CD" }))).toEqual(["Prop_Kind_Row#0"]);
+  });
+
+  it("table: keeps the cells of row 0, each with the trigger of its own row", () => {
+    const columns = [col("C", "Radio", { required: true, options: yesNo() }), col("E", "Text", { required: true })];
+    const set = rows("TableControl", show("T_E", rule("T_C", "EQUAL", "String", "Yes")), columns);
+    expect(names(play(set, { "T_C_Row#0": "Yes" }))).toEqual(["T", "T_C_Row#0", "T_E_Row#0", "D"]);
+    expect(names(play(set, { "T_C_Row#0": "No", "T_C_Row#1": "Yes" }))).toEqual(["T", "T_C_Row#0", "T_C_Row#1", "T_E_Row#1", "D"]);
+  });
+});
+
 describe("questionsInPlay, the quote type and the page triggers", () => {
   it("applies the page and question flags of the quote type, VD:70-96", () => {
     const firstPremium = questionsInPlay(propertyOwnersSet(), {}, "FirstPremium", { now: NOW });
@@ -145,7 +201,7 @@ describe("questionsInPlay, the quote type and the page triggers", () => {
     expect(names(adjustment)).not.toContain("RenewalReason");
   });
 
-  it("hides the questions of a page that its page trigger hides, IVS:291-323 and IVS:389-403", () => {
+  it("hides the questions of a page that its page trigger hides, IVS:291-323 and IVS:390-404", () => {
     const individual = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Individual" }, "FirstPremium", { now: NOW });
     expect(names(individual)).not.toContain("CompanyNumber");
     const company = questionsInPlay(propertyOwnersSet(), { PolicyholderType: "Company" }, "FirstPremium", { now: NOW });
@@ -163,7 +219,7 @@ describe("questionsInPlay, how several triggers on one target combine", () => {
     return setOf([page("Page1", [q("A", "Text"), q("B", "Text"), q("Target", "Text", { required: true })], triggers)]);
   }
 
-  it("shows a target when any Show trigger matches, IVS:218-221", () => {
+  it("shows a target when any Show trigger matches, IVS:216-219", () => {
     const set = twoTriggers(show("Target", rule("A", "EQUAL", "String", "x")), show("Target", rule("B", "EQUAL", "String", "y")));
     expect(names(questionsInPlay(set, { B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
     expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).not.toContain("Target");
@@ -175,7 +231,7 @@ describe("questionsInPlay, how several triggers on one target combine", () => {
     expect(names(questionsInPlay(set, { A: "x", B: "y" }, "FirstPremium", { now: NOW }))).toContain("Target");
   });
 
-  it("shows a Hide target when its rules do not match, IVS:365-374", () => {
+  it("shows a Hide target when its rules do not match, IVS:366-375", () => {
     const set = twoTriggers(hide("Target", rule("A", "EQUAL", "String", "x")));
     expect(names(questionsInPlay(set, {}, "FirstPremium", { now: NOW }))).toContain("Target");
     expect(names(questionsInPlay(set, { A: "x" }, "FirstPremium", { now: NOW }))).not.toContain("Target");
@@ -242,7 +298,7 @@ describe("questionsInPlay reports what it cannot work out", () => {
     });
   });
 
-  it("reports a trigger loop, which Core refuses, IVS:163-169", () => {
+  it("reports a trigger loop, which Core refuses, IVS:160-166", () => {
     const set = setOf([
       page("Page1", [q("A", "Text"), q("B", "Text")], [
         show("A", rule("B", "EQUAL", "String", "")),
@@ -357,5 +413,29 @@ describe("questionsInPlay gives the reason of a question that a trigger shows", 
     ]);
     const result = questionsInPlay(set, {}, "FirstPremium", options);
     expect([...result.questions, ...result.unknown].every((question) => question.shownBy === undefined)).toBe(true);
+  });
+});
+
+describe("questionsInPlay, a column that the quote type does not show (VD:123-136)", () => {
+  const flags = { FirstPremium: { showOnFirstPremiumQuote: false }, Adjustment: { showOnMtaQuote: false }, Renewal: { showOnRenewalQuote: false } } as const;
+  const types = ["FirstPremium", "Adjustment", "Renewal"] as const;
+  const tableOf = (type: "MultiPage" | "TableControl", out: (typeof types)[number]) =>
+    setOf([
+      page(
+        "Page1",
+        [q("T", type, { columns: [col("G", "Radio", { required: true, options: yesNo(), ...flags[out] }), col("K", "Text", { required: true })] }), q("D", "Text", { required: true })],
+        [show("D", rule("T_G", "EQUAL", "String", "Yes"))],
+      ),
+    ]);
+
+  it.each(types)("does not ask it for %s, and a rule on it reads no row", (out) => {
+    for (const quoteType of types) {
+      const result = questionsInPlay(tableOf("MultiPage", out), { "T_G_Row#0": "Yes" }, quoteType, { now: NOW });
+      expect(names(result)).toEqual(quoteType === out ? ["T", "T_K_Row#0"] : ["T", "T_G_Row#0", "T_K_Row#0", "D"]);
+    }
+  });
+
+  it.each(types)("still gives a table its row 0 for %s, because the quote writes that row", (out) => {
+    expect(names(questionsInPlay(tableOf("TableControl", out), { "T_G_Row#0": "Yes" }, out, { now: NOW }))).toEqual(["T", "T_K_Row#0"]);
   });
 });

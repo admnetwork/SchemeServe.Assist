@@ -11,7 +11,7 @@ timestamp: 2026-12-02T00:00:00Z
 
 Status: approved by Nic, 2026-12-02.
 Spec: [Slice 5, ingestion end-to-end tests](slice-5-ingestion-e2e-tests.md), card Sch-9530. The plan of record is this file. `/build` reads it directly.
-The task numbers continue after Task 25 of the [quote request input plan](slice-5-quote-request-input-plan.md), so the card labels do not overlap.
+The task numbers continue after Task 25 of the [quote request input plan](../done/slice-5-quote-request-input-plan.md), so the card labels do not overlap.
 
 All commands run in `ss-assist-app/`. Each task ends with `pnpm test` and `pnpm build` passing. From Task 26, each task also ends with `pnpm e2e` passing.
 
@@ -183,6 +183,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 - [ ] Vitest tests that the capture filter keeps GET replies only, aborts writes, and removes every header.
 - [ ] With `ASSIST_E2E_CORPUS=synthetic,real`, `pnpm e2e` runs the real entries. Without it, `pnpm e2e` does not read `inputs/`.
 - [ ] `git status` shows no file from `inputs/` after a capture and a run.
+- [ ] The live report of case 16837811 covers the four problems in "Findings of 2026-12-30" of the spec. For each one, it says in how many of the N runs the problem occurred.
 - [ ] The live tier result of case 16837811 is recorded in `docs/model-results.md` as counts and decision kinds only, with no client data (spec success criteria 4 and 5).
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic runs the capture on both cases, then reviews both baselines.
@@ -197,6 +198,9 @@ Note from the Task 29 review: the error text of a failed model call is cleaned o
 
 **Acceptance criteria:**
 - [ ] `pnpm e2e` passes on each new entry offline.
+- [ ] One entry has a wrapped label with the boxes in the middle, on a declaration. It fails when the quote check drops that fact.
+- [ ] One entry has a statement in the negative with a tick for "No". Its baseline states if the answer needs a person.
+- [ ] One entry has a scheme default that does not agree with a fact of the submission. Its baseline states which one goes in the body.
 - [ ] `e2e/corpus/README.md` lists each entry with its layout kind and the slice 5 task that the layout comes from.
 - [ ] No value in an entry comes from a file in `inputs/`.
 
@@ -214,7 +218,7 @@ Note from the Task 29 review: the error text of a failed model call is cleaned o
 - [ ] A change to the page render that changes the image fails the test with "stale recording" and names the page.
 
 **Verification:** `pnpm test`, `pnpm build`, `pnpm e2e`. Manual: Nic approves the baseline.
-Note from the Task 29 review: a read-page reply that arrives after the vision time limit is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
+Note from the Task 29 review: a read-page call has no time limit since 2026-12-24. A reply that arrives after the person went on without the page is recorded, but the UI leaves that page not read. Replay gives the reply at once, so replay differs from the live run. Before this task, decide if the run verdict counts a late page or a failed unit as incomplete (review O7).
 **Dependencies:** Task 32.
 **Files likely touched:** `e2e/corpus/<entry-id>/*`, `e2e/recorder/key.ts`, `test/pdf-fixture.ts`.
 **Estimated scope:** Small.

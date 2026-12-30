@@ -16,7 +16,7 @@ export type SubmissionSourceProps = {
 };
 
 // The text in pieces, with each mark in its own piece. Overlapping marks join.
-function pieces(text: string, marks: readonly QuoteSpan[]): ReactNode[] {
+export function markedText(text: string, marks: readonly Pick<QuoteSpan, "start" | "end">[]): ReactNode[] {
   const sorted = [...marks].sort((a, b) => a.start - b.start);
   const out: ReactNode[] = [];
   let at = 0;
@@ -38,10 +38,10 @@ export function SubmissionSource({ text, marks }: SubmissionSourceProps) {
     box.current?.querySelector("mark")?.scrollIntoView?.({ block: "nearest" });
   }, [marks]);
   return (
-    <section className="submission-source" aria-label={SUBMISSION_SOURCE_TEXT.label}>
+    <section className="submission-source" aria-label={SUBMISSION_SOURCE_TEXT.label} data-clarity-mask="true">
       <p className="submission-source__note">{SUBMISSION_SOURCE_TEXT.note}</p>
       <div ref={box} className="submission-source__text">
-        {pieces(text, marks)}
+        {markedText(text, marks)}
       </div>
     </section>
   );

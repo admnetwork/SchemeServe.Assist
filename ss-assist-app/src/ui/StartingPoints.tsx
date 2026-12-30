@@ -1,16 +1,13 @@
-// The empty proposal column, from the Main artboard. Only "Update rules" is active. It opens the rules view of a scheme.
-// The other cards stay inactive until a later slice.
+import { Fragment } from "react";
+
+// The empty proposal column, from the Main artboard. "Update rules" opens the rules view of a scheme. "Quote a case from
+// a submission" opens the submission drop of a scheme. The other cards stay inactive until a later slice.
 
 const STARTING_POINTS = [
   {
     title: "Change a scheme",
     example: "“Add a question on the Business activities page of Tradesman Liability.”",
     reads: "Reads the scheme and its triggers",
-  },
-  {
-    title: "Build a scheme from a specification",
-    example: "“Build Commercial Combined 2027 from the attached specification.”",
-    reads: "Reads the attachment, in parts",
   },
   {
     title: "Update rules",
@@ -48,35 +45,54 @@ const PARTS = [
 ] as const;
 
 const RULES_TITLE = "Update rules";
+const SUBMISSION_TITLE = "Quote a case from a submission";
 
-// The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, on dev,
-// labs, and beta. It never shows on live.
+// The import starting point, slice 7 Task 6 and artboard E07. It shows only with onImport: with no scheme open, in
+// a session that can write.
 const IMPORT_POINT = {
   title: "Import a scheme bundle",
-  example: "Starts with no scheme open. Dev, labs and beta only.",
+  example: "Starts with no scheme open.",
   reads: "Reads the files of an export in the browser",
 } as const;
 
-// onRules makes the "Update rules" card active. Without it, every card is inactive.
-// onImport adds the active "Import a scheme bundle" card.
-export function StartingPoints({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
+// The "Build from a source" starting point, slice 11 Task 7. It is the one card for both sources: an Acturis workbook
+// and a written specification (Task 22). It shows after "Change a scheme", and only with onBuild, with the rule of
+// the import point: no scheme open, in a session that can write.
+const BUILD_POINT = {
+  title: "Build from a source",
+  example: "Drop an Acturis workbook or a written specification. Starts with no scheme open.",
+  reads: "Reads the source, and builds a new question set for review",
+} as const;
+
+// onRules makes the "Update rules" card active. onSubmission makes the "Quote a case from a submission" card active.
+// Without them, every card is inactive. onImport adds the active "Import a scheme bundle" card. onBuild adds the active "Build from a source" card.
+type StartProps = { onRules?: () => void; onSubmission?: () => void; onImport?: () => void; onBuild?: () => void };
+
+const BUILD_AFTER = "Change a scheme";
+
+export function StartingPoints({ onRules, onSubmission, onImport, onBuild }: StartProps) {
+  const buildCard = onBuild && (
+    <button type="button" className="card starting-point" onClick={onBuild}>
+      <span className="starting-point__title">{BUILD_POINT.title}</span>
+      <span className="starting-point__example">{BUILD_POINT.example}</span>
+      <span className="starting-point__reads">{BUILD_POINT.reads}</span>
+    </button>
+  );
   return (
     <div className="starting-points">
       {STARTING_POINTS.map((point) => {
-        const active = point.title === RULES_TITLE && onRules !== undefined;
+        const onPick = point.title === RULES_TITLE ? onRules : point.title === SUBMISSION_TITLE ? onSubmission : undefined;
+        const active = onPick !== undefined;
         return (
-          <button
-            key={point.title}
-            type="button"
-            className="card starting-point"
-            disabled={!active}
-            onClick={active ? onRules : undefined}
-          >
-            <span className="starting-point__title">{point.title}</span>
-            <span className="starting-point__example">{point.example}</span>
-            <span className="starting-point__reads">{point.reads}</span>
-            {!active && <span className="starting-point__later">Comes in a later slice</span>}
-          </button>
+          <Fragment key={point.title}>
+            <button type="button" className="card starting-point" disabled={!active} onClick={onPick}>
+              <span className="starting-point__title">{point.title}</span>
+              <span className="starting-point__example">{point.example}</span>
+              <span className="starting-point__reads">{point.reads}</span>
+              {!active && <span className="starting-point__later">Comes in a later slice</span>}
+            </button>
+            {point.title === BUILD_AFTER && buildCard}
+          </Fragment>
         );
       })}
       {onImport && (
@@ -90,7 +106,7 @@ export function StartingPoints({ onRules, onImport }: { onRules?: () => void; on
   );
 }
 
-export function EmptyProposal({ onRules, onImport }: { onRules?: () => void; onImport?: () => void }) {
+export function EmptyProposal({ onRules, onSubmission, onImport, onBuild }: StartProps) {
   return (
     <div className="empty-proposal">
       <div>
@@ -99,7 +115,7 @@ export function EmptyProposal({ onRules, onImport }: { onRules?: () => void; onI
           Say it, type it or attach it. Pick a starting point, or open a scheme or case in the subject bar.
         </p>
       </div>
-      <StartingPoints onRules={onRules} onImport={onImport} />
+      <StartingPoints onRules={onRules} onSubmission={onSubmission} onImport={onImport} onBuild={onBuild} />
       <div className="card loop-card">
         <h2 className="loop-card__title">Every piece of work is the same loop</h2>
         <ol className="loop-steps">

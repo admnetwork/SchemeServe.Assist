@@ -6,6 +6,7 @@ import { DEBUG_KEY, DebugProvider } from "../debug";
 import { ComparisonGroup } from "./ComparisonGroup";
 import { insurerChangeComparison, insurerComparison, type RulesComparison } from "./request-text";
 import rulesCss from "./rules.css?raw";
+import { cpuTimer } from "../../../test/cpu-time";
 
 // The group of a comparison on the Rules tab. Slice 3, Task 22. Synthetic rules only. No value comes from inputs/.
 
@@ -150,9 +151,9 @@ describe("ComparisonGroup for two insurers", () => {
     for (let i = 0; i < 1000; i += 1) {
       many.push(rule(10000 + i, i % 2 === 0 ? MUTUAL : RE, String(i % 13), { caseRecordStatus: statuses[i % 4], priority: i % 17 }));
     }
-    const start = performance.now();
+    const start = cpuTimer();
     show(insurerComparison(many, MUTUAL, RE, names, questions));
-    expect(performance.now() - start).toBeLessThan(200);
+    expect(start()).toBeLessThan(200);
   });
 });
 

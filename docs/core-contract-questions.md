@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Contract Questions
-description: SchemeServe API contract questions that the experiment could only probe or guess, now answerable from the SchemeServe.Core source, grouped by the slice that needs them.
+description: SchemeServe API contract questions that the experiment could only probe or guess. The SchemeServe.Core source now answers them. The page groups them by the slice that needs them.
 tags: [api, reference]
 timestamp: 2026-12-02T00:00:00Z
 ---
@@ -119,9 +119,9 @@ Needed by slices 4, 5, and 6.
 11. Does `:validate-all` enforce required questions for each `quoteType`?
     - **Answer: yes. Implemented.** Validators are filtered by `quoteType` and `quoteStage` through page and question flags such as `ShowOnFirstPremiumQuote` and `ShowOnMtaQuote` (`SchemeServe.QuoteApi/DAL/ValidationData.cs:72-96`). A required question gets the rule "This question is required" (`:110-113`). The route writes no case record. It saves the request and the response as blobs (`QuoteApi/BLL/ValidationService.cs:115-138`). See [Slice 5](specs/doing/slice-5-ingestion-and-quotes.md#facts-from-core).
 12. Is `RowCount` what makes `POST /quote` keep table rows? What is stored for default row cells that are sent without it?
-    - **Answer: no. Implemented.** `POST /quote` needs no `RowCount`. The service counts the rows from the highest `_Row#` index and writes `_RowCount` and `_DeletedRowCount` itself (`QuoteApi/BLL/CaseRecordCreationService.cs:1259-1275`, `:1501-1521`). A table with no `_Row#` names in the request loses its earlier rows (`:1279-1310`). The `:initialise` defaults use `_Row0`, not `_Row#0` (`QuoteApi/BLL/ValidationService.cs:82`), so Assist renames them before it sends them.
+    - **Answer: no. Implemented.** `POST /quote` needs no `RowCount`. The service counts the rows from the highest `_Row#` index and writes `_RowCount` and `_DeletedRowCount` itself (`QuoteApi/BLL/CaseRecordCreationService.cs:1259-1275`, `:1501-1521`). A table with no `_Row#` names in the request loses its earlier rows (`:1279-1310`). The `:initialise` defaults use `_Row#0` since Core commit `892c59cc9` of 2026-11-30 (`QuoteApi/BLL/ValidationService.cs:81`). An older Core uses `_Row0`, so Assist renames that form before it sends it.
     - The experiment saw the `_Row<n>` form dropped on a dev write on 2026-10-13 (`ss-intent-assistant/docs/api-shape.md:1039-1046`). Core reads only the `_Row#` index, so this agrees. The experiment sent `RowCount` with the `#` form and did not test the `#` form without it. Confirmed on dev on 2026-11-27: two quotes with `_Row#0` cells and no `RowCount` stored `MP_RowCount` 1 and `MP_DeletedRowCount` 0, with every cell as sent.
-    - The validation check lists each multi-page cell in both forms, and a `_Row<n>` cell passes the required check with no answer. Only the `#` form gives a true check. Seen on dev, 2026-11-27.
+    - The validation check lists each multi-page cell in both forms, and a `_Row<n>` cell passes the required check with no answer. Only the `#` form gives a true check. Seen on dev, 2026-11-27, before Core commit `892c59cc9`. Question 53 has the form that Core uses now.
 13. What is the read shape of an automation: trigger, status, document templates, and email templates?
 14. Where can system referral reasons be read when `referred` is true and `/referrals` is empty?
     - **Answer.** `/referrals` returns only the referrals at or below the signed-in user's `ReferralAuthLevel` (`SchemeServe.CasesApi/DAL/CaseRecordsData.cs:150`, `CaseRecordsDb.cs:510-511`). `referred` counts every referral that is not deleted, at any level (`CaseRecordsDb.cs:70`). So an empty list can mean that the user's level is too low. A dev record with `referred` true gave an empty list on 2026-11-26. With a token of a higher referral level, the same record gave one referral at level 9, created by user id 1. So rule referrals are in the same table, and the level filter hid them.
@@ -133,6 +133,8 @@ Needed by slices 4, 5, and 6.
     - One client: `GET /clients/{id}`. The controller is a `CrudController` with the route prefix `""` and `AgentUserAccess("Clients")` (`ClientsController.cs:16-18`). The base `GetSingle` returns 404 when the client is not found, and checks read access before it reads the client (`SchemeServe.BaseApi/Controllers/CrudController.cs:48-73`). Assist reads the client once when a case opens, to show the name in the summary card. The name stays in React state only.
 17. What is the stored form of a CheckBox answer?
     - **Partial answer from dev, 2026-11-27.** An unticked CheckBox is stored as an empty value. The form of a ticked one is still unknown.
+    - **From the source, 2026-12-24.** Core sets a ticked default as "checked" (`SchemeServe.QuoteApi/DAL/ValidationData.cs:263` and `:275`). It stores the sent text with no change, and it does not check the text of a CheckBox (`ValidationData.cs:320-359`, `BLL/CaseRecordCreationService.cs:505-516`). So Assist sends "checked" for a ticked box and an empty value for a box that is not ticked. No record from dev has proved the ticked form yet.
+    - **Known limit of Core.** A rule with the value type Boolean reads the answer with `bool.TryParse` (`BLL/RuleEvaluationService.cs:315`), so it reads "checked" as false. Such a rule cannot see a tick. The text "Yes" had the same result. A rule on a tick box needs the value type String and the value "checked".
 18. Can `GET /emails` filter by case record?
 19. Is the email redirect honoured? A status step in the experiment could email the scheme's own recipients.
     - **Answer: no**, for `:setstatus`. See question 10 and [R11](/docs/core-issues/r11-setstatus-ignores-email-redirect.md).
@@ -173,12 +175,13 @@ Questions 53 to 57 come from slice 5, 2026-11-27 to 2026-12-01. They collect the
 
 53. Which routes give a dry run of a quote, and how near is it to the write?
     - **Answer: `:initialise`, then `:validate-all`. Implemented, and seen on dev.**
-    - `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId` (`QA/Controllers/ValidationController.cs:30`). Its table and multi-page cells use `_Row0`, not `_Row#0` (`QA/BLL/ValidationService.cs:82`).
+    - `GET /quote/schemes/{id}:initialise?quoteStage=&quoteType=` returns the default request with a `requestId` (`QA/Controllers/ValidationController.cs:30`). Its table and multi-page cells use `_Row#0` (`QA/BLL/ValidationService.cs:81`, `QA/Models/SchemeServeObjects/TableChild.cs:5`). Before `892c59cc9` (2026-11-30) they used `_Row0`.
     - A default can be a token or a placeholder, not a value. On scheme 71616, `Start_Date` is `Today`, and a dropdown cell is `- Select -`. Sent as it is, `Today` fails with "Please enter a valid date value" (dev responses of 2026-11-27, request 2).
     - `POST /quote/{requestId}:validate-all` takes `schemeId`, `questionSetId`, and the answers. It returns `Status` Valid or Invalid, and `Questions[]` with `IsValid` and `ValidationError`. A `requestId` that does not exist gives 404. `questions` and `pages` are objects keyed by name, not lists (`ValidationController.cs:117`, `:168`, `QA/Models/Validation/QuoteRequest.cs:19-27`, `QA/Models/Validation/QuoteResponse.cs:35-37`, `ValidationService.cs:250-260`).
     - The check writes no case record. It saves the request and the response as blobs (`ValidationService.cs:115-138`, `QA/DAL/QuoteBlobService.cs:34-58`). Question 11 has the filter by `quoteType` and `quoteStage`.
     - The check parses a date with the invariant culture. Send `yyyy-MM-dd` (`QA/BLL/RuleEvaluationService.cs:192-196`).
-    - The check keeps the request saved at `:initialise`, with its `_Row0` cells. The answers sent add `_Row#0` cells beside them. So the reply lists each multi-page cell twice, once in each form (dev responses of 2026-11-27, requests 3 and 6). Question 12 has the effect on the required check.
+    - The check keeps the request saved at `:initialise`. Its cells now have the same `_Row#0` names as the answers sent, so the reply lists each multi-page cell once. Before `892c59cc9`, the saved cells were `_Row0`, and the reply listed each cell in both forms (dev responses of 2026-11-27, requests 3 and 6). Question 12 has the effect on the required check.
+    - The check always reads and validates row `_Row#0` of a multi-page, also when the request has no rows. It never reads row `_Row#0` of a table. For a table with no later row, it checks the column name with no row (`QA/BLL/InternalValidationServiceDataProcessor.cs:50-129`, `QA/BLL/RuleEvaluationService.cs:33-83`). Source: Core at `8274e3ec7`. [R24](/docs/core-issues/r24-empty-table-lookup-column-fails.md) has the dev results for a table. No test on an environment proved the multi-page part.
     - The check predicts the write. Request 6 and the `POST /quote/` with the same answers gave the same 19 errors, with the same names (dev responses of 2026-11-27, requests 6 and 8).
     - The answers decide which required questions are in play. On scheme 71616, a `Start_Date` later than `2025-05-01` shows `RolloverYN`, a required Radio. Its `Yes` shows four more questions (question set of scheme 71616, question triggers of `RolloverYN`, dev response of 2026-11-27, request 6).
     - A trigger inside a multi-page names the cell without a row, so it acts on the cells of the same row. Trigger tests seen on scheme 71616: `EQUAL`, `REGEX`, `MULTI_CONTAINS`, and `GREATER_THAN` on a date (question set of scheme 71616, question triggers of `MP`, dev responses of 2026-11-27, requests 6a and 6b).
@@ -264,6 +267,32 @@ Needed by slices 3, 7, 8, and 10.
 Needed by slices 8, 10, and 12.
 
 28. What is the body of `POST /ratings/`: parsed tables inline, or under `tables`? What does `POST /ratings/convert` return on 200? Does a main rating use risk group 0?
+    - **Answer from slice 15 Task 7, 2026-12-16.** The answer cites Core at `66035be9b`. `RA` is `SchemeServe.RatingsApi`. `RS` is `RA/BLL/RatingsService.cs`. `RM` is `RA/Models/Rating.cs`. `RDB` is `RA/DAL/RatingsDb.cs`. `RTS` is `RA/BLL/RatingTranslationService.cs`. `RSC` is `RA/Models/RatingScheme.cs`.
+    - The body is `RatingInput`, with the tables under `tables` (`RM:27-35`). Each table has `rows` (`RM:69-76`). Each row has `conditions` and `actions` (`RM:93-102`). Each item has `name`, `parameter`, `value`, and `columnIndex` (`RM:180-186`). A condition also has `rangeMin` and `rangeMax` (`RM:163-167`). The top level has `schemeId`, `insurerId`, `riskGroupId`, `recordType`, `effectiveFromDate`, and `effectiveToDate` (`RM:15-25`, `:33`). `tables` needs one table or more, and each table needs one row or more (`RM:34`, `:75`).
+    - The post gives 200 with the new rating, read again (`SchemeServe.BaseApi/Controllers/CrudController.cs:149-182`, `RS:60`). It does not replace a rating in place. It makes a new rating with a new id. Then it deletes the newest live rating with the same scheme, insurer, and risk group (`RS:35`, `:55-58`, `RDB:309-345`).
+    - The post checks the whole rating before it writes (`RS:33`, `:63-164`). The insurer must be on the scheme. A risk group above 0 must be on the scheme. Each `name`, up to the first `:`, must be a known condition or action name, with case (`RS:127-131`, `:145-149`, `:462-543`). For the names that refer to a question, the part of `parameter` before the first `|` must be a name of the last saved set. This check ignores case (`RS:83-119`, `:133-140`, `:151-158`, `:432-460`). `RM:182` and `:184` mark `name` and `value` as required. The controller has `[ApiController]`, so a null or empty `name` or `value` gives 400 before the service runs. The post checks only that `value` is not empty. It does not check the `[Name]` placeholders of a formula. An error gives 400 and writes nothing.
+    - `POST /ratings/convert` takes the CSV text with `Content-Type: text/csv` (`RA/Controllers/RatingsController.cs:68-74`). On 200 it gives a `RatingInput` with `tables` only (`RS:220-342`). `schemeId`, `insurerId`, and `riskGroupId` are 0, and `recordType` is `FirstPremium`, the first value of the enum (`RSC:11-18`). The caller must set these four fields before the post. The convert does not check names against the set. A bad cell gives 400 (`RS:267-270`, `:329-332`).
+    - Convert limits: it deletes each `"` and each empty cell (`RS:239`). So an empty cell moves the next cells to the wrong columns. A header keeps only the text between the first and the second `:` as `parameter` (`RS:295-301`).
+    - Yes, a main rating uses risk group 0. The post sets the main flag only from `riskGroupId` 0 (`RA/DAL/RatingsData.cs:42`, `RTS:19`). The post skips the risk group check for 0 (`RS:74`). The list puts a rating under `main` when its risk group is 0 or its stored flag is true (`RTS:49`, `:103-106`). So the list also puts under `main` a rating with a risk group above 0 and a stored flag of true. A list filter by risk group always adds 0 (`RDB:105-110`). `GET /ratings/{id}` gives `isMainRiskGroup` from the stored flag only (`RTS:38`).
+    - From a read to a post body, for `GET /ratings/{id}` (`RA/DAL/RatingsData.cs:72-87`):
+      - Keep `schemeId`, `insurerId`, `riskGroupId`, `recordType`, `effectiveFromDate`, and `effectiveToDate` (`RM:15-25`, `:47`). The read gives `recordType` as the enum name, for example `FirstPremium` (`RSC:11-18`). The post accepts this name.
+      - Keep `name`, `parameter`, `value`, and `columnIndex` of each condition and action. Keep `rangeMin` and `rangeMax` of each condition. The read leaves out a range of 0, and the post then uses 0 (`RM:174-177`).
+      - Drop `ratingId`, `isMainRiskGroup`, `masterAccountId`, and each audit field (`RM:44-65`). Drop `runIndex` of each table (`RM:88`). The post gives each table its `runIndex` from its place in the list, from 0 (`RA/DAL/RateTableSubRecordDataService.cs:32-44`).
+      - Sort the tables by `runIndex` first. The read lists the tables in the order of their table ids, not by `runIndex` (`RDB:295-297`, `RTS:54-84`). The read lists the rows in the order of their row ids. The post writes them in the list order (`RA/DAL/RateTableRowSubRecordDataService.cs:36-45`).
+      - No field that the post needs is missing from the read.
+    - The post can rebuild the rating content exactly from the read, with these limits. Assist must block a rating that fails one of them:
+      - The `runIndex` values must be 0 to n-1, with no gap. Otherwise the post changes them.
+      - `isMainRiskGroup` must be true only when `riskGroupId` is 0. Otherwise the post changes the flag.
+      - The scheme must have no other live rating with the same scheme, insurer, and risk group, of any record type. The delete step does not compare the record type (`RDB:341-345`). This is a Core defect. The list keys the ratings by record type (`RSC:24-28`). So one live rating for each record type, with the same scheme, insurer, and risk group, is a usual setup. So with two such ratings, a post can delete the wrong one. Two posts in sequence delete the first new rating.
+      - Each `name` and each `value` must not be empty. Otherwise the post gives 400.
+      - Each `name` must be a known name, and each question reference must be in the last saved set. Otherwise the post gives 400. So a rating with an old reference to a missing question cannot post until that reference changes too.
+      - `rangeMin` and `rangeMax` come back with 4 decimal places (`RDB:245-246`). A stored value with more decimal places changes.
+      - A table or a row with no condition and no action does not come back in the read (`RDB:251-297`). The post cannot rebuild it.
+    - Other points for Task 8:
+      - The rating id changes. A record that holds the old id must use the new id from the post response.
+      - The delete runs after the commit, outside the transaction (`RS:40-58`). If the delete fails, the old rating and the new rating both stay live. Before a second attempt, Assist must read the ratings list again.
+      - A question name can also be in `value`, for example in the lookup actions (`RS:502-516`). A `name` can also hold text after `:`, because the post splits it (`RS:127`, `:145`).
+    - Open: the code cannot show if stored ratings meet the first three limits. Query E below counts them.
 29. Does a rating upload refuse an unknown question name? Does `NOT_USED` rate as any?
 
 Note from slice 5, quote request input plan Task 24: a rate has the key `SchemeId` (`SchemeServe.RatesApi/Models/Rate.cs:13`). So a rate change does not publish a new question set, and "Run again" can keep the same question set.
@@ -554,3 +583,37 @@ D3, conditions and actions for each live rule:
 - 488 rules have 2 conditions and 1 action. 229 have 1 and 1. 187 have 3 and 1. Together these are 904 of 1,003 rules.
 - The most conditions on one rule is 6. The most actions is 9.
 - 1 rule has no condition and no action.
+
+**Query E: ratings that a post cannot rebuild exactly.** Found by slice 15 Task 7, 2026-12-16. It must prove how many live ratings fail each limit of question 28. It gives counts only.
+
+It reads the tables that `RA/DAL/RatingsDb.cs:220-300` reads. Check the column names against `RA/Models/Dbo.cs:13-100` before you run it. Run it as one statement.
+
+```sql
+SELECT 'Scheme, insurer, and risk group with more than one live rating' AS Finding, COUNT(*) AS Groups
+FROM (
+    SELECT SchemeId, InsurerId, RiskGroupId
+    FROM dbo.RateTableCollections
+    WHERE DeletedById = 0
+    GROUP BY SchemeId, InsurerId, RiskGroupId
+    HAVING COUNT(*) > 1
+) dup
+UNION ALL
+SELECT 'Main flag does not match risk group 0', COUNT(*)
+FROM dbo.RateTableCollections
+WHERE DeletedById = 0
+  AND MainRiskGroupsOnly <> CASE WHEN RiskGroupId = 0 THEN 1 ELSE 0 END
+UNION ALL
+SELECT 'Run index is not 0 to n-1 in table id order', COUNT(DISTINCT rt.RateTableCollectionId)
+FROM (
+    SELECT RateTableCollectionId, RunIndex,
+           ROW_NUMBER() OVER (PARTITION BY RateTableCollectionId ORDER BY RunIndex, RateTableId) - 1 AS Expected
+    FROM dbo.RateTables
+) rt
+JOIN dbo.RateTableCollections c
+    ON c.RateTableCollectionId = rt.RateTableCollectionId AND c.DeletedById = 0
+WHERE rt.RunIndex <> rt.Expected;
+```
+
+The first count gives groups, not ratings. The other two counts give ratings. Expect the first count to be above 0, because one rating for each record type is a usual setup. The third count finds gaps in `runIndex` only.
+
+If all three counts are 0, the limits do not occur. Otherwise, Nic adds the scheme ids to find the schemes.

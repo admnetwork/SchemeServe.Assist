@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openAct } from "../../../test/act-stream";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { RULES_REQUEST_CONTEXT_KEYS } from "../../domain/rules/request-context";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
 import { App } from "../App";
 import { pickProposal } from "../../../test/history";
 
@@ -245,6 +248,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+// Slice 11 Task 38: the workspace gives the progress of the request to the conversation.
+it("shows what the model does while it reads a request", async () => {
+  await openRules();
+  const held = openAct(actPhaseLine("thinking"));
+  next = () => held.response;
+  send("Show the referral rules");
+  await replyText(`Assist is working on your request. ${PHASE_TEXT.thinking}`);
+  held.end(reply(null));
+  await waitFor(() => expect(screen.queryByText(/Assist is working on your request/)).toBeNull());
 });
 
 describe("the body of a request in words", () => {

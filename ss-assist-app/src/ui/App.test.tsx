@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, header, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
@@ -132,6 +132,18 @@ describe("cookie mode", () => {
     expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
   });
 
+  // The class sets the window height. It replaces a :has() rule (slice 2a, task 14).
+  it("marks the app root as a workspace only when the workspace shows", async () => {
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    const { container } = render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(container.querySelector(".app")?.classList.contains("app--workspace")).toBe(false);
+    await screen.findByText(/^You are signed in on dev\./);
+    expect(container.querySelector(".app")?.classList.contains("app--workspace")).toBe(true);
+  });
+
   it("shows the environment tag in mono and the name from /users/self", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
@@ -159,14 +171,15 @@ describe("cookie mode", () => {
     expect(await screen.findByText("ada.l")).toBeTruthy();
   });
 
-  it("shows LIVE, read only on a live host", async () => {
+  it("shows LIVE without read only on a live host, where the session can write", async () => {
     const api = routes({
       [SESSION_URL]: () => json(200, { environment: "live", accessGroup: "Administrators", userId: 42 }),
       [`${LIVE}/users/self`]: () => json(200, USER),
     });
     render(<App fetch={api.fetch} page={cookiePage("acme.schemeserve.com")} />);
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
-    expect(screen.getByText("LIVE, read only").closest(".mono")).not.toBeNull();
+    expect(screen.getByText("LIVE").closest(".mono")).not.toBeNull();
+    expect(screen.queryByText("LIVE, read only")).toBeNull();
   });
 
   it("shows the session-ended message when /users/self answers 401", async () => {
@@ -195,6 +208,125 @@ describe("cookie mode", () => {
     render(<App fetch={api.fetch} page={{ cookie: "", hostname: "acme.dev.schemeserve.com" }} />);
     expect(await screen.findByText("Sign in to SchemeServe first.")).toBeTruthy();
     expect(api.calls).toHaveLength(1);
+  });
+});
+
+describe("cookie session time", () => {
+  const START = Date.UTC(2026, 11, 4, 9, 0, 0);
+  const WARNING = "Your SchemeServe session ends in 5 min. To keep the session, use SchemeServe in the other tab.";
+
+  function api() {
+    return routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(START);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the time left in the top bar and warns 5 minutes before the end", async () => {
+    const exp = Math.floor(START / 1000) + 7 * 60;
+    const page = { cookie: `ss_access=${fakeAccessToken({ exp })}`, hostname: "acme.dev.schemeserve.com" };
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByText("Session: 7 min left")).toBeTruthy();
+    expect(screen.queryByText(WARNING)).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+    });
+    expect(within(header).getByText("Session: 5 min left")).toBeTruthy();
+    expect(screen.getByText(WARNING).getAttribute("role")).toBe("alert");
+  });
+
+  // A page with a cookie that a test can change, as another SchemeServe tab does.
+  function changingPage(cookie: string) {
+    const jar = { cookie };
+    return {
+      jar,
+      page: {
+        get cookie() {
+          return jar.cookie;
+        },
+        hostname: "acme.dev.schemeserve.com",
+      },
+    };
+  }
+
+  it("swaps in a new token from the cookie at a check, and shows its time left", async () => {
+    const first = fakeAccessToken({ exp: Math.floor(START / 1000) + 6 * 60 });
+    const second = fakeAccessToken({ exp: Math.floor(START / 1000) + 30 * 60 });
+    const { jar, page } = changingPage(`ss_access=${first}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByText("Session: 6 min left")).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 1000);
+    });
+    expect(screen.getByText(WARNING)).toBeTruthy();
+
+    jar.cookie = `theme=dark; ss_access=${second}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(within(header).getByText("Session: 29 min left")).toBeTruthy();
+    expect(screen.queryByText(/To keep the session/)).toBeNull();
+  });
+
+  it("keeps the checks after the end, and a new token after the end shows the new time left", async () => {
+    const first = fakeAccessToken({ exp: Math.floor(START / 1000) + 60 });
+    const { jar, page } = changingPage(`ss_access=${first}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const header = screen.getByRole("banner");
+
+    await act(async () => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+    });
+    expect(within(header).getByText("Session: ended")).toBeTruthy();
+
+    jar.cookie = `ss_access=${fakeAccessToken({ exp: Math.floor(Date.now() / 1000) + 20 * 60 })}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(within(header).getByText("Session: 20 min left")).toBeTruthy();
+    expect(screen.queryByText(SESSION_ENDED_MESSAGE)).toBeNull();
+  });
+
+  it.each([
+    ["another user", { UserId: "43" }],
+    ["another account", { MasterAccountId: "8" }],
+  ])("ends the session when the cookie holds a token of %s", async (_name, claims) => {
+    const { jar, page } = changingPage(`ss_access=${fakeAccessToken({ exp: Math.floor(START / 1000) + 30 * 60 })}`);
+    render(<App fetch={api().fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+
+    jar.cookie = `ss_access=${fakeAccessToken({ exp: Math.floor(START / 1000) + 60 * 60, ...claims })}`;
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 1000);
+    });
+    expect(screen.getByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  });
+
+  it("shows no time left and no warning when the token has no exp claim", async () => {
+    render(<App fetch={api().fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+    expect(screen.queryByText(/^Session:/)).toBeNull();
+    expect(screen.queryByText(/To keep the session/)).toBeNull();
   });
 });
 
@@ -299,33 +431,12 @@ describe("own login", () => {
     expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
   });
 
-  it("shows History, 0 proposals at the first render after a new sign-in", async () => {
-    const proposal = (environment: Proposal["environment"]): Proposal => ({
-      id: "p-1",
-      title: "Echo",
-      environment,
-      accountId: "7",
-      context: { sources: [], notRead: [] },
-      action: {
-        method: { kind: "model", model: "m", task: "echo", durationMs: 1 },
-        coverage: [],
-        evidence: [{ kind: "model-reply", quote: "Echo" }],
-        questions: [],
-        issues: [],
-      },
-      change: { steps: [] },
-      result: null,
-    });
-    const api = ownRoutes(DEV, {
-      "/apps/assist/api/act": (_url, init) => json(200, proposal(JSON.parse(String(init.body)).environment ?? "dev")),
-    });
-    render(<App fetch={api.fetch} page={LOCAL_PAGE} />);
+  it("starts with no proposal and no draft after a new sign-in", async () => {
+    render(<App fetch={ownRoutes(DEV).fetch} page={LOCAL_PAGE} />);
     await fillSignIn();
     fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
     await screen.findByText("Ada Lovelace");
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Echo" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByRole("button", { name: "History, 1 proposal" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "A synthetic draft" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await fillSignIn();
@@ -334,6 +445,7 @@ describe("own login", () => {
     await screen.findByText("Ada Lovelace");
     expect(topBarCounts[0]).toBe(0);
     expect(screen.getByRole("button", { name: "History, 0 proposals" })).toBeTruthy();
+    expect((screen.getByLabelText("Message to Assist") as HTMLTextAreaElement).value).toBe("");
   });
 
   it("writes nothing to browser storage or cookies", async () => {

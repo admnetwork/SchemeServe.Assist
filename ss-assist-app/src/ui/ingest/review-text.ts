@@ -1,5 +1,5 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
-import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, tickText, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { VisionPage } from "../../domain/ingest/page-vision";
@@ -43,10 +43,10 @@ function question(text: string | null, formName: string | null): string {
   return formName === null ? shown : `${shown} (${formName})`;
 }
 
-// The value of an open decision and its source: the value that code worked out, the model's value that code cannot
+// The value of an open decision and its source: the value that code worked out, the model's value or suggestion that code cannot
 // prove, Clef's option, or a convention. Null when no value is preselected. The copy and the data block share it.
 function openValue(view: DecisionView): { value: string; source: ReviewDataValueSource } | null {
-  if (view.derived?.by === "model") return { value: view.derived.value, source: "model" };
+  if (view.derived?.by !== undefined) return { value: view.derived.value, source: "model" };
   if (view.derived) return { value: view.derived.value, source: "code" };
   if (view.clef !== null) return { value: view.clef.option, source: "clef" };
   if (view.convention) return { value: view.convention.value, source: "convention" };
@@ -56,12 +56,12 @@ function openValue(view: DecisionView): { value: string; source: ReviewDataValue
 // The value of a decision: the answers that close it, else the value that code worked out or Clef's option.
 function decisionValue(decision: Decision, view: DecisionView): string | null {
   if (decision.closed !== null) {
-    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${answer.value}` : answer.value)).join(", ");
+    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${tickText(answer.value)}` : tickText(answer.value))).join(", ");
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
   const open = openValue(view);
   if (open === null) return null;
-  const value = fold(open.value);
+  const value = tickText(fold(open.value));
   switch (open.source) {
     // A value with a conversion that code cannot prove is the model's value (Task 9l). A tick reading that code cannot
     // prove is the model's value too (Task 9v).

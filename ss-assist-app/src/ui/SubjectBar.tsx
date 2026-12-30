@@ -7,6 +7,9 @@ import { SchemeChip } from "./SchemeChip";
 
 // The reason that Start is off.
 const START_BUSY = "Assist is busy. Start is off until the run ends.";
+const USAGE_BUSY = "Assist is busy. Usage is off until the run ends.";
+const PERSONAL_BUSY = "Assist is busy. Sanitise data is off until the run ends.";
+const FIND_BUSY = "Assist is busy. Open or find is off until the run ends.";
 
 export type SubjectBarProps = {
   session: Session;
@@ -24,6 +27,8 @@ export type SubjectBarProps = {
   showCaseOff?: boolean;
   onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
+  // The reason that a change of version is off, or undefined.
+  versionsOff?: string;
   // Opens the compare of two versions of the question set. Absent when no scheme is open.
   onCompare?: () => void;
   // True while a run is in progress, such as an open, a scheme edit, or a Confirm. Compare versions is then off.
@@ -32,7 +37,16 @@ export type SubjectBarProps = {
   onSubmission?: () => void;
   // Opens the export panel of the open scheme. Absent when no scheme is open. compareOff turns it off too.
   onExport?: () => void;
-  // Opens the import panel. Give it only while no scheme is open, and never on live (slice 7 Task 6, artboard E07).
+  // Opens the generator of answer sets of the open scheme (slice 13 Task 37). compareOff turns it off too.
+  onSynthetic?: () => void;
+  // Opens the product specification of the open scheme. compareOff turns it off too.
+  onSpecification?: () => void;
+  onTables?: () => void;
+  // Opens the endorsement load of the open scheme (slice 11 Task 3). Give it only in a session that can write.
+  onLoadEndorsements?: () => void;
+  // True while another run is in progress. Load endorsements is then off.
+  loadEndorsementsOff?: boolean;
+  // Opens the import panel. Give it only while no scheme is open, in a session that can write (slice 7 Task 6, artboard E07).
   onImport?: () => void;
   // True while a run is in progress. Import a bundle is then off.
   importOff?: boolean;
@@ -42,6 +56,17 @@ export type SubjectBarProps = {
   // True while a loop, a scheme edit, a Confirm, an import run, a request in words, a submission run, or an export
   // read is in progress. Start is then off, and its title gives the reason.
   startOff?: boolean;
+  // True while a specification build makes its calls, and while its import runs. Open or find is then off, because it
+  // closes the build. A check of answer sets turns it off too, because another scheme drops the sets.
+  findOff?: boolean;
+  // Opens the usage page (slice 14 Task 16). Give it only for an AdmSuperUser.
+  onUsage?: () => void;
+  // Opens the panel that finds the personal data of a document (slice 13 Task 42).
+  onPersonal?: () => void;
+  // True while a run is in progress. Sanitise data is then off.
+  personalOff?: boolean;
+  // True while a run is in progress. Usage is then off, and its title gives the reason.
+  usageOff?: boolean;
   onSessionEnded?: () => void;
   // Give both to control the find panel from outside, such as from a starting point.
   // Without them, the bar keeps the open state itself.
@@ -50,7 +75,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, onCompare, compareOff = false, onSubmission, onExport, onImport, importOff = false, onStart, startOff = false, onSessionEnded } =
+  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onTables, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -81,7 +106,7 @@ export function SubjectBar(props: SubjectBarProps) {
           </button>
         )}
         {subject ? (
-          <SchemeChip subject={subject} failed={subjectFailed} onVersion={(version) => onVersion?.(version)} />
+          <SchemeChip subject={subject} failed={subjectFailed} versionsOff={versionsOff} onVersion={(version) => onVersion?.(version)} />
         ) : (
           <span className="subject-bar__empty">No subject yet</span>
         )}
@@ -100,13 +125,33 @@ export function SubjectBar(props: SubjectBarProps) {
             Export
           </button>
         )}
+        {subject && onSynthetic && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
+            Make answer sets
+          </button>
+        )}
+        {subject && onSpecification && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
+            Product specification
+          </button>
+        )}
+        {subject && onTables && (
+          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onTables}>
+            Export tables
+          </button>
+        )}
+        {subject && onLoadEndorsements && (
+          <button type="button" className="small-button" disabled={loadEndorsementsOff} aria-disabled={loadEndorsementsOff} onClick={onLoadEndorsements}>
+            Load endorsements
+          </button>
+        )}
         {!subject && onImport && (
           <button type="button" className="small-button" disabled={importOff} aria-disabled={importOff} onClick={onImport}>
             Import a bundle
           </button>
         )}
         {openCase !== undefined && (
-          <div role="group" aria-label="Open case" className="subject-chip">
+          <div role="group" aria-label="Open case" className="subject-chip" data-clarity-mask="true">
             <button
               type="button"
               className="subject-chip__show"
@@ -126,6 +171,8 @@ export function SubjectBar(props: SubjectBarProps) {
           ref={button}
           type="button"
           className="small-button"
+          disabled={findOff}
+          title={findOff ? FIND_BUSY : undefined}
           aria-expanded={finding}
           aria-controls={finding ? "find-scheme" : undefined}
           onClick={() => setFinding(!finding)}
@@ -136,6 +183,16 @@ export function SubjectBar(props: SubjectBarProps) {
           </svg>
           Open or find
         </button>
+        {onPersonal && (
+          <button type="button" className="small-button" disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
+            Sanitise data
+          </button>
+        )}
+        {onUsage && (
+          <button type="button" className="small-button" disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
+            Usage
+          </button>
+        )}
       </div>
       {finding && (
         <div className="find-scheme-layer" id="find-scheme">

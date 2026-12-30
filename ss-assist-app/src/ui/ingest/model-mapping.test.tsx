@@ -2,17 +2,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { openAct } from "../../../test/act-stream";
 import { page, q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { Disposition } from "../../domain/ingest/facts";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
+import { actPhaseLine } from "../../domain/act-stream";
+import { PHASE_TEXT } from "../parts/model-progress";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
+import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
 import { INGEST_TEXT } from "./useIngest";
 import { visionHeader } from "../../domain/ingest/page-vision";
+import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
 // image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option
@@ -53,6 +59,7 @@ vi.mock("./page-render", async (importOriginal) => {
 
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
+const CONVERT_URL = "/apps/assist/api/convert";
 const DEV = "https://api.dev.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
 const SCHEME_ID = 71616;
@@ -73,6 +80,9 @@ const SUBMISSION_TEXT = `${SAMPLE_SUBMISSION_TEXT}${TRADE_LINE}\n${SHOP_LINE}\n$
 // trigger tests that label, as the real sets do (EQUAL String on the label). The lookup id and labels are made up.
 const TRADE_LOOKUP_ID = 9060;
 const TRADE_LOOKUP_PATH = `/datalookups/${TRADE_LOOKUP_ID}`;
+
+// The units of these tests have at most 40 questions, so that a job has more than one unit.
+vi.mock("../../domain/ingest/units", async (original) => ({ ...(await original<typeof import("../../domain/ingest/units")>()), UNIT_MAX_QUESTIONS: 40 }));
 
 // The sample set, and a last page of 41 extra questions with a long list. A page with more than 40 questions is a unit
 // of its own, so the job has two units: the three sample pages, then the extra page.
@@ -174,6 +184,8 @@ type ActOptions = {
   clef?: (body: ActBody) => Response | Promise<Response> | undefined;
   // The reply of the read-page task for a page (Task 18c).
   readPage?: (page: number) => Response | Promise<Response>;
+  // The reply of the convert route. When absent, it is the text of the synthetic submission.
+  convert?: () => Response | Promise<Response>;
 };
 
 function extractReply() {
@@ -220,6 +232,7 @@ function routes(options: ActOptions = {}) {
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [ACT_URL]: actHandler(options),
+    [CONVERT_URL]: () => options.convert?.() ?? json(200, { text: SUBMISSION_TEXT }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${DEV}/schemes/`]: () => json(200, { skip: 0, size: SEARCH_SIZE, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [scheme()] }),
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -284,8 +297,8 @@ async function settle(ms = 20) {
 }
 
 // Opens the scheme and the drop, and drops the submission file. The drop goes to the model by default.
-async function drop(api: ReturnType<typeof routes>) {
-  render(<App fetch={api.fetch} page={PAGE} />);
+async function drop<T extends ReturnType<typeof routes>>(api: T, page = PAGE): Promise<T> {
+  render(<App fetch={api.fetch} page={page} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
@@ -298,8 +311,8 @@ async function drop(api: ReturnType<typeof routes>) {
   return api;
 }
 
-async function openReview(api = routes()) {
-  await drop(api);
+async function openReview<T extends ReturnType<typeof routes>>(api: T = routes() as T, page = PAGE): Promise<T> {
+  await drop(api, page);
   await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
   return api;
 }
@@ -380,6 +393,20 @@ describe("the model in the UI", () => {
     expect(proposalPanel().getByText("Mapping the facts: 1 of 2 units done.")).toBeTruthy();
     expect(actBodies(api, "choose-option")).toHaveLength(0);
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  });
+
+  // Slice 11 Task 38: from the lines of the act route to the text on the page.
+  it("counts the units at work, and says what the model does in them", async () => {
+    const [main, extra] = [openAct(actPhaseLine("waiting")), openAct(actPhaseLine("waiting"))];
+    await drop(routes({ unit: (pageId) => (pageId === "Extra" ? extra.response : main.response) }));
+    const line = (text: string) => waitFor(() => expect(proposalPanel().getByText(text).closest(".working-line")).not.toBeNull());
+    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.waiting}`);
+    main.send(actPhaseLine("thinking"));
+    await line(`Mapping the facts: 0 of 2 units done, 2 at work. ${PHASE_TEXT.working}`);
+    extra.end(await unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000).json());
+    await line(`Mapping the facts: 1 of 2 units done. ${PHASE_TEXT.thinking}`);
+    main.end(await unitReply(["Proposer", "Cover", "Claims"], sampleDispositions(), 1000).json());
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
   });
 
@@ -1051,6 +1078,9 @@ describe("the vision model for the pages not read", () => {
     await waitFor(() => expect(actBodies(api, "read-page")).toHaveLength(2));
     await waitFor(() => expect(notePages()[0]).toContain("The vision model reads an image of the page."));
     expect(notePages()[1]).toContain("The vision model reads an image of the page.");
+    // Slice 11 Task 38: one line only while a page read is open.
+    const hidden = () => proposalPanel().getByText(INGEST_COLUMN_TEXT.reading).closest("[hidden]");
+    expect(hidden()).not.toBeNull();
     five.resolve(visionReply(PAGE_FIVE_LINES));
     // Code does not know the state of the box of page 5, so it checks the word only, and the page is not checked.
     await waitFor(() =>
@@ -1070,6 +1100,20 @@ describe("the vision model for the pages not read", () => {
     for (const body of actBodies(api, "read-page")) expect(Object.keys(body).sort()).toEqual(["image", "options", "task"]);
     expect(actBodies(api, "read-page").map((body) => body.options)).toEqual([[], ["Yes"]]);
     expect(contextPanel().getByText(/Read by the vision model from an image: 4, 5\. Not checked against a text layer: 4, 5\./)).toBeTruthy();
+  });
+
+  // Slice 11 Task 38.
+  it("says what the model does while it reads the pages", async () => {
+    const pages = new Map([4, 5].map((page) => [page, openAct(actPhaseLine("waiting"))]));
+    await dropPdf(pdfRoutes((page) => pages.get(page)!.response));
+    const line = (phase: string) => waitFor(() => expect(proposalPanel().getByText(`${VISION_NOTE_TEXT.reading(2)} ${phase}`).closest(".working-line")).not.toBeNull());
+    await line(PHASE_TEXT.waiting);
+    pages.get(4)!.send(actPhaseLine("writing"));
+    await line(PHASE_TEXT.working);
+    pages.get(5)!.end(await visionReply(PAGE_FIVE_LINES).json());
+    await line(PHASE_TEXT.writing);
+    pages.get(4)!.end(await visionReply(SCAN_LINES).json());
+    await waitFor(() => expect(proposalPanel().getByText(VISION_NOTE_TEXT.done(0, 2))).toBeTruthy());
   });
 
   it("marks a fact on a page that the vision model read, with not checked for a page with no text layer, and no fact on a page that code read", async () => {
@@ -1109,6 +1153,22 @@ describe("the vision model for the pages not read", () => {
     await proposalPanel().findByRole("list", { name: "Pages not read" });
     await settle(50);
     expect(actBodies(api, "read-page")).toHaveLength(0);
+  });
+
+  it("goes on to the mapping without a page that hangs, says why the page is not read, and ignores its late reply", async () => {
+    const held = deferred<Response>();
+    const api = await dropPdf(pdfRoutes((page) => (page === 4 ? held.promise : visionReply(PAGE_FIVE_LINES))));
+    await waitFor(() => expect(notePages()[1]).toContain("read by the vision model"));
+    expect(actBodies(api, "extract-facts")).toHaveLength(0);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Go on without the open page" }));
+    await waitFor(() => expect(actBodies(api, "extract-facts")).toHaveLength(1));
+    const text = String(actBodies(api, "extract-facts")[0]!.submission);
+    expect(text).toContain(PAGE_FIVE_LINES.join("\n"));
+    held.resolve(visionReply(SCAN_LINES));
+    await waitFor(() => expect(notePages()[0]).toBe("Page 4: The page has no text layer. The vision model did not read it: you went on without it."));
+    expect(text).not.toContain(SCAN_LINES.join("\n"));
+    expect(proposalPanel().queryByRole("button", { name: /^Go on without/ })).toBeNull();
+    expect(actBodies(api, "extract-facts")).toHaveLength(1);
   });
 
   // Review O4: Remove during a vision call stops the job. No mapping starts after the late reply.
@@ -1153,5 +1213,369 @@ describe("the vision model for the pages not read", () => {
     } finally {
       vision.readThrows = false;
     }
+  });
+});
+
+// Slice 14 Task 10: each act and convert call of one ingestion sends the same job in the header X-Assist-Job, with the
+// kind and the sizes that the browser knows.
+describe("the job of an ingestion", () => {
+  const GUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+  const CHARS = [...SUBMISSION_TEXT].length;
+  const BYTES = new TextEncoder().encode(SUBMISSION_TEXT).length;
+
+  type JobCall = { task: string; id: string; input: string };
+
+  // The job of each act and convert call, in the order of the calls. A call with no job header fails the test.
+  function jobCalls(api: ReturnType<typeof routes>): JobCall[] {
+    return api.calls
+      .filter((call) => call.url === ACT_URL || call.url === CONVERT_URL)
+      .map((call) => {
+        const header = new Headers(call.init.headers).get("X-Assist-Job") ?? "(no header)";
+        const match = new RegExp(`^job=(${GUID})(?:;(.*))?$`).exec(header);
+        expect(match, header).not.toBeNull();
+        return { task: call.url === CONVERT_URL ? "convert" : (JSON.parse(String(call.init.body)) as ActBody).task, id: match![1]!, input: match![2] ?? "" };
+      });
+  }
+  const ids = (calls: JobCall[]) => [...new Set(calls.map((call) => call.id))];
+  const inputs = (calls: JobCall[]) => [...new Set(calls.map((call) => call.input))];
+  const openReviewOf = () => proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+  const choose = async (...files: File[]) => fireEvent.change(await proposalPanel().findByLabelText("Submission file"), { target: { files } });
+  const remove = () => fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+
+  // Opens the scheme and the drop, with the first text submission removed. Gives the count of the calls so far.
+  async function openDrop(api: ReturnType<typeof routes>): Promise<number> {
+    await openReview(api);
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    return jobCalls(api).length;
+  }
+
+  it("extract, each unit, the automatic retry, and Clef send one job id with the kind and the sizes", async () => {
+    let failed = false;
+    const api = routes({
+      unit: (pageId) => {
+        if (pageId !== "Extra" || failed) return undefined;
+        failed = true;
+        return json(502, { error: "unavailable", message: "x" });
+      },
+    });
+    await openReview(api);
+    const calls = jobCalls(api);
+    expect(calls.map((call) => call.task).sort()).toEqual(["choose-option", "choose-option", "choose-option", "extract-facts", "map-submission", "map-submission", "map-submission"]);
+    expect(ids(calls)).toHaveLength(1);
+    expect(inputs(calls)).toEqual([`kind=markdown;bytes=${BYTES};chars=${CHARS};files=1`]);
+  });
+
+  it("a retry by the person keeps the job id", async () => {
+    let failures = 0;
+    const api = await openReview(
+      routes({
+        unit: (pageId) => {
+          if (pageId !== "Extra" || failures === 2) return undefined;
+          failures += 1;
+          return json(502, { error: "unavailable", message: "x" });
+        },
+      }),
+    );
+    const before = jobCalls(api).length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Try this unit again" }));
+    await waitFor(() => expect(jobCalls(api)).toHaveLength(before + 1));
+    expect(ids(jobCalls(api))).toHaveLength(1);
+    expect(inputs(jobCalls(api))).toHaveLength(1);
+  });
+
+  it("a Clef call after the review opens keeps the job id", async () => {
+    const shopFact = { id: "fact-16", topic: "submission", label: "Shop trade", value: "synthetic glass blowing", source: "submission", quote: SHOP_LINE };
+    const shop: Disposition = { factId: "fact-16", state: "mapped", destination: { kind: "question", name: "Shop_Trade" }, value: "synthetic glass blowing" };
+    const api = await openReview(
+      routes({
+        late: true,
+        extract: () => json(200, { facts: [...FACTS, shopFact], dropped: [], model: GLM, durationMs: 12000, issues: [] }),
+        unit: (pageId) => (pageId === "Extra" ? unitReply(["Extra"], [...EXTRA_DISPOSITIONS, shop], 30500) : undefined),
+      }),
+    );
+    const before = jobCalls(api).length;
+    fireEvent.click(within(proposalPanel().getByRole("group", { name: /^D\d+ Shop_Gate$/ })).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(jobCalls(api)).toHaveLength(before + 1));
+    expect(ids(jobCalls(api))).toHaveLength(1);
+  });
+
+  it("a new submission gets a new job id, also for the same file", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    await choose(new File([SUBMISSION_TEXT], FILE_NAME));
+    await openReviewOf();
+    const calls = jobCalls(api);
+    expect(ids(calls.slice(0, first))).toHaveLength(1);
+    expect(ids(calls.slice(first))).toHaveLength(1);
+    expect(ids(calls)).toHaveLength(2);
+  });
+
+  it("a DOCX: the conversion and the mapping send one job id, and the characters after the conversion", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    const file = new File([syntheticDocx()], "synthetic-broker.docx");
+    await choose(file);
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(calls[0]).toMatchObject({ task: "convert", input: `kind=docx;bytes=${file.size};files=1` });
+    expect(ids(calls)).toHaveLength(1);
+    expect(inputs(calls.slice(1))).toEqual([`kind=docx;bytes=${file.size};chars=${CHARS};files=1`]);
+    expect(JSON.stringify(calls)).not.toContain("synthetic-broker");
+  });
+
+  it("a drop after a refused conversion gets a new job id", async () => {
+    let refused = false;
+    const api = routes({
+      convert: () => {
+        if (refused) return json(200, { text: SUBMISSION_TEXT });
+        refused = true;
+        return json(422, { error: "not_convertible" });
+      },
+    });
+    const first = await openDrop(api);
+    await choose(new File([syntheticDocx()], "one.docx"));
+    await proposalPanel().findByRole("alert");
+    expect(jobCalls(api).slice(first)).toHaveLength(1);
+    await choose(new File([syntheticDocx()], "two.docx"));
+    await openReviewOf();
+    const [lost, ...rest] = jobCalls(api).slice(first);
+    expect(ids(rest)).toHaveLength(1);
+    expect(rest[0]!.task).toBe("convert");
+    expect(rest[0]!.id).not.toBe(lost!.id);
+  });
+
+  it("a bundle: each conversion and the mapping send one job id, with the total bytes and the count of the files", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    const files = [new File([syntheticDocx()], "one.docx"), new File([syntheticDocx(), "2"], "two.docx"), new File(["Synthetic notes"], "notes.txt")];
+    const bytes = files.reduce((sum, file) => sum + file.size, 0);
+    await choose(...files);
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(calls.filter((call) => call.task === "convert").map((call) => call.input)).toEqual(Array(2).fill(`kind=bundle;bytes=${bytes};files=3`));
+    expect(ids(calls)).toHaveLength(1);
+    const mapped = calls.filter((call) => call.task !== "convert");
+    expect(inputs(mapped)).toHaveLength(1);
+    expect(mapped[0]!.input).toMatch(new RegExp(`^kind=bundle;bytes=${bytes};chars=[1-9]\\d*;files=3$`));
+  });
+
+  it("a PDF: each vision call and the mapping send one job id, with the count of the pages", async () => {
+    const api = routes({ readPage: () => json(200, { lines: ["Synthetic scanned page"], model: GLM, durationMs: 100, issues: [] }) });
+    const first = await openDrop(api);
+    const file = new File([presentationPdf()], "synthetic-broker.pdf", { type: "application/pdf" });
+    await choose(file);
+    await waitFor(() => expect(actBodies(api, "extract-facts")).toHaveLength(2), { timeout: 3000 });
+    await settle(50);
+    const calls = jobCalls(api).slice(first);
+    expect(calls.filter((call) => call.task === "read-page")).toHaveLength(2);
+    expect(ids(calls)).toHaveLength(1);
+    // The text of the vision pages goes to the model, but the input of the job stays that of the original.
+    expect(actBodies(api, "extract-facts")[1]!.submission).toContain("Synthetic scanned page");
+    expect(inputs(calls)).toHaveLength(1);
+    for (const call of calls) expect(call.input).toMatch(new RegExp(`^kind=pdf;bytes=${file.size};pages=7;chars=[1-9]\\d*;files=1$`));
+  });
+
+  it("pasted text gets a job of its own, with no count of files", async () => {
+    const api = routes();
+    const first = await openDrop(api);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByRole("textbox"), { target: { value: SUBMISSION_TEXT } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Use this text" }));
+    await openReviewOf();
+    const calls = jobCalls(api).slice(first);
+    expect(ids(calls)).toHaveLength(1);
+    expect(ids(jobCalls(api))).toHaveLength(2);
+    expect(inputs(calls)).toEqual([`kind=pasted;bytes=${BYTES};chars=${CHARS}`]);
+  });
+
+  // Slice 14 Task 11: the SchemeServe calls send the job id in x-ss-correlationid. Task 10 had no test that the manual
+  // form keeps the job, because it sends no act call.
+  it("the manual form after a failed extract step keeps the job id on its SchemeServe calls", async () => {
+    const api = await drop(routes({ extract: () => json(502, { error: "timeout", message: "x" }) }));
+    const button = await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" });
+    const [job] = ids(jobCalls(api));
+    const before = api.calls.length;
+    fireEvent.click(button);
+    await proposalPanel().findByRole("group", { name: /^D\d+ YearBuilt$/ }, { timeout: 3000 });
+    await waitFor(() => expect(api.calls.slice(before).map((call) => new URL(call.url).pathname)).toContain(CHECK_PATH));
+    const correlation = (calls: typeof api.calls) => [...new Set(calls.map((call) => new Headers(call.init.headers).get("x-ss-correlationid")))];
+    const byHand = api.calls.slice(before);
+    expect(byHand.map((call) => new URL(call.url).pathname)).toEqual(expect.arrayContaining([INITIALISE_PATH, `/questionsets/${QUESTION_SET_ID}`]));
+    expect(correlation(byHand)).toEqual([job]);
+    // The load before the failed step had the same id.
+    expect(correlation(api.calls.filter((call) => call.url.includes(":initialise")))).toEqual([job]);
+  });
+});
+
+// Slice 14 Task 12: one ingestion sends one summary. The fake Worker names a usage event in each good act and convert
+// reply, as the real one does.
+describe("the summary of an ingestion", () => {
+  const USAGE_URL = "/apps/assist/api/usage";
+  type Summary = { jobId: string; outcome: string; browserEvents: number } & Record<string, unknown>;
+
+  // counted gives the count of the replies that named an event.
+  function measuredRoutes(options: ActOptions = {}, usage: () => Response | Promise<Response> = () => new Response(null, { status: 204 })) {
+    const inner = routes(options);
+    let events = 0;
+    const fake = fakeFetch(async (url, init) => {
+      if (url === USAGE_URL) return usage();
+      const response = await inner.fetch(url, init);
+      if ((url === ACT_URL || url === CONVERT_URL) && response.ok) {
+        events += 1;
+        response.headers.set("X-Assist-Usage-Event", crypto.randomUUID());
+      }
+      return response;
+    });
+    return { ...fake, counted: () => events };
+  }
+  type Api = ReturnType<typeof measuredRoutes>;
+  const summaryCalls = (api: Api) => api.calls.filter((call) => call.url === USAGE_URL);
+  const summaries = (api: Api) => summaryCalls(api).map((call) => JSON.parse(String(call.init.body)) as Summary);
+  const jobIds = (api: Api) => [...new Set(api.calls.filter((call) => call.url === ACT_URL || call.url === CONVERT_URL).map((call) => /^job=([^;]+)/.exec(new Headers(call.init.headers).get("X-Assist-Job") ?? "")?.[1]))];
+  const remove = () => fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+  const choose = async (...files: File[]) => fireEvent.change(await proposalPanel().findByLabelText("Submission file"), { target: { files } });
+  const docx = (name: string) => new File([syntheticDocx()], name);
+  const EXTRACT_FAILS = { extract: () => json(502, { error: "unavailable", message: "x" }) };
+
+  // The drop with its first submission removed, and the count of the events and summaries so far.
+  async function emptyDrop(api: Api) {
+    await openReview(api);
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    return { summaries: summaries(api).length, events: api.counted() };
+  }
+
+  it("a removal sends one summary, not-confirmed, with the job, the input, and the count of the events", async () => {
+    const api = await openReview(measuredRoutes());
+    await settle();
+    expect(summaries(api)).toEqual([]);
+    remove();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(api.counted()).toBe(6);
+    expect(summaries(api)).toEqual([
+      {
+        jobId: jobIds(api)[0],
+        workflow: "ingestion",
+        outcome: "not-confirmed",
+        browserMs: expect.any(Number),
+        browserEvents: 6,
+        browserInputKind: "markdown",
+        browserInputBytes: new TextEncoder().encode(SUBMISSION_TEXT).length,
+        browserInputChars: [...SUBMISSION_TEXT].length,
+        browserInputFiles: 1,
+      },
+    ]);
+    // No name of a file and no text of the submission.
+    expect(String(summaryCalls(api)[0]!.init.body)).not.toContain("synthetic");
+  });
+
+  it("a failed model step does not end the job, and a removal after it gives failed", async () => {
+    const api = await drop(measuredRoutes(EXTRACT_FAILS));
+    await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" });
+    expect(summaries(api)).toEqual([]);
+    remove();
+    expect(summaries(api)).toMatchObject([{ outcome: "failed", browserEvents: 0 }]);
+  });
+
+  it("the manual form after a failed model step keeps the job open, and a removal then gives not-confirmed", async () => {
+    const api = await drop(measuredRoutes(EXTRACT_FAILS));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Answer the required questions by hand" }));
+    await proposalPanel().findByRole("status", { name: "Validation check" });
+    await settle();
+    expect(summaries(api)).toEqual([]);
+    remove();
+    expect(summaries(api)).toMatchObject([{ jobId: jobIds(api)[0], outcome: "not-confirmed" }]);
+  });
+
+  it("pagehide with a job open sends it as abandoned with keepalive, and a later removal sends no second one", async () => {
+    const api = await openReview(measuredRoutes());
+    window.dispatchEvent(new Event("pagehide"));
+    remove();
+    expect(summaries(api)).toMatchObject([{ outcome: "abandoned", browserEvents: 6, browserInputChars: [...SUBMISSION_TEXT].length }]);
+    expect(summaryCalls(api)[0]!.init.keepalive).toBe(true);
+  });
+
+  it("pagehide during a conversion sends the job of the drop", async () => {
+    const api = measuredRoutes({ convert: () => new Promise<Response>(() => {}) });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await waitFor(() => expect(jobIds(api)).toHaveLength(2));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ jobId: jobIds(api)[1], outcome: "abandoned", browserInputKind: "docx", browserEvents: 0 }]);
+  });
+
+  it("a converted file: the summary counts the conversion too", async () => {
+    const api = measuredRoutes();
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
+    remove();
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ browserInputKind: "docx", browserEvents: api.counted() - before.events, outcome: "not-confirmed" }]);
+  });
+
+  it("a drop refused after its conversion made a call sends one summary, failed", async () => {
+    const api = measuredRoutes({ convert: () => json(200, { text: " " }) });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await proposalPanel().findByRole("alert");
+    expect(summaries(api).slice(before.summaries)).toMatchObject([{ jobId: jobIds(api)[1], outcome: "failed", browserEvents: 1 }]);
+  });
+
+  it("a start of the sample during a conversion ends the job of the drop, not-confirmed, when the reply comes", async () => {
+    const reply = deferred<Response>();
+    const api = measuredRoutes({ convert: () => reply.promise });
+    const before = await emptyDrop(api);
+    await choose(docx("one.docx"));
+    await waitFor(() => expect(jobIds(api)).toHaveLength(2));
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Use the sample submission" }));
+    await settle();
+    expect(summaries(api)).toHaveLength(before.summaries);
+    reply.resolve(json(200, { text: SUBMISSION_TEXT }));
+    await waitFor(() => expect(summaries(api)).toHaveLength(before.summaries + 1));
+    expect(summaries(api).at(-1)).toMatchObject({ jobId: jobIds(api)[1], outcome: "not-confirmed", browserInputKind: "docx", browserEvents: 1 });
+    // The sample has a job of its own.
+    remove();
+    expect(summaries(api)).toHaveLength(before.summaries + 2);
+    expect(summaries(api).at(-1)!.jobId).not.toBe(jobIds(api)[1]);
+  });
+
+  it("a drop refused with no call sends none, also on pagehide", async () => {
+    const api = measuredRoutes();
+    const before = await emptyDrop(api);
+    await choose(new File(["Synthetic"], "one.exe"));
+    await proposalPanel().findByRole("alert");
+    await choose(new File([" "], "one.txt"), new File([" "], "two.txt"));
+    await settle();
+    await proposalPanel().findByRole("alert");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api)).toHaveLength(before.summaries);
+  });
+
+  it("a send that fails shows nothing and is not tried again", async () => {
+    const api = await openReview(measuredRoutes({}, () => Promise.reject(new Error("synthetic"))));
+    remove();
+    await proposalPanel().findByLabelText("Submission file");
+    await settle();
+    expect(proposalPanel().queryByRole("alert")).toBeNull();
+    expect(summaries(api)).toHaveLength(1);
+  });
+
+  it("sends none when the cookie is now of another user", async () => {
+    const page = { ...PAGE };
+    const api = measuredRoutes();
+    await openReview(api, page);
+    page.cookie = `ss_access=${fakeAccessToken({ UserId: "43", exp: Math.floor(Date.now() / 1000) + 600 })}`;
+    remove();
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    expect(summaries(api)).toEqual([]);
+  });
+
+  it("sends none when a 401 ends the session", async () => {
+    const api = await drop(measuredRoutes({ unit: () => json(401, { error: "unauthenticated" }) }));
+    await screen.findByText(SESSION_ENDED_MESSAGE, undefined, { timeout: 3000 });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(summaries(api)).toEqual([]);
   });
 });

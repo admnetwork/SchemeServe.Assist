@@ -891,13 +891,12 @@ describe("checkMapping and resolveDecisions: the column of a tick box", () => {
   const toSelf: Disposition = { factId: "k2", state: "mapped", destination: { kind: "question", name: "SCYN" }, value: "Yes", conversion: "The statement is negative, so the business is self contained: No under not self contained gives Yes." };
   const run = (text: string) => checkMapping({ facts: [listed, notSelf], dispositions: [toListed, toSelf] }, text, tickSet(), "FirstPremium", { now: NOW });
 
-  it("sends a proven reading as today, and a value of the fact through its conversion", () => {
+  // Since the review of the tick box fix (2026-12-24), a Yes for a fact that says No waits for the person, also with a proven
+  // reading. Code cannot tell a negative statement from a wrong value.
+  it("sends a proven reading, and asks about a value that is the opposite of the fact", () => {
     const checked = run(PROVEN);
-    expect(checked.answers).toEqual([
-      { factId: "k1", name: "Listed", value: "No" },
-      { factId: "k2", name: "SCYN", value: "Yes" },
-    ]);
-    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([]);
+    expect(checked.answers).toEqual([{ factId: "k1", name: "Listed", value: "No" }]);
+    expect(checked.issues.filter((issue) => issue.blocking)).toEqual([expect.objectContaining({ kind: "unproven-conversion", name: "SCYN", value: "Yes" })]);
   });
 
   it("holds back a reading that code cannot prove, and preselects the model's value for the person's accept", () => {
@@ -927,4 +926,30 @@ describe("checkMapping and resolveDecisions: the column of a tick box", () => {
     expect(checked.answers).toEqual([]);
     expect(checked.issues.filter((issue) => issue.blocking)).toHaveLength(1);
   });
+});
+
+// Slice 13 Task 44: a mapping of a clean copy, after code could not put the real value back.
+describe("an answer with no real value", () => {
+  const facts = [fact("250000", "Buildings sum insured: 250000")];
+  const lost = (name: string): Disposition => ({ ...mapped(facts[0]!, name, ""), notRestored: true }) as Disposition;
+
+  it("is an open decision with no value, no proposal, and no Clef call", () => {
+    const { checked, decisions } = lostCase([lost("Start_Date")]);
+    const decision = one(decisions, "conversion");
+    expect(decision).toMatchObject({ name: "Start_Date", value: "", notRestored: true, derived: null, clef: null, closed: null, factIds: [facts[0]!.id] });
+    expect(wantsClef(decision)).toBe(false);
+    expect(decision.message).toContain("Assist could not put the real value of this answer back");
+    expect(checked.answers.filter(({ name }) => name === "Start_Date")).toEqual([]);
+    expect(checked.issues.filter(({ kind }) => kind === "no-disposition")).toEqual([]);
+  });
+
+  it("closes with the answer of the person", () => {
+    const { decisions } = lostCase([lost("Start_Date")], { Start_Date: { value: "2026-12-01", source: "person" } });
+    expect(one(decisions, "conversion").closed).toMatchObject({ source: "person" });
+  });
+
+  function lostCase(dispositions: Disposition[], draft: Record<string, DraftAnswer> = {}) {
+    const checked = check(facts, dispositions);
+    return { checked, decisions: resolveDecisions(checked, testSet(), "FirstPremium", { draft: draftOf(draft) }) };
+  }
 });

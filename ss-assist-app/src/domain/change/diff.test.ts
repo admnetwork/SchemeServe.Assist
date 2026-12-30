@@ -264,3 +264,82 @@ describe("diffSets", () => {
     ]);
   });
 });
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 4. Each changed field of a column is its own entry.
+describe("diffSets: columns", () => {
+  function stockItems(set: ReturnType<typeof validSet>): Question {
+    return set.questionPages[0].questions.find((item) => item.formName === "StockItems") as Question;
+  }
+
+  it("gives one entry for each changed field of a column, with the values of the two sets", () => {
+    const before = validSet();
+    stockItems(before).columns[0] = { ...stockItems(before).columns[0], controlType: "Radio", options: [{ key: "Yes", value: "Yes" }, { key: "No", value: "No" }] };
+    const after = structuredClone(before);
+    Object.assign(stockItems(after).columns[0], { controlType: "Text", options: [] });
+    expect(diffSets(before, after)).toEqual([
+      {
+        kind: "changed",
+        path: {
+          level: "column",
+          page: "Page1",
+          formName: "StockItems",
+          optionKey: null,
+          column: "Description",
+          columnOccurrence: 0,
+          field: "controlType",
+          display: "Page1 / StockItems / columns[Description] / controlType",
+        },
+        before: "Radio",
+        after: "Text",
+      },
+      {
+        kind: "changed",
+        path: {
+          level: "column",
+          page: "Page1",
+          formName: "StockItems",
+          optionKey: null,
+          column: "Description",
+          columnOccurrence: 0,
+          field: "options",
+          display: "Page1 / StockItems / columns[Description] / options",
+        },
+        before: [{ key: "Yes", value: "Yes" }, { key: "No", value: "No" }],
+        after: [],
+      },
+    ]);
+  });
+
+  it("gives the column entries after the question fields and the options", () => {
+    const before = validSet();
+    const after = structuredClone(before);
+    stockItems(after).text = "Stock";
+    stockItems(after).columns[1].required = !stockItems(before).columns[1].required;
+    expect(displays(diffSets(before, after))).toEqual(["changed Page1 / StockItems / text", "changed Page1 / StockItems / columns[Value] / required"]);
+  });
+
+  it("gives added and removed entries with the whole column", () => {
+    const before = validSet();
+    const [description, value] = stockItems(before).columns;
+    const after = structuredClone(before);
+    stockItems(after).columns = [value, { ...description, formName: "Notes" }];
+    const entries = diffSets(before, after);
+    expect(displays(entries)).toEqual(["removed Page1 / StockItems / columns[Description]", "added Page1 / StockItems / columns[Notes]"]);
+    expect(entries[0].before).toEqual(description);
+    expect(entries[1].after).toEqual({ ...description, formName: "Notes" });
+  });
+
+  it("gives one order entry with the column form names when two columns change places", () => {
+    const before = validSet();
+    const after = structuredClone(before);
+    stockItems(after).columns.reverse();
+    expect(diffSets(before, after)).toEqual([
+      {
+        kind: "changed",
+        path: { level: "question", page: "Page1", formName: "StockItems", optionKey: null, field: "columnOrder", display: "Page1 / StockItems / columnOrder" },
+        before: ["Description", "Value"],
+        after: ["Value", "Description"],
+      },
+    ]);
+  });
+});

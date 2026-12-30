@@ -2,13 +2,15 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, TICK_READING_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
+import { optionOf } from "./match-options";
 import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
+import { NOT_TICKED, TICKED } from "./tick-box";
 import { isPlaceholder, optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 import type { ShownBecause } from "./shown-because";
 
@@ -60,8 +62,10 @@ export type ClefRefusal = "not-in-list" | "placeholder" | "bad-score" | "no-opti
 // by "model": the model's value of a tick box whose column code cannot prove (Task 9v), or a value with a conversion that
 // code cannot prove (Task 9l). computed is then null. The person's accept gives the person's answer, because code proved
 // nothing.
+// by "list": the option of a long list that the model suggests (slice 13 Task 49). note is the reason of the model. It is also the
+// person's answer after the accept.
 // parts holds the model's value of each part of a composite question that code cannot prove (review of Task 9l).
-export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model"; parts?: { name: string; value: string }[] };
+export type DerivedView = { value: string; computed: number | null; note: string; preselected: boolean; by?: "model" | "list"; parts?: { name: string; value: string }[] };
 
 // convention: the person accepted a scheme convention (Task 9u).
 export type ClosedBy = "clef" | "person" | "derived" | "convention";
@@ -101,9 +105,10 @@ export type DecisionDetail =
   | { kind: "answers"; picks: DecisionPick[] }
   // value and conversion are the model's, which code cannot prove (Task 9l).
   // cover names the cover field of a cover date. modelParts holds each part of a composite question.
+  // notRestored: the real value of an answer from a clean copy is not back, so there is no value (slice 13 Task 44).
   // formFailed is present when value is a value of the fact that code offers, because the model's value failed the form
   // check of the question (Task 9ai).
-  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed };
+  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed; notRestored?: true };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -148,6 +153,8 @@ export type ResolveOptions = {
   draft?: QuoteDraft;
   // Clef's proposals, by decision key.
   clef?: ReadonlyMap<string, ClefProposal>;
+  // The suggestions of the model from a full list, by listKey (slice 13 Task 49).
+  listed?: ReadonlyMap<string, ListSuggestion>;
   // The result of Core's validation check.
   dryRun?: DryRun | null;
   // The date of today as yyyy-MM-dd. A derived value counts to it when no inception date is known.
@@ -168,9 +175,6 @@ export type CloseRefusal = "no-clef" | "no-derived" | "no-convention" | "closed-
 
 export type CloseResult = { ok: true; draft: QuoteDraft } | { ok: false; reason: CloseRefusal };
 
-// Core sends "checked" for a ticked box (manual-rows.ts).
-const CHECKED = "checked";
-
 const ROW_SUFFIX = /_Row#?\d+$/i;
 
 function fold(name: string): string {
@@ -189,6 +193,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   switch (detail.kind) {
     case "misfit":
       if (detail.reading === true) return TICK_READING_NOTE;
+      if (control.kind === "tick") return UNCLEAR_TICK_NOTE;
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
     case "derive":
       return "The question takes a number that code works out from the fact. Check the number.";
@@ -205,6 +210,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "answers":
       return ANSWERS_MESSAGE;
     case "conversion":
+      if (detail.notRestored) return NOT_RESTORED_MESSAGE;
       if (detail.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
   }
@@ -240,6 +246,26 @@ export function wantsClef(decision: Decision): boolean {
   return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
 }
 
+// The suggestion of the model from the full list of a long list (slice 13 Task 49).
+export type ListSuggestion = { option: string; reason: string };
+
+// The key of a suggestion: the decision and its value. A second try of a unit can give another value, and the old suggestion then
+// does not count.
+export const listKey = ({ key, value }: { key: string; value: string }): string => `${key}\n${value}`;
+
+// True for a misfit of a long list with a value that the model can match. The caller checks the data choice.
+export function wantsList(decision: Decision): decision is Extract<Decision, { kind: "misfit" }> {
+  if (decision.kind !== "misfit" || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
+  return decision.control.kind === "options" && isLongList(decision.control.options) && decision.value.trim() !== "" && !isTickMarks(decision.value);
+}
+
+// Check the suggestion against the list again. Code keeps the list's own value of the option.
+function listedOf(control: DecisionControl, suggestion: ListSuggestion | undefined): DerivedView | null {
+  if (suggestion === undefined || control.kind !== "options") return null;
+  const option = optionOf(suggestion.option, control.options);
+  return option === undefined ? null : { value: option, computed: null, note: suggestion.reason, preselected: true, by: "list" };
+}
+
 // Check Clef's proposal against the control. Code keeps the list's own value of the option.
 function checkClef(control: DecisionControl, proposal: ClefProposal | undefined): { clef: ClefView | null; clefRefused: ClefRefusal | null } {
   if (proposal === undefined) return { clef: null, clefRefused: null };
@@ -261,12 +287,14 @@ function draftAnswer(draft: QuoteDraft, name: string) {
 // Closed when each required part has an answer of the person, of Clef, or derived by code. A decision with no required
 // part closes on any such answer. answers holds each part with such an answer. The source is the person when one
 // answer is the person's, else derived when one answer is derived, else Clef.
+// An empty answer closes only a tick box that is not required: it says that the box is not ticked (tick-box.ts). Core
+// refuses a required tick box with no tick, so its decision stays open.
 export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed | null {
   const answers: Closed["answers"] = [];
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && answer.value.trim() !== ""
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (part.control.kind === "tick" && !part.required))
       ? answer
       : undefined;
   };
@@ -360,6 +388,12 @@ export function resolveDecisions(
         const values = blocking.flatMap((other) => (other.kind === "misfit" && fold(other.name) === fold(issue.name) ? [other.value] : []));
         const otherNo = checked.answers.some((answer) => fold(answer.name) === fold(issue.name) && fold(answer.value.trim()) === "NO");
         const offered = misfitOptions(values, issue.options, otherNo);
+        // A tick box with an unclear text keeps its own control, with no Clef call.
+        const natural = shapeOf(issue.name, behaviours, false);
+        if (natural.control.kind === "tick") {
+          add({ key: `misfit:${fold(issue.name)}`, name: issue.name, shape: natural, factIds, detail: { kind: "misfit", value: issue.value }, clefAllowed: false });
+          break;
+        }
         const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: offered });
         const control: DecisionControl = offered.length === 0 ? { kind: "no-options" } : { kind: "options", options: offered };
         add({
@@ -438,7 +472,8 @@ export function resolveDecisions(
           value: issue.value,
           conversion: issue.conversion,
           ...(issue.cover === undefined ? {} : { cover: issue.cover }),
-          ...(issue.parts === undefined ? {} : { modelParts: issue.parts }),
+          ...(issue.parts === undefined || issue.notRestored ? {} : { modelParts: issue.parts }),
+          ...(issue.notRestored ? { notRestored: true as const } : {}),
           ...(issue.formFailed === undefined ? {} : { formFailed: issue.formFailed }),
         };
         add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail, clefAllowed: false });
@@ -500,7 +535,7 @@ export function resolveDecisions(
         const own = unproven.find((issue) => issue.factId === id);
         const other = blocking.find((issue) => issue.kind === "conflict" && issue.misfit === true && issue.with === id && fold(issue.name) === name);
         const value = own?.kind === "unproven-conversion" ? own.value : other?.kind === "conflict" ? other.withValue : undefined;
-        if (value !== undefined && !values.includes(value)) values.push(value);
+        if (value !== undefined && value !== "" && !values.includes(value)) values.push(value);
       }
     }
     item.detail.values = values;
@@ -558,7 +593,8 @@ export function resolveDecisions(
         picks,
       };
     }
-    const own = derivedOf(item, facts, reference, labels);
+    const byCode = derivedOf(item, facts, reference, labels);
+    const own = byCode.derived === null && item.detail.kind === "misfit" ? { ...byCode, derived: listedOf(control, options.listed?.get(listKey({ key: item.key, value: item.detail.value }))) } : byCode;
     const clef = item.clefAllowed && own.derived === null ? checkClef(control, options.clef?.get(item.key)) : { clef: null, clefRefused: null };
     let closed = closedOf(draft, item.shape.parts);
     // A cover date goes to the request only as yyyy-MM-dd, so any other answer keeps the decision open (review O5).
@@ -567,7 +603,7 @@ export function resolveDecisions(
     if (derivedStale) closed = null;
     // With no accept needed, the derived value closes the decision (DERIVED_NEEDS_ACCEPT).
     // A value of the fact that code offers for a model's value that failed a form check always waits (Task 9ai).
-    if (closed === null && own.derived !== null && own.derived.by !== "model" && item.detail.kind !== "conversion" && !needsAccept && item.shape.parts.length === 1) {
+    if (closed === null && own.derived !== null && own.derived.by === undefined && item.detail.kind !== "conversion" && !needsAccept && item.shape.parts.length === 1) {
       closed = { source: "derived", answers: [{ name: item.shape.parts[0]!.name, value: own.derived.value }] };
     }
     const convention = conventionFor(
@@ -667,9 +703,10 @@ function derivedOf(
     const { value, formFailed, conversion } = item.detail;
     return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
+  if (item.detail.kind === "conversion" && item.detail.notRestored) return { derived: null, derivedRefused: null };
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
-    return { derived: { value, computed: null, note: `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
+    return { derived: { value, computed: null, note: conversion === "" ? "The submission limits this answer." : `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
   }
   const previous = previousAddressOf(item, facts, labels);
   if (previous !== null) return previous;
@@ -731,7 +768,12 @@ function pickDone(pick: DecisionPick, draft: QuoteDraft, declined: ReadonlySet<s
   let accepted: Closed | null = null;
   if (pick.state === "choose") accepted = closedOf(draft, pick.parts);
   else if (pick.answers.length > 0) {
-    const parts: RowPart[] = pick.answers.map((answer) => ({ name: answer.name, part: null, label: null, required: true, control: { kind: "text", multiline: false } }));
+    // An empty answer of an offer is a tick box that is not ticked.
+    const parts: RowPart[] = pick.answers.map((answer) =>
+      answer.value === NOT_TICKED
+        ? { name: answer.name, part: null, label: null, required: false, control: { kind: "tick" } }
+        : { name: answer.name, part: null, label: null, required: true, control: { kind: "text", multiline: false } },
+    );
     accepted = closedOf(draft, parts);
   }
   if (accepted !== null) return { ...pick, done: "accepted", given: accepted.answers };
@@ -819,8 +861,8 @@ export function acceptDerived(draft: QuoteDraft, decision: Decision): CloseResul
   }
   if (decision.derived === null || decision.parts.length !== 1) return { ok: false, reason: "no-derived" };
   if (decision.closed?.source === "person" || draftAnswer(draft, decision.parts[0].name)?.source === "person") return { ok: false, reason: "closed-by-person" };
-  // A model's value of a tick box is the person's answer once the person accepts it (Task 9v).
-  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, decision.derived.by === "model" ? "person" : "derived") };
+  // A value or a suggestion of the model is the person's answer once the person accepts it (Task 9v, slice 13 Task 49).
+  return { ok: true, draft: setAnswer(draft, decision.parts[0].name, decision.derived.value, decision.derived.by === undefined ? "derived" : "person") };
 }
 
 // The person's answer to a decision, or to one part of it. It replaces any answer of Clef. part names the answer name
@@ -829,16 +871,16 @@ export function answerDecision(draft: QuoteDraft, decision: Decision, value: str
   const target = part === undefined ? (decision.parts.length === 1 ? decision.parts[0] : undefined) : decision.parts.find((item) => fold(item.name) === fold(part));
   if (target === undefined) return { ok: false, reason: "unknown-part" };
   if (decision.control.kind === "no-options") return { ok: false, reason: "no-options" };
-  if (value.trim() === "") return { ok: false, reason: "empty" };
   // Each part has its own control. Only a Title part of a contact name, or a plain choice, has options.
   const { control } = target;
+  if (value.trim() === "" && control.kind !== "tick") return { ok: false, reason: "empty" };
   let sent = value;
   if (control.kind === "options") {
     const option = control.options.find((item) => fold(item) === fold(value));
     if (option === undefined) return { ok: false, reason: "not-an-option" };
     sent = option;
   }
-  if (control.kind === "tick" && value !== CHECKED) return { ok: false, reason: "not-an-option" };
+  if (control.kind === "tick" && value !== TICKED && value !== NOT_TICKED) return { ok: false, reason: "not-an-option" };
   // A copy, such as the email confirmation, gets the same value. The person does not type it.
   let next = setAnswer(draft, target.name, sent, "person");
   for (const copy of target.copies ?? []) next = setAnswer(next, copy, sent, "person");

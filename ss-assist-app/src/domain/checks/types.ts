@@ -38,7 +38,8 @@ export type CheckInput = {
 // A "not evaluated" outcome must give the reason.
 export type CheckOutcome =
   | { state: "passed"; findings: Finding[] }
-  | { state: "failed"; findings: Finding[] }
+  // note says what the check could not decide beside its findings.
+  | { state: "failed"; findings: Finding[]; note?: string }
   | { state: "not evaluated"; findings: Finding[]; reason: string };
 
 export type Check = {

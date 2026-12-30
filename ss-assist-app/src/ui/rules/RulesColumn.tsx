@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import type { IncompleteImport } from "../../domain/bundle/import-map";
 import { runRuleChecks, warningCount, warningsByRule, warningsOnRules } from "../../domain/checks/rules/run-rule-checks";
 import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
@@ -13,7 +14,7 @@ import type { RulesComparison } from "./request-text";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
 import { ruleMatchesSearch, RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
-import { WarningsTab, type FocusCheck } from "./WarningsTab";
+import { WarningsTab, type FocusCheck, type RuleCounts } from "./WarningsTab";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
@@ -33,19 +34,70 @@ type TabId = (typeof TABS)[number]["id"];
 // - warnings: the Warnings tab, and the check to expand, if any.
 export type RulesAction =
   | { seq: number; kind: "view"; apply: (state: RulesViewState) => RulesViewState; done: (state: RulesViewState) => void }
-  | { seq: number; kind: "open-rule"; ruleId: number }
+  // keepFocus: the person can type while the chat opens a rule, so the row does not take the focus.
+  | { seq: number; kind: "open-rule"; ruleId: number; keepFocus?: boolean }
   | { seq: number; kind: "comparison"; comparison: RulesComparison }
   | { seq: number; kind: "test" }
   | { seq: number; kind: "warnings"; checkId?: RuleCheckId };
 
-export function summaryLine(data: RulesData, warnings: number): string {
+// Slice 2a Task 17: each count says what it counts. The first count is every rule on the scheme, as in the reply
+// "I read 14 rules". The summary then says how many Assist did not read, and how many of the rest are switched on.
+export function summaryLine(data: RulesData): string {
   const summary = summarizeRules(data.rules);
-  const text =
-    `${plural(summary.rules, "rule", "rules")}: ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
-    `${plural(summary.recordTypes, "record type", "record types")}, ${plural(summary.statuses, "status", "statuses")}. ` +
-    `${summary.switchedOff} switched off. ${warningsLabel(warnings)}.`;
   const notRead = data.problems.length;
-  return notRead === 0 ? text : `${text} ${plural(notRead, "rule", "rules")} not read.`;
+  // No rule read: the counts of the rules read are all 0, so the summary says only what the scheme has.
+  if (summary.rules === 0) {
+    return notRead === 0 ? `${plural(data.total, "rule", "rules")} on the scheme.` : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read.`;
+  }
+  const onOff = `${summary.rules - summary.switchedOff} switched on, ${summary.switchedOff} switched off.`;
+  const counts =
+    notRead === 0
+      ? `${plural(data.total, "rule", "rules")} on the scheme: ${onOff}`
+      : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read. Of the ${plural(summary.rules, "rule", "rules")} read: ${onOff}`;
+  return (
+    `${counts} They use ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
+    `${plural(summary.recordTypes, "record type", "record types")}, and ${plural(summary.statuses, "status", "statuses")}.`
+  );
+}
+
+// The counts of the rules that the rule checks read (reading RULE_CHECKS_READ_ON_RULES) and do not read.
+export function checkedRules(data: RulesData): RuleCounts {
+  const off = data.rules.filter((rule) => !rule.enabled).length;
+  return { on: data.rules.length - off, off, notRead: data.problems.length };
+}
+
+// "The checks read the 11 switched-on rules and give 1 warning." The warning count opens the Warnings tab.
+// When Assist read no rule, the line says that no check ran, and has no link.
+function WarningsSummary({ read, on, warnings, onOpen }: { read: number; on: number; warnings: number; onOpen: () => void }) {
+  if (read === 0) return <p className="rules-tab__summary">No check ran, because no switched-on rule was read.</p>;
+  const label = warningsLabel(warnings);
+  return (
+    <p className="rules-tab__summary">
+      The checks read the {plural(on, "switched-on rule", "switched-on rules")} and give{" "}
+      <button type="button" className="rules-tab__link" aria-label={`${label}: open the Warnings tab`} onClick={onOpen}>
+        {label}
+      </button>
+      .
+    </p>
+  );
+}
+
+// Slice 2a Task 16: the note when the import map of this environment shows that an import of the open scheme did not
+// finish. The rules view counts the rules that are on the scheme, so rules of a batch that did not run are not in it.
+// A missing rule or item can also make a check give a wrong warning, for example a missing reference.
+export function importNoteText(imports: readonly IncompleteImport[]): string {
+  const counts = imports.map(({ done, total }) => `${done} of ${plural(total, "batch", "batches")} done`).join(", ");
+  const lead = imports.length === 1 ? "The import of this scheme did not finish" : `${imports.length} imports of this scheme did not finish`;
+  return `${lead}: ${counts}. Some rules may be missing. So some warnings may be missing, and some may be wrong.`;
+}
+
+function ImportNote({ imports }: { imports?: readonly IncompleteImport[] }) {
+  if (!imports || imports.length === 0) return null;
+  return (
+    <p className="rules-tab__summary rules-import-note" role="note">
+      {importNoteText(imports)}
+    </p>
+  );
 }
 
 // The measure of the formula subset. It shows only when the scheme has a Formula condition.
@@ -60,17 +112,23 @@ function RulesTab({
   state,
   onStateChange,
   comparison,
+  incompleteImports,
+  onOpenWarnings,
 }: {
   data: RulesData;
   warnings: number;
+  onOpenWarnings: () => void;
   state: RulesViewState;
   onStateChange: (state: RulesViewState) => void;
   comparison?: ReactNode;
+  incompleteImports?: readonly IncompleteImport[];
 }) {
   const formulas = useMemo(() => formulaCountLine(data), [data]);
   return (
     <div className="rules-tab">
-      <p className="rules-tab__summary">{summaryLine(data, warnings)}</p>
+      <ImportNote imports={incompleteImports} />
+      <p className="rules-tab__summary">{summaryLine(data)}</p>
+      <WarningsSummary read={data.rules.length} on={checkedRules(data).on} warnings={warnings} onOpen={onOpenWarnings} />
       {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
       {comparison}
       <RulesView data={data} state={state} onStateChange={onStateChange} />
@@ -115,18 +173,28 @@ function ReadingsTable() {
 }
 
 // test is the content of the Test on a case tab. LoopWorkspace gives it, because the case also shows in the subject bar.
+// incompleteImports lists each import of the scheme on this environment that did not finish (slice 2a Task 16).
 export function RulesColumn({
   data,
   test,
   action,
   onActionDone,
+  incompleteImports,
 }: {
   data: RulesData;
   test?: ReactNode;
   action?: RulesAction;
   onActionDone?: (seq: number) => void;
+  incompleteImports?: readonly IncompleteImport[];
 }) {
   const [tab, setTab] = useState<TabId>("rules");
+  // The warnings link of the Rules tab goes when the tab changes. Then the focus moves to the Warnings tab, once.
+  // A tab click and a request in words do not set it.
+  const warningsTabRef = useRef<HTMLButtonElement>(null);
+  const [focusWarningsTab, setFocusWarningsTab] = useState(0);
+  useEffect(() => {
+    if (focusWarningsTab > 0) warningsTabRef.current?.focus();
+  }, [focusWarningsTab]);
   const { debug } = useDebug();
   // One plain object for the search, the grouping, the filters, and the raw form. React state only.
   const [view, setView] = useState<RulesViewState>(DEFAULT_RULES_VIEW_STATE);
@@ -149,10 +217,10 @@ export function RulesColumn({
   // A rule id in a finding or in the trace opens the Rules tab, selects the row, and opens the rule in place.
   // When the search, a filter, or the Show control hides the rule, the view changes only that part, so the rule shows.
   const openRule = useCallback(
-    (ruleId: number) => {
+    (ruleId: number, keepFocus = false) => {
       const rule = data.rules.find((item) => item.ruleId === ruleId);
       if (rule) setView((state) => revealRule(state, rule, ruleMatchesSearch(rule, state.text, data)));
-      focusPending.current = ruleId;
+      focusPending.current = keepFocus ? null : ruleId;
       setSelectedRuleId(ruleId);
       setTab("rules");
       // A group opens for a selected rule when it mounts. The Rules tab can already show, for example when the person
@@ -174,7 +242,7 @@ export function RulesColumn({
     applied.current = action.seq;
     setFocusCheck(undefined);
     if (action.kind === "open-rule") {
-      openRule(action.ruleId);
+      openRule(action.ruleId, action.keepFocus);
     } else {
       setSelectedRuleId(null);
       if (action.kind === "view") {
@@ -224,9 +292,12 @@ export function RulesColumn({
             key={item.id}
             type="button"
             role="tab"
+            ref={item.id === "warnings" ? warningsTabRef : undefined}
             id={`${baseId}-${item.id}`}
             aria-selected={tab === item.id}
             aria-controls={`${baseId}-${item.id}-panel`}
+            // The visible "Warnings, 4" starts the accessible name, and the name says what the 4 counts.
+            aria-label={item.id === "warnings" ? `${item.label}, ${warningsLabel(warnings)}` : undefined}
             className="rules-tabs__tab"
             onClick={() => {
               // A click on a tab ends the selection, so the old rule does not open again or take the focus.
@@ -246,14 +317,26 @@ export function RulesColumn({
               key={rulesMount}
               data={data}
               warnings={warnings}
+              onOpenWarnings={() => {
+                setSelectedRuleId(null);
+                setFocusCheck(undefined);
+                setTab("warnings");
+                setFocusWarningsTab((count) => count + 1);
+              }}
               state={view}
               onStateChange={changeView}
+              incompleteImports={incompleteImports}
               comparison={
                 shownComparison && <ComparisonGroup comparison={shownComparison} onOpenRule={openRule} onClose={() => setComparison(null)} />
               }
             />
           )}
-          {tab === "warnings" && <WarningsTab results={results} onOpenRule={openRule} focusCheck={focusCheck} />}
+          {tab === "warnings" && (
+            <>
+              <ImportNote imports={incompleteImports} />
+              <WarningsTab results={results} rules={checkedRules(data)} onOpenRule={openRule} focusCheck={focusCheck} />
+            </>
+          )}
           {tab === "test" && test}
         </RuleMarksProvider>
       </div>

@@ -71,7 +71,7 @@ def nodes(fm):
     out = []
     brief = (DOCS / 'rewrite-brief.md').read_text()
     for row in table_rows(section(brief, 'Slice order')):
-        m = re.match(r'(\d+|Maybe)\.\s*(.+)', row[0])
+        m = re.match(r'(\d+[a-z]?|Maybe)\.\s*(.+)', row[0])
         if not m or m[2] == 'None':
             continue
         no, title = m[1], m[2]

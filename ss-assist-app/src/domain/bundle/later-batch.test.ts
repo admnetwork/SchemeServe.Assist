@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MANIFEST } from "../../../test/import-plan";
-import { addDoneBatch, emptyImportMap } from "./import-map";
-import { earlierBatchProblems, loadedBatches } from "./later-batch";
+import { addDoneBatch, addEntry, emptyImportMap } from "./import-map";
+import { earlierBatchProblems, laterScheme, loadedBatches } from "./later-batch";
+import { mappingKey } from "./mapping";
 
 // Slice 7 Task 12, Nic's decisions of 2026-12-01: the person starts a later batch with manifest.json and only the batch
 // files to run now. Assist refuses a loaded batch that depends on a batch that is neither loaded nor recorded done in
@@ -44,5 +45,29 @@ describe("the batches of a later load", () => {
   it("does not check a loaded batch that the map records as done, because the import skips it", () => {
     const map = addDoneBatch(emptyImportMap(MANIFEST.bundleId, "dev"), done("rules-2.json"));
     expect(earlierBatchProblems(MANIFEST, ["rules-2.json"], map)).toEqual([]);
+  });
+});
+
+// Slice 10 Task 4: an import into an existing scheme is a mode of the later-batch path. The map records the source
+// scheme as matched with target "existing".
+describe("the scheme of a later batch", () => {
+  const key = mappingKey("scheme", MANIFEST.source.schemeId);
+  const existing = { key, idKind: "scheme" as const, sourceId: 501, name: "Synth Home Dev", targetId: 88001, how: "matched" as const, target: "existing" as const };
+
+  it("accepts a matched scheme with target existing, before any batch is done", () => {
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), existing);
+    expect(laterScheme(MANIFEST, map)).toEqual(existing);
+  });
+
+  it("refuses a matched scheme without target existing, as slice 7 does", () => {
+    const { target: _mark, ...matched } = existing;
+    const map = addDoneBatch(addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), matched), done("rules-1.json"));
+    expect(laterScheme(MANIFEST, map)).toBeUndefined();
+  });
+
+  it("accepts a created scheme only after a batch with a unit of the scheme is done", () => {
+    const created = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { ...existing, how: "created", target: undefined });
+    expect(laterScheme(MANIFEST, created)).toBeUndefined();
+    expect(laterScheme(MANIFEST, addDoneBatch(created, done("rules-1.json")))?.targetId).toBe(88001);
   });
 });

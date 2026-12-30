@@ -17,6 +17,8 @@ type TopBarProps = {
   onSelectProposal?: (id: string) => void;
   // Own mode only. Cookie mode has no sign-out in Assist.
   onSignOut?: () => void;
+  // Cookie mode only: the time left of the SchemeServe session, such as "Session: 12 min left".
+  timeLeft?: string;
 };
 
 function initials(name: string): string {
@@ -125,7 +127,7 @@ function History({ count, items, current, onSelect }: HistoryProps) {
         History, {count} {count === 1 ? "proposal" : "proposals"}
       </button>
       {enabled && open && (
-        <ul id={listId} className="history__list" aria-label="Proposals of this session">
+        <ul id={listId} className="history__list" aria-label="Proposals of this session" data-clarity-mask="true">
           {items.map((item) => (
             <li key={item.id}>
               <button
@@ -156,6 +158,7 @@ export function TopBar({
   currentProposal,
   onSelectProposal,
   onSignOut,
+  timeLeft,
 }: TopBarProps) {
   const { debug, available, setDebug } = useDebug();
   return (
@@ -184,11 +187,12 @@ export function TopBar({
             </button>
           )}
           <ThemeControl />
+          {timeLeft !== undefined && <span className="top-bar__muted top-bar__session">{timeLeft}</span>}
           <span className="top-bar__account">
             <code className="mono">acct {identity.accountId}</code>
           </span>
           {userName !== undefined && (
-            <span className="top-bar__user">
+            <span className="top-bar__user" data-clarity-mask="true">
               <span className="avatar" aria-hidden="true">
                 {initials(userName)}
               </span>

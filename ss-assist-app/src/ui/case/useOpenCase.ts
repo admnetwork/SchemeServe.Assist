@@ -15,7 +15,7 @@ import {
 import type { IsCurrent } from "../../client/library";
 import { getScheme, isId } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
-import type { CaseClient } from "../../domain/case/clients";
+import type { CaseClient, ClientDetail } from "../../domain/case/clients";
 import type { ParsedHistory } from "../../domain/case/history";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { Source } from "../../domain/proposal";
@@ -47,12 +47,13 @@ export const CASE_CLIENT_SOURCE_ID = "case-client";
 export type CaseReferrals = { parsed: ParsedReferrals; reasons: ReferralReasons };
 
 // The answers of the latest record. When Assist could not read them, text says why. The text is also a not-read line.
-export type CaseAnswersRead = { ok: true; answers: CaseAnswer[] } | { ok: false; text: string };
+export type CaseAnswersRead = { ok: true; answers: CaseAnswer[]; unnamed?: number } | { ok: false; text: string };
 
 // The client of the latest record. name is the name for the person, in React state only. It is null when the client
-// record has no name in its name fields.
+// record has no name in its name fields. detail has the fields of the record for "Hide personal data", and no view shows them. It is
+// null when Assist could read the names only. The chat then sends no case with hidden data.
 // not-read: Assist did not read the name. clientId is null when the record holds no client id. notRead says why.
-export type CaseClientRead = { kind: "read"; clientId: number; name: string | null } | { kind: "not-read"; clientId: number | null };
+export type CaseClientRead = { kind: "read"; clientId: number; name: string | null; firstname: string | null; surname: string | null; detail: ClientDetail | null } | { kind: "not-read"; clientId: number | null };
 
 export type OpenCase = {
   // A new id for each open. A view that belongs to one open compares it.
@@ -141,13 +142,13 @@ function joinWords(words: string[]): string {
 }
 
 // The conversation line after an open, in the words of C03 and C09. Counts only, never a case value or a client name.
-// On live the last sentence says that there is no status control.
-export function openCaseReply(openCase: OpenCase, live: boolean): string {
+// In a read-only session, which is the own login on live, the last sentence says that there is no status control.
+export function openCaseReply(openCase: OpenCase, readOnly: boolean): string {
   const words = ["the latest record"];
   if (openCase.history?.page) words.push(`${plural(openCase.history.page.items.length, "record", "records")} of history`);
   if (openCase.answers.ok) words.push(plural(openCase.answers.answers.length, "answer", "answers"));
   if (openCase.referrals) words.push(plural(openCase.referrals.parsed.live.length, "referral reason", "referral reasons"));
-  const next = live ? "Live is read only, so there is no status control here." : "Pick a status to build a proposal.";
+  const next = readOnly ? "Live is read only, so there is no status control here." : "Pick a status to build a proposal.";
   return `Case ${openCase.caseId} is open. I read ${joinWords(words)}. ${next}`;
 }
 
@@ -261,7 +262,7 @@ export async function loadOpenCase(
   if (clientId === null || clientRead === null) {
     notRead.push(`Record ${caseRecordId} of case ${caseId} holds no client id, so Assist did not read the client.`);
   } else if (clientRead.ok) {
-    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null };
+    client = { kind: "read", clientId, name: hasName(clientRead.data) ? clientName(clientRead.data) : null, firstname: clientRead.data.firstname, surname: clientRead.data.surname, detail: clientRead.data.detail };
     sources.push({
       id: CASE_CLIENT_SOURCE_ID,
       name: `Client, case ${caseId}`,
@@ -294,7 +295,7 @@ export async function loadOpenCase(
   let answers: CaseAnswersRead;
   if (answersRead.ok) {
     const { answers: list, unread: unnamed } = answersRead.data;
-    answers = { ok: true, answers: list };
+    answers = { ok: true, answers: list, ...(unnamed > 0 ? { unnamed } : {}) };
     sources.push({
       id: CASE_ANSWERS_SOURCE_ID,
       name: `Answers, record ${caseRecordId}`,
@@ -360,9 +361,13 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
     };
   }, []);
 
+  // The client of the usage job that opened the case (slice 14 Task 13). A case that the person opened by hand has none.
+  const opener = useRef<{ openId: string; client: ApiClient } | undefined>(undefined);
+  const clientOf = useCallback((openId: string) => (opener.current?.openId === openId ? opener.current.client : undefined), []);
+
   // A new open replaces the open case at once. Only the last open gives a state.
   const open = useCallback(
-    async (caseId: number, options: OpenOptions): Promise<OpenCaseResult> => {
+    async (caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> => {
       const request = ++latest.current;
       // A refusal keeps the case that was open before.
       const before = stateRef.current;
@@ -372,7 +377,7 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
 
       let outcome: Outcome;
       try {
-        outcome = await loadOpenCase(api, session.identity, caseId, options, openId, current);
+        outcome = await loadOpenCase(client ?? api, session.identity, caseId, options, openId, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", caseId, text: OPEN_CASE_TEXT.unexpected };
@@ -383,6 +388,7 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
         return { kind: "dropped" };
       }
       if (outcome.kind === "dropped" || !current()) return { kind: "dropped" };
+      if (outcome.kind === "open") opener.current = client && { openId, client };
       if (outcome.kind === "open") change({ kind: "open", openCase: outcome.openCase });
       else if (outcome.kind === "failed") change({ kind: "failed", caseId, text: outcome.text });
       // A refused case is not open. The case that was open before stays open.
@@ -403,6 +409,9 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
     return now.kind === "open" && now.openCase.openId === openId;
   }, []);
 
+  // The state now, also before the next render. A chat turn reads it at the moment of a tool call.
+  const stateNow = useCallback(() => stateRef.current, []);
+
   const openCase = state.kind === "open" ? state.openCase : undefined;
-  return { state, openCase, open, close, isOpen };
+  return { state, stateNow, openCase, open, close, isOpen, clientOf };
 }

@@ -9,6 +9,8 @@ timestamp: 2026-11-25T00:00:00Z
 # Testing Patterns
 
 - [Where tests live and how to run them](#where-tests-live-and-how-to-run-them)
+- [Which tests to run](#which-tests-to-run)
+- [Faster UI tests](#faster-ui-tests)
 - [Mocking external dependencies](#mocking-external-dependencies)
 - [Managing test state and fixtures](#managing-test-state-and-fixtures)
 - [Asserting on domain-specific value types](#asserting-on-domain-specific-value-types)
@@ -20,12 +22,47 @@ The stack-specific sections describe the vitest setup of `ss-assist-app/`, as sl
 ## Where tests live and how to run them
 
 - A test sits beside the code that it tests: `src/client/api.ts` has `src/client/api.test.ts`. UI tests use `*.test.tsx`. Script tests use `scripts/*.test.mjs`.
-- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
+- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, `e2e/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
 - Shared test helpers live in `ss-assist-app/test/`. They are not tests.
 - The default environment is `node`. A UI test starts with `// @vitest-environment jsdom` on its first line.
 - Run all tests from `ss-assist-app/` with `pnpm test` (`vitest run`). See CLAUDE.md, Common Commands.
 - Run one file with `pnpm test src/client/api.test.ts`.
+- For which tests to run at each step, see [Which tests to run](#which-tests-to-run).
 - Tests run offline. No test calls SchemeServe, Workers AI, or Cloudflare.
+
+## Which tests to run
+
+One full suite at a time can run on this machine. When each task ran the full suite, up to seven sessions waited in the queue.
+
+| Step | Run | Queue |
+|---|---|---|
+| Red and green loop | The test file, by name | No |
+| End of a task, and before a merge to `main` | `pnpm test:changed`, then `pnpm typecheck` | Only the type check |
+| A change to an e2e test or its helpers | `pnpm e2e` also | Yes |
+| Before Nic tests in the UI, and before `pnpm copy:workers` | `pnpm gate` on `main` | It joins by itself |
+
+- `pnpm test:changed` compares the branch with `main`, and includes files that are not committed. vitest selects the tests that import a changed file.
+- The script adds the tests that read a changed file as text, and the tests that list the source tree. vitest cannot see those links.
+- Exit code 3 means that no test ran, because the change reaches more than 250 test files or each test. Run the test files of your change by name. Do not run the full suite for the branch, because the gate on `main` runs the same tests.
+- Exit code 75 means that no test ran, because too little memory was free.
+- `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
+- `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.
+
+## Tests that check nothing
+
+Two rules in `vitest.config.ts` apply to each unit test:
+
+- **An empty table fails.** vitest makes no test for `it.each([])` and reports a pass. `test/no-empty-tables.ts` makes the test file fail instead. If a table can be empty for a good reason, put `mayBeEmpty` around it and give the reason in a comment.
+- **A test with no assertion fails** (`expect.requireAssertions`). A lookup such as `screen.getByText(...)` does not count. Write `expect(screen.getByText(...)).toBeTruthy()`.
+
+A loop of assertions over an empty list also runs no assertion. Collect the bad items and compare them with an empty list: `expect(items.filter(isBad)).toEqual([])`. When the list must have items, assert its length too.
+
+## Faster UI tests
+
+- `test/fast-computed-style.ts` is a setup file. `getByRole` asks jsdom for the whole style of each element, and reads only `display` and `visibility`. The file answers those two from a cache, and sends each other question to jsdom.
+- After an update of jsdom, run the UI tests one time with `ASSIST_CHECK_STYLES=1`. It compares each answer with jsdom and fails if they differ.
+- A test with a time limit uses `cpuTimer()` from `test/cpu-time.ts`. It measures processor time, so a busy machine does not fail the test.
+- A test that reads the source tree with `import.meta.glob` leaves out the test files, unless it checks them too. They are most of the text.
 
 ## Mocking external dependencies
 
@@ -35,6 +72,7 @@ Inject a double. Do not patch a global. Code that calls the network takes its `f
 |---|---|---|
 | Browser `fetch` to SchemeServe and to the Worker | `fakeFetch(handler)` in `test/fake-fetch.ts`. It records each call in `calls`. | `src/client/api.test.ts`, `src/client/auth.test.ts`, `src/client/cookie-session.test.ts`, `src/ui/App.test.tsx`, `src/ui/loop.test.tsx` |
 | Workers AI binding `env.AI` | `FakeAi` in `test/fake-ai.ts`. Each `run()` takes the next scripted reply or error. | `src/worker/model.test.ts`, `src/worker/routes/act.test.ts` |
+| Browser microphone and `MediaRecorder` | `fakeMicrophone()` in `test/fake-recorder.ts`. Its events come after the call, as in Chromium. Each recording holds its start and its end, so a test can find a gap. | `src/ui/voice/useDictation.test.tsx`, `src/ui/voice/composer-microphone.test.tsx` |
 | `ss_access` tokens and the signing key | `test/jwt.ts`. It makes an RS512 key pair with Web Crypto for each run and signs test tokens. No real key or real token is used. | `src/client/cookie-session.test.ts`, `src/worker/access.test.ts`, `src/worker/index.test.ts`, `src/worker/keys.test.ts`, `src/worker/routes/act.test.ts` |
 | Browser storage | `fakeStorage()` in `test/fake-fetch.ts` records each write. `Workspace` takes a `storage` prop, and its test gives a local double. | `src/client/auth.test.ts`, `src/client/cookie-session.test.ts`, `src/ui/Workspace.test.tsx` |
 | Secrets Store bindings | `secret(value)` in `test/jwt.ts` | `src/worker/access.test.ts`, `src/worker/index.test.ts`, `src/worker/keys.test.ts`, `src/worker/routes/act.test.ts` |
@@ -73,11 +111,11 @@ Use a `makeX({ ...overrides })` builder for each domain type. Each test then sta
 Never fix a bug without a failing test first (see `.agent/skills/test-driven-development/SKILL.md`):
 
 1. Write a test that reproduces the reported bug — it must fail against the current code.
-2. Run it and confirm it fails (RED).
+2. Run it and check it fails (RED).
 3. Commit the failing test on its own — this commit is the reviewable evidence that the test actually reproduces the bug.
 4. Implement the fix.
-5. Confirm the test now passes (GREEN), and that the full suite still passes.
+5. Check that the test now passes (GREEN), and that the full suite still passes.
 
 The failing-test commit, kept separate from the fix, is what makes a bug fix reviewable rather than just trusted.
 
-`/build` applies the same rule to each new behaviour. The RED commit is `test(<scope>): failing test for <behavior>`, such as `test(ui): failing test for the echo loop`. A doc-only task has no RED commit (`.agent/commands/build.md`).
+`/build` applies the same rule to each new behaviour. The RED commit is `test(<scope>): failing test for <behavior>`, such as `test(ui): failing test for the status picker`. A doc-only task has no RED commit (`.agent/commands/build.md`).

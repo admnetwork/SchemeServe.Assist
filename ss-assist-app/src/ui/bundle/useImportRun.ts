@@ -10,10 +10,12 @@ import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal } from "../../domain/proposal";
+import { useJobs } from "../usage/useJobs";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "./download";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
+import type { RatingFiles } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "./run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -72,7 +74,7 @@ export const MAP_FILE_TEXT = {
   other: (bundleId: string, environment: string) =>
     `This import map is of another bundle or another environment. Load the import map of bundle ${bundleId} on ${environment}.`,
   conflict:
-    "For one or more items, this import map names a target that differs from the import map in this browser, or a batch file with another hash. Assist kept the map in this browser. Check both maps.",
+    "For one or more items, this import map names a target that differs from the import map in this browser, or a batch file with another hash, or another batch total. Assist kept the map in this browser. Check both maps.",
   busy: "A run is going. Load the import map after it finishes.",
   loaded: (items: number, batches: number) =>
     `Assist loaded the import map: ${items === 1 ? "1 item" : `${items} items`}, ${batches === 1 ? "1 batch" : `${batches} batches`} done. It is in this browser now.`,
@@ -80,13 +82,17 @@ export const MAP_FILE_TEXT = {
 } as const;
 
 export const RUN_TEXT = {
+  otherEnvironment: (planned: string, signedIn: string) =>
+    `This proposal is for ${planned}, and you are signed in to ${signedIn}. Assist did not start the import, and it wrote nothing. Sign in to ${planned}, or build the proposal again.`,
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
   otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
 } as const;
 
 export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRITE_PAUSE_MS, locks = browserLocks() }: Options) {
-  const writes = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
-  const queue = useMemo(() => pacedReads(writes), [writes]);
+  // The queue paces the reads of the session. A run sends its reads and its writes with the client of its own usage job
+  // (slice 14 Task 13). A read before a run has no job.
+  const queue = useMemo(() => pacedReads(createApiClient(session, { fetch })), [session, fetch]);
+  const jobs = useJobs("import", session, fetch);
   const [state, setState] = useState<ImportRunState>({ status: "idle" });
   const [map, setMap] = useState<ImportMap | undefined>(undefined);
   const [missing, setMissing] = useState<MissingItem[]>([]);
@@ -94,6 +100,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
+  // Slice 12 Task 9: the zip of the rating files of the last run. It stays in memory only, never in storage.
+  const [ratingFiles, setRatingFiles] = useState<RatingFiles | undefined>(undefined);
   const runs = useRef(0);
   const savedRef = useRef(true);
   // A ref, so that a second click before the next render finds the first run (review O6).
@@ -193,8 +201,19 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const run = useCallback(
     async (start: ImportStart, only?: ReadonlySet<string>): Promise<ConfirmRun | undefined> => {
       if (running.current) return undefined;
+      // The base of each write comes from the session. So the plan and the proposal must be for the same environment.
+      const signedIn = session.identity.environment;
+      const planned = [start.plan.environment, start.proposal.environment].find((environment) => environment !== signedIn);
+      if (planned !== undefined) {
+        setState({ status: "refused", reason: RUN_TEXT.otherEnvironment(planned, signedIn) });
+        return undefined;
+      }
       running.current = true;
       setRunningNow(true);
+      const job = jobs.open();
+      // False only after a run in which no step failed.
+      let failed = true;
+      const writes = jobs.clientOf(job, () => jobs.made(job));
       try {
         const { plan, proposal, manifest, records, review, target } = start;
         // One run of one import at a time across the tabs of the browser (re-review 4).
@@ -206,11 +225,15 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           const stored = loadImportMap(storage, manifest.bundleId, plan.environment);
           const current = (savedRef.current ? (stored ?? own) : (own ?? stored)) ?? emptyImportMap(manifest.bundleId, plan.environment);
           const found: MissingItem[] = [];
+          // A run that creates one item again builds no rating file, so it keeps the files of the last run.
+          if (!only) setRatingFiles(undefined);
           const built = importRuns({
+            // The run has its own check of the session. It does not depend on the import entry.
+            readOnly: session.identity.readOnly,
             writes,
             // The reads go on when the person leaves the view. Each write still needs the session: after a sign-out the
             // client sends no write (api.ts).
-            reads: queue.reads({ isCurrent: () => true }),
+            reads: queue.reads({ isCurrent: () => true, api: writes }),
             plan,
             manifest,
             records,
@@ -232,8 +255,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress });
             },
             onMissing: (item) => found.push(item),
+            onRatingFiles: setRatingFiles,
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
+            // Slice 12 Task 10: the post reads the live ratings only of a scheme of this account.
+            accountId: session.identity.accountId,
             ...(only ? { only } : {}),
             writeGapMs: pauseMs,
             lastWrite: lastWrite.current,
@@ -252,6 +278,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
             setState({ status: "refused", reason: RUN_TEXT.busy });
             return undefined;
           }
+          failed = result.result.steps.some(({ state }) => state === "failed" || state === "outcome unknown");
           setMap(built.map());
           setMissing(found);
           setState({ status: "finished", run: result });
@@ -265,9 +292,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
       } finally {
         running.current = false;
         setRunningNow(false);
+        // A run that Assist or the runner refused made no call, so it sends no summary. A run with a write is confirmed.
+        jobs.endIfCalled(job, failed ? "failed" : "not-confirmed");
       }
     },
-    [storage, writes, queue, confirmer, pauseMs, locks, session],
+    [storage, jobs, queue, confirmer, pauseMs, locks, session],
   );
 
   const start = useCallback((input: ImportStart) => run(input), [run]);
@@ -295,6 +324,11 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     downloadFile(`import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, new TextEncoder().encode(text), "text/markdown");
   }, [state, map]);
 
+  const downloadRatingFiles = useCallback(() => {
+    if (state.status !== "finished" || !ratingFiles) return;
+    downloadFile(ratingFiles.name, ratingFiles.bytes);
+  }, [state, ratingFiles]);
+
   // Start a new import map for the bundle and the environment: the stored map becomes empty. The panel asks for a
   // download first, and calls it only after the person's own Confirm (re-review 2).
   const forget = useCallback(() => {
@@ -304,6 +338,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     mapRef.current = next;
     setMap(next);
     setMissing([]);
+    setRatingFiles(undefined);
     const ok = saveImportMap(storage, next);
     savedRef.current = ok;
     setSaved(ok);
@@ -317,11 +352,12 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setSaved(true);
     setMapFile(undefined);
     setLater(undefined);
+    setRatingFiles(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, downloadResult, forget, clear, ratingFiles, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

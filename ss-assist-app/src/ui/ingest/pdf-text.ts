@@ -90,8 +90,8 @@ export type PdfPage = {
 export type PdfRefusal = "too-large" | "not-convertible" | "too-long" | "reader-unavailable";
 
 // A refusal of a file with no page read keeps the list of pages not read, for the vision fallback (Task 18c).
-// formFieldValues is the count of the form field values of the pages read (Task 18d).
-export type PdfTextResult = { ok: true; text: string; unread: UnreadPage[]; formFieldValues: number } | { ok: false; reason: PdfRefusal; unread?: UnreadPage[] };
+// formFieldValues is the count of the form field values of the pages read (Task 18d). pages is the count of all pages.
+export type PdfTextResult = { ok: true; text: string; pages: number; unread: UnreadPage[]; formFieldValues: number } | { ok: false; reason: PdfRefusal; unread?: UnreadPage[] };
 
 // VerbosityLevel.ERRORS of pdf.js (shared/util.js). A literal, so that this module does not load pdf.js.
 const ERRORS_ONLY = 0;
@@ -483,5 +483,5 @@ export async function readPdf(file: Blob, load: () => Promise<PdfJsLib> = loadPd
   if (pages.length === 0) return { ok: false, reason: "not-convertible" };
   if (unread.length === pages.length) return { ok: false, reason: "not-convertible", unread };
   if (characterCount(text) > SUBMISSION_MAX_CHARACTERS) return { ok: false, reason: "too-long" };
-  return { ok: true, text, unread, formFieldValues };
+  return { ok: true, text, pages: pages.length, unread, formFieldValues };
 }

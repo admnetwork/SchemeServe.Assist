@@ -1,0 +1,15 @@
+import type { Manifest, SourceId } from "./types";
+
+// The scheme of a bundle, slice 11 Task 9. An export names it in `source`. A built bundle has no source environment and
+// no source scheme, so it names it in `origin`.
+
+// The source id of the scheme, for its mapping key. A built bundle uses its own bundle id, because the workbook gives no
+// scheme id. The scheme id of the reference bundle is the same for each build, so it cannot be the key.
+export function sourceSchemeId(manifest: Manifest): SourceId {
+  return manifest.origin ? manifest.bundleId : manifest.source.schemeId;
+}
+
+// The name of the scheme. Import offers it as the name of the new scheme.
+export function sourceSchemeName(manifest: Manifest): string {
+  return (manifest.origin ?? manifest.source).schemeName;
+}

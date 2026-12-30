@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { slotProblems } from "./slots";
-import { base64ToBytes, bytesToBase64, templateRecord, type TemplateRead } from "./templates";
+import { base64ToBytes, bytesToBase64, templateInsurerIds, templateRecord, type TemplateRead } from "./templates";
 
 // Template export. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 13.
 // Synthetic data only: scheme 101, insurer 5, templates 8401+, and small made-up file bytes.
@@ -91,5 +91,24 @@ describe("bytesToBase64", () => {
     expect(base64ToBytes(bytesToBase64(large))).toEqual(large);
     expect(bytesToBase64(new Uint8Array([]))).toBe("");
     expect(bytesToBase64(new TextEncoder().encode("Synth"))).toBe("U3ludGg=");
+  });
+});
+
+// Slice 10 Task 12: the insurers of the templates that are not on the source scheme. The export reads the record of each.
+describe("templateInsurerIds", () => {
+  it("gives each insurer of a template that is not an insurer of the scheme, once, in id order", () => {
+    const templates = [
+      { documentTemplateId: 8401, name: "Privacy", insurerId: 0 },
+      { documentTemplateId: 8402, name: "Schedule", insurerId: 5 },
+      { documentTemplateId: 8403, name: "Old schedule", insurerId: 9 },
+      { documentTemplateId: 8404, name: "Old letter", insurerId: 8 },
+      { documentTemplateId: 8405, name: "Old wording", insurerId: 9 },
+    ];
+    expect(templateInsurerIds(templates, [5, 6])).toEqual([8, 9]);
+  });
+
+  it("gives none when every template is of an insurer of the scheme or of any insurer", () => {
+    expect(templateInsurerIds([{ documentTemplateId: 8401, name: null, insurerId: 0 }, { documentTemplateId: 8402, name: "Schedule", insurerId: 5 }], [5])).toEqual([]);
+    expect(templateInsurerIds([], [5])).toEqual([]);
   });
 });

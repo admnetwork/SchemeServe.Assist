@@ -1,4 +1,9 @@
+import { findColumn, type OneChange } from "../domain/change/one-change";
 import type { Issue, StepResult } from "../domain/proposal";
+import type { QuestionSet } from "../domain/question-set/types";
+import { changeName } from "./planned-changes";
+import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
+import { questionName } from "./plain-values";
 import { RUNNER_TEXT } from "./useConfirm";
 
 // The plain words for changes in order. Spec: docs/specs/done/slice-2-scheme-edit.md, "Add a page, and changes in
@@ -14,7 +19,9 @@ export const ORDER_TEXT = {
   nextNow: "This change needs no save, so Assist shows the next change now.",
   noneLater: "Assist does not make a proposal for the later changes. The conversation says why.",
   last: "This is the last change of your request.",
-  saved: (n: number, of: number, proposal: number) => `SchemeServe saved change ${n} of ${of} (proposal ${proposal}), and the read-back matches.`,
+  // proposal is the number of the proposal in the "This session" strip. detail is savedDetail of the change. Assist
+  // says the line only after the read-back of the save matches.
+  saved: (n: number, of: number, proposal: number, detail: string) => `Saved change ${n} of ${of} (proposal ${proposal}): ${detail}.`,
   from: (n: number, of: number) => `Assist made this change from the set that the save of change ${n - 1} of ${of} returned.`,
   fromSame: (n: number, of: number) => `Assist made this change from the same question set as change ${n - 1} of ${of}.`,
   noSave: (n: number, of: number) => `Change ${n} of ${of} needs no save, so Assist made a proposal for change ${n + 1} of ${of} from the same question set.`,
@@ -26,13 +33,13 @@ export const ORDER_TEXT = {
   publishFailed: (n: number, of: number) => `The publish of change ${n} of ${of} failed.`,
   publishUnknown: (n: number, of: number) => `Assist does not know if the publish of change ${n} of ${of} landed.`,
   publishNotRun: (n: number, of: number) => `The publish of change ${n} of ${of} did not run.`,
+  stepNotDone: (n: number, of: number, step: number, name: string) => `Step ${step}, ${name}, of change ${n} of ${of} did not finish, so Assist did not publish.`,
   unreadable: (n: number, of: number) => `Assist could not read the set that the save of change ${n} of ${of} returned.`,
   otherOpen: "You opened the scheme again, or another scheme or version.",
   otherSave: "Another change saved the question set first.",
   retired: "Assist does not know if an earlier save landed.",
   doesNotApply: (n: number, of: number) => `Change ${n} of ${of} does not apply to the question set.`,
   blocked: (n: number, of: number) => `Change ${n} of ${of} has an issue that blocks sign-off.`,
-  live: "Live is read-only.",
   readOnly: "This session is read-only.",
 } as const;
 
@@ -83,7 +90,6 @@ function publishDropReason(state: StepResult["state"], n: number, of: number): s
 export type HoldDecision = { kind: "hold" } | { kind: "skip" } | { kind: "drop"; reason: string };
 
 export function holdDecision(input: {
-  environment: string;
   readOnly: boolean;
   // False when the change does not apply to the set, or the reply had no change that Assist can read.
   applies: boolean;
@@ -94,7 +100,6 @@ export function holdDecision(input: {
   of: number;
 }): HoldDecision {
   const { n, of } = input;
-  if (input.environment === "live") return { kind: "drop", reason: ORDER_TEXT.live };
   if (input.readOnly) return { kind: "drop", reason: ORDER_TEXT.readOnly };
   if (!input.applies) return { kind: "drop", reason: ORDER_TEXT.doesNotApply(n, of) };
   if (input.blocked) return { kind: "drop", reason: ORDER_TEXT.blocked(n, of) };
@@ -119,8 +124,11 @@ export function runDecision(input: {
   baseReason: () => string;
   n: number;
   of: number;
-  // The result of step 2, Publish. Absent for a proposal with no publish step.
+  // The result of the Publish step: step 2, or the last step on a hidden scheme (slice 15 Task 13). Absent for a
+  // proposal with no publish step.
   publish?: Pick<StepResult, "state" | "message">;
+  // The first step before Publish that did not finish, with its name. A Publish that did not run then names it.
+  stoppedAt?: { step: number; name: string };
 }): RunDecision {
   const { save, n, of } = input;
   if (save?.state !== "done") return { kind: "drop", saved: false, reason: input.olderBase ? input.baseReason() : saveDropReason(save, n, of) };
@@ -129,9 +137,68 @@ export function runDecision(input: {
   // publish changes nothing, so the later changes go on.
   const publish = input.publish;
   if (publish && publish.state !== "done" && !(publish.state === "not run" && publish.message === RUNNER_TEXT.leftOut)) {
-    return { kind: "drop", saved: true, reason: publishDropReason(publish.state, n, of) };
+    const reason = publish.state === "not run" && input.stoppedAt ? ORDER_TEXT.stepNotDone(n, of, input.stoppedAt.step, input.stoppedAt.name) : publishDropReason(publish.state, n, of);
+    return { kind: "drop", saved: true, reason };
   }
   if (input.next === "open") return { kind: "next" };
   if (input.next === "none" && input.baseOpen) return { kind: "drop", saved: true, reason: ORDER_TEXT.unreadable(n, of) };
   return { kind: "drop", saved: true, reason: input.baseReason() };
+}
+
+// The saved line of a change. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 7.
+// Each part comes from the plain words of the proposal. They come from the diff of the set that the save wrote, never
+// from model text. The change gives only the names that the apply found in the record.
+
+// "Add page" gives "added page".
+function pastAction(action: string): string {
+  return action.replace(/^Add\b/, "added").replace(/^Remove\b/, "removed").replace(/^Change\b/, "changed");
+}
+
+function rowText(row: PlainRow, prefix: string): string {
+  const label = prefix !== "" && row.label.startsWith(prefix) ? row.label.slice(prefix.length) : row.label;
+  return `${label}: ${row.before} to ${row.after}`;
+}
+
+// The column of an update-column change, as `<question>_<column>` with the column text, from the saved set.
+function columnName(change: Extract<OneChange, { op: "update-column" }>, set: QuestionSet | undefined): string {
+  const name = `${change.formName}_${change.column}`;
+  const question = set?.questionPages.flatMap((page) => page.questions).find((item) => item.formName === change.formName);
+  const column = question ? findColumn(question, change.column) : undefined;
+  return questionName({ text: column?.text ?? null, formName: name }, name);
+}
+
+function itemDetail(page: string, item: PlainItem, change: OneChange | null, set: QuestionSet | undefined): string {
+  const column = change?.op === "update-column" ? change : undefined;
+  const question = item.action.endsWith("question");
+  if (item.kind !== "change") {
+    const head = `${pastAction(item.action)} ${item.subject}`;
+    return question ? `${head} on ${page}` : head;
+  }
+  const subject = column ? columnName(column, set) : item.subject;
+  // "Change the question set" holds its subject "The question set", so the subject does not show twice.
+  const named = item.action.toLowerCase().endsWith(item.subject.toLowerCase());
+  const head = question ? `${subject} on ${page}` : named ? pastAction(item.action) : `${pastAction(item.action)} ${item.subject}`;
+  const [first, ...more] = item.rows;
+  if (first) {
+    const prefix = column ? `Column ${column.column}: ` : "";
+    const rest = more.length === 0 ? "" : `, and ${more.length} more field ${more.length === 1 ? "change" : "changes"}`;
+    return `${head}, ${rowText(first, prefix)}${rest}`;
+  }
+  const detail = item.details[0];
+  if (!detail) return head;
+  // A detail line describes a change still to apply, such as "The order of the options changes.". The saved line
+  // uses the past tense.
+  const past = detail.replace(/\.$/, "").replace(/ changes$/, " changed");
+  return `${head}, ${past.charAt(0).toLowerCase()}${past.slice(1)}`;
+}
+
+// What the saved line says about the change: the question or column, its label, the page, and the field change.
+// A change with more than one card names the first card and counts the others. set is the set that the save wrote. A
+// proposal with no plain words gives the name of the change from its op.
+export function savedDetail(input: { plain?: PlainChange; change: OneChange | null; set?: QuestionSet }): string {
+  const cards = (input.plain?.groups ?? []).flatMap((group) => group.items.map((item) => ({ page: group.page, item })));
+  const [first, ...more] = cards;
+  if (!first) return input.change ? pastAction(changeName(input.change)) : "no change to the question set";
+  const head = itemDetail(first.page, first.item, input.change, input.set);
+  return more.length === 0 ? head : `${head}, and ${more.length} more ${more.length === 1 ? "change" : "changes"}`;
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CONTROL_TYPES } from "../question-set/control-types";
+import { COLUMN_TYPES_NEED_SETUP, CONTROL_TYPES, PERMITTED_MULTI_PAGE_CHILDREN, PERMITTED_TABLE_CHILDREN } from "../question-set/control-types";
 import { LOOKUP_TYPES } from "./lookups";
 import { CHANGES_SCHEMA, ONE_CHANGE_SCHEMA } from "./one-change-schema";
-import { NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
+import { COLUMN_FIELDS, NOT_SCHEME_EDIT_REASONS, OPS, QUOTE_TYPE_FLAGS, UPDATE_FIELDS, parseChanges, parseOneChange } from "./one-change";
 
 type Schema = Record<string, unknown>;
 
@@ -106,6 +106,11 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(keys("update-option")).toEqual([["formName", "key", "op", "value"]]);
     expect(keys("duplicate")).toEqual([["formName", "op", "reason"]]);
     expect(keys("add-page")).toEqual([["after", "op", "page"]]);
+    // Slice 15 Task 5: one variant for a question and one for a column, because a strict mode has no optional field.
+    expect(keys("change-system-id")).toEqual([
+      ["formName", "newName", "op"],
+      ["column", "formName", "newName", "op"],
+    ]);
     const page = props(props(variantsOf("add-page")[0] ?? {}).page ?? {});
     expect(Object.keys(page).sort()).toEqual(["pageTitle", "questionPageId", "stubTitle", ...QUOTE_TYPE_FLAGS].sort());
     for (const variant of variantsOf("update-question")) {
@@ -194,9 +199,39 @@ describe("ONE_CHANGE_SCHEMA", () => {
     expect(props(variant ?? {}).after).toEqual({ anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] });
   });
 
+  it("gives change-system-id a new name that is not empty, and a column that is not empty", () => {
+    for (const variant of variantsOf("change-system-id")) {
+      expect(props(variant).newName).toEqual({ type: "string", minLength: 1 });
+      if (props(variant).column !== undefined) expect(props(variant).column).toEqual({ type: "string", minLength: 1 });
+    }
+  });
+
   it("gives the three text fields of update-question one variant with a string value", () => {
     expect(props(updateOf("infoText")).field?.enum).toEqual(["text", "helpText", "infoText"]);
     expect(props(updateOf("infoText")).value).toEqual({ type: "string" });
+  });
+
+  // Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3.
+  it("gives update-column a variant for each column field, with the question form name and the column form name", () => {
+    const columnVariants = variantsOf("update-column");
+    const fields = columnVariants.flatMap((variant) => props(variant).field?.enum as string[]);
+    expect(new Set(fields)).toEqual(new Set(COLUMN_FIELDS));
+    expect(fields).toHaveLength(COLUMN_FIELDS.length);
+    for (const variant of columnVariants) {
+      expect(Object.keys(props(variant)).sort()).toEqual(["column", "field", "formName", "op", "value"]);
+      expect(props(variant).formName).toEqual({ type: "string", minLength: 1 });
+      expect(props(variant).column).toEqual({ type: "string", minLength: 1 });
+    }
+    const columnOf = (field: string) => columnVariants.find((variant) => (props(variant).field?.enum as string[]).includes(field)) ?? {};
+    // A column change sets no lookup, so its control type is never a lookup type. The types are those that Core permits
+    // in a MultiPage, which holds each type that it permits in a TableControl (review R1). A type that needs more than a
+    // type change is not in the list (slice 2a Task 4).
+    const refused: readonly string[] = [...LOOKUP_TYPES, ...COLUMN_TYPES_NEED_SETUP];
+    expect(PERMITTED_TABLE_CHILDREN.every((type) => PERMITTED_MULTI_PAGE_CHILDREN.includes(type))).toBe(true);
+    expect(props(columnOf("controlType")).value?.enum).toEqual(PERMITTED_MULTI_PAGE_CHILDREN.filter((type) => !refused.includes(type)));
+    expect(COLUMN_TYPES_NEED_SETUP).toEqual(["DvlaLookup", "EmployersReferenceNumber", "Address", "ePostcode_Address_Lookup", "ApiCallback", "PostcodePerilsData"]);
+    for (const field of ["required", ...QUOTE_TYPE_FLAGS]) expect(props(columnOf(field)).value?.type, field).toBe("boolean");
+    expect(props(columnOf("text")).value).toEqual({ type: "string" });
   });
 });
 

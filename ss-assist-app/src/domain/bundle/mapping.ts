@@ -1,10 +1,18 @@
 import type { EnvironmentName } from "../environments";
-import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
+import { isNotesLookupName } from "../notes/table";
+import { byDocumentName, DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
+import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
+import { pickedRiskGroup, riskGroupByName } from "./risk-group-map";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
+import { refreshRatingSlots } from "./ratings";
 import { CORE_SET_IDS } from "./slots";
+import { bundleRiskGroupIds } from "./template-ids";
 import { clearUnheldTemplates, unheldTemplateIds } from "./unheld-templates";
+import { clearUnusedLookups, unreadLookupIds } from "./unused-lookups";
+import { renamedType } from "./type-table";
 import type { TargetType } from "./type-table";
+import { sourceSchemeId, sourceSchemeName } from "./origin";
 import {
   REFERENCE_KINDS,
   type BundleInsurer,
@@ -32,7 +40,8 @@ import {
 // becomes insurer 0. Insurer 0 means any insurer and stays 0.
 // The review holds ids and names only. It sends nothing and writes nothing to browser storage.
 
-export type TargetItem = { id: number; name: string };
+// title: the title of a target endorsement, from the target read, for its label (endorsement-label.ts).
+export type TargetItem = { id: number; name: string; title?: string };
 
 // The id kinds whose target id equals the source id, by a recorded rule. This is the exception of rule 4 of "Id
 // switching, for every task": "unless the import map says that the target id is equal".
@@ -55,6 +64,11 @@ export type MappingTarget = {
   lookupColumns: ReadonlyMap<number, readonly unknown[] | "unread">;
   // The type table of the target, or undefined when Assist does not know it.
   types: readonly TargetType[] | undefined;
+  // Slice 10 Task 6: the risk groups of the existing target scheme, read in this session. Set only in existing mode. A
+  // risk group of the bundle then maps by exact name to one of them, or to the person's pick (risk-group-map.ts).
+  riskGroups?: readonly TargetItem[];
+  // The risk groups of the import map of an earlier run, by mapping key (mappedRiskGroups). They win over a name match.
+  mappedRiskGroups?: ReadonlyMap<string, TargetItem>;
 };
 
 // - matched: the id has a target id.
@@ -77,6 +91,8 @@ export type Mapping = {
   // Null for an item that the bundle names by name only, and for the ids that Core sets.
   sourceId: SourceId | null;
   name: string;
+  // The title of a held endorsement, from its record, for its label (endorsement-label.ts).
+  title?: string;
   state: MappingState;
   // The target item of a match.
   target?: TargetItem;
@@ -113,10 +129,18 @@ export type FieldProblem = { field: InsurerField; text: string };
 // - create: create the insurer from its source record, with the fields as the person changed them, or create a
 //   reference-only lookup empty, with its columns. With empty, create a held lookup empty, with its columns and none of
 //   its rows (Nic, 2026-11-30: a lookup too large for one request to Core).
-export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields; empty?: boolean };
+// - held (slice 10 Task 11): use this held template of the bundle, by its mapping key, in place of a template id that
+//   the bundle does not hold. template-pick.ts checks it.
+export type MappingChoice = { kind: "use"; target: TargetItem } | { kind: "create"; insurer?: InsurerFields; empty?: boolean } | { kind: "held"; key: string };
 
 // What a later task creates for a mapping.
-export type MappingCreate = { kind: "insurer"; fields: InsurerFields } | { kind: "lookup" } | { kind: "empty-lookup"; columns: unknown[] };
+// held-template (slice 10 Task 11): the template step creates the held template `key`, and its target id is used in
+// place of the id of the mapping (template-pick.ts).
+export type MappingCreate =
+  | { kind: "insurer"; fields: InsurerFields }
+  | { kind: "lookup" }
+  | { kind: "empty-lookup"; columns: unknown[] }
+  | { kind: "held-template"; key: string; sourceId: SourceId; name: string };
 
 export type ReviewedMapping = Mapping & {
   // The state from the names, before the choice of the person.
@@ -175,9 +199,21 @@ export function mappingKey(idKind: IdKind, sourceId: SourceId | null, name = "")
 // The records of every batch file of a checked bundle, in the order of the manifest. A file that does not parse gives
 // no records: checkBundle has refused such a bundle before the review. Each template field that names a template the
 // bundle does not hold, on a question that is not a document control, is cleared here (Nic, 2026-11-30,
-// unheld-templates.ts), so that the review, the proposal, and the steps all see the same body.
+// unheld-templates.ts), so that the review, the proposal, and the steps all see the same body. An unread lookup that a
+// trigger rule names and does not use is cleared in the same way (unused-lookups.ts).
+// Slice 12 Task 10h: each rating record gets the item slots of this build (refreshRatingSlots), so that a bundle of an
+// earlier build gets the slots of the newer risk group forms. The source risk group ids are those of the references and
+// of the slots of the bundle (bundleRiskGroupIds). An id that neither names has no name, so the import could not map it.
 export function bundleRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
+  const records = storedRecords(files, manifest);
+  if (!records.some(({ unit }) => unit.kind === "rating")) return records;
+  const riskGroupIds = bundleRiskGroupIds(manifest, records);
+  return records.map((record) => refreshRatingSlots(record, riskGroupIds));
+}
+
+function storedRecords(files: { get(name: string): Uint8Array | undefined }, manifest: Manifest): BundleRecord[] {
   const unheld = unheldTemplateIds(manifest);
+  const unread = unreadLookupIds(manifest);
   const records: BundleRecord[] = [];
   const decoder = new TextDecoder();
   for (const batch of manifest.batches) {
@@ -185,7 +221,7 @@ export function bundleRecords(files: { get(name: string): Uint8Array | undefined
     if (!bytes) continue;
     try {
       const value: unknown = JSON.parse(decoder.decode(bytes));
-      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(clearUnheldTemplates(record as BundleRecord, unheld).record);
+      if (isObject(value) && Array.isArray(value.records)) for (const record of value.records) records.push(clearUnusedLookups(clearUnheldTemplates(record as BundleRecord, unheld).record, unread));
     } catch {
       // checkBundle refused the file.
     }
@@ -194,7 +230,7 @@ export function bundleRecords(files: { get(name: string): Uint8Array | undefined
 }
 
 // The same text with no case and no extra spaces, to find a case or space variant.
-function folded(name: string): string {
+export function folded(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
@@ -293,8 +329,8 @@ function useLabel(record: BundleRecord, path: string): string {
   }
 }
 
-// The id slot of the unit itself names the unit, not a use.
-function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): boolean {
+// The id slot of the unit itself names the unit, not a use. The question-set unit takes the scheme id as its own id.
+export function isOwnSlot(record: BundleRecord, idKind: IdKind, sourceId: SourceId): boolean {
   if (sourceId !== record.unit.sourceId) return false;
   return idKind === record.unit.kind || (record.unit.kind === "question-set" && idKind === "scheme");
 }
@@ -358,6 +394,9 @@ function brokenReason(item: Found, manifest: Manifest): string | undefined {
   return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
 }
 
+// Slice 13 Task 28.
+export const NOTES_LOOKUP_TEXT = "This lookup holds the notes of the source scheme. A note belongs to one scheme of one account, so Assist does not import it.";
+
 const REFERENCE_KIND_SET: ReadonlySet<string> = new Set(REFERENCE_KINDS);
 
 // Build the mappings of a checked bundle against the target, before any choice of the person.
@@ -378,6 +417,8 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
 
   // The insurers of the source scheme, with their records.
   for (const insurer of manifest.scheme.insurers) add({ idKind: "insurer", sourceId: insurer.sourceId, name: insurer.name, insurer, held: true });
+  // Slice 10 Task 12: the insurers of held templates that are not on the source scheme, with their records.
+  for (const insurer of manifest.scheme.templateInsurers ?? []) add({ idKind: "insurer", sourceId: insurer.sourceId, name: insurer.name, insurer, held: true });
   // The references of the manifest.
   for (const reference of manifest.references) {
     add({ idKind: reference.kind, sourceId: reference.sourceId, name: reference.name, reference, held: reference.held });
@@ -426,13 +467,23 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
 
   const heldColumns = heldLookupColumns(records);
   const heldRows = heldLookupRows(records);
+  const titles = new Map(records.flatMap((record) => {
+    const title = endorsementRecordTitle(record);
+    return title === undefined ? [] : [[mappingKey("endorsement", record.unit.sourceId), title] as const];
+  }));
   // A template id that import clears on every question that names it needs no mapping (unheld-templates.ts). The
   // proposal of the question set names it.
   const cleared = new Set(records.flatMap(({ cleared: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("template", sourceId))));
+  const unusedLookups = new Set(records.flatMap(({ unusedLookups: fields }) => (fields ?? []).map(({ sourceId }) => mappingKey("lookup", sourceId))));
+  const heldTemplates = [...found.values()].filter((item) => item.idKind === "template" && item.sourceId !== null && item.held);
   const mappings: Mapping[] = [];
   for (const item of found.values()) {
     const key = mappingKey(item.idKind, item.sourceId, item.name);
     if (item.idKind === "template" && !item.held && cleared.has(key) && !uses.has(key)) continue;
+    if (item.idKind === "lookup" && !item.held && unusedLookups.has(key) && !uses.has(key)) continue;
+    // A bundle of an earlier build says that no template has the name when only a space at the end differs. The held
+    // template is the one that the rule names, so the name is not broken (byDocumentName).
+    if (item.idKind === "template" && item.sourceId === null && byDocumentName(heldTemplates, item.name).length > 0) continue;
     const base: Mapping = {
       key,
       idKind: item.idKind,
@@ -443,6 +494,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       held: item.held,
       uses: uses.get(item.sourceId === null ? mappingKey(item.idKind, null, item.name) : mappingKey(item.idKind, item.sourceId)) ?? [],
       ...(item.insurer ? { insurer: item.insurer } : {}),
+      ...(titles.has(key) ? { title: titles.get(key) } : {}),
       ...(item.reference?.lookup ? { referenceOnly: item.reference.lookup } : {}),
     };
     if (item.idKind === "lookup" && item.sourceId !== null) {
@@ -450,6 +502,13 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       if (columns) base.columns = [...columns];
       const rowCount = item.held ? heldRows.get(key) : undefined;
       if (rowCount !== undefined) base.rowCount = rowCount;
+    }
+    // A bundle of an older Assist can hold the notes lookup. It is not held here, and it has no columns, so no choice creates
+    // it. The person can pick an ordinary lookup for a unit that names it.
+    if (item.idKind === "lookup" && isNotesLookupName(item.name)) {
+      const { referenceOnly: _only, columns: _columns, rowCount: _count, ...plain } = base;
+      mappings.push({ ...plain, held: false, reason: NOTES_LOOKUP_TEXT });
+      continue;
     }
     const broken = brokenReason(item, manifest);
     if (broken !== undefined) {
@@ -468,7 +527,7 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
     sourceId: category.sourceId,
     name: category.name,
     ...(categoryId === undefined
-      ? { state: "choice" as const, reason: `The source scheme has no category id. Give the id of the category on ${env}.` }
+      ? { state: "choice" as const, reason: `${manifest.origin ? "The built bundle" : "The source scheme"} has no category id. Give the id of the category on ${env}.` }
       : { state: "matched" as const, target: { id: categoryId, name: category.name }, reason: CATEGORY_REASON }),
     candidates: [],
     held: false,
@@ -493,10 +552,10 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
   }
   // The scheme: the import creates it.
   mappings.push({
-    key: mappingKey("scheme", manifest.source.schemeId),
+    key: mappingKey("scheme", sourceSchemeId(manifest)),
     idKind: "scheme",
-    sourceId: manifest.source.schemeId,
-    name: manifest.source.schemeName,
+    sourceId: sourceSchemeId(manifest),
+    name: sourceSchemeName(manifest),
     state: "create",
     candidates: [],
     held: true,
@@ -606,6 +665,14 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
       const row = target.types.find((type) => type.id === id && type.kind === item.idKind);
       if (!row) return { ...base, state: "unresolved", reason: `${env} has no ${what} with id ${id}. Assist cannot create a type, and never maps a type to another id.` };
       if (row.name === base.name) return { ...base, state: "matched", target: { id, name: row.name } };
+      if (renamedType(item.idKind, id, base.name, row.name)) {
+        return {
+          ...base,
+          state: "matched",
+          target: { id, name: row.name },
+          reason: `On ${env}, ${what} ${id} has the name "${row.name}". The bundle names it "${base.name}". SchemeServe renamed this type. It has the same id and the same parameters, so Assist uses it with no confirmation.`,
+        };
+      }
       return {
         ...base,
         state: "choice",
@@ -624,7 +691,15 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
     case "template":
       return base.held
         ? { ...base, state: "create", reason: "The import creates it on the new scheme." }
-        : { ...base, state: "unresolved", reason: reason ?? "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template." };
+        : {
+            ...base,
+            state: "unresolved",
+            // Slice 10 Task 11: a template id can get a template in its place (template-pick.ts).
+            reason:
+              item.sourceId === null
+                ? (reason ?? "The bundle does not hold this template. Leave out each unit that needs it, or export the bundle again with the template.")
+                : `${reason === undefined ? "The bundle does not hold this template." : reason} Leave out each unit that needs it, export the bundle again with the template, or pick a template to use in its place.`,
+          };
     default:
       return { ...base, state: "unresolved", reason: reason ?? "Assist cannot map this id." };
   }
@@ -692,13 +767,16 @@ function usedTarget(mapping: Mapping, chosen: TargetItem, target: MappingTarget)
     case "primary-category":
     case "secondary-category":
       return { id: chosen.id, name: chosen.name };
+    case "risk-group":
+      return pickedRiskGroup(chosen, target.riskGroups, target.mappedRiskGroups?.get(mapping.key));
     default:
       return undefined;
   }
 }
 
 // One mapping with the choice of the person. A choice that is not allowed leaves the mapping as the names gave it.
-export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
+export function reviewMapping(given: Mapping, choice: MappingChoice | undefined, target: MappingTarget): ReviewedMapping {
+  const mapping = given.idKind === "risk-group" && target.riskGroups ? riskGroupByName(given, target.riskGroups, target.mappedRiskGroups?.get(given.key)) : given;
   const plain: ReviewedMapping = {
     ...mapping,
     byName: mapping.state,
@@ -706,6 +784,10 @@ export function reviewMapping(mapping: Mapping, choice: MappingChoice | undefine
     ...(mapping.state === "create" && mapping.idKind === "lookup" ? { create: { kind: "lookup" } } : {}),
   };
   if (!choice) return plain;
+  // Slice 10 Task 11: a template pick stays on the mapping. withTemplatePicks (template-pick.ts) checks it against the
+  // templates that the mode allows.
+  if (mapping.idKind === "template") return mapping.sourceId !== null && !mapping.held && mapping.state === "unresolved" && choice.kind !== "create" ? { ...plain, choice } : plain;
+  if (choice.kind === "held") return plain;
   if (choice.kind === "use") {
     const used = usedTarget(mapping, choice.target, target);
     if (!used) return plain;
@@ -784,4 +866,25 @@ export function pendingColumnReads(review: MappingReview): number[] {
     if (!ids.includes(id)) ids.push(id);
   }
   return ids;
+}
+
+// The id kinds of the question set that Core sets on create. An import into an existing scheme does not change its
+// question set, so it creates none of them.
+const SET_KINDS: ReadonlySet<IdKind> = new Set<IdKind>(["question-set", "page", "question"]);
+
+// Slice 12 Task 10b: the mapping review as the panel shows it for an import into an existing scheme. The import adds to
+// the target scheme, so the scheme row shows it as matched. With no read of the target scheme yet, the row asks the
+// person to choose one. The rows of the question set, page, and question ids go. The import plan keeps the review of
+// buildMappings: this view changes no mapping of the plan.
+export function existingTargetReview(review: MappingReview, scheme: { schemeId: number; name: string } | undefined, env: string): MappingReview {
+  const mappings = review.mappings
+    .filter((mapping) => !(SET_KINDS.has(mapping.idKind) && mapping.sourceId === null))
+    .map((mapping): ReviewedMapping => {
+      if (mapping.idKind !== "scheme") return mapping;
+      if (scheme === undefined) return { ...mapping, state: "choice", byName: "choice", reason: `The import adds to an existing scheme on ${env}. Choose the scheme under Import into.` };
+      return { ...mapping, state: "matched", byName: "matched", target: { id: scheme.schemeId, name: scheme.name }, reason: `The import adds to this existing scheme of ${env}.` };
+    });
+  const counts: Record<MappingState, number> = { matched: 0, choice: 0, create: 0, unresolved: 0, broken: 0 };
+  for (const mapping of mappings) counts[mapping.state] += 1;
+  return { mappings, counts };
 }

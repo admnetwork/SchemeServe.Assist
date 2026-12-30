@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { contextLookups } from "../src/domain/change/context";
+import { contextLookups, previousProposal, type PreviousProposal } from "../src/domain/change/context";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
 import { shortlistLookups, type DataLookup } from "../src/domain/change/lookups";
 import { CHANGES_SCHEMA } from "../src/domain/change/one-change-schema";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
-import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { FakeAi, choicesReply, clefChoiceReply, fakeStream, firstPart, platformError, sse, SSE_DONE, textPart, toolCallsReply, totalParts, withUsage, type FakeAiStep } from "../test/fake-ai";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -14,6 +15,7 @@ import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
 import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../src/domain/act-stream";
 import e5CasesJson from "./e5/cases.json";
 import e5ContextJson from "./e5/context.json";
 import type { E5Case } from "./e5/score";
@@ -110,7 +112,7 @@ describe("eval worker, POST /e1", () => {
     const { status, body } = await call(env, post({ caseId: first.id, method: "json" }));
     expect(status).toBe(200);
     expect(body).toMatchObject({ method: "json", strict: null, value: first.expected });
-    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages"]);
+    expect(Object.keys(ai.calls[0]?.inputs ?? {})).toEqual(["messages", "stream", "stream_options"]);
   });
 
   it("answers 429 with the error kind for a rate-limited call", async () => {
@@ -141,7 +143,9 @@ describe("eval worker, POST /e1", () => {
     ["an unknown method", { caseId: "e1-add-01", method: "xml" }],
     ["strict with json", { caseId: "e1-add-01", method: "json", strict: true }],
     ["strict that is not a boolean", { caseId: "e1-add-01", method: "tools", strict: "yes" }],
-    ["an extra key", { caseId: "e1-add-01", method: "json", request: "free text" }],
+    ["an extra key", { caseId: "e1-add-01", method: "json", context: {} }],
+    ["words of the chat that are blank", { caseId: "e1-add-01", method: "json", request: " " }],
+    ["a question that is not text", { caseId: "e1-add-01", method: "json", request: "Add it", answered: 1 }],
     ["a body that is not an object", ["e1-add-01"]],
   ])("answers 400 for %s and calls no model", async (_name, body) => {
     const { env, ai } = makeEnv([]);
@@ -154,6 +158,49 @@ describe("eval worker, POST /e1", () => {
     const { env, ai } = makeEnv([]);
     expect((await worker.fetch(new Request(`${BASE}/e1`), env)).status).toBe(405);
     expect((await worker.fetch(post({ caseId: first.id, method: "json" }, "/act"), env)).status).toBe(404);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+// Slice 2a Task 9: a follow-up case needs the record of the previous proposal in the body, read as the act route reads
+// it. Another case must not have one.
+describe("eval worker, POST /e1 with a follow-up case", () => {
+  const followUp = cases.find((c) => c.previous !== undefined) as E1Case;
+  function previous(): PreviousProposal {
+    const changes = followUp.previous!.changes.map((item): OneChange => {
+      const parsed = parseOneChange(item);
+      if (!parsed.ok) throw new Error("A previous change does not parse.");
+      return parsed.change;
+    });
+    return previousProposal(parsedSet(), followUp.previous!.request, changes);
+  }
+
+  it("sends the record of the previous proposal before the request, with the messages of the act route", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ changes: followUp.expected })) }]);
+    const { status } = await call(env, post({ caseId: followUp.id, method: "json", previous: previous() }));
+    expect(status).toBe(200);
+    const messages = ai.calls[0]?.inputs.messages as { role: string; content: string }[];
+    expect(messages).toEqual(e1Messages(parsedSet(), lookupsJson as DataLookup[], followUp.request, insurers, accountInsurers, previous()));
+    expect(messages[1]?.content).toContain(JSON.stringify(previous()));
+  });
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ["a follow-up case with no previous proposal", () => ({ caseId: followUp.id, method: "json" })],
+    ["a previous proposal on a case that is not a follow-up", () => ({ caseId: first.id, method: "json", previous: previous() })],
+    ["a previous proposal with an extra key", () => ({ caseId: followUp.id, method: "json", previous: { ...previous(), answers: {} } })],
+    ["a previous proposal that is not an object", () => ({ caseId: followUp.id, method: "json", previous: "FireAlarm" })],
+  ])("answers 400 for %s and calls no model", async (_name, body) => {
+    const { env, ai } = makeEnv([]);
+    const result = await call(env, post(body()));
+    expect(result.status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+
+  it("refuses a previous proposal on /e5", async () => {
+    const { env, ai } = makeEnv([]);
+    const e5 = (e5CasesJson as E5Case[])[0]!;
+    const result = await call(env, post({ caseId: e5.id, method: "json", previous: previous() }, "/e5"));
+    expect(result.status).toBe(400);
     expect(ai.calls).toHaveLength(0);
   });
 });
@@ -284,5 +331,152 @@ describe("eval worker, POST /e6", () => {
     expect((await call(env, post({ caseId: first.id, method: "clef" }))).status).toBe(400);
     expect((await call(env, post({ caseId: "e5-search-01", method: "clef" }, "/e5"))).status).toBe(400);
     expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("eval worker, the tasks of the act route", () => {
+  const postAct = (body: unknown, path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
+
+  it("runs find-personal on /personal, and refuses another task on each path", async () => {
+    const items = [{ kind: "Person", quote: "Jane Testley" }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ items })) }]);
+    expect(await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/personal"))).toMatchObject({ status: 200, body: { items } });
+    expect((await call(env, postAct({ task: "write-submission" }, "/personal"))).status).toBe(400);
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/submission"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("runs match-options on /options, and refuses another task there", async () => {
+    const matches = [{ id: "value-1", option: "Tea Room", reason: "Same trade." }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ matches })) }]);
+    const body = { task: "match-options", values: [{ id: "value-1", question: null, value: "tea shop" }], options: ["Tea Room"] };
+    expect(await call(env, postAct(body, "/options"))).toMatchObject({ status: 200, body: { matches } });
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/options"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  it("runs scheme-summary on /summary, and refuses another task there", async () => {
+    const sentences = [{ part: "covers", text: "The product covers shops.", ids: ["F1"] }];
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify({ sentences, groups: [] })) }]);
+    expect(await call(env, postAct({ task: "scheme-summary", items: [{ id: "F1", kind: "scheme", text: "Scheme: Synthetic shops" }] }, "/summary"))).toMatchObject({ status: 200, body: { summary: { sentences, groups: [] } } });
+    expect((await call(env, postAct({ task: "find-personal", text: "Jane Testley" }, "/summary"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  // Workers locks the body of a request after a clone, so the route got no body, and each call failed (2026-12-25).
+  it("reads the body one time, with no clone of the request", async () => {
+    const { env } = makeEnv([{ reply: choicesReply(JSON.stringify({ items: [] })) }]);
+    const request = postAct({ task: "find-personal", text: "Jane Testley" }, "/personal");
+    request.clone = () => {
+      throw new Error("The request was cloned.");
+    };
+    expect(await call(env, request)).toMatchObject({ status: 200, body: { items: [] } });
+  });
+});
+
+describe("eval worker, the effort of a run", () => {
+  const act = (path: string, task: Record<string, unknown>) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(task) });
+
+  it.each(["/e1", "/e5", "/e6"])("%s sends the effort of the address, and records it", async (path) => {
+    const caseId = { "/e1": first.id, "/e5": (e5CasesJson as E5Case[])[0]!.id, "/e6": (e6CasesJson as E6Case[])[0]!.id }[path];
+    const { env, ai } = makeEnv([{ reply: choicesReply("{}") }]);
+    expect((await call(env, post({ caseId, method: "json" }, `${path}?effort=high`))).body).toMatchObject({ effort: "high" });
+    expect(ai.calls[0]?.inputs.reasoning_effort).toBe("high");
+  });
+
+  it("sends and records no effort when the address has none", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply("{}") }]);
+    expect((await call(env, post({ caseId: first.id, method: "json" }))).body).toMatchObject({ effort: null });
+    expect(ai.calls[0]?.inputs).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("sends the effort of the address on a task of the act route", async () => {
+    const { env, ai } = makeEnv([{ reply: choicesReply('{"items":[]}') }]);
+    expect((await call(env, act("/personal?effort=high", { task: "find-personal", text: "Jane Testley" }))).status).toBe(200);
+    expect(ai.calls[0]?.inputs.reasoning_effort).toBe("high");
+  });
+
+  it("refuses an unknown effort, and an effort for Clef or for a path that takes none", async () => {
+    const { env, ai } = makeEnv([]);
+    const status = e6CasesJson.find((item) => "expectedStatus" in item) ?? e6CasesJson[0]!;
+    expect((await call(env, post({ caseId: first.id, method: "json" }, "/e1?effort=none"))).status).toBe(400);
+    expect((await call(env, post({ caseId: status.id, method: "clef" }, "/e6?effort=high"))).status).toBe(400);
+    expect((await call(env, post({}, "/e4?effort=high"))).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+describe("eval worker, POST /chat", () => {
+  const body = { messages: [{ role: "user", content: "Hello" }], mode: "fast", tools: [] };
+  const postChat = (path: string) => new Request(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify(body) });
+  const effortOf = async (path: string) => {
+    const { env, ai } = makeEnv([{ reply: choicesReply("Hello.") }]);
+    await (await worker.fetch(postChat(path), env)).text();
+    return ai.calls[0]?.inputs.reasoning_effort;
+  };
+
+  it("uses the effort of the mode, or the effort of an E7 run", async () => {
+    expect(await effortOf("/chat")).toBe("high");
+    expect(await effortOf("/chat?effort=low")).toBe("low");
+    const { env, ai } = makeEnv([]);
+    expect((await worker.fetch(postChat("/chat?effort=none"), env)).status).toBe(400);
+    expect(ai.calls).toHaveLength(0);
+  });
+});
+
+// Slice 11 Task 36: the fetch of Node stops after 300 s with no headers, so a runner asks for a reply that starts at once.
+describe("eval worker, the streamed form", () => {
+  it.each<[string, FakeAiStep, number]>([
+    ["a good reply", { reply: choicesReply(JSON.stringify(first.expected)) }, 200],
+    ["a busy platform", { error: platformError(429) }, 429],
+  ])("gives the status and the body of the call in the envelope, for %s", async (_name, step, status) => {
+    const body = { caseId: first.id, method: "json" };
+    const request = post(body);
+    request.headers.set("Accept", ACT_ACCEPT);
+    const response = await worker.fetch(request, makeEnv([step]).env);
+    expect(response.headers.get("Content-Type")).toBe(ACT_STREAM_TYPE);
+    const copy = await response.clone().text();
+    expect(copy.startsWith(ACT_WORKING_LINE)).toBe(true);
+    // The phase tells that the model works, and not that only the Worker does.
+    expect(copy.includes('"phase":"writing"')).toBe(status === 200);
+    const reply = await wholeActReply(response);
+    const old = await call(makeEnv([step]).env, post(body));
+    expect([reply.status, old.status]).toEqual([status, status]);
+    // Each time is a real one, so it can differ by a millisecond.
+    const noTimes = { durationMs: 0, firstChunkMs: 0, longestGapMs: 0 };
+    expect({ ...(await reply.json() as object), ...noTimes }).toEqual({ ...old.body, ...noTimes });
+  });
+
+  const envelopeOf = async (path: string, body: unknown, step: FakeAiStep) => {
+    const request = post(body, path);
+    request.headers.set("Accept", ACT_ACCEPT);
+    request.headers.set("Origin", BASE);
+    const lines = (await (await worker.fetch(request, makeEnv([step]).env)).text()).trim().split("\n");
+    return JSON.parse(lines.at(-1)!) as { type: string; status: number; body: Record<string, unknown>; usage?: unknown };
+  };
+  const personal = { task: "find-personal", text: "Made-up Person lives here." };
+  const total = [firstPart(900), textPart('{"items":[]}', "stop"), ...totalParts(900, 40, 640)];
+
+  it("has the usage of the model call beside the body, with the cached tokens", async () => {
+    const { usage, ...reply } = await envelopeOf("/personal", personal, { reply: fakeStream([...total.map(sse), SSE_DONE]).stream });
+    expect(reply).toMatchObject({ type: "result", status: 200, body: { items: [] } });
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, cachedPromptTokens: 640, completionTokens: 40, atLimit: false });
+    expect(JSON.stringify(reply)).not.toContain("cachedPromptTokens");
+  });
+
+  it("has the tokens that came before a stream broke, and no cached tokens", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[]}')].map(sse)).stream });
+    expect([status, body.error]).toEqual([502, "unavailable"]);
+    expect(usage).toEqual({ model: MODEL, promptTokens: 900, completionTokens: 2, atLimit: false });
+  });
+
+  it("says that a reply reached the output limit", async () => {
+    const { status, body, usage } = await envelopeOf("/personal", personal, { reply: fakeStream([firstPart(900), textPart('{"items":[', "length"), ...totalParts(900, 40, 640)].map(sse).concat(SSE_DONE)).stream });
+    expect([status, body.error]).toEqual([502, "bad-reply"]);
+    expect(usage).toMatchObject({ completionTokens: 40, atLimit: true });
+  });
+
+  it("has no usage when it made no model call", async () => {
+    expect(await envelopeOf("/personal", { task: "other" }, { reply: null })).not.toHaveProperty("usage");
   });
 });

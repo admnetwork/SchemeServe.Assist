@@ -4,6 +4,7 @@ import { choiceOptionsOf, decodeEntities } from "../quote/quote-answers";
 import { isCalendarIso } from "./derived";
 import { controlOf } from "./manual-rows";
 import { upper as fold } from "./rule-match";
+import { TICKED } from "./tick-box";
 import { isPlaceholder, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
 
 // Task 9u (Nic, 2026-11-30): scheme conventions. A convention is a row of scheme configuration: a question name, a
@@ -29,9 +30,6 @@ const CONDITIONS: readonly string[] = ["no-answer"];
 
 // A number as Core's number questions take it: digits, with an optional sign and decimal part.
 const NUMBER = /^-?\d+(\.\d+)?$/;
-
-// Core stores a ticked box as "checked" (manual-rows.ts).
-const CHECKED = "checked";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -95,7 +93,7 @@ function fittedValue(value: string, behaviour: QuestionBehaviour, choiceOptions:
       return options === undefined ? null : fitOption(value, options);
     }
     case "tick":
-      return value === CHECKED ? value : null;
+      return value === TICKED ? value : null;
     case "date":
       return isCalendarIso(value) ? value : null;
     case "number":
@@ -166,9 +164,11 @@ export function conventionFor(decision: DecisionShape, proposals: { derived: unk
   if (convention === undefined || proposals.derived !== null || proposals.clef !== null) return null;
   const name = fold(decision.name);
   const given = (value: string) => value.trim() !== "";
-  if (context.answers.some((answer) => fold(answer.name) === name && given(answer.value))) return null;
+  // For a tick box, an empty answer of a fact or of the person is an answer: the box is not ticked.
+  const answered = (value: string) => given(value) || decision.control.kind === "tick";
+  if (context.answers.some((answer) => fold(answer.name) === name && answered(answer.value))) return null;
   if (Object.entries(context.defaults ?? {}).some(([key, value]) => fold(key) === name && given(value))) return null;
-  for (const [key, answer] of context.draft) if (fold(key) === name && answer.source !== "convention" && given(answer.value)) return null;
+  for (const [key, answer] of context.draft) if (fold(key) === name && answer.source !== "convention" && answered(answer.value)) return null;
   const { control } = decision;
   if (control.kind === "no-options") return null;
   if (control.kind === "options" && !(control.options ?? []).includes(convention.value)) return null;

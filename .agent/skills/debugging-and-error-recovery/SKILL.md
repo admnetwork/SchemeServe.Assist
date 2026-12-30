@@ -159,11 +159,11 @@ After fixing, verify the complete scenario:
 # Run the specific test
 <test-command> -- -t "specific test"
 
-# Run the full test suite (check for regressions)
-<test-command>
+# Run the full test suite (check for regressions). Other sessions share this machine, so it goes in the queue.
+.agent/tools/run-heavy.sh -- <test-command>
 
 # Build (check for type/compilation errors)
-<build-command>
+.agent/tools/run-heavy.sh -- <build-command>
 
 # Manual spot check if applicable — run the project locally (see CLAUDE.md → Common Commands)
 ```

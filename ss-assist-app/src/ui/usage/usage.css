@@ -1,0 +1,196 @@
+/* The usage page (slice 14 Task 16). Colours come from the tokens only. The page takes the width of its panel, and a table
+   shows its main figures only, so that no table needs a sideways scroll. */
+
+.usage {
+  min-width: 0;
+  max-width: 1400px;
+  gap: 16px;
+}
+
+/* The environment tag stays on the line of the title. */
+.usage .proposal__header {
+  flex-direction: row;
+  align-items: center;
+}
+
+.usage-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.usage-totals dt,
+.usage-table__detail dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usage-totals dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.usage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+}
+
+.usage-about {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usage-about > summary {
+  width: fit-content;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.usage-about p,
+.usage-about ul {
+  max-width: 920px;
+  margin: 4px 0 0;
+}
+
+.usage-about ul {
+  padding-left: 18px;
+}
+
+.usage .proposal-part {
+  min-width: 0;
+}
+
+.usage .compare__note,
+.usage .compare__lead,
+.usage .compare__status {
+  margin: 0;
+}
+
+.usage .compare__choices {
+  margin-bottom: 8px;
+}
+
+/* The Count button stays in the focus order while it is off, so it has no disabled attribute. */
+.usage .small-button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.usage__line {
+  margin: 0;
+}
+
+.usage__list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.usage__reason {
+  margin: 8px 0 0;
+  color: var(--danger-text);
+}
+
+.usage__status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usage__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.usage__progress progress {
+  flex: 1;
+  max-width: 320px;
+  accent-color: var(--accent);
+}
+
+.usage-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.usage-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.usage-table th,
+.usage-table td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  color: var(--text);
+}
+
+.usage-table thead tr > * {
+  vertical-align: bottom;
+  border-bottom: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.usage-table tbody th {
+  font-weight: 400;
+}
+
+.usage-table tbody tr + tr > * {
+  border-top: 1px solid var(--border-soft);
+}
+
+.usage-table .usage-table__number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table__more {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.usage-table__time {
+  white-space: nowrap;
+}
+
+.usage-table__detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.usage-table__detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-table__mark {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.usage-table tbody .usage-table__mark {
+  display: block;
+}
+
+.usage-table__absent {
+  color: var(--muted);
+  font-style: italic;
+}

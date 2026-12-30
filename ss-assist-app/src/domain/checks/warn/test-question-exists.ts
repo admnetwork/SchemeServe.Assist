@@ -22,7 +22,7 @@ import { failed, passed, type Check, type Finding } from "../types";
 //   (QuestionSetsService.cs:403-413, QuoteController.cs:247-264, ValidationData.cs:385-400).
 // - A multi-row question has the answers "<question>_RowCount" and "<question>_DeletedRowCount" (TableChild.cs:10-11,
 //   MultiRowIterator.cs:83, :103). The quote reads them from the request answers
-//   (InternalValidationServiceDataProcessor.cs:78-108), so TryGetAnswer finds them with the same case-insensitive match.
+//   (InternalValidationServiceDataProcessor.cs:75-105), so TryGetAnswer finds them with the same case-insensitive match.
 // - The quote changes a bare column name to "<question>_<column>" when a multi-row question has that column
 //   (ValidationData.cs:117-127, :792-804). The check accepts a bare column name of any question. Core is not
 //   exact for a column of a question that is not multi-row, so the check takes the wider match.

@@ -9,7 +9,8 @@ import { publishQuestionSet, saveQuestionSet } from "./question-sets";
 const DEV = "https://api.dev.schemeserve.com";
 
 function makeSession(environment: "dev" | "live"): Session {
-  const state = openSession({ mode: "cookie", environment, accountId: 7, userId: 42 });
+  // On live, only the own login is read-only (session.ts, openSession).
+  const state = openSession({ mode: environment === "live" ? "own" : "cookie", environment, accountId: 7, userId: 42 });
   const identity = state.identity;
   const session: Session = {
     identity,
@@ -126,7 +127,7 @@ describe("saveQuestionSet", () => {
   });
 
   it("types a failure other than 400 with no body", async () => {
-    const { api } = client(() => json(500, { title: "Core text" }));
+    const { api } = client(() => json(500, { Message: "Core text" }));
     const result = await saveQuestionSet(api, 12, validSet());
     if (result.ok || result.kind === "invalid") throw new Error("expected a failure other than 400");
     // @ts-expect-error A failure other than 400 has no body.
@@ -158,11 +159,11 @@ describe("saveQuestionSet", () => {
   });
 
   it("gives an error status other than 400 without the body", async () => {
-    const { api } = client(() => json(500, { title: "Core text" }));
+    const { api } = client(() => json(500, { Message: "Core text" }));
     expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "http", status: 500 });
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await saveQuestionSet(api, 12, validSet())).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);
@@ -190,11 +191,11 @@ describe("publishQuestionSet", () => {
   });
 
   it("gives a typed failure on an error status", async () => {
-    const { api } = client(() => json(404, { title: "Core text" }));
+    const { api } = client(() => json(404, { Message: "Core text" }));
     expect(await publishQuestionSet(api, 12)).toEqual({ ok: false, kind: "http", status: 404 });
   });
 
-  it("sends no call on live", async () => {
+  it("sends no call on live with the own login", async () => {
     const { api, fake } = client(() => json(200, {}), "live");
     expect(await publishQuestionSet(api, 12)).toEqual({ ok: false, kind: "read-only" });
     expect(fake.calls).toHaveLength(0);

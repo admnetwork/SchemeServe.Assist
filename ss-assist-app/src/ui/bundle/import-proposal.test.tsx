@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET } from "../../../test/import-plan";
+import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET, variantPlan } from "../../../test/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
@@ -9,7 +9,8 @@ import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/impo
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
 import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
-import { ImportProposal } from "./ImportProposal";
+import { liveNote } from "../parts/ConfirmBox";
+import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
 
 // Slice 7 Task 8: the import proposal in the panel (artboards E12 and E13), the group "Broken on the source too" in
@@ -18,7 +19,7 @@ import { MappingReview } from "./MappingReview";
 afterEach(cleanup);
 
 function renderProposal(built: ImportPlan, edits: ImportEdits = NO_EDITS, onEdit = vi.fn()) {
-  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+  const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
   render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={edits} onEdit={onEdit} />);
   return onEdit;
 }
@@ -89,6 +90,58 @@ describe("The import proposal", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 45 })] }));
   });
 
+  it("confirms the same id beside the block, before the button that leaves the units out", () => {
+    const base = plan(RESOLVING);
+    const type = { id: 17, name: "New name" };
+    const need = { key: "type-17", idKind: "condition-type" as const, sourceId: 17, name: "Old name", state: "choice" as const, open: true };
+    const built: ImportPlan = { ...base, blocked: [{ key: "rule-1", label: "Rule 1", open: [need] }] };
+    const mapping = { ...reviewOf().mappings[0], key: "type-17", idKind: "condition-type" as const, sourceId: 17, name: "Old name", state: "choice" as const, candidates: [type] };
+    const onChoose = vi.fn();
+    render(<ImportProposal plan={built} issues={[]} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} mappings={[mapping]} onChoose={onChoose} />);
+    const row = screen.getByRole("button", { name: "Confirm the same id (dev 17)" }).closest('[role="group"]') as HTMLElement;
+    expect(within(row).getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Confirm the same id (dev 17)", "Leave out the 1 unit that needs it"]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm the same id (dev 17)" }));
+    expect(onChoose).toHaveBeenCalledWith("type-17", { kind: "use", target: type });
+  });
+
+  // Slice 10 Task 13: a template whose file is a PDF, DOC, or DOCX file under another type.
+  const docxTemplate = (records: typeof RECORDS) =>
+    records.map((record) => (record.unit.kind === "template" ? { ...record, body: { ...(record.body as Record<string, unknown>), type: "DOCX" } } : record));
+  const TEMPLATE_KEY = planUnitKey({ kind: "template", sourceId: 31 });
+
+  it("offers to set the type of a template to that of its file, beside the leave-out button", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS };
+    const onEdit = renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    const group = within(screen.getByRole("group", { name: "Template Schedule" }));
+    expect(group.getByText(/set the type to PDF/)).toBeTruthy();
+    fireEvent.click(group.getByRole("button", { name: "Set the type of Schedule to PDF" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ templateTypes: [TEMPLATE_KEY] }));
+  });
+
+  it("lists each type change that the person set, with a button that keeps the type of the bundle", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, templateTypes: [TEMPLATE_KEY] };
+    const onEdit = renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.getByText(/^Ready/)).toBeTruthy();
+    const list = within(screen.getByRole("list", { name: "Template types changed" }));
+    expect(list.getByText(/Schedule: DOCX to PDF/)).toBeTruthy();
+    expect(screen.getByText("Import sets the type of template Schedule from DOCX to PDF, the type of its file.")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Keep the type DOCX for Schedule" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ templateTypes: [] }));
+  });
+
+  it("lists no type change for a template that the person left out", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: [...BLOCKED_UNITS, TEMPLATE_KEY], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
+    expect(screen.queryByText(/Import sets the type of template Schedule/)).toBeNull();
+  });
+
+  it("lists no type change when the person left out the template step", () => {
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, leftOutSteps: ["templates:templates-1.json"], templateTypes: [TEMPLATE_KEY] };
+    renderProposal(variantPlan({ records: docxTemplate }, () => RESOLVING, () => edits), edits);
+    expect(screen.queryByRole("list", { name: "Template types changed" })).toBeNull();
+  });
+
   it("shows a ready proposal, and says that Confirm writes nothing yet", () => {
     renderProposal(plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS }), { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS });
     expect(screen.getByText(/^Ready/)).toBeTruthy();
@@ -99,7 +152,7 @@ describe("The import proposal", () => {
 
   it("turns Confirm on for a ready proposal with a run, and calls the run only on a press (Task 10)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onConfirm = vi.fn();
     const map = {
       format: { name: "schemeserve-assist-import-map", version: 1 } as const,
@@ -113,8 +166,9 @@ describe("The import proposal", () => {
     expect(confirm.disabled).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByText(/Confirm continues from it and creates nothing again/)).toBeTruthy();
-    // Task 14: Confirm writes the templates too, and no note says that templates have no step.
-    expect(screen.getByText(/lookups, endorsements, templates, the question set, Publish when you turn it on, and the rules/)).toBeTruthy();
+    // Task 14: Confirm writes the templates too, and no note says that templates have no step. Slice 12 Task 10b: the text
+    // lists the kinds of the included steps only. Publish is off.
+    expect(screen.getByText(/Confirm writes to dev: insurers, the scheme, lookups, endorsements, templates, the question set and the rules, in the order of the steps/)).toBeTruthy();
     expect(screen.queryByText(/Templates have no step/)).toBeNull();
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -122,9 +176,39 @@ describe("The import proposal", () => {
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  // Slice 12 Task 9: after a run with rating files, the person downloads the files and the list in one zip.
+  it("offers the download of the rating files after a run that built them, with the upload note", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
+    const onDownloadRatingFiles = vi.fn();
+    const finished = { status: "finished" as const, run: { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false } };
+    const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
+    const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+    expect(screen.queryByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles })).toBeNull();
+    rerender(
+      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2 }, onDownloadRatingFiles }} />,
+    );
+    expect(screen.getByText(IMPORT_PROPOSAL_TEXT.ratingFilesNote(2, "dev"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles }));
+    expect(onDownloadRatingFiles).toHaveBeenCalledTimes(1);
+  });
+
+  // Slice 12 Task 10d: the ratings step gives one line for each rating, so each line of a step message shows apart.
+  it("shows each line of a step message on its own", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
+    const steps = [{ n: 1, state: "failed" as const, message: "Line one of the step.\nLine two of the step." }];
+    const finished = { status: "finished" as const, run: { result: { steps, readBack: [], sideEffects: [] }, loadAgain: false } };
+    const run = { state: finished, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() };
+    render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+    const result = within(screen.getByRole("listitem", { name: "Result of step 1" }));
+    expect(result.getByText("Line one of the step.")).toBeTruthy();
+    expect(result.getByText("Line two of the step.")).toBeTruthy();
+  });
+
   it("offers to create a missing item again, behind its own Confirm (Nic, 2026-11-30)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onRecreate = vi.fn();
     const missing = [{ key: keyOf("insurer", 9), label: "insurer Calder Re", targetId: 2009, n: 1 }];
     render(
@@ -145,9 +229,28 @@ describe("The import proposal", () => {
     expect(onRecreate).toHaveBeenCalledWith(keyOf("insurer", 9));
   });
 
+  // Slice 13 Task 4: the Confirm buttons of the import do not use ConfirmBox, so each one needs the live text itself.
+  it("shows the live text with each Confirm that writes on live, and with none on dev", () => {
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    const missing = [{ key: keyOf("insurer", 9), label: "insurer Calder Re", targetId: 2009, n: 1 }];
+    const run = { state: { status: "idle" as const }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing, onRecreate: vi.fn() };
+    const show = (environment: "dev" | "live") => {
+      render(<ImportProposal plan={built} issues={[]} environment={environment} targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
+      fireEvent.click(screen.getByRole("button", { name: "Create insurer Calder Re again" }));
+    };
+    const described = (name: string | RegExp) =>
+      (screen.getByRole("button", { name }).getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    show("live");
+    expect(described(/^Confirm \d+ steps on live$/)).toContain(liveNote("live"));
+    expect(described("Confirm: create insurer Calder Re on live")).toContain(liveNote("live"));
+    cleanup();
+    show("dev");
+    expect(screen.queryByText(liveNote("live") as string)).toBeNull();
+  });
+
   it("offers to start a new import map, behind its own Confirm (re-review 2)", () => {
     const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     const onForget = vi.fn();
     const map = {
       format: { name: "schemeserve-assist-import-map", version: 1 } as const,
@@ -174,7 +277,7 @@ describe("The import proposal", () => {
 
   it("keeps Confirm off for a blocked proposal with a run", () => {
     const built = plan();
-    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }));
+    const issues = validateProposal(importProposal(built, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] }), { readOnly: false });
     render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ state: { status: "idle" }, map: undefined, saved: true, onConfirm: vi.fn(), onDownload: vi.fn(), missing: [], onRecreate: vi.fn() }} />);
     expect((screen.getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -233,18 +336,50 @@ describe("The import panel", () => {
     return map;
   }
 
+  // Slice 13 Task 4: the proposal follows the session, not the environment.
+  it.each([
+    ["a cookie session", false],
+    ["a read-only session", true],
+  ])("in %s on live, gives a Confirm that is blocked: %s", (_name, readOnly) => {
+    const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" };
+    const nothing = vi.fn();
+    const runner = { state: { status: "idle" }, map: undefined, saved: true, missing: [], show: nothing, readLater: nothing, start: nothing, recreate: nothing, download: nothing, downloadResult: nothing, forget: nothing };
+    render(
+      <ImportPanel
+        environment="live"
+        readOnly={readOnly}
+        state={state as never}
+        onLoad={() => {}}
+        mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
+        review={reviewOf([...RESOLVING])}
+        onMap={() => {}}
+        onChoose={() => {}}
+        choices={new Map(RESOLVING)}
+        accountId={4471}
+        settingsReadable
+        keptEdits={{ ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }}
+        runner={runner as never}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect((screen.getByRole("button", { name: /^Confirm \d+ steps on live$/ }) as HTMLButtonElement).disabled).toBe(readOnly);
+    expect(screen.queryByText(/This session is read-only/) !== null).toBe(readOnly);
+  });
+
   it("builds the proposal under the mapping review, says it once in the conversation, and names every form field", () => {
     const onBuilt = vi.fn();
     const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" };
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={state as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
         review={reviewOf()}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         onBuilt={onBuilt}
       />,
@@ -364,12 +499,14 @@ describe("The proposal of a subset", () => {
   const panel = (mapFile?: { ok: boolean; text: string }) => (
     <ImportPanel
       environment="dev"
+      readOnly={false}
       state={state as never}
       onLoad={() => {}}
       mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
       review={reviewOf([...RESOLVING])}
       onMap={() => {}}
       onChoose={() => {}}
+      choices={new Map()}
       accountId={4471}
       runner={runner(mapFile) as never}
       onLoadMap={() => {}}
@@ -426,12 +563,14 @@ describe("The read of the scheme insurers of a later batch", () => {
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
         review={reviewOf([...RESOLVING])}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         runner={runner as never}
       />,
@@ -470,12 +609,14 @@ describe("The read of the scheme insurers of a later batch", () => {
     render(
       <ImportPanel
         environment="dev"
+        readOnly={false}
         state={{ status: "checked", files, check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-11-30T10:00:00Z" } as never}
         onLoad={() => {}}
         mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
         review={reviewOf([...RESOLVING])}
         onMap={() => {}}
         onChoose={() => {}}
+        choices={new Map()}
         accountId={4471}
         runner={runner as never}
       />,

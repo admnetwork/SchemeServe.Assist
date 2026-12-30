@@ -45,7 +45,7 @@ describe("parseOneChange", () => {
   it("gives an issue for an unknown op", () => {
     expect(parseOneChange({ op: "delete-question", formName: "Alpha" })).toEqual({
       ok: false,
-      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, duplicate, add-page, risk-group.set-insurer, risk-group.clear-insurer, scheme.add-insurer, not-scheme-edit" }],
+      issues: [{ path: "$.op", message: "expected one of: add-question, update-question, remove-question, add-option, update-option, update-column, duplicate, add-page, risk-group.set-insurer, risk-group.clear-insurer, scheme.add-insurer, not-scheme-edit, change-system-id" }],
     });
   });
 
@@ -489,5 +489,198 @@ describe("checkOneChange", () => {
     expect(problems({ op: "duplicate", formName: "Missing", reason: "It exists." })).toEqual([
       { kind: "question-not-found", formName: "Missing" },
     ]);
+  });
+});
+
+// The update-column op. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 3.
+describe("update-column", () => {
+  const YES_NO = [
+    { key: "Yes", value: "Yes" },
+    { key: "No", value: "No" },
+  ];
+
+  // Page 1: a MultiPage Premises with the columns Sprinklers (Radio Yes/No), Address (Text), Blank (a form name of
+  // white space only), Empty (a Radio with no options), and Loading (TableLoad). Page 2: a TableControl Stock with the
+  // column Item (Text), and a Text question Alpha with a column that Core does not read.
+  function columnSet(): QuestionSet {
+    return setWithPages(
+      [
+        question("Premises", "MultiPage", [
+          { ...column("Sprinklers", "Radio"), options: YES_NO },
+          column("Address", "Text"),
+          column(" ", "Text"),
+          { ...column("Empty", "Radio"), options: [] },
+          column("Loading", "TableLoad"),
+        ]),
+      ],
+      [question("Stock", "TableControl", [column("Item", "Text")]), question("Alpha", "Text", [column("Hidden", "Text")])],
+    );
+  }
+
+  function columnProblems(change: OneChange) {
+    return problems(change, columnSet());
+  }
+
+  it.each<[string, unknown]>([
+    ["text", { op: "update-column", formName: "Premises", column: "Address", field: "text", value: "New text" }],
+    ["helpText", { op: "update-column", formName: "Premises", column: "Address", field: "helpText", value: "Help" }],
+    ["infoText", { op: "update-column", formName: "Premises", column: "Address", field: "infoText", value: "Info" }],
+    ["required", { op: "update-column", formName: "Premises", column: "Address", field: "required", value: true }],
+    ["controlType", { op: "update-column", formName: "Premises", column: "Sprinklers", field: "controlType", value: "Text" }],
+    ["a quote-type flag", { op: "update-column", formName: "Stock", column: "Item", field: "showOnMtaQuote", value: false }],
+  ])("parses an update-column of %s and keeps every field", (_name, json) => {
+    expect(parseOneChange(json)).toEqual({ ok: true, change: json });
+  });
+
+  it("gives an issue for a missing column, an unknown field, an extra field, and a wrong type", () => {
+    expect(issuePaths({ op: "update-column", formName: "Stock", field: "text", value: "V" })).toEqual(["$.column"]);
+    expect(issuePaths({ op: "update-column", formName: "Stock", column: "", field: "text", value: "V" })).toEqual(["$.column"]);
+    expect(issuePaths({ op: "update-column", formName: "Stock", column: "Item", field: "fileLookup", value: "41" })).toEqual(["$.field"]);
+    expect(issuePaths({ op: "update-column", formName: "Stock", column: "Item", field: "options", value: [] })).toEqual(["$.field"]);
+    expect(issuePaths({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value: "Text", fileLookup: "41" })).toEqual(["$"]);
+    expect(issuePaths({ op: "update-column", formName: "Stock", column: "Item", field: "required", value: "yes" })).toEqual(["$.value"]);
+  });
+
+  it.each<[string, string]>([
+    ["a MultiPage", "Premises"],
+    ["a TableControl", "Stock"],
+  ])("finds no problem in a valid update of a column of %s", (_kind, formName) => {
+    const name = formName === "Premises" ? "Address" : "Item";
+    expect(columnProblems({ op: "update-column", formName, column: name, field: "text", value: "New" })).toEqual([]);
+    expect(columnProblems({ op: "update-column", formName, column: name, field: "required", value: true })).toEqual([]);
+    expect(columnProblems({ op: "update-column", formName, column: name, field: "controlType", value: "TextArea" })).toEqual([]);
+  });
+
+  it("finds no problem in a change of a Radio Yes/No column to Text", () => {
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: "Sprinklers", field: "controlType", value: "Text" })).toEqual([]);
+  });
+
+  it("finds a question that does not exist, and names it", () => {
+    expect(columnProblems({ op: "update-column", formName: "Missing", column: "Item", field: "required", value: true })).toEqual([
+      { kind: "question-not-found", formName: "Missing" },
+    ]);
+  });
+
+  it("finds a column that does not exist, and names the question and the column", () => {
+    expect(columnProblems({ op: "update-column", formName: "Stock", column: "Missing", field: "required", value: true })).toEqual([
+      { kind: "column-not-found", formName: "Stock", column: "Missing" },
+    ]);
+    // The match is exact, as for a form name.
+    expect(columnProblems({ op: "update-column", formName: "Stock", column: "item", field: "required", value: true })).toEqual([
+      { kind: "column-not-found", formName: "Stock", column: "item" },
+    ]);
+  });
+
+  it("finds a column of a question that is not multi-row as a column that does not exist", () => {
+    expect(columnProblems({ op: "update-column", formName: "Alpha", column: "Hidden", field: "required", value: true })).toEqual([
+      { kind: "column-not-found", formName: "Alpha", column: "Hidden" },
+    ]);
+  });
+
+  // TableLoad and TableDiscount are not in Core's list All, so a change to them is an unknown type.
+  it.each(["TableControl", "MultiPage", "TotalLoad", "TotalDiscount"])(
+    "finds a column type change to a multi-row, load, or discount type: %s",
+    (value) => {
+      expect(columnProblems({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value })).toEqual([
+        { kind: "column-control-type-change-not-allowed", formName: "Stock", column: "Item", controlType: value },
+      ]);
+    },
+  );
+
+  it("finds a column type change from a load type", () => {
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: "Loading", field: "controlType", value: "Text" })).toEqual([
+      { kind: "column-control-type-change-not-allowed", formName: "Premises", column: "Loading", controlType: "Text" },
+    ]);
+  });
+
+  it("finds an unknown control type", () => {
+    expect(columnProblems({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value: "Slider" })).toEqual([
+      { kind: "unknown-control-type", controlType: "Slider" },
+    ]);
+  });
+
+  it("finds a column type change to a select type when the column has no options", () => {
+    // A TableControl does not permit Radio (review R1), so the test uses a MultiPage column.
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: "Address", field: "controlType", value: "Radio" })).toEqual([
+      { kind: "column-no-options-for-type", formName: "Premises", column: "Address", controlType: "Radio" },
+    ]);
+  });
+
+  it("finds a column type change to a lookup type, because update-column sets no lookup", () => {
+    expect(columnProblems({ op: "update-column", formName: "Stock", column: "Item", field: "controlType", value: "FileLookup" })).toEqual([
+      { kind: "column-lookup-type-not-allowed", formName: "Stock", column: "Item", controlType: "FileLookup" },
+    ]);
+  });
+
+  // Review R1 of Task 3: Core's lists PermittedTableChildren and PermittedMultiPageChildren
+  // (QSA/Models/SchemeServeObjects/QuestionControlTypes.cs:465-515).
+  it.each<[string, string, string]>([
+    ["CheckBox", "Stock", "Item"],
+    ["Address", "Stock", "Item"],
+    ["Spacer", "Stock", "Item"],
+    ["Radio", "Stock", "Item"],
+    ["FileUpload", "Premises", "Address"],
+    ["Total", "Premises", "Address"],
+  ])("finds a column type change to %s, which the parent type does not permit", (value, formName, name) => {
+    const parentType = formName === "Stock" ? "TableControl" : "MultiPage";
+    expect(columnProblems({ op: "update-column", formName, column: name, field: "controlType", value })).toEqual([
+      { kind: "column-type-not-permitted", formName, column: name, controlType: value, parentType },
+    ]);
+  });
+
+  it.each(["CheckBox", "Spacer", "TextCapitalized", "YesNo", "DropDown"])("finds no problem in a MultiPage column change to %s", (value) => {
+    const target = setWithPages([question("Premises", "MultiPage", [{ ...column("Choice", "Radio"), options: YES_NO }])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Choice", field: "controlType", value }, target)).toEqual([]);
+  });
+
+  // Slice 2a Task 4: a composite type (Core adds a name for each part) or a type that needs a setting is refused.
+  it.each<[string, string]>([
+    ["DvlaLookup", "MultiPage"],
+    ["EmployersReferenceNumber", "MultiPage"],
+    ["Address", "MultiPage"],
+    ["ePostcode_Address_Lookup", "MultiPage"],
+    ["ApiCallback", "MultiPage"],
+    ["PostcodePerilsData", "MultiPage"],
+    ["DvlaLookup", "TableControl"],
+    ["EmployersReferenceNumber", "TableControl"],
+    ["ApiCallback", "TableControl"],
+  ])("finds a column type change to %s in a %s, which needs more than a type change", (value, parentType) => {
+    const target = setWithPages([question("Premises", parentType, [column("Notes", "Text")])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Notes", field: "controlType", value }, target)).toEqual([
+      { kind: "column-type-needs-setup", formName: "Premises", column: "Notes", controlType: value },
+    ]);
+  });
+
+  // Task 4 review: Core reserved the part names "<column>_<suffix>" of a composite column, and triggers or rules may use them.
+  it.each<[string, string]>([
+    ["DvlaLookup", "TableControl"],
+    ["EmployersReferenceNumber", "TableControl"],
+    ["Address", "MultiPage"],
+  ])("finds a column type change from the composite type %s in a %s", (current, parentType) => {
+    const target = setWithPages([question("Premises", parentType, [column("Where", current)])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Where", field: "controlType", value: "Text" }, target)).toEqual([
+      { kind: "column-composite-type-change", formName: "Premises", column: "Where", controlType: current },
+    ]);
+  });
+
+  it("allows a change of a column to its own current composite type", () => {
+    const target = setWithPages([question("Premises", "MultiPage", [column("Where", "Address")])]);
+    expect(problems({ op: "update-column", formName: "Premises", column: "Where", field: "controlType", value: "address" }, target)).toEqual([]);
+  });
+
+  it("allows a change of a TableControl column to its own current type, which the list does not hold", () => {
+    // Core saves a YesNo column as Radio (QuestionSetSerializerService.cs:1155-1169), also in a TableControl.
+    const target = setWithPages([question("Stock", "TableControl", [{ ...column("Insured", "Radio"), options: YES_NO }])]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "radio" }, target)).toEqual([]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "Text" }, target)).toEqual([]);
+    expect(problems({ op: "update-column", formName: "Stock", column: "Insured", field: "controlType", value: "YesNoDropDown" }, target)).toEqual([]);
+  });
+
+  it("finds a text change to a column with no form name", () => {
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: " ", field: "text", value: "New" })).toEqual([
+      { kind: "column-text-no-form-name", formName: "Premises", column: " " },
+    ]);
+    // Another field of the same column has no such problem.
+    expect(columnProblems({ op: "update-column", formName: "Premises", column: " ", field: "helpText", value: "Help" })).toEqual([]);
   });
 });

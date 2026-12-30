@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "smol-toml";
-import mainSource from "../wrangler.toml?raw";
+// The API Worker config holds the AI binding and the model (slice 14 Phase 0).
+import mainSource from "../wrangler.api.toml?raw";
 import source from "./wrangler.toml?raw";
 
 type Table = Record<string, unknown>;

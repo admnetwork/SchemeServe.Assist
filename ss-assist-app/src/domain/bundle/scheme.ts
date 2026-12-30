@@ -1,11 +1,13 @@
 import { formNames } from "../question-set/names";
 import { parseQuestionSet } from "../question-set/parse";
+import { byDocumentName } from "../rules/document-actions";
 import type { Rule } from "../rules/types";
 import { BatchOrderError, DEFAULT_BATCH_LIMITS, isBatchLimits, planBatches } from "./batch";
-import { cutQuestionSet } from "./cut";
+import { cutQuestionSet, ratingInCut, type RatingCut } from "./cut";
 import { HISTORIC_TEXT, historicLeftOut, ruleSignal, type HistoricCut, type HistoricItem } from "./historic";
 import { endorsementRecord, lookupRecord, type LookupRead } from "./library";
 import { buildManifest, type BuildManifestResult } from "./manifest";
+import { ratingRecord } from "./ratings";
 import { questionSetRecords, questionSetReferences, questionSetSlots, riskGroupIdsOf, UNMOVED_TEXT } from "./question-set";
 import { documentNames, endorsementIdentifiers, ruleRecord } from "./rules";
 import { isUnreadTemplate, TEMPLATE_UNMOVED_TEXT, templateRecord, UNREAD_TEMPLATE_TEXT, type TemplateRead, type UnreadTemplate } from "./templates";
@@ -13,12 +15,16 @@ import {
   BUNDLE_KINDS,
   REFERENCE_KINDS,
   type BatchLimits,
+  type BundleInsurer,
   type BundleKind,
   type BundleProblem,
   type BundleRecord,
   type BundleScheme,
   type BundleSource,
   type CutItem,
+  type LookupFrom,
+  type LookupSources,
+  type ManifestRating,
   type Reference,
   type ReasonCode,
   type ReferenceKind,
@@ -47,9 +53,13 @@ export type { LookupRead, TemplateRead, UnreadTemplate };
 //   template under an insurer that is not on the scheme, that no held unit names, is historic. Without the kind, none.
 //   Each template that Assist read and that the bundle does not hold goes in `unmoved` with the reason, so the bundle
 //   accounts for every template read.
+// - Ratings (slice 12 Tasks 2 and 3): with the kind chosen, each rating of the ratings list that Assist read, as
+//   ratingInCut gives: the main ratings, each rating of a risk group that the cut holds, under the chosen insurers and
+//   any insurer. A cut by risk group needs the question set, because the choices come from it. A failed read or a read
+//   in another form goes in `unmoved`. Without the kind, none.
 // - The person can exclude a lookup, an endorsement, or a template. It is then not held.
 // The risk-group filter of the spec for rules, endorsements, and lookups is not in this task. A cut by risk group cuts
-// the question set only.
+// the question set and the ratings only.
 //
 // References: every item that a held unit names, by kind and source id, with its name and whether the bundle holds it.
 // An endorsement identifier or a document name with no source item in the match is a reference by name: its source id
@@ -59,7 +69,7 @@ export type { LookupRead, TemplateRead, UnreadTemplate };
 // Condition and action types are never held. Import maps them by name. A template is held only with the Templates kind.
 //
 // Batches: planBatches (batch.ts) splits each kind under the limits, in the order of import: lookups, endorsements,
-// templates, the question set, then rules. A batch depends on each earlier batch that holds an item that it names. An empty batch is
+// templates, the question set, rules, then ratings. A batch depends on each earlier batch that holds an item that it names. An empty batch is
 // not made, apart from the question set, which always has its settings unit.
 
 // The first batch of each kind.
@@ -89,6 +99,17 @@ export const LOOKUP_UNMOVED_TEXT = {
   // Assist reads each lookup that the set or any rule names, before the cut. The cut can leave out every item that
   // names a lookup, for example the historic rules.
   notNamed: "Assist read this lookup, but no item of the bundle names it. Only items that the cut leaves out name it, so the bundle does not need it.",
+  // Slice 10 Task 17. The source id of such an item is the name that the rating gives, because no lookup id exists.
+  ratingMissing:
+    "A rating names this lookup, and the account has no lookup with that name. Quoting on the target can fail until someone makes the lookup there.",
+  ratingAmbiguous:
+    "A rating names this lookup, and the account has more than one lookup with that name. A name in another case or with other trailing spaces counts as the same name. The rating engine reads one of them, and Assist cannot know which one. Pick the lookup by hand.",
+} as const;
+
+// Slice 12 Task 2: why a rating of the list is not in the bundle. Fixed text, never record text.
+export const RATING_UNMOVED_TEXT = {
+  readFailed: "Assist could not read this rating from SchemeServe. The rating is not in the bundle.",
+  unreadable: "SchemeServe sent this rating in a form that Assist does not expect. The rating is not in the bundle.",
 } as const;
 
 // The size of the rows of a lookup, as the length of their JSON text. The plan shows it, so the person can choose which
@@ -142,6 +163,8 @@ export const REASON_TEXT: Readonly<Record<ReasonCode, string>> = {
   "lookup:not-found": LOOKUP_UNMOVED_TEXT.notFound,
   "lookup:reference-only": LOOKUP_UNMOVED_TEXT.referenceOnly,
   "lookup:not-named": LOOKUP_UNMOVED_TEXT.notNamed,
+  "lookup:rating-missing": LOOKUP_UNMOVED_TEXT.ratingMissing,
+  "lookup:rating-ambiguous": LOOKUP_UNMOVED_TEXT.ratingAmbiguous,
   "rule:not-found": RULE_UNMOVED_TEXT.notFound,
   "rule:unreadable": RULE_UNMOVED_TEXT.unreadable,
   "rule:lookup-test-value": RULE_UNMOVED_TEXT.lookupTestValue,
@@ -164,6 +187,8 @@ export const REASON_TEXT: Readonly<Record<ReasonCode, string>> = {
   "historic:missing-question": HISTORIC_TEXT["missing-question"],
   "historic:other-insurer-endorsement": HISTORIC_TEXT["other-insurer-endorsement"],
   "historic:other-insurer-template": HISTORIC_TEXT["other-insurer-template"],
+  "rating:read-failed": RATING_UNMOVED_TEXT.readFailed,
+  "rating:unreadable": RATING_UNMOVED_TEXT.unreadable,
 };
 
 const CODE_OF_TEXT: ReadonlyMap<string, ReasonCode> = new Map(Object.entries(REASON_TEXT).map(([code, text]) => [text, code as ReasonCode]));
@@ -223,11 +248,31 @@ export type SchemeBundleInput = {
   // The read of each template of the list, by id, with the Templates kind (Task 13). An UnreadTemplate says why Assist
   // has no file for it.
   templateReads?: ReadonlyMap<number, TemplateRead | UnreadTemplate>;
+  // Slice 10 Task 12: the record of each insurer of a template that is not on the scheme, as the export read it. The
+  // bundle holds the ones that a held template names. An insurer with no record here goes as a reference with no name.
+  templateInsurers?: readonly BundleInsurer[];
   excluded?: readonly ExcludedItem[];
   // The historic groups that the cut leaves out, and the items put back. None leaves nothing out.
   historic?: HistoricCut;
   // The batch limits. None means DEFAULT_BATCH_LIMITS.
   limits?: BatchLimits;
+  // Slice 10 Task 17: with the Lookups kind, the lookups that a rating names or that the person picked, by id, with
+  // where each came from. The bundle holds each one as a lookup unit, as if a held unit named it. `unresolved` holds
+  // each name of a rating that Assist could not find in the account list, with why. `ratings` says whether Assist read
+  // every rating of the scheme.
+  lookupSources?: ExportLookupSources;
+  // Slice 12 Task 2: with the Ratings kind, each rating of the ratings list, in the order of the list.
+  ratings?: readonly RatingExportRead[];
+};
+
+// Slice 12 Task 2: one rating of the ratings list. `raw` is the JSON of GET /ratings/{id}. "read-failed" says that the
+// read failed. A rating that SchemeServe did not find (404) has no entry, because it was deleted after the list read.
+export type RatingExportRead = { ratingId: number; raw: unknown } | { ratingId: number; unread: "read-failed" };
+
+export type ExportLookupSources = {
+  ratings: "read" | "unread";
+  lookups: ReadonlyMap<number, readonly LookupFrom[]>;
+  unresolved: readonly { name: string; why: "missing" | "ambiguous" }[];
 };
 
 export type SchemeBundleResult =
@@ -340,7 +385,7 @@ function namedReferences(
       references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.templatesUnread });
       continue;
     }
-    const found = templates.filter((template) => template.name === name);
+    const found = byDocumentName(templates, name);
     if (found.length === 0) references.push({ kind: "template", sourceId: null, name, reason: REFERENCE_REASON.noTemplate });
     for (const template of found) references.push({ kind: "template", sourceId: template.documentTemplateId, name });
   }
@@ -449,7 +494,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   // Lookups: each lookup that a held unit of the set or a held rule names, and that SchemeServe gave. A lookup whose
   // rows Assist could not prove goes in `unmoved`.
   const lookupReads = input.lookups ?? new Map<number, LookupRead | null | UnreadLookup>();
-  const namedLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
+  // Slice 10 Task 17: also each lookup that a rating names or that the person picked, after the lookups of the units.
+  const extraLookups = want("lookups") ? (input.lookupSources?.lookups ?? new Map<number, readonly LookupFrom[]>()) : new Map<number, readonly LookupFrom[]>();
+  const unitLookups = want("lookups") ? lookupIdsOf([...setRecords, ...ruleRecords]) : [];
+  const namedLookups: SourceId[] = [...unitLookups, ...[...extraLookups.keys()].filter((id) => !unitLookups.includes(id))];
   const lookupCandidates = namedLookups
     .map((id) => (typeof id === "number" ? lookupReads.get(id) : undefined))
     .filter((read): read is LookupRead => read !== undefined && read !== null && !isUnread(read));
@@ -478,6 +526,12 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         const name = lookupName(id);
         unmoved.push(name === "" ? { kind: "lookup", sourceId: id, reason: LOOKUP_UNMOVED_TEXT.notNamed } : { kind: "lookup", sourceId: id, name, reason: LOOKUP_UNMOVED_TEXT.notNamed });
       }
+    }
+  }
+  // Each name of a rating that Assist could not find in the account list. The name stands for the source id.
+  if (want("lookups")) {
+    for (const { name, why } of input.lookupSources?.unresolved ?? []) {
+      unmoved.push({ kind: "lookup", sourceId: name, reason: why === "missing" ? LOOKUP_UNMOVED_TEXT.ratingMissing : LOOKUP_UNMOVED_TEXT.ratingAmbiguous });
     }
   }
   const heldLookupReads = lookupCandidates.filter((read) => !excluded.has(idKey("lookup", read.dataLookupId)));
@@ -534,12 +588,46 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
   const heldTemplates = new Set(templateRecords.map(({ unit }) => idKey("template", unit.sourceId)));
+  // Slice 10 Task 12: the record of each insurer of a held template that is not on the scheme.
+  const heldTemplateInsurers = new Set(
+    templateRecords.flatMap(({ sourceIds }) => sourceIds.filter((slot) => slot.idKind === "insurer" && !schemeInsurers.has(slot.sourceId)).map((slot) => idKey("insurer", slot.sourceId))),
+  );
+  const templateInsurers = (input.templateInsurers ?? []).filter((insurer) => heldTemplateInsurers.has(idKey("insurer", insurer.sourceId)));
+  const scheme: BundleScheme = templateInsurers.length === 0 ? input.scheme : { ...input.scheme, templateInsurers };
   const listedTemplates = new Set(templates.map(({ documentTemplateId }) => idKey("template", documentTemplateId)));
+
+  // Ratings (slice 12 Tasks 2 and 3). Each rating read that gives a record and that the cut keeps is held. As for a
+  // rule of an insurer that the cut leaves out, a rating that the cut leaves out gets no unmoved entry. A failed read
+  // gives no insurer or risk group, so the cut cannot place it: it goes in `unmoved` with the reason in every cut, as
+  // does a read in another form. Main always goes with the cut (cutQuestionSet), so the main ratings always go.
+  const ratingRecords: BundleRecord[] = [];
+  const ratingEntries: ManifestRating[] = [];
+  if (want("ratings")) {
+    const ratingCut: RatingCut = {
+      leftOutRiskGroups: new Set(leftOut.map(({ sourceId }) => sourceId).filter((id) => id !== 0)),
+      mainKept: true,
+      insurers: chosenInsurers,
+    };
+    for (const read of input.ratings ?? []) {
+      if ("unread" in read) {
+        unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.readFailed });
+        continue;
+      }
+      const built = ratingRecord(read.raw, sourceRiskGroupIds, input.source.readAt);
+      if (!built.ok) {
+        unmoved.push({ kind: "rating", sourceId: read.ratingId, reason: RATING_UNMOVED_TEXT.unreadable });
+        continue;
+      }
+      if (!ratingInCut(built.entry, ratingCut)) continue;
+      ratingRecords.push(built.record);
+      ratingEntries.push(built.entry);
+    }
+  }
 
   // References.
   const templateName = (id: SourceId): string => templates.find((template) => template.documentTemplateId === id)?.name ?? "";
   const riskNames = riskGroupNames(input.set);
-  const insurerNames = new Map<SourceId, string>(input.scheme.insurers.map((insurer) => [insurer.sourceId, insurer.name]));
+  const insurerNames = new Map<SourceId, string>([...input.scheme.insurers, ...templateInsurers].map((insurer) => [insurer.sourceId, insurer.name]));
   const endorsementNames = new Map<SourceId, string>(library.map((item) => [item.id, item.identifier ?? ""]));
 
   const references: Reference[] = [];
@@ -599,13 +687,15 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     }
   }
   const referenceKinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
-  for (const record of [...lookupRecords, ...endorsementRecords, ...templateRecords, ...ruleRecords]) {
+  for (const record of [...lookupRecords, ...endorsementRecords, ...templateRecords, ...ruleRecords, ...ratingRecords]) {
     for (const slot of record.sourceIds) {
       // The id slot of the unit itself names the unit, not a reference.
       if (slot.path === "dataLookupId" || slot.path === "endorsementLibId" || slot.path === "documentTemplateId") continue;
       if (referenceKinds.has(slot.idKind)) add(ofSlot(slot.idKind as ReferenceKind, slot.sourceId, slot.name));
     }
   }
+  // Slice 10 Task 17: each lookup that a rating names or that the person picked is a reference too, held or not.
+  for (const id of extraLookups.keys()) add(ofSlot("lookup", id));
   for (const { named } of heldRules) {
     for (const item of named) {
       if (item.sourceId === null) add({ kind: item.kind, sourceId: null, byName: true, name: item.name, held: false, ...(item.reason === undefined ? {} : { reason: item.reason }) });
@@ -636,6 +726,7 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
         endorsements: named.flatMap((item) => (item.kind === "endorsement" && item.sourceId !== null ? [item.sourceId] : [])),
         templates: named.flatMap((item) => (item.kind === "template" && item.sourceId !== null ? [item.sourceId] : [])),
       })),
+      ratings: ratingRecords,
     });
   } catch (error) {
     if (!(error instanceof BatchOrderError)) throw error;
@@ -646,12 +737,14 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
   const result = await buildManifest({
     bundleId: input.bundleId,
     source: input.source,
-    scheme: input.scheme,
+    scheme,
     cut: { kinds, riskGroups: cutRiskGroups, insurers: cutInsurers },
     batches,
     references: references.map(withCode),
     unmoved: unmoved.map(withCode),
     limits,
+    ...(want("lookups") && input.lookupSources !== undefined ? { lookupSources: lookupSourcesOf(input.lookupSources, extraLookups) } : {}),
+    ratings: ratingEntries,
   });
   if (!result.ok) return { ok: false, reason: "bundle-problems", problems: result.problems };
 
@@ -688,6 +781,10 @@ export async function buildSchemeBundle(input: SchemeBundleInput): Promise<Schem
     })),
   ];
   return { ...result, choices, historic };
+}
+
+function lookupSourcesOf(sources: ExportLookupSources, lookups: ReadonlyMap<number, readonly LookupFrom[]>): LookupSources {
+  return { ratings: sources.ratings, lookups: [...lookups].map(([sourceId, from]) => ({ sourceId, from: [...from] })) };
 }
 
 function byText(a: string, b: string): number {

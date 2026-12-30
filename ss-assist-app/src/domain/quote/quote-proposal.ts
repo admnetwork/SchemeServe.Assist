@@ -53,11 +53,16 @@ export type NewBusinessInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (slice 5 Task 22). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   // The attach step. Without it the proposal has step 1 only.
   attach?: AttachChoice;
+  // True for a form with no submission (slice 13 Task 47). It changes the title only.
+  noSubmission?: true;
 };
 
-export type QuoteSession = Readonly<{ environment: EnvironmentName; accountId: number }>;
+// readOnly is true for the own login on live (session.ts, openSession). A proposal then has no step.
+export type QuoteSession = Readonly<{ environment: EnvironmentName; accountId: number; readOnly: boolean }>;
 
 // The kind of a before value. A token, such as "Today", and a placeholder, such as "- Select -", are marked so that
 // they never show as a plain value (design/README.md, S06). none: the defaults have no value for the name.
@@ -67,6 +72,7 @@ export type AfterAnswer = { value: string; source: AnswerSource };
 
 export const QUOTE_PROPOSAL_TEXT = {
   title: "New business from a submission",
+  titleNoSubmission: "New business from your answers",
   openTitle: "Close each open decision before Confirm",
   openReason: (count: number) =>
     `${count} ${count === 1 ? "decision is" : "decisions are"} open. The answers of an open decision are not in the body.`,
@@ -76,6 +82,8 @@ export const QUOTE_PROPOSAL_TEXT = {
   openFactsTitle: "Resolve each open fact before Confirm",
   openFactsReason: (count: number) =>
     `${count} ${count === 1 ? "fact is" : "facts are"} open. Each fact with an issue, and each fact that no question takes, needs your resolution.`,
+  madeUpTitle: "Correct each made-up value before Confirm",
+  madeUpReason: (names: readonly string[]) => `A made-up value of the clean copy can be in the answer to: ${names.join(", ")}.`,
   requestIssuesTitle: "Leave out each issue of the quote request before Confirm",
   requestIssuesReason: (count: number) => `${count} ${count === 1 ? "issue of the quote request is" : "issues of the quote request are"} open.`,
 } as const;
@@ -91,6 +99,12 @@ function openFactIssues(openFacts: number | undefined): Issue[] {
 function requestIssueIssues(open: number | undefined): Issue[] {
   if (open === undefined || open <= 0) return [];
   return [{ id: "quote:request-issues", title: QUOTE_PROPOSAL_TEXT.requestIssuesTitle, reason: QUOTE_PROPOSAL_TEXT.requestIssuesReason(open), blocking: true }];
+}
+
+// The blocking issue of each answer that can hold a made-up value of a clean copy (slice 13 Task 44).
+function madeUpIssues(names: readonly string[] | undefined): Issue[] {
+  if (names === undefined || names.length === 0) return [];
+  return [{ id: "quote:made-up", title: QUOTE_PROPOSAL_TEXT.madeUpTitle, reason: QUOTE_PROPOSAL_TEXT.madeUpReason(names), blocking: true }];
 }
 
 // The blocking issue of the new client (slice 5 Task 20): Core would name it TEMP, or give it a name of spaces only. None
@@ -144,9 +158,9 @@ export function draftAnswersSent(body: readonly QuoteAnswer[], draft: QuoteDraft
   return body.filter((answer) => names.has(fold(answer.questionName)));
 }
 
-// Build the proposal. It sends nothing. On live it has no step.
+// Build the proposal. It sends nothing. In a read-only session it has no step.
 export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -155,8 +169,9 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   issues.push(...newClientIssues(input));
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: QUOTE_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const defaults = new Map<string, string>();
@@ -204,7 +219,7 @@ export function buildQuoteProposal(input: NewBusinessInput, session: QuoteSessio
   const key = JSON.stringify([input.body, input.cover, input.clientId ?? null, input.agentId ?? null, input.checkedAt, input.attach ?? null]);
   return {
     id: `quote-new:${input.schemeId}:${hash(key)}`,
-    title: QUOTE_PROPOSAL_TEXT.title,
+    title: input.noSubmission ? QUOTE_PROPOSAL_TEXT.titleNoSubmission : QUOTE_PROPOSAL_TEXT.title,
     environment,
     accountId,
     context: { sources: [], notRead: [] },
@@ -252,6 +267,8 @@ export type AdjustmentInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   attach?: AttachChoice;
 };
 
@@ -327,9 +344,9 @@ export function adjustmentRequestOf(input: AdjustmentInput): AdjustmentRequest {
   return request;
 }
 
-// Build the adjustment proposal. It sends nothing. On live it has no step.
+// Build the adjustment proposal. It sends nothing. In a read-only session it has no step.
 export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -338,6 +355,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   if (input.changes.length === 0) {
     issues.push({ id: "adjust:no-change", title: ADJUSTMENT_PROPOSAL_TEXT.noChangeTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.noChangeReason, blocking: true });
   }
@@ -358,7 +376,7 @@ export function buildAdjustmentProposal(input: AdjustmentInput, session: QuoteSe
   if (clash !== undefined) {
     issues.push({ id: "adjust:inception-date", title: ADJUSTMENT_PROPOSAL_TEXT.inceptionTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.inceptionReason(clash.questionName), blocking: true });
   }
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: ADJUSTMENT_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };
@@ -435,6 +453,8 @@ export type RenewalInput = {
   openFacts?: number;
   // The issues of a quote request that the person did not leave out (quote request plan Task 25). Absent counts as 0.
   openRequestIssues?: number;
+  // The names of the answers that can hold a made-up value of a clean copy (slice 13 Task 44).
+  madeUpAnswers?: readonly string[];
   attach?: AttachChoice;
 };
 
@@ -452,9 +472,9 @@ export function renewalRequestOf(input: RenewalInput): RenewalRequest {
   return { caseId: input.caseId, answers: input.changes.map((change) => ({ questionName: change.questionName, value: change.after })) };
 }
 
-// Build the renewal proposal. It sends nothing. On live it has no step.
+// Build the renewal proposal. It sends nothing. In a read-only session it has no step.
 export function buildRenewalProposal(input: RenewalInput, session: QuoteSession): Proposal {
-  const { environment } = session;
+  const { environment, readOnly } = session;
   const accountId = String(session.accountId);
   const issues: Issue[] = [];
   let steps: Step[] = [];
@@ -463,12 +483,13 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
   }
   issues.push(...openFactIssues(input.openFacts));
   issues.push(...requestIssueIssues(input.openRequestIssues));
+  issues.push(...madeUpIssues(input.madeUpAnswers));
   const inception = new Set((input.inceptionQuestions ?? []).map((name) => name.toLowerCase()));
   const start = input.changes.find((change) => inception.has(change.questionName.toLowerCase()));
   if (start !== undefined) {
     issues.push({ id: "renew:inception-date", title: RENEWAL_PROPOSAL_TEXT.inceptionTitle, reason: RENEWAL_PROPOSAL_TEXT.inceptionReason(start.questionName, start.after), blocking: false });
   }
-  if (environment === "live") {
+  if (readOnly) {
     issues.push({ id: "quote:live", title: QUOTE_PROPOSAL_TEXT.liveTitle, reason: RENEWAL_PROPOSAL_TEXT.liveReason, blocking: false });
   } else {
     const destination = { environment, base: ENVIRONMENTS[environment].base, accountId };
@@ -519,7 +540,8 @@ export function buildRenewalProposal(input: RenewalInput, session: QuoteSession)
 
 // The name of the question that owns an answer name, with its row suffix, or null when the name is not a question of
 // the scope. A part of a composite question, such as "Contact_Surname", belongs to "Contact". A part of a cell goes
-// before the row (CRCS:1403-1412).
+// before the row (CRCS:1403-1412). A column that the quote type does not show belongs to its table, because its answer
+// adds a row to the table (CRCS:1257-1310).
 function ownerOf(name: string, scope: ReturnType<typeof quoteScope>): string | null {
   const match = /^(.*?)(_Row#?\d+)$/i.exec(name);
   const base = (match === null ? name : match[1]).toLowerCase();
@@ -530,6 +552,13 @@ function ownerOf(name: string, scope: ReturnType<typeof quoteScope>): string | n
   for (const scoped of scope.questions) {
     for (const suffix of compositeSuffixes(scoped.controlType)) {
       if (`${scoped.name}_${suffix}`.toLowerCase() === base) return scoped.name + row;
+    }
+  }
+  for (const scoped of scope.questions) {
+    if (scoped.parent !== null || !scope.multiRow.has(scoped.name)) continue;
+    for (const column of scoped.question.columns) {
+      const name = `${scoped.name}_${column.formName ?? ""}`;
+      if ([name, ...compositeSuffixes(column.controlType).map((suffix) => `${name}_${suffix}`)].some((item) => item.toLowerCase() === base)) return scoped.name;
     }
   }
   return null;

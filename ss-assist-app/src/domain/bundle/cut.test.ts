@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { checkBundle } from "./check";
-import { isMainPage, riskGroupChoices } from "./cut";
+import { isMainPage, ratingInCut, riskGroupChoices, type RatingCut } from "./cut";
 import { buildQuestionSetBundle, QUESTION_SET_BATCH, UNMOVED_TEXT, type QuestionSetBundleInput } from "./question-set";
 import type { BatchFile, BundleFiles, BundleRecord } from "./types";
 
@@ -326,5 +326,45 @@ describe("a trigger whose target is on a page that the bundle leaves out", () =>
     expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "NoIdSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
     expect(manifest.unmoved).toContainEqual({ kind: "page", sourceId: "Page1", item: "question-trigger", name: "RepeatSum", reason: UNMOVED_TEXT.lostQuestionTrigger });
     expect((await checkBundle(files)).problems).toEqual([]);
+  });
+});
+
+// Slice 12 Task 3: the cut of the ratings. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 3. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Export", step 6. Risk group 0 is the main rating.
+describe("ratingInCut", () => {
+  const noCut: RatingCut = { leftOutRiskGroups: new Set(), mainKept: true, insurers: new Set() };
+
+  it("keeps every rating with no cut", () => {
+    for (const riskGroupId of [0, 12, 13]) expect(ratingInCut({ insurerId: 5, riskGroupId }, noCut)).toBe(true);
+  });
+
+  it("keeps the main ratings and each rating of a chosen risk group in a cut by risk group", () => {
+    const cut: RatingCut = { ...noCut, leftOutRiskGroups: new Set([13]) };
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 0 }, cut)).toBe(true);
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 12 }, cut)).toBe(true);
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 13 }, cut)).toBe(false);
+  });
+
+  it("keeps the main ratings only when the cut keeps Main", () => {
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 0 }, { ...noCut, mainKept: false })).toBe(false);
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 12 }, { ...noCut, mainKept: false })).toBe(true);
+  });
+
+  it("keeps a rating of a risk group that the set does not have, as a cut keeps a page of such a risk group", () => {
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 99 }, { ...noCut, leftOutRiskGroups: new Set([13]) })).toBe(true);
+  });
+
+  it("keeps the ratings of the chosen insurers, and of any insurer, in a cut by insurer", () => {
+    const cut: RatingCut = { ...noCut, insurers: new Set([6]) };
+    expect(ratingInCut({ insurerId: 6, riskGroupId: 0 }, cut)).toBe(true);
+    expect(ratingInCut({ insurerId: 0, riskGroupId: 0 }, cut)).toBe(true);
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 0 }, cut)).toBe(false);
+  });
+
+  it("applies the cut by risk group and the cut by insurer together", () => {
+    const cut: RatingCut = { leftOutRiskGroups: new Set([13]), mainKept: true, insurers: new Set([6]) };
+    expect(ratingInCut({ insurerId: 6, riskGroupId: 12 }, cut)).toBe(true);
+    expect(ratingInCut({ insurerId: 6, riskGroupId: 13 }, cut)).toBe(false);
+    expect(ratingInCut({ insurerId: 5, riskGroupId: 12 }, cut)).toBe(false);
   });
 });

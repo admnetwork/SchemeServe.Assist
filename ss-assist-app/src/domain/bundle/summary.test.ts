@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_ORIGIN, builtBundle } from "../../../test/built-bundle";
 import { bundleSummary, SUMMARY_TEXT } from "./summary";
-import type { Manifest } from "./types";
+import type { ExportedManifest, Manifest } from "./types";
 import { HISTORIC_TEXT } from "./historic";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3. Synthetic data only.
 
-function manifest(fields: Partial<Manifest> = {}): Manifest {
+function manifest(fields: Partial<ExportedManifest> = {}): ExportedManifest {
   return {
     format: { name: "schemeserve-assist-bundle", version: 1 },
     bundleId: "b-summary-1",
@@ -204,5 +205,52 @@ describe("bundleSummary scheme fields and settings (Task 10a)", () => {
     const text = bundleSummary(manifest());
     expect(text).toContain("## Scheme");
     expect(text).toContain(SUMMARY_TEXT.noSchemeSettings);
+  });
+});
+
+// Slice 11 Task 9.
+describe("bundleSummary of a built bundle", () => {
+  it("names the file, the file kind, the build time, and the reference bundle in place of the source", async () => {
+    const { manifest } = await builtBundle();
+    const text = bundleSummary(manifest);
+    expect(text).toContain("# Bundle of Synth Property");
+    expect(text).toContain("Built from Synth Property.xlsx, an Acturis workbook, at 2026-12-16T10:00:00.000Z. The reference bundle is b-reference-1, scheme 8501.");
+    expect(text).not.toContain("Source:");
+  });
+
+  it("escapes the file name, and names a specification", async () => {
+    const { manifest } = await builtBundle();
+    const text = bundleSummary({ ...manifest, origin: { ...BUILT_ORIGIN, file: "Synth *A*.docx", fileKind: "specification" } } as Manifest);
+    expect(text).toContain("Built from Synth \\*A\\*.docx, a specification, at ");
+  });
+});
+
+// Slice 12 Task 2: the ratings of the bundle in summary.md.
+describe("bundleSummary and the ratings", () => {
+  const insurer = { sourceId: 5, name: "Synth Insurer", prefix: "SYN", policyRefPrefix: "SYNP", fullname: "Synth Insurer Limited", regulator: null, tradeDeclaration: null };
+
+  it("lists each rating with its insurer, risk group, record type, dates, size, and expired mark", () => {
+    const text = bundleSummary(
+      manifest({
+        scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [insurer] },
+        cut: { kinds: ["question-set", "ratings"], riskGroups: [], insurers: [] },
+        ratings: [
+          { sourceId: 6101, insurerId: 5, riskGroupId: 0, recordType: "First Premium", effectiveFromDate: "2026-01-01T00:00:00", tables: 2, rows: 3, expired: false },
+          { sourceId: 6102, insurerId: 9, riskGroupId: 12, recordType: "Renewal", effectiveToDate: "2020-01-01T00:00:00", tables: 1, rows: 1, expired: true },
+        ],
+      }),
+    );
+    expect(text).toContain("## Ratings");
+    expect(text).toContain("- Rating 6101: insurer Synth Insurer, Main, First Premium, from 2026-01-01T00:00:00. 2 tables, 3 rows.");
+    expect(text).toContain("- Rating 6102: insurer 9, risk group Contents, Renewal, to 2020-01-01T00:00:00. 1 table, 1 row. Expired.");
+  });
+
+  it("says that the bundle holds no rating when the cut has the Ratings kind and no rating", () => {
+    const text = bundleSummary(manifest({ cut: { kinds: ["question-set", "ratings"], riskGroups: [], insurers: [] } }));
+    expect(text).toContain(`## Ratings\n\n${SUMMARY_TEXT.noRatings}`);
+  });
+
+  it("has no ratings section without the Ratings kind", () => {
+    expect(bundleSummary(manifest())).not.toContain("## Ratings");
   });
 });

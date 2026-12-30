@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { previousProposal } from "../src/domain/change/context";
 import type { InsurerList, SchemeInsurer } from "../src/domain/change/insurers";
+import { parseOneChange, type OneChange } from "../src/domain/change/one-change";
 import { lookupIds, type DataLookup } from "../src/domain/change/lookups";
 import { buildNameIndex } from "../src/domain/question-set/names";
 import { parseQuestionSet } from "../src/domain/question-set/parse";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { FakeAi, choicesReply, clefChoiceReply, platformError, toolCallsReply, withUsage, type FakeAiStep } from "../test/fake-ai";
+import { done, reply as chatReply, say } from "../test/chat-page";
 import casesJson from "./e1/cases.json";
 import accountInsurersJson from "./e1/account-insurers.json";
 import insurersJson from "./e1/insurers.json";
@@ -16,6 +19,7 @@ import {
   CLEF_CONFIGURATION,
   CONFIGURATIONS,
   DEFAULT_CONFIGURATIONS,
+  E1_PARTS,
   loadE1,
   parseRunArgs,
   loadE5,
@@ -48,6 +52,7 @@ import type { E5Case, E5Context } from "./e5/score";
 import { E5_OUTPUT_NAME, e5PromptHash } from "./prompt";
 import type { RulesRequestContext } from "../src/domain/rules/request-context";
 import worker from "./worker";
+import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, actPhaseLine } from "../src/domain/act-stream";
 
 const MODEL = "@cf/zai-org/glm-5.3";
 const BASE = "http://localhost:8790";
@@ -94,8 +99,10 @@ function harness(steps: FakeAiStep[], file = "") {
   const sleeps: number[] = [];
   const progress: string[] = [];
   const state = { file };
+  const accepts: (string | null)[] = [];
   const fetcher = async (url: string, init: RequestInit): Promise<Response> => {
     callTimes.push(clock);
+    accepts.push(new Headers(init.headers).get("Accept"));
     return worker.fetch(new Request(url, init), env);
   };
   const options = (overrides: Partial<RunOptions> = {}): RunOptions => ({
@@ -116,7 +123,7 @@ function harness(steps: FakeAiStep[], file = "") {
     promptHash,
     ...overrides,
   });
-  return { ai, state, callTimes, sleeps, progress, options };
+  return { ai, state, callTimes, accepts, sleeps, progress, options };
 }
 
 describe("runE1 against the eval Worker with the fake AI binding", () => {
@@ -125,6 +132,8 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     await runE1(run.options());
 
     expect(run.ai.calls).toHaveLength(n * 5);
+    // Each call asks for the streamed form, because the fetch of Node stops after 300 s with no headers.
+    expect(new Set(run.accepts)).toEqual(new Set([ACT_ACCEPT]));
     expect(run.state.file.endsWith("\n")).toBe(true);
     const lines = readLines(run.state.file);
     expect(lines).toHaveLength(n * 5);
@@ -141,6 +150,27 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
     expect(strictOn).toMatchObject({ method: "tools", strict: true });
     expect(lines.find((line) => line.configuration === "response_format:strict-off")).toMatchObject({ method: "response_format", strict: false });
     expect(lines.find((line) => line.configuration === "json")).toMatchObject({ method: "json", strict: null });
+  });
+
+  // Slice 2a Task 9: the runner sends the record of the previous proposal for a follow-up case, as the browser does.
+  it("sends the record of the previous proposal for a follow-up case, built from the case, and none for another case", async () => {
+    const followUp = cases.find((c) => c.previous !== undefined) as E1Case;
+    const other = cases[0] as E1Case;
+    const json = configuration("json");
+    const run = harness(correctSteps([json], [followUp, other]));
+    const options = run.options({ configurations: [json], cases: [followUp, other] });
+    const bodies: unknown[] = [];
+    await runE1({ ...options, fetch: (url, init) => (bodies.push(JSON.parse(String(init.body))), options.fetch(url, init)) });
+    const changes = followUp.previous!.changes.map((item): OneChange => {
+      const parsed = parseOneChange(item);
+      if (!parsed.ok) throw new Error("A previous change does not parse.");
+      return parsed.change;
+    });
+    expect(bodies).toEqual([
+      { caseId: followUp.id, method: "json", previous: previousProposal(set, followUp.previous!.request, changes) },
+      { caseId: other.id, method: "json" },
+    ]);
+    expect(run.ai.calls).toHaveLength(2);
   });
 
   it("sends the strict setting of each configuration to the model", async () => {
@@ -368,7 +398,9 @@ describe("runE1 against the eval Worker with the fake AI binding", () => {
   it("stops when the eval Worker does not answer", async () => {
     const run = harness([]);
     const options = run.options({ fetch: async () => Promise.reject(new TypeError("fetch failed")) });
-    await expect(runE1(options)).rejects.toThrow(/did not answer/);
+    await expect(runE1(options)).rejects.toThrow(/did not answer.*fetch failed, after 0 s and 0 working lines/);
+    const broken = run.options({ fetch: async () => new Response(actPhaseLine("writing") + ACT_WORKING_LINE, { headers: { "Content-Type": ACT_STREAM_TYPE } }) });
+    await expect(runE1(broken)).rejects.toThrow(/after 0 s and 2 working lines, the last phase was writing/);
   });
 
   it("stops when the eval Worker gives another prompt hash than eval/prompt.ts", async () => {
@@ -413,7 +445,10 @@ describe("summarize", () => {
       expect(totals?.duplicateCheck.duplicateCases.overAll).toEqual({ count: 4, of: 4, rate: 1 });
       // The summary that run-e1.mjs writes holds the totals of each case group.
       expect(totals?.groups["e1-lookup"]?.valid).toEqual({ count: 4, of: 4, rate: 1 });
-      expect(Object.keys(totals?.groups ?? {})).toHaveLength(16);
+      // Slice 2a Task 9 adds the groups e1-followup and e1-not-followup. Slice 15 Task 5 adds e1-system-id and e1-mixed.
+      expect(Object.keys(totals?.groups ?? {})).toHaveLength(21);
+      // Slice 2a Task 5: the summary also holds the coverage of the one case whose request names a kind.
+      expect(totals?.coverage).toEqual({ cases: 1, matches: { count: 11, of: 11, rate: 1 } });
     }
     expect(summary.configurations.find((item) => item.configuration === "tools:strict-on")).toMatchObject({ method: "tools", strict: true });
     expect(summary.configurations.find((item) => item.configuration === "json")).toMatchObject({ method: "json", strict: null });
@@ -530,7 +565,7 @@ describe("runE5 against the eval Worker with the fake AI binding", () => {
     for (const line of lines) {
       expect(line).toMatchObject({ model: MODEL, promptHash: e5Hash, promptTokens: 700, completionTokens: 15, rateLimited: 0, attempts: 1 });
       expect(Object.keys(line).sort()).toEqual(
-        ["attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
+        ["atLimit", "attemptDurationsMs", "attempts", "caseId", "completionTokens", "configuration", "durationMs", "effort", "firstChunkMs", "longestGapMs", "method", "model", "promptHash", "promptTokens", "rateLimited", "strict", "value"],
       );
       expect(line.value).toEqual(e5Cases.find((c) => c.id === line.caseId)?.expected);
     }
@@ -605,6 +640,8 @@ function commandHarness(steps: FakeAiStep[], files: Map<string, string> = new Ma
     read: (path) => files.get(path),
     append: (path, text) => void files.set(path, (files.get(path) ?? "") + text),
     write: (path, text) => void files.set(path, text),
+    processes: () => "",
+    ownPid: 1,
   };
   return { run, io, files };
 }
@@ -671,6 +708,29 @@ function clefStep(c: E6Case, label?: TargetStatus): FakeAiStep {
 
 type E6GlmItem = { configuration: string; totals: { kind: unknown; fields: { overAll: unknown }; model: { kind: unknown; fields: { overAll: unknown } }; refused: unknown; wrongAction: unknown; status: unknown } };
 type E6ClefItem = { configuration: string; models: string[]; totals: { status: unknown } };
+
+describe("--effort of the requests in words", () => {
+  const effortArgs = (...more: string[]) => parseRunArgs(["--set", "e5", "--methods", "json", ...more]);
+
+  it("sends the effort on each call, and each line records it", async () => {
+    const { run, io, files } = commandHarness(correctE5Steps([configuration("json")], e5Cases));
+    await runCommand(effortArgs("--effort", "high"), "/out", io);
+    expect(run.ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual(e5Cases.map(() => "high"));
+    expect(readLines(files.get("/out/e5.jsonl") ?? "").every((line) => line.effort === "high")).toBe(true);
+  });
+
+  it("does not put two efforts in one folder", async () => {
+    const { run, io } = commandHarness(correctE5Steps([configuration("json")], e5Cases));
+    await runCommand(effortArgs(), "/out", io);
+    expect(run.ai.calls[0]?.inputs).not.toHaveProperty("reasoning_effort");
+    await expect(runCommand(effortArgs("--effort", "high"), "/out", io)).rejects.toThrow("another effort");
+  });
+
+  it("refuses the effort where no call takes it", () => {
+    expect(parseRunArgs(["--set", "e6", "--methods", "json", "--effort", "high"]).effort).toBe("high");
+    for (const argv of [["--set", "e4"], ["--set", "e6"], ["--path", "chat"]]) expect(() => parseRunArgs([...argv, "--effort", "high"])).toThrow("--effort");
+  });
+});
 
 describe("parseRunArgs --set e6", () => {
   it("runs the four default GLM configurations and Clef by default", () => {
@@ -754,5 +814,80 @@ describe("runCommand, the eval:e6 command offline", () => {
 
   it("loads the E6 cases", () => {
     expect(loadE6().cases).toEqual(e6Cases);
+  });
+});
+
+// Slice 13 Task 16.
+describe("the chat path of E1", () => {
+  it("is an option of E1 only, with the method of the act route", () => {
+    expect(parseRunArgs(["--path", "chat"])).toMatchObject({ set: "e1", path: "chat", configurations: [configuration("response_format:strict-on")] });
+    expect(() => parseRunArgs(["--path", "chat", "--set", "e5"])).toThrow("--path chat needs --set e1 or --set e6.");
+    expect(parseRunArgs(["--path", "chat", "--set", "e6"])).toMatchObject({ set: "e6", path: "chat" });
+    expect(() => parseRunArgs(["--path", "browser"])).toThrow("--path takes chat.");
+  });
+
+  it("stops when the chat does not answer, and keeps the lines", async () => {
+    const { io, files } = commandHarness([]);
+    const refuse = async () => new Response("{}", { status: 500 });
+    await expect(runCommand(parseRunArgs(["--path", "chat"]), "/out", { ...io, fetch: refuse })).rejects.toThrow("chat errors in a row");
+    expect((files.get("/out/e1-chat-words.jsonl") ?? "").trim().split("\n")).toHaveLength(3);
+  });
+
+  it("runs E6 with the chat only, and writes its own files", async () => {
+    const { io, files } = commandHarness([]);
+    const urls: string[] = [];
+    const answer = async (url: string) => {
+      urls.push(url);
+      return chatReply(say("Which case?"), done());
+    };
+    await runCommand(parseRunArgs(["--path", "chat", "--set", "e6"]), "/out", { ...io, fetch: answer });
+    expect(new Set(urls)).toEqual(new Set([`${BASE}/chat`]));
+    expect((files.get("/out/e6-chat.jsonl") ?? "").trim().split("\n")).toHaveLength(e6Cases.length);
+    expect(JSON.parse(files.get("/out/e6-chat-summary.json") ?? "")).toMatchObject({ cases: e6Cases.length, errors: [], totals: { groups: { none: { kind: { count: 6, of: 6 } } } } });
+    // A second run with the same folder sends nothing.
+    urls.length = 0;
+    await runCommand(parseRunArgs(["--path", "chat", "--set", "e6"]), "/out", { ...io, fetch: answer });
+    expect(urls).toEqual([]);
+  });
+
+  it("gives the edit the set after the save of the first proposal of a follow-up case", async () => {
+    const c = cases.find(({ id }) => id === "e1-not-followup-01")!;
+    const { run } = commandHarness(correctSteps([configuration("response_format:strict-on")], [c]));
+    const post = (body: object) => run.options().fetch(`${BASE}/e1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ caseId: c.id, method: "response_format", strict: true, ...body }) });
+    expect((await post({ saved: true })).status).toBe(400);
+    expect((await post({ request: c.request, saved: true })).status).toBe(200);
+    const sent = JSON.stringify(run.ai.calls);
+    expect(sent).toContain("Rivers and the sea only.");
+    expect(sent).not.toContain("The previous proposal on this scheme, as names only");
+  });
+
+  it("gives the eval Worker the words in place of the request of the case", async () => {
+    const step = correctSteps([configuration("response_format:strict-on")], [cases[0]!]);
+    const { run } = commandHarness(step);
+    const body = { caseId: cases[0]!.id, method: "response_format", strict: true, request: "Words of the chat" };
+    const response = await run.options().fetch(`${BASE}/e1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(run.ai.calls)).toContain("Words of the chat");
+  });
+});
+
+describe("the parts set beside E1", () => {
+
+  const strict = [configuration("response_format:strict-on")];
+
+  it("scores each expected reply as correct, and writes its own files", async () => {
+    const { run, io, files } = commandHarness(correctSteps(strict, E1_PARTS));
+    const written = await runCommand(parseRunArgs(["--cases", "parts", "--methods", "response_format:strict-on"]), "/out", io);
+    expect(written).toEqual({ resultsFile: "/out/e1-parts.jsonl", summaryFile: "/out/e1-parts-summary.json" });
+    expect(run.ai.calls).toHaveLength(E1_PARTS.length);
+    expect(run.ai.calls.filter((call) => JSON.stringify(call).includes("The question of Assist that the person answered"))).toHaveLength(3);
+    const totals = (JSON.parse(files.get(written.summaryFile) ?? "{}") as E1Summary).configurations[0]?.totals;
+    expect([totals?.valid, totals?.target.overAll, totals?.afterValue.overAll].map((measure) => measure?.count)).toEqual(Array(3).fill(E1_PARTS.length));
+  });
+
+  it("starts the request in two messages with its first message, and keeps the ids out of E1", () => {
+    for (const { before, request } of E1_PARTS) if (before !== undefined) expect(request.startsWith(`${before}\n`)).toBe(true);
+    expect(E1_PARTS.filter(({ id }) => cases.some((c) => c.id === id))).toEqual([]);
+    expect(() => parseRunArgs(["--cases", "parts", "--set", "e5"])).toThrow("--cases parts needs --set e1.");
   });
 });

@@ -1,8 +1,6 @@
 import type { AccessAllowed } from "../access";
 
-export type Session =
-  | { environment: string; accessGroup: string; userId: number }
-  | { mode: "local" };
+export type Session = { environment: string; accessGroup: string; userId: number } | { mode: "local" };
 
 // GET /apps/assist/api/session. The values come from the verified claims only.
 // In local dev mode no claims exist, so the answer is { mode: "local" }.

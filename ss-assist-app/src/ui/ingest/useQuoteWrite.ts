@@ -57,6 +57,7 @@ import type { Ingest } from "./useIngest";
 // reads above do not run again, and the picks stay. It frees the proposal, and useIngest reads :initialise again and
 // runs the check. The new proposal needs a new Confirm. One line keeps the previous run, in React state only. A new
 // submission clears it.
+// Slice 13 Task 47: a form with no submission has step 1 only. There is no file, so there is no attach step.
 
 export const QUOTE_WRITE_TEXT = {
   agentsFailed: "Assist could not read the agents.",
@@ -156,7 +157,7 @@ type Options = {
   onSessionEnded: () => void;
   loop: Pick<Loop, "say">;
   confirmer: ReturnType<typeof useConfirm>;
-  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain">>;
+  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite" | "outdated">>;
 };
 
 // The line for each state of step 2 that is not done. Held does not occur for the attach.
@@ -171,13 +172,15 @@ const OPERATION_OF = { quote: "quote.create", adjustment: "quote.adjust", renewa
 const STATE_WORD = { done: "Done", held: "Held", failed: "Failed", "not run": "Not run", "outcome unknown": "Outcome unknown" } as const;
 
 export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest }: Options) {
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // The usage job of the submission (slice 14 Task 11). The steps of a run keep the client of the moment of Confirm.
+  const jobId = ingest.quote?.jobId;
+  const api = useMemo(() => createApiClient(session, { fetch, jobId }), [session, fetch, jobId]);
   const { environment, readOnly } = session.identity;
-  const writable = !readOnly && environment !== "live";
-  const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  const writable = !readOnly;
+  const clientSearch = useClientSearch({ session, fetch, onSessionEnded, jobId });
   // The automatic search with the proposed name (slice 5 Task 20). It has its own state, so that it never replaces the
   // results of the person's own search in Find.
-  const autoClientSearch = useClientSearch({ session, fetch, onSessionEnded });
+  const autoClientSearch = useClientSearch({ session, fetch, onSessionEnded, jobId });
   const [client, setClient] = useState<ClientRow | null>(null);
   const [agent, setAgent] = useState<AgentRow | null>(null);
   const [agentSearch, setAgentSearch] = useState<AgentSearch>({ kind: "none" });
@@ -216,11 +219,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   const submission = quote?.submission ?? null;
   const schemeId = quote?.schemeId;
 
-  // A new submission, or none, starts again: no pick and no confirmed proposal.
-  const lastSubmission = useRef(submission);
+  // A new submission, a new form with no submission, or none, starts again: no pick and no confirmed proposal. The job
+  // identifies a form with no submission.
+  const subject = submission ?? (quote === null ? null : (quote.jobId ?? "form"));
+  const lastSubject = useRef(subject);
   useEffect(() => {
-    if (lastSubmission.current === submission) return;
-    lastSubmission.current = submission;
+    if (lastSubject.current === subject) return;
+    lastSubject.current = subject;
     agentRequest.current += 1;
     clientPrefillRequest.current += 1;
     agentPrefillRequest.current += 1;
@@ -236,7 +241,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setDateSet(null);
     setPreviousRun(null);
     autoSearched.current = null;
-  }, [submission]);
+  }, [subject, submission]);
 
   // The reads of the ClientId and the AgentId of a new business quote request. This effect comes after the reset above,
   // so the reset of the same submission does not clear the picks. Each read runs once for each submission.
@@ -378,6 +383,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
       };
       if (attach !== undefined) value.attach = attach;
       return { kind: "renewal", input: value };
@@ -394,6 +400,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         openDecisions: quote.openDecisions,
         openFacts: quote.openFacts,
         openRequestIssues: quote.openRequestIssues,
+        madeUpAnswers: quote.madeUpAnswers,
         recordInception,
         recordExpiry,
         today,
@@ -413,11 +420,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       openDecisions: quote.openDecisions,
       openFacts: quote.openFacts,
       openRequestIssues: quote.openRequestIssues,
+      madeUpAnswers: quote.madeUpAnswers,
     };
     if (client !== null) value.clientId = client.clientId;
     else if (proposed !== null) value.newClient = proposed;
     if (agent !== null) value.agentId = agent.agentId;
     if (attach !== undefined) value.attach = attach;
+    if (quote.submission === null) value.noSubmission = true;
     return { kind: "quote", input: value };
   }, [quote, check, client, agent, file, visible, effectiveDate, proposed, prefillReading]);
 
@@ -439,9 +448,11 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     searchClients(proposedName);
   }, [searchable, proposedName, searchClients]);
 
+  const beginWrite = ingest.beginWrite;
+  const outdated = ingest.outdated === true;
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
-    if (confirmed !== null || built === null || input === null || confirmer.running) return;
+    if (confirmed !== null || built === null || input === null || confirmer.running || outdated) return;
     const id = built.id;
     // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
     let caseRecordId: number | undefined;
@@ -487,6 +498,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       });
     }
     const included = attachIncluded;
+    const writeEnded = beginWrite?.();
     // The proposal is fixed while the run goes. When the step runner does not start the run, for example because
     // another run goes, it is not fixed, so the person can press Confirm again.
     setConfirmed({ proposal: built, input, attachIncluded: included });
@@ -496,13 +508,16 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
         return;
       }
       const step = run.result.steps[0];
+      // The job of the ingestion ends here (slice 14 Task 12). SchemeServe made the record of a
+      // done and of a held quote, so both are confirmed, also when Assist could not read the answers again.
+      writeEnded?.(step?.state === "done" || step?.state === "held");
       if (!step?.message) return;
       const reply = QUOTE_WRITE_TEXT.reply(STATE_WORD[step.state], step.message.split("\n")[0]);
       const attached = run.result.steps.find((result) => result.n === 2);
       const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
       loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, outdated]);
 
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
@@ -522,11 +537,14 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   }, [canRunAgain, finishedStep, detail, runAgainIngest]);
 
   return {
+    // False in a read-only session (session.ts, openSession).
     writable,
     proposal,
     input: confirmed?.input ?? input,
     // What the proposal makes. For an adjustment or a renewal of the open case, the picks do not show.
     purpose,
+    // True for a form with no submission.
+    noSubmission: quote !== null && quote.submission === null,
     // An adjustment of the open case. Then the effective date control shows.
     adjustment: purpose === "adjustment",
     effectiveDate: confirmed?.input.kind === "adjustment" ? confirmed.input.input.effectiveDate : effectiveDate,
@@ -538,6 +556,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     progress,
     detail,
     running: confirmer.running,
+    // True when a Publish of the scheme ran after the check. Confirm is then off.
+    outdated: outdated && confirmed === null,
     confirm,
     // Run again on the result of a quote request, or undefined when it does not show.
     runAgain: canRunAgain ? runAgain : undefined,
@@ -545,6 +565,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     previousRun,
     // Step 2: whether it runs, and whether the file is visible to agents and clients. After Confirm, the choice of the run.
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
+    // The model mapped a clean copy, and the attached file is the original (slice 13 Task 44).
+    isFromCleanCopy: quote?.fromCleanCopy === true,
     setAttachIncluded,
     visible: confirmed?.input.input.attach?.visibleToAgentsAndClients ?? visible,
     setVisible,

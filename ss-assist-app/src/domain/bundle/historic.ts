@@ -1,5 +1,6 @@
 import type { Rule } from "../rules/types";
 import type { SourceId } from "./types";
+import { QUESTION_PARAMETER } from "./question-parameter";
 
 // Historic items: configuration that no longer applies to the scheme. Code finds each one from fields of the record,
 // with no model call, no date, and no name pattern. Plan: slice 7 Task 5a. Spec: "Historic items".
@@ -31,8 +32,6 @@ export const DEFAULT_HISTORIC_CUT: HistoricCut = { leftOut: ["other-insurer", "d
 // One item with a signal, and whether the bundle leaves it out.
 // An endorsement or a template item also carries its insurer, for its label.
 export type HistoricItem = HistoricKey & { signal: HistoricSignal; name: string; insurer?: string; leftOut: boolean };
-
-const QUESTION_PARAMETER = /^QuestionName\d*$/;
 
 // The question names that a rule names in a QuestionName parameter, once each, in order.
 export function ruleQuestionNames(rule: Rule): string[] {

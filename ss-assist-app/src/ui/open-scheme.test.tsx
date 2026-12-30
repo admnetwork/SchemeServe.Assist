@@ -54,7 +54,6 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     [`${DEV}/questionsets/scheme/66/saved`]: () => json(200, validSet()),
     // An open of the Saved version also reads the data lookups. Synthetic names.
     [`${DEV}/datalookups/`]: () => json(200, { ...page([{ dataLookupId: 41, displayName: "Synthetic list" }]), size: 100 }),
-    [ACT_URL]: (_url, init) => json(200, echo(String(JSON.parse(String(init.body)).message))),
     ...extra,
   };
   return fakeFetch((url, init) => {
@@ -63,19 +62,6 @@ function routes(extra: Record<string, FetchHandler> = {}) {
     const handler = table[key];
     return handler ? handler(url, init) : json(404, { error: "not_found" });
   });
-}
-
-function echo(message: string): Proposal {
-  return {
-    id: `p-${message}`,
-    title: message,
-    environment: "dev",
-    accountId: "7",
-    context: { sources: [], notRead: [] },
-    action: { method: { kind: "code" }, coverage: [], evidence: [], questions: [], issues: [] },
-    change: { steps: [] },
-    result: null,
-  };
 }
 
 async function start(api = routes()) {
@@ -212,7 +198,7 @@ describe("open a scheme", () => {
     expect(reads.getAllByRole("button", { name: "Field names" })).toHaveLength(2);
     // With Debug on, the head counts the calculation and underwriting pages, as the tree shows them.
     expect(contextPanel().getByText(DEBUG_COUNTS)).toBeTruthy();
-    expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button")).toHaveLength(3);
+    expect(within(contextPanel().getByRole("group", { name: "Question-set pages" })).getAllByRole("button", { expanded: false })).toHaveLength(3);
   });
 
   it("shows the question set as a tree of pages in part 1", async () => {
@@ -220,7 +206,8 @@ describe("open a scheme", () => {
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     const tree = within(contextPanel().getByRole("group", { name: "Question-set pages" }));
-    const pages = tree.getAllByRole("button");
+    // Each page also has "Add a note" (slice 13 Task 28).
+    const pages = tree.getAllByRole("button", { expanded: false });
     expect(pages.map((page) => page.getAttribute("aria-expanded"))).toEqual(["false"]);
     expect(tree.queryByText("ShopName")).toBeNull();
     fireEvent.click(pages[0]);
@@ -272,18 +259,6 @@ describe("open a scheme", () => {
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/published`)).toHaveLength(1);
     expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
     expect(reads(api, `/questionsets/scheme/${SCHEME_ID}/saved`)).toHaveLength(0);
-  });
-
-  it("shows echo and scheme proposals in one session strip", async () => {
-    await start();
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await proposalPanel().findByRole("heading", { name: "Proposal 1: Hello" });
-    await openScheme();
-    await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
-    const strip = proposalPanel().getByRole("group", { name: "This session" });
-    expect(within(strip).getAllByText(/^Proposal \d$/)).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
   });
 });
 
@@ -400,24 +375,6 @@ describe("open a scheme, version change", () => {
 });
 
 describe("open a scheme, review findings", () => {
-  it("numbers an open that overlaps an echo run and leaves no view on running", async () => {
-    const held = deferred<Response>();
-    const api = await start(routes({ [ACT_URL]: () => held.promise }));
-    fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Hello" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(api.calls.filter((call) => call.url === ACT_URL)).toHaveLength(1));
-    await openScheme();
-    await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-    await release(held, json(200, echo("Hello")));
-    await proposalPanel().findByRole("heading", { name: "Proposal 2: Hello" });
-    const strip = proposalPanel().getByRole("group", { name: "This session" });
-    // Each session chip holds its number and, hidden, its title.
-    const chips = within(strip).getAllByText(/^Proposal \d$/).map((item) => item.textContent);
-    expect(chips).toEqual([`Proposal 1Open ${SCHEME_NAME}`, "Proposal 2Hello"]);
-    expect(screen.queryByText("Working on your message")).toBeNull();
-    expect(screen.queryByText(/^Opening /)).toBeNull();
-  });
-
   it("makes no further read and no state update after unmount during a held read", async () => {
     const opened = openCookieSession(PAGE);
     if (!opened.ok) throw new Error("no session");

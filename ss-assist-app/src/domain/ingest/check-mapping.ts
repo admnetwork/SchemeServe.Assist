@@ -1,13 +1,14 @@
-import { compositeSuffixes, parseControlType, type ControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
+import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
 import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "./in-play";
 import { foldOption } from "./long-lists";
 import { upper } from "./rule-match";
-import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteType, type ScopedQuestion } from "./set-behaviour";
+import { quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type QuoteType, type ScopedQuestion } from "./set-behaviour";
 
 // The checks of the evidence contract. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The evidence
 // contract". Each issue names its fact id, or null for an issue of the set, and says whether it blocks Confirm.
@@ -89,7 +90,9 @@ export type IssueDetail =
     // formFailed is present when the model's value failed the number or date form check of a whole question, and code
     // proved a value of the fact that passes it (Task 9ai). value is then that value of code. formFailed.value is the
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    // notRestored: code could not put the real value back in an answer from a clean copy (slice 13 Task 44). value is "".
+    // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -128,6 +131,9 @@ export type FormFailed = { value: string; form: "number" | "date"; proof: string
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
 
+// The message of an answer that came from a clean copy, when code could not put the real value back (slice 13 Task 44).
+export const NOT_RESTORED_MESSAGE = "The model read a clean copy. Assist could not put the real value of this answer back. Read the original text, and enter the answer.";
+
 export type CheckedMapping = {
   // The facts whose quote is in the submission.
   facts: Fact[];
@@ -145,9 +151,6 @@ export type CheckedMapping = {
 // its data lookup.
 const CHOICE_TYPES: readonly ControlType[] = ["DropDown", "Radio", "FileLookup"];
 
-// IsDateQuestion: DatePicker, ExpiryDate, InceptionDate (QuestionControlTypes.cs:450-453). VD:321-323 adds a date check.
-const DATE_TYPES: readonly ControlType[] = ["DatePicker", "ExpiryDate", "InceptionDate"];
-
 // IsNumeric, except Total, which Core computes (QuestionControlTypes.cs:297-311). VD:310-311 adds a number check.
 const NUMBER_TYPES: readonly ControlType[] = ["Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"];
 
@@ -160,6 +163,9 @@ export function isNumberControl(controlType: string | null): boolean {
 
 // The note of a tick reading that code cannot prove (Task 9v).
 export const TICK_READING_NOTE = "Code cannot prove which column the marked box stands for.";
+
+// The note of a text for a tick box that is not a clear yes or no.
+export const UNCLEAR_TICK_NOTE = "The value does not say clearly whether the box is ticked. Choose Ticked or Not ticked.";
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
 export const UNPROVEN_NOTE = "Not proven by code. Not accepted yet.";
@@ -336,9 +342,10 @@ type Context = {
   tickProven?: (fact: Fact) => boolean;
 };
 
-function postcodeForm(options: CheckOptions): RegExp | null {
+// The postcode form of the scheme, or Core's own form when the scheme has none. Null for a form that JavaScript cannot read.
+export function postcodeForm(postcodeRegex: string | undefined): RegExp | null {
   try {
-    return new RegExp(options.postcodeRegex ?? DEFAULT_POSTCODE, "i");
+    return new RegExp(postcodeRegex ?? DEFAULT_POSTCODE, "i");
   } catch {
     return null;
   }
@@ -347,14 +354,14 @@ function postcodeForm(options: CheckOptions): RegExp | null {
 // The form check of one answer: a date, a number, or a postcode.
 function formIssue(factId: string, target: Target, part: string | null, name: string, value: string, options: CheckOptions): Draft | null {
   const type = parseControlType(target.scoped.controlType);
-  if (part === null && type !== null && DATE_TYPES.includes(type) && !isIsoDate(value)) {
+  if (part === null && type !== null && DATE_QUESTION_TYPES.includes(type) && !isIsoDate(value)) {
     return { kind: "bad-form", form: "date", factId, blocking: true, name, value };
   }
   if (part === null && type !== null && NUMBER_TYPES.includes(type) && !PLAIN_NUMBER.test(value)) {
     return { kind: "bad-form", form: "number", factId, blocking: true, name, value };
   }
   if (part === "Postcode" && type !== null && POSTCODE_TYPES.includes(type)) {
-    const form = postcodeForm(options);
+    const form = postcodeForm(options.postcodeRegex);
     // A .NET pattern that JavaScript cannot compile is the cause, not the postcode.
     if (form === null) return { kind: "postcode-form-unreadable", factId, blocking: true, name, pattern: options.postcodeRegex ?? DEFAULT_POSTCODE };
     if (!form.test(value)) {
@@ -373,6 +380,13 @@ type Choice = { value: string } | { issue: Draft };
 // Code found each of them in the submission. A misfit never shows the model's value (rule 7 of the Clef calls).
 function matchChoice(fact: Fact, target: Target, name: string, value: string, context: Context, part: string | null = null): Choice {
   const type = parseControlType(target.scoped.controlType);
+  // The one place that gives a tick box its stored form. The check and the write both send this answer. The disposition
+  // keeps the value of the model for the review. A text that is not a clear yes or no waits for the person.
+  if (target.part === null && isPlainTick(context.behaviour.get(fold(target.scoped.name)))) {
+    const ticked = tickAnswer(value);
+    if (ticked !== null) return { value: ticked };
+    return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [] } };
+  }
   if (target.part !== null || type === null || !CHOICE_TYPES.includes(type)) return { value };
   const options = context.behaviour.get(fold(target.scoped.name))?.options ?? { kind: "none" };
   let values: readonly string[];
@@ -408,7 +422,7 @@ function proofKind(target: Target): ProofKind | null {
   if (type === "Percentage") return "percent";
   if (NUMBER_TYPES.includes(type)) return "number";
   // The app reads Client.DOB as a date too (set-behaviour.ts, review O1).
-  return DATE_TYPES.includes(type) || type === "Client.DOB" ? "date" : "text";
+  return DATE_TYPES.includes(type) ? "date" : "text";
 }
 
 // The texts that a proof of a conversion reads: each quote piece, and the fact value only when a quote piece holds it.
@@ -498,6 +512,7 @@ function checkMapped(
   let filled = disposition;
   // The model's conversion of a value that code cannot prove (Task 9l), or null.
   let unproven: string | null = null;
+  let unsure: UnsureYesNo | null = null;
   const numberType = parseControlType(target.scoped.controlType);
   if (remainder === null && typeof value === "string" && target.part === null && numberType !== null && NUMBER_TYPES.includes(numberType)) {
     // A number of a fact with "of which" that is no amount of the fact must be an amount less its part. subLimitParts
@@ -534,6 +549,10 @@ function checkMapped(
         if (proof === null) unproven = disposition.conversion;
         else filled = { ...disposition, conversion: proof };
       }
+      // A yes or no that the fact does not clearly say waits for the person's accept (tick-box.ts). A tick reading that code
+      // cannot prove gets its own decision below.
+      if (!codeFilled && target.part === null && context.tickProven?.(fact) !== false) unsure = unsureYesNo(context.behaviour.get(fold(target.scoped.name)), fact.value, quotePieces(fact), value);
+      if (unsure !== null) unproven = disposition.conversion ?? "";
       parts = [[target.part, value]];
     }
   } else {
@@ -590,7 +609,7 @@ function checkMapped(
     const issue: Draft =
       target.part === null && suffixes.length > 0
         ? { kind: "unproven-conversion", factId: fact.id, blocking: true, name: partName(target, null), value: valueText(value), conversion: unproven, parts: answers.map(({ name, value: given }) => ({ name, value: given })) }
-        : { kind: "unproven-conversion", factId: fact.id, blocking: true, name: answers[0]!.name, value: answers[0]!.value, conversion: unproven };
+        : { kind: "unproven-conversion", factId: fact.id, blocking: true, name: answers[0]!.name, value: answers[0]!.value, conversion: unproven, ...(unsure === null ? {} : { yesNo: unsure }) };
     return { answers: [], disposition: filled, issue };
   }
   // Task 9v: the value of a tick box fact that comes from a column header goes to the body only when code proves the
@@ -649,7 +668,8 @@ function hasAnswer(names: ReadonlyMap<string, string>, name: string): boolean {
 
 // The gate of a target that is not in play: the test question of an EQUAL rule of a Show trigger, when the question
 // is in play or possibly in play and has no answer from the submission or the person. A default does not count,
-// because the submission did not answer the gate. A gate that is itself not in play cannot take an answer that Core
+// because the submission did not answer the gate. A tick box with an empty answer is answered: it is not ticked
+// (tick-box.ts). A gate that is itself not in play cannot take an answer that Core
 // reads, so it is not a gate. The test value is often Yes, but an EQUAL rule on a DropDown can test any option.
 function findGate(
   set: QuestionSet,
@@ -657,6 +677,8 @@ function findGate(
   given: ReadonlyMap<string, string>,
   shown: ReadonlySet<string>,
   maybe: ReadonlySet<string>,
+  columnParents: QuoteScope["columnParents"],
+  behaviour: ReadonlyMap<string, QuestionBehaviour>,
 ): { gate: string; gateValue: string } | null {
   for (const page of set.questionPages) {
     for (const trigger of page.questionTriggers) {
@@ -664,21 +686,26 @@ function findGate(
       if (trigger.action !== "Show" || trigger.targetQuestion !== target.scoped.name) continue;
       for (const rule of trigger.rules) {
         if (rule.testType !== "EQUAL" || rule.testQuestionName === null || rule.testValue === null) continue;
+        const isTick = isPlainTick(behaviour.get(fold(rule.testQuestionName)));
+        const isAnswer = (value: string | undefined) => value !== undefined && (isTick || value.trim() !== "");
         // A test question in the same multi-row question acts on the same row (spec, "Triggers inside a multi-page").
         const sameTable = target.scoped.parent !== null && fold(rule.testQuestionName).startsWith(fold(`${target.scoped.parent}_`));
         if (sameTable) {
           const gate = rule.testQuestionName + (target.row ?? "");
           const inPlay = shown.has(fold(gate)) || maybe.has(fold(gate));
-          if (inPlay && !hasAnswer(given, gate)) return { gate, gateValue: rule.testValue };
+          if (inPlay && !isAnswer(given.get(fold(gate)))) return { gate, gateValue: rule.testValue };
           continue;
         }
         const test = rule.testQuestionName;
         // A rule with no row on a column of another multi-row question matches any row (in-play.ts, isMatch). So any
-        // answered row answers the gate, and the gate to ask is the first row in play.
-        const rows = (names: ReadonlySet<string>) => [...names].filter((name) => withoutRow(name) === fold(test));
+        // answered row answers the gate, and the gate to ask is the first row in play. Core does not read row 0 of a
+        // table for such a rule, so that row is no gate.
+        const inTable = parseControlType(columnParents.get(test)?.controlType ?? null) === "TableControl";
+        const isRead = (name: string) => withoutRow(name) === fold(test) && !(inTable && rowOf(name) === `${ROW}0`);
+        const rows = (names: ReadonlySet<string>) => [...names].filter(isRead);
         const inPlay = [...rows(shown), ...rows(maybe)];
         if (inPlay.length === 0) continue;
-        const answered = [...given].some(([name, value]) => withoutRow(name) === fold(test) && value.trim() !== "");
+        const answered = [...given].some(([name, value]) => isRead(name) && isAnswer(value));
         if (answered) continue;
         const exact = inPlay.find((name) => name === fold(test));
         return { gate: exact === undefined ? test + rowOf(inPlay[0]) : test, gateValue: rule.testValue };
@@ -762,6 +789,7 @@ function messageOf(issue: Draft): string {
     case "missing-conversion":
       return "The value differs from the fact, and no conversion says why.";
     case "unproven-conversion":
+      if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
       return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
@@ -1207,6 +1235,15 @@ function isCondition(
   return (direct(first) && condition(second)) || (direct(second) && condition(first));
 }
 
+// For an answer with notOffered (slice 13 Task 44): code did not prove it. An option passes the check with a reason only, so an
+// option with a number that is not in the quote opens here.
+function isWithoutProof(mark: "number" | "text", issue: Draft | null, target: Target | null, context: Context): boolean {
+  if (issue !== null) return (issue.kind === "unproven-conversion" && issue.formFailed === undefined) || (issue.kind === "misfit" && issue.reading === true);
+  if (mark === "text") return false;
+  const kind = target === null ? undefined : context.behaviour.get(fold(target.scoped.name))?.options.kind;
+  return kind !== undefined && kind !== "none";
+}
+
 // The text of a mapped value: a composite shows each part with its name.
 function valueText(value: MappedValue): string {
   return typeof value === "string" ? value : Object.entries(value).map(([part, text]) => `${part}: ${text}`).join(", ");
@@ -1224,6 +1261,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "join-value", factId: fact.id, blocking: true, name: target.label }) }, target };
   }
   const { answers, issue } = checkMapped(fact, disposition, target, context, null, null);
+  if (disposition.notOffered && isWithoutProof(disposition.notOffered, issue, target, context)) return { pick: { ...own, value: "", conversion: null, state: "choose", issue: NOT_RESTORED_MESSAGE }, target };
   if (issue === null) return { pick: { ...own, answers: answers.map(({ name, value }) => ({ name, value })), state: "offer", issue: null }, target };
   // A tick reading that code cannot prove is the model's value for the person's accept (Task 9v).
   if (issue.kind === "misfit" && issue.reading === true) return { pick: { ...own, answers: [{ name: issue.name, value: issue.value }], state: "offer", issue: TICK_READING_NOTE }, target };
@@ -1233,12 +1271,19 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   }
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
+  // An unclear text for a tick box gets the control of the box, which has no option list.
+  if (issue.kind === "misfit" && isPlainTick(context.behaviour.get(fold(target.scoped.name)))) return { pick: { ...own, name: issue.name, state: "choose", issue: UNCLEAR_TICK_NOTE }, target };
   if (issue.kind === "misfit") return { pick: { ...own, name: issue.name, state: "choose", issue: messageOf(issue), options: issue.options }, target };
   return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
 }
 
 function withMessage(issue: Draft): MappingIssue {
   return { ...issue, message: messageOf(issue) };
+}
+
+// The set with no item of the list. The same set comes back when it holds none of them.
+function without<T>(items: Set<T>, out: readonly T[]): Set<T> {
+  return out.some((item) => items.has(item)) ? new Set([...items].filter((item) => !out.includes(item))) : items;
 }
 
 // Run every check of the evidence contract on a mapping. The submission is the text that each quote must be in.
@@ -1260,6 +1305,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   const kept: Disposition[] = [];
   const own = new Map<string, Disposition[]>();
+  const notRestored = new Set<string>();
   for (const disposition of mapping.dispositions) {
     if (dropped.has(disposition.factId)) continue;
     if (!byId.has(disposition.factId)) {
@@ -1267,6 +1313,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       continue;
     }
     kept.push(disposition);
+    // An answer with no value stands beside the other answers of the fact (slice 13 Task 44).
+    if (disposition.state === "mapped" && disposition.notRestored) {
+      notRestored.add(disposition.factId);
+      continue;
+    }
     own.set(disposition.factId, [...(own.get(disposition.factId) ?? []), disposition]);
   }
   const resolver = new Resolver(set, quoteType);
@@ -1327,7 +1378,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const picked = new Set<Disposition>();
   for (const fact of facts) {
     const all = own.get(fact.id) ?? [];
-    if (all.length === 0) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
+    if (all.length === 0 && !notRestored.has(fact.id)) issues.push({ kind: "no-disposition", factId: fact.id, blocking: true });
     // A proven join stands beside the other dispositions of the fact (Task 9n, sub-task 3).
     const list = all.filter((disposition) => !joins.has(disposition));
     if (list.length < 2) continue;
@@ -1389,6 +1440,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     return tickProofs.get(fact.id)!;
   };
   const context: Context = { behaviour, options, tickProven };
+  // The value of the model for a fact that says no answer, when its decision has no value (slice 13 Task 44).
+  const withoutAnswer = new Map<Draft, string>();
   const dispositions: Disposition[] = [];
   let answers: MappedAnswer[] = [];
   const cover: CheckedMapping["cover"] = {};
@@ -1398,6 +1451,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const offers: { issue: Draft; entry: (typeof targets)[number] }[] = [];
   // The cover dates that go in the request fields. Each name is a CoverField.
   const covers: MappedAnswer[] = [];
+  const person = nameMap(options.answers);
   // The answers of an "answers" decision, each with its target for the in-play check (Task 9aa).
   const pickTargets: { pick: AnswerPick; target: Target }[] = [];
 
@@ -1451,6 +1505,21 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           dispositions.push(disposition);
           break;
         }
+        const openWithNoValue = () => {
+          dispositions.push(disposition);
+          const isCover = "cover" in resolved;
+          const name = isCover ? coverAnswerName(resolved.cover) : partName(resolved.target, resolved.target.part);
+          const hasParts = !isCover && resolved.target.part === null && compositeSuffixes(resolved.target.scoped.controlType).length > 0;
+          issues.push({ kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: "", conversion: "", notRestored: true, ...(isCover ? { cover: resolved.cover } : {}), ...(hasParts ? { parts: [] } : {}) });
+          if (!isCover) targets.push({ factId: fact.id, target: resolved.target, answers: [] });
+          // The person's answer to a cover date goes to the request field, as for any other date that code cannot prove.
+          const given = person.get(fold(name));
+          if (isCover && given !== undefined && isIsoDate(given)) covers.push({ factId: fact.id, name: resolved.cover, value: given });
+        };
+        if (disposition.notRestored) {
+          openWithNoValue();
+          break;
+        }
         const joined = joins.get(disposition);
         if (joined === undefined && "target" in resolved && isJoinLike(fact, disposition.value)) {
           issues.push({ kind: "join-value", factId: fact.id, blocking: true, name: resolved.target.label, value: valueText(disposition.value) });
@@ -1477,6 +1546,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           "cover" in resolved
             ? coverOutcome(fact, checked, resolved.cover, options)
             : checkMapped(fact, checked, resolved.target, context, parts.get(disposition) ?? null, remainders.get(disposition) ?? null, joined !== undefined);
+        if (disposition.notOffered && joined === undefined && isWithoutProof(disposition.notOffered, outcome.issue, "target" in resolved ? resolved.target : null, context)) {
+          openWithNoValue();
+          if (outcome.issue?.kind === "unproven-conversion" && outcome.issue.yesNo === "no-answer") withoutAnswer.set(issues.at(-1)!, outcome.issue.value);
+          break;
+        }
         dispositions.push(outcome.disposition);
         // A cover date goes to the request field: a proved date, or the person's answer to its decision (Task 9l).
         if ("cover" in resolved && outcome.sent !== undefined) covers.push({ factId: fact.id, name: resolved.cover, value: outcome.sent });
@@ -1527,7 +1601,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
 
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,
   // because the person already decided. The mapped answer leaves the body.
-  const person = nameMap(options.answers);
   answers = answers.filter((answer) => {
     const own = person.get(fold(answer.name));
     if (own === undefined || own === answer.value) return true;
@@ -1556,6 +1629,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // fitted answer went to the body beside the misfit decision, and the person's pick for the misfit replaced it unseen.
   // Now the fitted answer leaves the body, and the conflict decision shows both facts and every option of the question.
   // A value that code cannot prove does the same (review of Task 9l).
+  // A fact that says no answer needs no decision when another fact clearly gives the same answer. An opposite answer or a
+  // limit in one of the facts keeps its decision.
+  const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
+  for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
   const misfitPairs = new Set<string>();
@@ -1573,12 +1650,17 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // is not in play leaves the body. A rule can read that answer, and a cell answer adds its row, so code works out the
   // triggers again on the body without it. Then an answer can leave, or come back when its question is in play again.
   // Code repeats until the hidden answers do not change. A repeated set of hidden answers stops the loop, so it ends.
+  const { columnParents } = quoteScope(set, quoteType);
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
+  // Core shows the cells of a row only when an answer names the row. A cell that waits for the person has no answer yet, so
+  // it counts here as an empty one. The body does not get it.
+  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
     // sendDraft). So the triggers read the first value too (review R1 of Task 9s).
     const sent = firstAnswers(answers.filter((answer) => !hidden.has(answer)));
     const bodyAnswers = foldedAnswers(
+      waiting,
       options.defaults,
       sent.map((answer) => [answer.name, answer.value] as const),
       options.answers,
@@ -1596,11 +1678,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   let pass = evaluate(hidden);
   const seen = new Set<string>([hiddenKey(hidden)]);
   for (;;) {
-    const next = new Set(hidden);
+    let next = new Set(hidden);
     for (const { target, answers: produced } of targets) {
       const owner = fold(target.owner);
-      if (pass.shown.has(owner) || pass.maybe.has(owner)) for (const answer of produced) next.delete(answer);
-      else if (findGate(set, target, pass.given, pass.shown, pass.maybe) === null) for (const answer of produced) next.add(answer);
+      if (pass.shown.has(owner) || pass.maybe.has(owner)) next = without(next, produced);
+      else if (findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents, behaviour) === null) for (const answer of produced) next.add(answer);
     }
     const key = hiddenKey(next);
     if (key === hiddenKey(hidden) || seen.has(key)) break;
@@ -1617,10 +1699,10 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const isHidden = produced.some((answer) => hidden.has(answer));
     if (pass.shown.has(owner) || pass.maybe.has(owner)) {
       if (isHidden || pass.maybe.has(owner)) placed.push({ kind: "in-play-unknown", factId, blocking: false, name: target.owner });
-      for (const answer of produced) hidden.delete(answer);
+      hidden = without(hidden, produced);
       continue;
     }
-    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe);
+    const gate = isHidden ? null : findGate(set, target, pass.given, pass.shown, pass.maybe, columnParents, behaviour);
     if (gate !== null) {
       placed.push({ kind: "gate", factId, blocking: true, name: target.owner, ...gate });
     } else {

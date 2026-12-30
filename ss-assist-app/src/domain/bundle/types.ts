@@ -9,12 +9,13 @@ export const BUNDLE_FORMAT = { name: "schemeserve-assist-bundle", version: 1 } a
 export type BundleFormat = { name: string; version: number };
 
 // The kinds that a person can choose for a cut.
-export const BUNDLE_KINDS = ["question-set", "rules", "endorsements", "lookups", "templates"] as const;
+export const BUNDLE_KINDS = ["question-set", "rules", "endorsements", "lookups", "templates", "ratings"] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 
 // The kinds of unit. A unit is the smallest item that the manifest lists.
 // "question-set" holds the settings of the set. "page" holds one page and its questions.
-export const UNIT_KINDS = ["question-set", "page", "rule", "endorsement", "lookup", "template"] as const;
+// "rating" holds one rating, GET /ratings/{id}. A rating is one unit. It never splits over batches (slice 12).
+export const UNIT_KINDS = ["question-set", "page", "rule", "endorsement", "lookup", "template", "rating"] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
 export const KIND_OF_UNIT: Readonly<Record<UnitKind, BundleKind>> = {
@@ -24,6 +25,7 @@ export const KIND_OF_UNIT: Readonly<Record<UnitKind, BundleKind>> = {
   endorsement: "endorsements",
   lookup: "lookups",
   template: "templates",
+  rating: "ratings",
 };
 
 // A source id as Core gave it. A number and the same digits as text are different ids.
@@ -84,8 +86,9 @@ export type SourceIdSlot = {
 // One record in a batch file: the record as Core gave it, less the fields that Core sets on create.
 // `cleared` is set by the import when it loads the record, never in a batch file: each template field that import sends
 // empty, because it names a template that the bundle does not hold on a question that is not a document control
-// (unheld-templates.ts).
-export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body; cleared?: { path: string; sourceId: SourceId }[] };
+// (unheld-templates.ts). `unusedLookups` is the same for each lookup that a rule of the question set names and does not use
+// (unused-lookups.ts).
+export type BundleRecord<Body = unknown> = { unit: UnitKey; sourceIds: SourceIdSlot[]; body: Body; cleared?: { path: string; sourceId: SourceId }[]; unusedLookups?: { path: string; sourceId: SourceId }[] };
 
 export type BatchFile = { format: BundleFormat; bundleId: string; file: string; records: BundleRecord[] };
 
@@ -99,6 +102,31 @@ export type BundleSource = {
   questionSetVersion: QuestionSetVersion;
   readAt: string;
 };
+
+// The kinds of file that a build reads.
+export const BUILT_FILE_KINDS = ["acturis", "specification"] as const;
+export type BuiltFileKind = (typeof BUILT_FILE_KINDS)[number];
+
+// The origin of a built bundle (slice 11 Task 9): the file that Assist built it from. A built bundle has no source
+// environment and no source scheme, so it has an `origin` in place of `source`.
+// `reference` names the bundle that gave the scheme record and the copied pages. Those items keep the source ids of the
+// reference bundle. `reference.schemeId` is its scheme id, so that the write check can refuse it (write-check.ts).
+// Absent means that the person built with no reference scheme (slice 11 Task 15).
+// `bundleId` of a built bundle is new for each build. It is the source id of the scheme in the import map (origin.ts).
+// A built bundle holds the question set and lookups only (slice 11 spec, assumption 2). An endorsement, a rule,
+// or a template copied from the reference bundle holds the scheme id of the reference in its slot. That id has no
+// mapping, so the import plan blocks the unit.
+export type BuiltOrigin = {
+  kind: "built";
+  file: string;
+  fileKind: BuiltFileKind;
+  schemeName: string;
+  reference?: { bundleId: string; schemeId: SourceId };
+  builtAt: string;
+};
+
+// Each bundle has one of the two: an export has `source`, and a built bundle has `origin`.
+export type BundleFrom = { source: BundleSource; origin?: undefined } | { source?: undefined; origin: BuiltOrigin };
 
 // A source id with the source name of the item.
 export type NamedSourceId = { sourceId: SourceId; name: string };
@@ -116,14 +144,18 @@ export type BundleInsurer = {
 };
 
 // The scheme record: the fields that import needs to create the scheme, apart from its name.
-// The source scheme id and name are in `source`.
+// The source scheme id and name are in `source`. A built bundle has them in `origin`.
 // The scheme and its insurers are in the manifest and are not units, because the person does not pick them for a cut.
 // Task 10a adds the base fields and the settings of the scheme, as GET /schemes/{id} gives them, filtered to what
 // POST /schemes/ takes (schemeRecord in scheme-record.ts). Each is optional, so that a bundle from before Task 10a
 // still loads. The secondary category is a source id, so it stays in its own field, apart from `fields`.
+// Slice 10 Task 12: `templateInsurers` holds the record of each insurer of a held template that is not an insurer of the
+// source scheme, so that the mapping review can create it. The new scheme does not get these insurers. The list is
+// optional, so that a bundle from before Task 12 still loads.
 export type BundleScheme = {
   primaryCategory: NamedSourceId;
   insurers: BundleInsurer[];
+  templateInsurers?: BundleInsurer[];
   secondaryCategory?: NamedSourceId;
   fields?: SchemeField[];
   settings?: SchemeSetting[];
@@ -202,6 +234,8 @@ export const REASON_CODES = [
   "lookup:not-found",
   "lookup:reference-only",
   "lookup:not-named",
+  "lookup:rating-missing",
+  "lookup:rating-ambiguous",
   "rule:not-found",
   "rule:unreadable",
   "rule:lookup-test-value",
@@ -224,6 +258,8 @@ export const REASON_CODES = [
   "historic:missing-question",
   "historic:other-insurer-endorsement",
   "historic:other-insurer-template",
+  "rating:read-failed",
+  "rating:unreadable",
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 export type Reference = {
@@ -255,10 +291,34 @@ export type Unmoved = { kind: UnitKind; sourceId: SourceId; item?: UnmovedItem; 
 // - maxLookupRows: the most rows in one part of a lookup.
 export type BatchLimits = { maxRules: number; maxBytes: number; maxLookupRows: number };
 
-export type Manifest = {
+// Slice 10 Task 17: why the export took in a lookup that no unit of the bundle has to name. "rating": a rating of the
+// scheme names it. "rating-file": a rating file that the person gave names it. "picked": the person picked it.
+export const LOOKUP_FROM = ["rating", "rating-file", "picked"] as const;
+export type LookupFrom = (typeof LOOKUP_FROM)[number];
+
+// Slice 10 Task 17: the lookups that a rating names or that the person picked, by source id, with where each came from.
+// `ratings` is "read" when Assist read every rating of the scheme, and "unread" when a ratings read failed. The bundle
+// can then miss a lookup that only a rating names. The references give the name of each lookup.
+export type LookupSources = { ratings: "read" | "unread"; lookups: { sourceId: number; from: LookupFrom[] }[] };
+
+// Slice 12 Task 1: the manifest entry of one rating. The ids are source ids. Risk group 0 is the main rating.
+// The dates are as the read gave them. A rating with no date has no date field. `tables` counts the tables, and `rows`
+// counts the rows of all tables. `expired` is true when the effective end date is before the export date.
+export type ManifestRating = {
+  sourceId: SourceId;
+  insurerId: SourceId;
+  riskGroupId: SourceId;
+  recordType: string;
+  effectiveFromDate?: string;
+  effectiveToDate?: string;
+  tables: number;
+  rows: number;
+  expired: boolean;
+};
+
+export type Manifest = BundleFrom & {
   format: BundleFormat;
   bundleId: string;
-  source: BundleSource;
   scheme: BundleScheme;
   cut: BundleCut;
   units: ManifestUnit[];
@@ -267,7 +327,14 @@ export type Manifest = {
   unmoved: Unmoved[];
   // Absent in a bundle from before Task 5.
   limits?: BatchLimits;
+  // Set with the Lookups kind. Absent in a bundle from before slice 10 Task 17.
+  lookupSources?: LookupSources;
+  // Slice 12 Task 1: each rating of the bundle. Absent in a bundle with no ratings.
+  ratings?: ManifestRating[];
 };
+
+// The manifest of an export.
+export type ExportedManifest = Extract<Manifest, { source: BundleSource }>;
 
 // A problem of a bundle. Each holds file names and unit keys only, never record values.
 export type BundleProblem =

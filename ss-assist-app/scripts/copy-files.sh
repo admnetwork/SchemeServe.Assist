@@ -30,6 +30,17 @@ trap 'rm -rf "$staging"' EXIT
 
 git -C "$package_dir" ls-files -z -- . \
   | rsync -a --from0 --files-from=- "${excludes[@]}" "$package_dir/" "$staging/"
+
+# Assist deploys as two Workers (slice 14, Phase 0). wrangler.toml is the UI Worker with the entry src/worker/ui.ts.
+# wrangler.api.toml is the API Worker with the entry src/worker/index.ts. Refuse a copy without all four files, before
+# the script changes the destination.
+for required in wrangler.toml wrangler.api.toml src/worker/ui.ts src/worker/index.ts; do
+  if [[ ! -f "$staging/$required" ]]; then
+    echo "copy-files: git does not track $required in $package_dir. The copy needs both Workers." >&2
+    exit 1
+  fi
+done
+
 mkdir -p "$dest"
 rsync -a --delete "${excludes[@]}" "$staging/" "$dest/"
 # An excluded path in the destination is safe from --delete. Remove an old pnpm lockfile, an old eval/, and an old e2e/

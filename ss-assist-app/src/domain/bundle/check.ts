@@ -4,9 +4,11 @@ import { batchListProblems, kindsOf, partProblems, unitsInTwoBatches } from "./m
 import { isSchemeField, isSchemeSetting, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { slotProblems } from "./slots";
 import {
+  BUILT_FILE_KINDS,
   BUNDLE_FORMAT,
   BUNDLE_KINDS,
   ID_KINDS,
+  LOOKUP_FROM,
   MANIFEST_FILE,
   REASON_CODES,
   REFERENCE_KINDS,
@@ -116,6 +118,7 @@ function isScheme(value: unknown): boolean {
     isObject(value) &&
     isCutItem(value.primaryCategory) &&
     isArrayOf(value.insurers, isInsurer) &&
+    (value.templateInsurers === undefined || isArrayOf(value.templateInsurers, isInsurer)) &&
     (value.secondaryCategory === undefined || isCutItem(value.secondaryCategory)) &&
     (value.fields === undefined || isSchemeFields(value.fields)) &&
     (value.settings === undefined || isSchemeSettings(value.settings)) &&
@@ -144,22 +147,85 @@ function isSlot(value: unknown): boolean {
   );
 }
 
-function isManifest(value: Fields): value is Manifest {
-  const { source, cut } = value;
+// Slice 10 Task 17. Each lookup is a lookup id from 1, once, with a known source.
+function isLookupSources(value: unknown): boolean {
+  if (!isObject(value) || (value.ratings !== "read" && value.ratings !== "unread")) return false;
+  if (!isArrayOf(value.lookups, (item) => isObject(item) && typeof item.sourceId === "number" && Number.isSafeInteger(item.sourceId) && item.sourceId > 0 && isArrayOf(item.from, (from) => isOneOf(LOOKUP_FROM, from)))) return false;
+  const ids = value.lookups.map((item) => (item as Fields).sourceId);
+  return new Set(ids).size === ids.length;
+}
+
+// Slice 12 Task 1. Each rating entry has its ids, its record type, its counts, and its expired mark, once for each
+// rating. A date is optional.
+function isRatings(value: unknown): boolean {
+  const isRating = (item: unknown) =>
+    isObject(item) &&
+    isSourceId(item.sourceId) &&
+    isSourceId(item.insurerId) &&
+    isSourceId(item.riskGroupId) &&
+    isString(item.recordType) &&
+    (item.effectiveFromDate === undefined || isString(item.effectiveFromDate)) &&
+    (item.effectiveToDate === undefined || isString(item.effectiveToDate)) &&
+    isCount(item.tables) &&
+    isCount(item.rows) &&
+    typeof item.expired === "boolean";
+  if (!isArrayOf(value, isRating)) return false;
+  const keys = value.map((item) => JSON.stringify([typeof (item as Fields).sourceId, (item as Fields).sourceId]));
+  return new Set(keys).size === keys.length;
+}
+
+// Slice 12 Task 1. The rating entries and the rating units of the manifest name the same ratings, one to one. A part of a
+// rating unit is not possible, because a rating never splits.
+function ratingsMatchUnits(manifest: Manifest): boolean {
+  const key = (sourceId: unknown) => JSON.stringify([typeof sourceId, sourceId]);
+  const units = new Set(manifest.units.filter((unit) => unit.kind === "rating").map((unit) => key(unit.sourceId)));
+  const entries = new Set((manifest.ratings ?? []).map((rating) => key(rating.sourceId)));
+  return units.size === entries.size && [...units].every((item) => entries.has(item));
+}
+
+function isSource(source: unknown): boolean {
   return (
-    isScheme(value.scheme) &&
-    isString(value.bundleId) &&
     isObject(source) &&
     isEnvironmentName(source.environment) &&
     isSourceId(source.schemeId) &&
     isString(source.schemeName) &&
     (source.questionSetVersion === "saved" || source.questionSetVersion === "published") &&
-    isString(source.readAt) &&
+    isString(source.readAt)
+  );
+}
+
+// Slice 11 Task 9. The bundle id of a built bundle is its scheme key in the import map, so the check refuses a blank id.
+// A built bundle with the id of its reference bundle would share the import map of that bundle, so the check refuses it.
+function isOrigin(origin: unknown, bundleId: unknown): boolean {
+  return (
+    isString(bundleId) &&
+    bundleId.trim() !== "" &&
+    isObject(origin) &&
+    origin.kind === "built" &&
+    isString(origin.file) &&
+    origin.file !== "" &&
+    isOneOf(BUILT_FILE_KINDS, origin.fileKind) &&
+    isString(origin.schemeName) &&
+    (origin.reference === undefined ||
+      (isObject(origin.reference) && isString(origin.reference.bundleId) && origin.reference.bundleId !== bundleId && isSourceId(origin.reference.schemeId))) &&
+    isString(origin.builtAt)
+  );
+}
+
+function isManifest(value: Fields): value is Manifest {
+  const { source, origin, cut } = value;
+  return (
+    isScheme(value.scheme) &&
+    isString(value.bundleId) &&
+    // An export has a source, and a built bundle has an origin. No bundle has both.
+    (origin === undefined ? isSource(source) : source === undefined && isOrigin(origin, value.bundleId)) &&
     isObject(cut) &&
     isArrayOf(cut.kinds, (kind) => isOneOf(BUNDLE_KINDS, kind)) &&
     isArrayOf(cut.riskGroups, isCutItem) &&
     isArrayOf(cut.insurers, isCutItem) &&
     (value.limits === undefined || isLimits(value.limits)) &&
+    (value.lookupSources === undefined || isLookupSources(value.lookupSources)) &&
+    (value.ratings === undefined || isRatings(value.ratings)) &&
     isArrayOf(value.units, (unit) => isObject(unit) && isString(unit.batch) && isUnitKey(unit)) &&
     isArrayOf(
       value.batches,
@@ -235,7 +301,7 @@ function readManifest(files: BundleFiles): { manifest: Manifest } | { problem: B
   const parsed = parseJson(bytes);
   if (!parsed.ok || !isObject(parsed.value)) return { problem: { kind: "malformed-manifest" } };
   if (!isFormat(parsed.value.format)) return { problem: { kind: "unknown-format" } };
-  if (!isManifest(parsed.value)) return { problem: { kind: "malformed-manifest" } };
+  if (!isManifest(parsed.value) || !ratingsMatchUnits(parsed.value)) return { problem: { kind: "malformed-manifest" } };
   return { manifest: parsed.value };
 }
 

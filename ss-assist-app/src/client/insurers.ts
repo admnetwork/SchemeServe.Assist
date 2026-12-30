@@ -143,3 +143,15 @@ export async function getInsurer(api: ApiClient, id: number): Promise<ApiResult<
   if (!isObject(result.data) || result.data.insurerId !== id) return { ok: false, kind: "bad-json", status: result.status };
   return { ok: true, status: result.status, data: result.data };
 }
+
+// GET /insurers/{id}: the record of one insurer with its InsurerBase fields, for an insurer of a template that is not on
+// the scheme (slice 10 Task 12). Route: InsurersApi/Controllers/InsurersController.cs:61-65. The answer is Insurer, on
+// InsurerBase (InsurersApi/Models/Insurer.cs:36-50, :78-90). Core gives only an insurer of the user's master account.
+export async function readInsurerRecord(api: ApiClient, id: number): Promise<ApiResult<InsurerRecord>> {
+  if (!isId(id)) return { ok: false, kind: "bad-path" };
+  const result = await api.get(`/insurers/${id}`);
+  if (!result.ok) return result;
+  const record = toInsurerRecord(result.data);
+  if (record === undefined || record.insurerId !== id) return { ok: false, kind: "bad-json", status: result.status };
+  return { ok: true, status: result.status, data: record };
+}

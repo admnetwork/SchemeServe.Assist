@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { BUILT_ORIGIN, builtBundle } from "../../../test/built-bundle";
 import { checkBundle } from "./check";
 import { sha256Hex } from "./hash";
 import { buildManifest, MANIFEST_FILE } from "./manifest";
 import { SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest } from "./types";
+import { BUNDLE_FORMAT, KIND_OF_UNIT, type BatchFile, type BundleRecord, type Manifest, type ManifestRating } from "./types";
 
 // Synthetic bundle. No value comes from inputs/.
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
@@ -530,5 +531,148 @@ describe("the scheme fields and settings", () => {
     ["a secondary category with no name", { secondaryCategory: { sourceId: 9 } }],
   ])("refuses %s", async (_label, scheme) => {
     expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+// Slice 10 Task 12: the insurers of held templates that are not on the source scheme. The list is optional, so that a
+// version-1 bundle from before Task 12 still loads.
+describe("the insurers of held templates", () => {
+  const OTHER = { sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+  const withScheme = async (scheme: Record<string, unknown>) =>
+    withManifest(await wholeBundle(), (manifest) => ({ ...manifest, scheme: { ...manifest.scheme, ...scheme } }));
+
+  it("accepts a bundle with the list, and a bundle from before the list", async () => {
+    expect((await checkBundle(await withScheme({ templateInsurers: [OTHER] }))).problems).toEqual([]);
+    expect((await checkBundle(await wholeBundle())).manifest?.scheme).not.toHaveProperty("templateInsurers");
+  });
+
+  it.each([
+    ["an insurer with no prefix", { templateInsurers: [{ ...OTHER, prefix: undefined }] }],
+    ["a list that is not a list", { templateInsurers: OTHER }],
+  ])("refuses %s", async (_label, scheme) => {
+    expect(await checkBundle(await withScheme(scheme))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+// Slice 11 Task 9: a built bundle has an origin in place of the source.
+describe("the origin of a built bundle", () => {
+  it("accepts a built bundle, with its origin and no source", async () => {
+    const { files } = await builtBundle();
+    const result = await checkBundle(files);
+    expect(result.problems).toEqual([]);
+    expect(result.manifest?.origin).toEqual(BUILT_ORIGIN);
+    expect(result.manifest).not.toHaveProperty("source");
+  });
+
+  it("accepts a bundle from before the origin, which has a source only", async () => {
+    const result = await checkBundle(await wholeBundle());
+    expect(result.problems).toEqual([]);
+    expect(result.manifest).not.toHaveProperty("origin");
+  });
+
+  it.each([
+    ["a source and an origin", { source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-12-16T10:00:00Z" } }],
+    ["no source and no origin", { origin: undefined }],
+    ["an origin of an unknown kind", { origin: { ...BUILT_ORIGIN, kind: "copied" } }],
+    ["an origin with no file name", { origin: { ...BUILT_ORIGIN, file: "" } }],
+    ["an origin with an unknown file kind", { origin: { ...BUILT_ORIGIN, fileKind: "email" } }],
+    ["an origin with no scheme name", { origin: { ...BUILT_ORIGIN, schemeName: undefined } }],
+    ["an origin with no build time", { origin: { ...BUILT_ORIGIN, builtAt: undefined } }],
+    ["a reference bundle that is not an object", { origin: { ...BUILT_ORIGIN, reference: null } }],
+    ["an origin with no scheme id of the reference bundle", { origin: { ...BUILT_ORIGIN, reference: { bundleId: "b-reference-1" } } }],
+    ["a bundle id that is the id of its reference bundle", { origin: { ...BUILT_ORIGIN, reference: { ...BUILT_ORIGIN.reference, bundleId: "b-built-1" } } }],
+  ])("refuses %s", async (_label, change) => {
+    const { files } = await builtBundle("b-built-1");
+    expect(await checkBundle(withManifest(files, (manifest) => ({ ...manifest, ...change })))).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+
+  // Slice 11 Task 15: the reference scheme is optional.
+  it("accepts a built bundle with no reference bundle", async () => {
+    const { files } = await builtBundle("b-built-1");
+    const { reference: _reference, ...origin } = BUILT_ORIGIN;
+    expect((await checkBundle(withManifest(files, (manifest) => ({ ...manifest, origin })))).problems).toEqual([]);
+  });
+
+  // The scheme key of the import map is the bundle id of a built bundle.
+  it.each([
+    ["an empty", ""],
+    ["a blank", "  "],
+  ])("refuses %s bundle id", async (_label, bundleId) => {
+    const { files } = await builtBundle(bundleId);
+    expect(await checkBundle(files)).toEqual({ problems: [{ kind: "malformed-manifest" }], manifest: undefined });
+  });
+});
+
+describe("ratings (slice 12 Task 1)", () => {
+  const rating: ManifestRating = {
+    sourceId: 6101,
+    insurerId: 7,
+    riskGroupId: 11,
+    recordType: "Renewal",
+    effectiveToDate: "2026-01-01T00:00:00",
+    tables: 1,
+    rows: 2,
+    expired: true,
+  };
+
+  async function ratingBundle(ratings: ManifestRating[] = [rating]): Promise<Map<string, Uint8Array>> {
+    const result = await buildManifest({
+      bundleId: "b-r",
+      source: { environment: "labs", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "published", readAt: "2026-12-18T10:00:00Z" },
+      scheme: { primaryCategory: { sourceId: 4, name: "Synth Category" }, insurers: [] },
+      cut: { kinds: ["ratings"], riskGroups: [], insurers: [] },
+      batches: [
+        {
+          file: "ratings-1.json",
+          dependsOn: [],
+          records: [
+            {
+              unit: { kind: "rating", sourceId: 6101 },
+              sourceIds: [
+                { path: "insurerId", idKind: "insurer", sourceId: 7 },
+                { path: "riskGroupId", idKind: "risk-group", sourceId: 11 },
+              ],
+              body: { insurerId: 7, riskGroupId: 11, tables: [] },
+            },
+          ],
+        },
+      ],
+      references: [],
+      unmoved: [],
+      ratings,
+    });
+    if (!result.ok) throw new Error("expected a manifest");
+    return new Map(result.files);
+  }
+
+  it("accepts a bundle with ratings, and the manifest lists each rating", async () => {
+    const check = await checkBundle(await ratingBundle());
+    expect(check.problems).toEqual([]);
+    expect(check.manifest?.ratings).toEqual([rating]);
+    expect(check.manifest?.batches.map((batch) => batch.kinds)).toEqual([["ratings"]]);
+  });
+
+  it("writes no ratings list when the bundle has no ratings", async () => {
+    const files = await wholeBundle();
+    expect(manifestOf(files)).not.toHaveProperty("ratings");
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("refuses a rating unit with no rating entry", async () => {
+    expect((await checkBundle(await ratingBundle([]))).problems).toEqual([{ kind: "malformed-manifest" }]);
+  });
+
+  it("refuses a rating entry with no rating unit", async () => {
+    const files = await ratingBundle([rating, { ...rating, sourceId: 6102 }]);
+    expect((await checkBundle(files)).problems).toEqual([{ kind: "malformed-manifest" }]);
+  });
+
+  it("refuses a rating entry with a missing field or the same rating twice", async () => {
+    const files = await ratingBundle();
+    const { expired: _expired, ...noMark } = rating;
+    for (const ratings of [[noMark], [{ ...rating, tables: -1 }], [rating, rating]]) {
+      const changed = withManifest(files, (manifest) => ({ ...manifest, ratings }));
+      expect((await checkBundle(changed)).problems).toEqual([{ kind: "malformed-manifest" }]);
+    }
   });
 });

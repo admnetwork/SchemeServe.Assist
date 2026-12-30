@@ -20,7 +20,8 @@ function text(value: unknown): unknown {
   return value === undefined || value === null || value === "" ? null : value;
 }
 
-function live(list: unknown): Json[] {
+// The live children of a rule: each object that Core does not mark as deleted.
+export function live(list: unknown): Json[] {
   if (!Array.isArray(list)) return [];
   return list.filter(isObject).filter((child) => !((typeof child.deletedById === "number" && child.deletedById > 0) || text(child.deletedDate) !== null));
 }

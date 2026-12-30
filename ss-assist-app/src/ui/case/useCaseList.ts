@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiFailureKind } from "../../client/api";
+import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import {
   CASE_LIST_PAGE_SIZE,
@@ -10,6 +10,7 @@ import {
   type CaseListStatus,
 } from "../../client/cases";
 import { StaleSessionError, type Session } from "../../client/session";
+import type { ListSchemeCasesRequest } from "../../domain/case/case-request";
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
@@ -44,6 +45,12 @@ export type CaseListFilters = {
 
 // With no DateType, Core uses CreatedDate (CA/Models/CasesSearch.cs:11). The control starts there too.
 export const NO_FILTERS: CaseListFilters = { statuses: [], types: [], dateType: "CreatedDate", from: "", to: "" };
+
+// All the filters of a request in words, or of a tool of the chat. A filter that the request does not hold is off.
+export function listFilters(request: ListSchemeCasesRequest): CaseListFilters {
+  const { statuses, types, dateType, from, to } = request;
+  return { statuses: statuses ?? [], types: types ?? [], dateType: dateType ?? NO_FILTERS.dateType, from: from ?? "", to: to ?? "" };
+}
 
 export type CaseListPage =
   | { kind: "idle" }
@@ -126,6 +133,11 @@ type CaseListOptions = {
   active: boolean;
 };
 
+// The query of the filters, or null when they read nothing.
+function queryOf(schemeId: number | undefined, filters: CaseListFilters): CaseListFilter | null {
+  return schemeId === undefined || isDateRangeReversed(filters.from, filters.to) ? null : toFilter(schemeId, filters);
+}
+
 export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }: CaseListOptions) {
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   // React state only.
@@ -152,15 +164,13 @@ export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }
   // A list belongs to one session and one query. A date type with no date changes no query, so it reads nothing.
   // A From date after the To date matches nothing. The panel says so, and no call goes.
   const datesReversed = isDateRangeReversed(filters.from, filters.to);
-  const filter = useMemo(
-    () => (schemeId === undefined || isDateRangeReversed(filters.from, filters.to) ? null : toFilter(schemeId, filters)),
-    [schemeId, filters],
-  );
-  const key = filter === null ? null : `${session.identity.revision}:${JSON.stringify(filter)}`;
+  const filter = useMemo(() => queryOf(schemeId, filters), [schemeId, filters]);
+  const keyOf = useCallback((query: CaseListFilter) => `${session.identity.revision}:${JSON.stringify(query)}`, [session]);
+  const key = filter === null ? null : keyOf(filter);
 
   // Only the last read gives a state. A reply to an earlier read is dropped.
   const read = useCallback(
-    async (readKey: string, readFilter: CaseListFilter, skip: number) => {
+    async (readKey: string, readFilter: CaseListFilter, skip: number, client: ApiClient = api) => {
       const request = ++latest.current;
       const before = stateRef.current;
       const append = skip > 0 && before.kind === "listed" && before.key === readKey;
@@ -170,7 +180,7 @@ export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }
 
       let result: Awaited<ReturnType<typeof listCaseRecords>> | { ok: false; kind: "unexpected" };
       try {
-        result = await listCaseRecords(api, readFilter, skip);
+        result = await listCaseRecords(client, readFilter, skip);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         if (error instanceof StaleSessionError) return;
@@ -246,7 +256,25 @@ export function useCaseList({ session, fetch, onSessionEnded, schemeId, active }
   const setFilter = useCallback((partial: Partial<CaseListFilters>) => setFilters((current) => ({ ...current, ...partial })), []);
   const clearFilters = useCallback(() => setFilters(NO_FILTERS), []);
 
+  // A request in words sets all the filters and reads the first page with the client of its usage job (slice 14 Task 13).
+  // The state is "reading" at once, so the effect above does not read the same page again. It gives true when the read
+  // failed.
+  const show = useCallback(
+    async (next: CaseListFilters, client: ApiClient): Promise<boolean> => {
+      setFilters(next);
+      const query = queryOf(schemeId, next);
+      if (query === null) return false;
+      const queryKey = keyOf(query);
+      const now = stateRef.current;
+      if (now.kind !== "none" && now.key === queryKey) return false;
+      await read(queryKey, query, 0, client);
+      const after = stateRef.current;
+      return after.kind === "failed" && after.key === queryKey;
+    },
+    [schemeId, keyOf, read],
+  );
+
   // The state of the current key only. A list of another scheme or other filters is not shown.
   const shown: CaseListState = state.kind !== "none" && state.key === key ? state : { kind: "none" };
-  return { filters, setFilter, clearFilters, state: shown, readNext, datesReversed };
+  return { filters, setFilter, clearFilters, show, state: shown, readNext, datesReversed };
 }

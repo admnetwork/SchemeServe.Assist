@@ -75,13 +75,14 @@ export function clientPath(clientId: number): string {
   return `/clients/${clientId}`;
 }
 
-// The name fields of one client, for the case summary. A reply that does not parse, or that names another client, is bad-json.
-export async function getClient(api: ApiClient, clientId: number): Promise<ApiResult<CaseClient>> {
+// One client: the name fields for the case summary, and detail for "Hide personal data" (slice 13 Task 14). detail is null when a
+// field other than a name does not parse. A reply that does not parse, or that names another client, is bad-json.
+export async function getClient(api: ApiClient, clientId: number): Promise<ApiResult<CaseClient & { detail: ClientDetail | null }>> {
   if (!isId(clientId)) return { ok: false, kind: "bad-path" };
   const result = await api.get(clientPath(clientId));
   if (!result.ok) return result;
   const client = parseClient(result.data, clientId);
-  return client ? { ok: true, status: result.status, data: client } : badJson(result.status);
+  return client ? { ok: true, status: result.status, data: { ...client, detail: parseClientDetail(result.data, clientId) ?? null } } : badJson(result.status);
 }
 
 // One client as a row of the client picker, with its reference and its bad client flag (slice 5 Task 23). GET only.

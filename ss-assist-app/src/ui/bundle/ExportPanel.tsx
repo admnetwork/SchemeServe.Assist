@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
 import type { QuestionSetVersion } from "../../client/schemes";
 import { DEFAULT_BATCH_LIMITS, MIN_BATCH_BYTES } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
@@ -9,6 +10,10 @@ import { useDebug } from "../debug";
 import { plural } from "../text";
 import { EXPORT_KINDS, type ExportCut, type ExportDone, type ExportPlan, type ExportState, type PlanBatch } from "./useExport";
 import { WorkingLine } from "../parts/WorkingLine";
+import { useUnsent, type ReportUnsent } from "../useUnsent";
+
+// What the panel gives to Read beside the version and the kinds (useExport, ExportExtras). Slice 10 Task 17.
+export type ReadExtras = { ratingFiles: string[]; picked: number[] };
 
 // The export panel of the open scheme, slice 7 Tasks 2, 3, 4, 5, and 13. The person picks the saved or the published
 // question set and the kinds, and Read reads them. The plan then shows the risk groups and the insurers to choose, the
@@ -47,17 +52,23 @@ export const EXPORT_PANEL_TEXT = {
   kindsNote: "A choice of Rules also chooses Endorsements and Lookups, so that each rule takes the items that it uses. Read again after a change of the kinds.",
   riskGroups: "Risk groups",
   riskGroupsNote: "Main and every main page always go with the cut. Choose no risk group to export every risk group.",
-  riskGroupsRules: "The risk-group choice cuts the question set only.",
+  riskGroupsRules: "The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.",
+  // Slice 12 Task 3.
+  riskGroupsRatings: "The main ratings always go with the cut. A rating of a risk group goes only when the cut holds its risk group.",
   insurers: "Insurers",
   insurersNote: "Choose no insurer to export the rules and endorsements of every insurer. Every rule under any insurer always goes with the cut.",
+  // Slice 12 Task 3: the note with the Ratings kind.
+  insurersRatingsNote:
+    "Choose no insurer to export the rules, endorsements, and ratings of every insurer. Every rule and rating under any insurer always goes with the cut.",
+  ratingsInCut: (count: number) => `The cut holds ${plural(count, "rating", "ratings")}.`,
   historic: "Historic items",
   historicNote:
     "Assist found these items from fields of the records. A checked group is left out of the bundle, and the manifest and summary.md list each item with the reason. Open a group to put one item back.",
   historicMissingQuestion:
     "SchemeServe's source cannot show that such a rule never fires, so Assist keeps these rules unless you leave them out.",
   items: "Lookups, endorsements, and templates",
-  itemsNote:
-    "The lookups come largest first. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.",
+  // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
+  itemsNote: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_POST_MAX_BYTES / (1024 * 1024)} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import must then find a lookup with the same name and columns on the target. Clear an endorsement or a template to leave it out. The manifest lists each cleared item as not held.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   noChoices: "The question set has no risk group apart from Main, so the cut holds the whole set.",
   building: "Assist is building the cut.",
@@ -75,7 +86,18 @@ export const EXPORT_PANEL_TEXT = {
   summary: `Add ${SUMMARY_FILE}`,
   files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
   download: "Download",
+  // Slice 10 Task 17.
+  ratingFile: "Rating CSV files (optional)",
+  ratingFileNote:
+    "With Lookups, Assist reads the ratings of the scheme and holds each lookup that a rating names. A rating file adds the lookups that it names. Assist reads the file in the browser, keeps no copy, and sends it to no service.",
+  pickTitle: "Pick lookups of the account",
+  pickNote: "Pick a lookup that nothing names, and read again. The bundle then holds it.",
+  pickFilter: "Find a lookup by name",
+  readPicks: "Read again with the picked lookups",
 } as const;
+
+// The most lookups of the account that the pick list shows. Type in the find box to show others.
+export const PICK_LIST_MAX = 200;
 
 const VERSIONS: readonly { value: QuestionSetVersion; label: string }[] = [
   { value: "saved", label: "Saved" },
@@ -88,6 +110,7 @@ const KIND_LABELS: Readonly<Record<BundleKind, string>> = {
   endorsements: "Endorsements",
   lookups: "Lookups",
   templates: "Templates",
+  ratings: "Ratings",
 };
 
 const ITEM_LABELS: Readonly<Record<ExclusionChoice["kind"], string>> = { lookup: "Lookup", endorsement: "Endorsement", template: "Template" };
@@ -156,11 +179,13 @@ export type ExportPanelProps = {
   state: ExportState;
   // True while another run is in progress. Read and Download are then off.
   off: boolean;
-  onRead: (version: QuestionSetVersion, kinds: BundleKind[]) => void;
+  onRead: (version: QuestionSetVersion, kinds: BundleKind[], extras: ReadExtras) => void;
   // True when the signed-in user is not an AdmSuperUser. The Read card then warns that scheme settings are missing.
   settingsLimited?: boolean;
   onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
+  // Told while the panel holds a choice that it alone has. The cut of the plan is in useExport.
+  onUnsent?: ReportUnsent;
 };
 
 // A size in bytes, KB, or MB, with one decimal place above 1 KB.
@@ -262,7 +287,26 @@ function unmovedText(count: number, summary: boolean): string {
   return `${plural(count, "item", "items")} of the cut did not go in the bundle. ${lists}`;
 }
 
-export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload }: ExportPanelProps) {
+const FIRST_KINDS: BundleKind[] = ["question-set", "ratings"];
+
+type ItemBoxProps = Pick<ExclusionChoice, "kind" | "sourceId"> & {
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  onToggle: (item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => void;
+};
+
+// One lookup, endorsement, or template of the cut. A scheme can have hundreds, so it is a memo.
+const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label, onToggle }: ItemBoxProps) {
+  return (
+    <label className="export-grid__item">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onToggle({ kind, sourceId }, event.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+});
+
+export function ExportPanel({ name, version, state, off, settingsLimited = false, onRead, onChoose, onDownload, onUnsent }: ExportPanelProps) {
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -280,7 +324,8 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const versionName = useId();
   const shapeName = useId();
   const [chosen, setChosen] = useState<QuestionSetVersion>(version);
-  const [kinds, setKinds] = useState<BundleKind[]>(["question-set"]);
+  // Slice 12 Task 3: the export chooses the ratings by default, as part of the whole scheme.
+  const [kinds, setKinds] = useState<BundleKind[]>(FIRST_KINDS);
   // The shape that the person picked. Until then, the recommended shape of the plan applies.
   const [shape, setShape] = useState<BundleShape | undefined>(undefined);
   const [summary, setSummary] = useState(true);
@@ -289,6 +334,14 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
   const [rulesText, setRulesText] = useState("");
   const [megabytesText, setMegabytesText] = useState("");
   const [badLimits, setBadLimits] = useState(false);
+  // Slice 10 Task 17: the text of each rating file that the person gave, in memory only, and the picked lookups.
+  const [ratingFiles, setRatingFiles] = useState<string[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [pickFilter, setPickFilter] = useState("");
+  // The count of file choices. Only the text of the last choice goes in ratingFiles.
+  const ratingChoice = useRef(0);
+  const ratingFileId = useId();
+  const pickId = useId();
   const busy = off || state.status === "reading";
   // The plan shows only for the version and the kinds that it read.
   const plan = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
@@ -304,6 +357,32 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
     setMegabytesText(megabytes(planBytes));
     setBadLimits(false);
   }, [planRules, planBytes]);
+
+  // The picks of each new read. useExport gives the same array for each plan of one read, so a change of the cut or a
+  // download does not reset the ticks.
+  const planPicked = plan?.plan.picked;
+  useEffect(() => {
+    if (planPicked !== undefined) setPicked(planPicked);
+  }, [planPicked]);
+
+  const typedLimits = planRules !== undefined && planBytes !== undefined && (rulesText !== String(planRules) || megabytesText !== megabytes(planBytes));
+  const ownPicks = picked.length !== (planPicked?.length ?? 0) || picked.some((id) => !planPicked?.includes(id));
+  useUnsent(chosen !== version || !sameKinds(kinds, FIRST_KINDS) || shape !== undefined || !summary || typedLimits || ratingFiles.length > 0 || ownPicks, onUnsent);
+
+  // The extras of a read: the rating files and the picks go only with the Lookups kind.
+  const extrasOf = (): ReadExtras => (kinds.includes("lookups") ? { ratingFiles, picked } : { ratingFiles: [], picked: [] });
+
+  // Read each rating file in the browser. A new choice of files replaces the earlier files. The text of an older choice
+  // that comes after a newer choice is dropped.
+  const takeRatingFiles = (files: FileList | null) => {
+    const choice = ++ratingChoice.current;
+    const keep = (texts: string[]) => {
+      if (choice === ratingChoice.current) setRatingFiles(texts);
+    };
+    void Promise.all([...(files ?? [])].map((file) => file.text())).then(keep, () => keep([]));
+  };
+
+  const togglePick = (id: number, on: boolean) => setPicked((current) => (on ? [...current.filter((item) => item !== id), id] : current.filter((item) => item !== id)));
 
   // The focus goes to the heading when the panel opens, so a keyboard user starts at the top of the panel.
   useEffect(() => {
@@ -354,7 +433,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
 
   // The cut choices stay open while the plan builds. Each choice shows at once, and the plan builds once the person
   // stops (useExport, CHOOSE_PAUSE_MS). The batch limits and Download wait for the build.
-  const toggleItem = (item: ExclusionChoice, hold: boolean) => {
+  const toggleItem = (item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => {
     if (!plan || busy) return;
     const excluded = plan.plan.exclusions
       .filter((other) => (other.kind === item.kind && other.sourceId === item.sourceId ? !hold : other.excluded))
@@ -385,10 +464,16 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
       next.add("endorsements");
       next.add("lookups");
     }
+    // The rating files go only with Lookups. A clear of Lookups drops them, and drops a file read in progress.
+    if (!next.has("lookups")) {
+      ratingChoice.current += 1;
+      setRatingFiles([]);
+    }
     setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
   };
 
-  const showInsurers = plan !== undefined && (plan.plan.kinds.includes("rules") || plan.plan.kinds.includes("endorsements")) && plan.plan.insurerChoices.length > 0;
+  const showInsurers =
+    plan !== undefined && (["rules", "endorsements", "ratings"] as const).some((kind) => plan.plan.kinds.includes(kind)) && plan.plan.insurerChoices.length > 0;
 
   const reading = state.status === "reading" ? state : undefined;
   const lookups = plan?.plan.exclusions.filter((item) => item.kind === "lookup") ?? [];
@@ -399,11 +484,23 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
 
   const endorsementLabels = uniqueLabels(endorsements, itemLabel);
   const templateLabels = uniqueLabels(templates, itemLabel);
+  // The same function for each render, so that a tick draws again only the box that changed. It calls the toggle of the
+  // last render.
+  const lastToggle = useRef(toggleItem);
+  useEffect(() => {
+    lastToggle.current = toggleItem;
+  });
+  const onToggleItem = useCallback((item: Pick<ExclusionChoice, "kind" | "sourceId">, hold: boolean) => lastToggle.current(item, hold), []);
   const itemBox = (item: ExclusionChoice) => (
-    <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-      <input type="checkbox" checked={!item.excluded} disabled={busy} onChange={(event) => toggleItem(item, event.target.checked)} />
-      <span>{endorsementLabels.get(item) ?? templateLabels.get(item) ?? itemLabel(item)}</span>
-    </label>
+    <ItemBox
+      key={`${item.kind}-${String(item.sourceId)}`}
+      kind={item.kind}
+      sourceId={item.sourceId}
+      checked={!item.excluded}
+      disabled={Boolean(busy)}
+      label={endorsementLabels.get(item) ?? templateLabels.get(item) ?? itemLabel(item)}
+      onToggle={onToggleItem}
+    />
   );
 
   return (
@@ -456,6 +553,23 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
           </div>
           <p className="compare__note">{EXPORT_PANEL_TEXT.kindsNote}</p>
         </fieldset>
+        {kinds.includes("lookups") && (
+          <div className="export-card__field">
+            <label htmlFor={ratingFileId} className="export-card__label">
+              {EXPORT_PANEL_TEXT.ratingFile}
+            </label>
+            <input
+              id={ratingFileId}
+              type="file"
+              accept=".csv,text/csv"
+              multiple
+              disabled={busy}
+              onChange={(event) => takeRatingFiles(event.target.files)}
+            />
+            {ratingFiles.length > 0 && <p className="compare__note">{`${plural(ratingFiles.length, "rating file", "rating files")} read.`}</p>}
+            <p className="compare__note">{EXPORT_PANEL_TEXT.ratingFileNote}</p>
+          </div>
+        )}
         <div className="export-row">
           <button
             type="button"
@@ -463,7 +577,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
             disabled={busy || kinds.length === 0}
             aria-disabled={busy || kinds.length === 0}
             onClick={() => {
-              if (!busy && kinds.length > 0) onRead(chosen, kinds);
+              if (!busy && kinds.length > 0) onRead(chosen, kinds, extrasOf());
             }}
           >
             {EXPORT_PANEL_TEXT.read}
@@ -491,6 +605,11 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
         )}
         {/* The line stays while the plan builds, so the Cut card under it does not move on each click. */}
         {plan && <p className="banner banner--all-done">{readCompleteText(plan.plan)}</p>}
+        {[...(plan?.plan.lookupNotes ?? []), ...(plan?.plan.ratingNotes ?? [])].map((note) => (
+          <p key={note} className="banner banner--unknown-outcome">
+            {note}
+          </p>
+        ))}
         {debug && state.status === "failed" && state.debug !== undefined && <p className="compare__note mono">{state.debug}</p>}
       </section>
 
@@ -530,6 +649,7 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
               <p className="compare__note">
                 {EXPORT_PANEL_TEXT.riskGroupsNote}
                 {plan.plan.kinds.includes("rules") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRules}` : ""}
+                {plan.plan.kinds.includes("ratings") ? ` ${EXPORT_PANEL_TEXT.riskGroupsRatings}` : ""}
               </p>
             </fieldset>
           )}
@@ -553,9 +673,10 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
                   </label>
                 ))}
               </div>
-              <p className="compare__note">{EXPORT_PANEL_TEXT.insurersNote}</p>
+              <p className="compare__note">{plan.plan.kinds.includes("ratings") ? EXPORT_PANEL_TEXT.insurersRatingsNote : EXPORT_PANEL_TEXT.insurersNote}</p>
             </fieldset>
           )}
+          {plan.plan.ratings !== undefined && <p className="compare__note">{EXPORT_PANEL_TEXT.ratingsInCut(plan.plan.ratings)}</p>}
           {plan.plan.historic.length > 0 && (
             <fieldset className="export-card__field" aria-labelledby={historicId}>
               <legend id={historicId} className="export-card__label">
@@ -613,6 +734,31 @@ export function ExportPanel({ name, version, state, off, settingsLimited = false
                 </details>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
+            </fieldset>
+          )}
+          {plan.plan.kinds.includes("lookups") && plan.plan.accountLookups.length > 0 && (
+            <fieldset className="export-card__field" aria-labelledby={pickId}>
+              <legend id={pickId} className="export-card__label">
+                {EXPORT_PANEL_TEXT.pickTitle}
+              </legend>
+              <input type="search" aria-label={EXPORT_PANEL_TEXT.pickFilter} placeholder={EXPORT_PANEL_TEXT.pickFilter} value={pickFilter} onChange={(event) => setPickFilter(event.target.value)} />
+              <div className="export-grid export-grid--wide export-pick">
+                {plan.plan.accountLookups
+                  .filter((item) => picked.includes(item.id) || item.name.toLowerCase().includes(pickFilter.trim().toLowerCase()))
+                  .slice(0, PICK_LIST_MAX)
+                  .map((item) => (
+                    <label key={item.id} className="export-grid__item">
+                      <input type="checkbox" checked={picked.includes(item.id)} disabled={busy} onChange={(event) => togglePick(item.id, event.target.checked)} />
+                      <span>{item.name || `Lookup ${item.id}`}</span>
+                    </label>
+                  ))}
+              </div>
+              <p className="compare__note">{EXPORT_PANEL_TEXT.pickNote}</p>
+              <div className="export-row">
+                <button type="button" className="small-button" disabled={busy} aria-disabled={busy} onClick={() => !busy && onRead(chosen, kinds, extrasOf())}>
+                  {EXPORT_PANEL_TEXT.readPicks}
+                </button>
+              </div>
             </fieldset>
           )}
           {plan.plan.kinds.includes("rules") && (

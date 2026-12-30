@@ -3,8 +3,9 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { jobIdOf, jobIdsOf, summariesOf, withoutSummaries } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
-import type { BundleKind } from "../../domain/bundle/types";
+import type { BundleKind, Manifest } from "../../domain/bundle/types";
 import { EXPORT_TEXT, NO_CUT, slowDownText, unexpectedReason, useExport } from "./useExport";
 
 // Slice 7 Task 2: the end states of an export. Synthetic data only.
@@ -223,6 +224,66 @@ describe("useExport and 429", () => {
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000);
   });
 
+  // Slice 14 Task 13: each read of an export is one usage job.
+  describe("the job of an export", () => {
+    async function readNow(result: ReturnType<typeof renderExport>["result"]) {
+      await act(async () => {
+        const pending = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await pending;
+      });
+    }
+
+    it("has one id on each read, and ends as confirmed when the file is made", async () => {
+      vi.useFakeTimers();
+      const { fake } = routes();
+      const { result } = renderExport(fake.fetch);
+      await readNow(result);
+      expect(result.current.stateFor(SCHEME_ID).status).toBe("ready");
+      expect(summariesOf(fake)).toEqual([]);
+      await act(() => result.current.download(SCHEME_ID, "zip", false));
+      await act(() => result.current.download(SCHEME_ID, "zip", false));
+      const [summary] = summariesOf(fake);
+      expect(summariesOf(fake)).toHaveLength(1);
+      expect(summary).toMatchObject({ workflow: "export", outcome: "confirmed" });
+      expect(new Set(jobIdsOf(fake.calls))).toEqual(new Set([summary!.jobId]));
+      // No read of an export goes to ReportsApi, because Core uses the id of the job there as the id of a report.
+      expect(fake.calls.filter((call) => call.url.includes("/reports"))).toEqual([]);
+    });
+
+    it("ends as failed when a read fails", async () => {
+      vi.useFakeTimers();
+      const { fake } = routes({}, {}, { [`${LIVE}/rules/4002`]: () => json(403, {}) });
+      const { result } = renderExport(fake.fetch);
+      await readNow(result);
+      expect(summariesOf(fake)).toMatchObject([{ workflow: "export", outcome: "failed", jobId: jobIdOf(fake.calls[0]!) }]);
+    });
+
+    it("ends as not confirmed when a new read replaces it, and a late read keeps the id of its own job", async () => {
+      vi.useFakeTimers();
+      const held = deferred<Response>();
+      const { fake } = routes({}, { [`${LIVE}/schemes/${SCHEME_ID}`]: held.promise });
+      const { result } = renderExport(fake.fetch);
+      await act(async () => {
+        const first = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.advanceTimersByTimeAsync(10);
+        const second = result.current.read(SCHEME_ID, "saved", KINDS);
+        held.resolve(json(200, {}));
+        await vi.runAllTimersAsync();
+        await Promise.all([first, second]);
+      });
+      const first = jobIdOf(fake.calls[0]!);
+      expect(first).toBeDefined();
+      expect(summariesOf(fake)).toMatchObject([{ outcome: "not-confirmed", jobId: first }]);
+      // The first run sent its one read. Each later read is of the second job.
+      const later = new Set(jobIdsOf(fake.calls).slice(1));
+      expect(later.size).toBe(1);
+      expect(later.has(first)).toBe(false);
+      window.dispatchEvent(new Event("pagehide"));
+      expect(summariesOf(fake)[1]).toMatchObject({ outcome: "abandoned", jobId: [...later][0] });
+    });
+  });
+
   it("stops the wait and sends nothing more when the run is dropped", async () => {
     vi.useFakeTimers();
     const api = routes({ [`${LIVE}/rules/4002`]: { count: 1000, retryAfter: "30" } });
@@ -233,12 +294,14 @@ describe("useExport and 429", () => {
       await vi.advanceTimersByTimeAsync(8000);
     });
     expect(api.callsTo(`${LIVE}/rules/4002`)).toBe(1);
-    const sent = api.fake.calls.length;
+    // The summary of the usage job goes to the Worker, not to SchemeServe.
+    const reads = () => withoutSummaries(api.fake.calls).length;
+    const sent = reads();
     unmount();
     await vi.advanceTimersByTimeAsync(500);
     await pending;
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(api.fake.calls.length).toBe(sent);
+    expect(reads()).toBe(sent);
   });
 
   it("waits after a 429 on the endorsement library and on a lookup page, and reaches the plan", async () => {
@@ -360,7 +423,8 @@ describe("useExport and 429", () => {
       second = result.current.read(SCHEME_ID, "saved", ["question-set"]);
       await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(api.fake.calls).toHaveLength(1);
+    // The summary of the usage job goes to the Worker, not to SchemeServe.
+    expect(withoutSummaries(api.fake.calls)).toHaveLength(1);
     await act(async () => {
       held.resolve(json(200, { schemeId: SCHEME_ID, name: "Synthetic shop", lcid: 2057, currencyCode: "GBP", masterAccountId: 7, primaryCategoryId: 4, insurers: [5] }));
       await vi.runAllTimersAsync();
@@ -515,6 +579,102 @@ describe("useExport and 429", () => {
       vi.useFakeTimers();
       const state = await readTemplates(templateRoutes(undefined, { [`${LIVE}/documenttemplates/`]: () => json(403, {}) }));
       expect(state).toEqual({ status: "failed", reason: `${EXPORT_TEXT.templatesUnreadable} SchemeServe returned status 403.` });
+    });
+
+    // Slice 10 Task 12: template 8402 is under insurer 9, which is not on the scheme. The question set names it, so the
+    // bundle holds it. Template 8403 is under insurer 12, but its read fails, so no cut can hold it.
+    describe("the insurers of templates that are not on the scheme", () => {
+      const LINK_2 = "https://schemeservelive.blob.core.windows.net/archive/7/documenttemplate_id_8402_1.docx";
+      const INSURER_9 = { insurerId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null, masterAccountId: 7, logoPath: null };
+
+      function otherRoutes(insurer: FetchHandler = () => json(200, INSURER_9)) {
+        return templateRoutes(undefined, {
+          [`${LIVE}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, { ...(JSON.parse(validRaw) as Json), schemeId: SCHEME_ID, privacyDocumentTemplateId: "8402" }),
+          [`${LIVE}/documenttemplates/`]: () =>
+            json(
+              200,
+              page([
+                { documentTemplateId: 8401, name: "Synth schedule", insurerId: 5, schemeId: SCHEME_ID },
+                { documentTemplateId: 8402, name: "Synth privacy", insurerId: 9, schemeId: SCHEME_ID },
+                { documentTemplateId: 8403, name: "Synth old", insurerId: 12, schemeId: SCHEME_ID },
+              ]),
+            ),
+          [`${LIVE}/documenttemplates/8402`]: () =>
+            json(200, { documentTemplateId: 8402, schemeId: SCHEME_ID, insurerId: 9, name: "Synth privacy", type: "DOCX", fileExtension: "docx", fileUrl: `${LINK_2}?sig=synthetic`, enabled: true }),
+          [`${LIVE}/documenttemplates/8403`]: () => json(404, {}),
+          [LINK_2]: () => new Response(new Uint8Array([80, 75, 3, 4]), { status: 200 }),
+          [`${LIVE}/insurers/9`]: insurer,
+        });
+      }
+
+      // The manifest that the export gives, from the download of the separate files.
+      async function manifestOf(rendered: { result: { current: ReturnType<typeof useExport> } }): Promise<Manifest> {
+        await act(async () => {
+          await rendered.result.current.download(SCHEME_ID, "files", false);
+        });
+        const call = downloads.mock.calls.find(([name]) => name === "manifest.json");
+        if (!call) throw new Error("no manifest");
+        return JSON.parse(new TextDecoder().decode(call[1] as Uint8Array)) as Manifest;
+      }
+
+      const downloads = vi.fn();
+
+      async function readOther(api: ReturnType<typeof otherRoutes>, kinds: BundleKind[] = TEMPLATE_KINDS) {
+        downloads.mockClear();
+        const session = liveSession();
+        const rendered = renderHook(() => useExport({ session, fetch: api.fake.fetch, onSessionEnded: vi.fn(), download: downloads }));
+        await act(async () => {
+          const pending = rendered.result.current.read(SCHEME_ID, "saved", kinds);
+          await vi.runAllTimersAsync();
+          await pending;
+        });
+        return rendered;
+      }
+
+      it("reads the record of the insurer, holds it in the bundle, and lists the read in the sources", async () => {
+        vi.useFakeTimers();
+        const api = otherRoutes();
+        const rendered = await readOther(api);
+        const state = rendered.result.current.stateFor(SCHEME_ID);
+        expect(state.status).toBe("ready");
+        if (state.status !== "ready") return;
+        expect(state.plan.sources.find((source) => source.id === "export-template-insurers")).toMatchObject({ path: "/insurers/{id}", size: { insurers: 1 }, records: [{ id: 9, name: "Spare Insurer" }] });
+        // Template 8403 has no read, so Assist does not read insurer 12.
+        expect(api.callsTo(`${LIVE}/insurers/12`)).toBe(0);
+        expect(api.callsTo(`${LIVE}/insurers/9`)).toBe(1);
+        const manifest = await manifestOf(rendered);
+        expect(manifest.scheme.templateInsurers).toEqual([{ sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null }]);
+        expect(manifest.scheme.insurers.map(({ sourceId }) => sourceId)).toEqual([5]);
+      });
+
+      it.each([403, 404])("goes on with no record when SchemeServe answers %i", async (status) => {
+        vi.useFakeTimers();
+        const rendered = await readOther(otherRoutes(() => json(status, {})));
+        const state = rendered.result.current.stateFor(SCHEME_ID);
+        expect(state.status).toBe("ready");
+        if (state.status !== "ready") return;
+        expect(state.plan.sources.find((source) => source.id === "export-template-insurers")?.size).toEqual({ insurers: 0 });
+        const manifest = await manifestOf(rendered);
+        expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+        expect(manifest.references).toContainEqual({ kind: "insurer", sourceId: 9, name: "", held: false });
+      });
+
+      it("stops the export with the text and the insurer id when the read fails in another way", async () => {
+        vi.useFakeTimers();
+        const rendered = await readOther(otherRoutes(() => json(500, {})));
+        expect(rendered.result.current.stateFor(SCHEME_ID)).toEqual({
+          status: "failed",
+          reason: `${EXPORT_TEXT.templateInsurerUnreadable} The read stopped at insurer 9. SchemeServe returned status 500.`,
+        });
+      });
+
+      it("reads no insurer without the Templates kind", async () => {
+        vi.useFakeTimers();
+        const api = otherRoutes();
+        const rendered = await readOther(api, KINDS);
+        expect(rendered.result.current.stateFor(SCHEME_ID).status).toBe("ready");
+        expect(api.callsTo(`${LIVE}/insurers/9`)).toBe(0);
+      });
     });
 
     it("does not read a template file without the Templates kind", async () => {

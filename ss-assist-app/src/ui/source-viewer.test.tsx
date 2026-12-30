@@ -245,7 +245,8 @@ describe("the task 9af review points", () => {
     expect(calls).toHaveLength(20);
     expect(within(row).queryByRole("button", { name: "More" })).toBeNull();
     expect(within(row).getByText("Assist keeps at most 1,000 rows. Hide and show again to start over.")).toBeTruthy();
-  });
+    // It loads 20 pages, so it needs more than 5 s when the computer is busy.
+  }, 30_000);
 
   it("hides More when the last page gave fewer than 50 rows, even when the count says more", async () => {
     setup(

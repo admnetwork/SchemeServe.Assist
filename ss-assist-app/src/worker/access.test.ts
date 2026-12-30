@@ -105,6 +105,12 @@ describe("checkAccess", () => {
     expect(result).toMatchObject({ ok: false, status: 401 });
   });
 
+  it("answers 401 for a user id that is not one positive id", async () => {
+    for (const claims of [{ sub: "43" }, { UserId: true }, { UserId: "4e1" }, { UserId: "0" }, { UserId: "2147483648" }]) {
+      expect(await check(await signToken(a, validClaims(claims)))).toMatchObject({ ok: false, status: 401 });
+    }
+  });
+
   it("answers 401 with no cookie", async () => {
     expect(await check(undefined)).toEqual({ ok: false, status: 401, error: "unauthenticated" });
     expect(await checkAccess(request("theme=dark"), ENV, config)).toMatchObject({ ok: false, status: 401 });
@@ -140,6 +146,12 @@ describe("checkAccess", () => {
     expect(await check(await signToken(a, validClaims({ nbf: now() + 120 })))).toMatchObject({ ok: false, status: 401 });
   });
 
+  it("allows a token with no nbf, answers 401 for an nbf that is not a date, and reads a date sent as text", async () => {
+    expect((await check(await signToken(a, validClaims({ nbf: undefined })))).ok).toBe(true);
+    expect(await check(await signToken(a, validClaims({ nbf: "soon" })))).toMatchObject({ ok: false, status: 401 });
+    expect((await check(await signToken(a, validClaims({ nbf: String(now() - 10), exp: String(now() + 600) })))).ok).toBe(true);
+  });
+
   it("answers 401 for a wrong iss", async () => {
     expect(await check(await signToken(a, validClaims({ iss: "https://other.test" })))).toMatchObject({ ok: false, status: 401 });
   });
@@ -148,6 +160,8 @@ describe("checkAccess", () => {
     expect(await check(await signToken(a, validClaims({ aud: "other" })))).toMatchObject({ ok: false, status: 401 });
     expect(await check(await signToken(a, validClaims({ aud: ["other"] })))).toMatchObject({ ok: false, status: 401 });
     expect((await check(await signToken(a, validClaims({ aud: ["other", AUDIENCE] })))).ok).toBe(true);
+    expect(await check(await signToken(a, validClaims({ aud: `${AUDIENCE}-other` })))).toMatchObject({ ok: false, status: 401 });
+    expect(await check(await signToken(a, validClaims({ aud: [AUDIENCE, 5] })))).toMatchObject({ ok: false, status: 401 });
   });
 
   it("answers 401 for alg HS256 and alg none", async () => {
@@ -176,6 +190,11 @@ describe("checkAccess", () => {
     }
   });
 
+  it("answers 401 for a signed token that is too long or has a fourth part", async () => {
+    expect(await check(await signToken(a, validClaims({ pad: "x".repeat(70000) })))).toMatchObject({ ok: false, status: 401 });
+    expect(await check(`${await signToken(a)}.x`)).toMatchObject({ ok: false, status: 401 });
+  });
+
   it("verifies with key B when the token names key B", async () => {
     expect((await check(await signToken(b))).ok).toBe(true);
   });
@@ -190,20 +209,26 @@ describe("checkAccess", () => {
   });
 
   it("does not use a key outside its validity window", async () => {
-    const expired = await loadAccessConfig({
-      JWT_SIGNING_KEY_A_STORE: secret(bundle(a, "public", { notBefore: "2020-01-01T00:00:00Z", expiresAt: "2021-01-01T00:00:00Z" })),
-      JWT_SIGNING_KEY_B_STORE: secret("null"),
-      JWT_ISSUER_STORE: secret(ISSUER),
-      JWT_AUDIENCE_STORE: secret(AUDIENCE),
-    });
-    expect(await check(await signToken(a), expired)).toMatchObject({ ok: false, status: 401 });
+    for (const dates of [
+      { notBefore: "2020-01-01T00:00:00Z", expiresAt: "2021-01-01T00:00:00Z" },
+      { notBefore: "2090-01-01T00:00:00Z", expiresAt: "2091-01-01T00:00:00Z" },
+    ]) {
+      const outside = await loadAccessConfig({
+        JWT_SIGNING_KEY_A_STORE: secret(bundle(a, "public", dates)),
+        JWT_SIGNING_KEY_B_STORE: secret("null"),
+        JWT_ISSUER_STORE: secret(ISSUER),
+        JWT_AUDIENCE_STORE: secret(AUDIENCE),
+      });
+      expect(await check(await signToken(a), outside)).toMatchObject({ ok: false, status: 401 });
+    }
   });
 
   it("ignores the cookie from an untrusted Origin", async () => {
     const token = await signToken(a);
     const cookie = `ss_access=${token}`;
     expect((await checkAccess(request(cookie, { Origin: "https://acme.dev.schemeserve.com" }), ENV, config)).ok).toBe(true);
-    for (const origin of ["https://evil.example", "http://acme.dev.schemeserve.com", "null"]) {
+    expect((await checkAccess(request(cookie, { Origin: "http://localhost:5174" }), ENV, config)).ok).toBe(true);
+    for (const origin of ["https://evil.example", "http://acme.dev.schemeserve.com", "https://acme.dev.schemeserve.com:8443", "https://acme.dev.schemeserve.com/x", "null"]) {
       expect(await checkAccess(request(cookie, { Origin: origin }), ENV, config)).toMatchObject({ ok: false, status: 401 });
     }
   });

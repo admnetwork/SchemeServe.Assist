@@ -334,6 +334,16 @@ describe("checkMapping: the destination", () => {
     expect(result.answers).toEqual([]);
   });
 
+  it("blocks a column that the quote type does not show, and passes it for a quote type that shows it", () => {
+    const set = setOf([page("Page1", [q("T", "MultiPage", { columns: [col("G", "Text", { showOnRenewalQuote: false }), col("K", "Text")] })])]);
+    const f = fact("none known", "Flood detail: none known");
+    const cell: Disposition = mapped(f, { kind: "cell", table: "T", column: "G", row: 0 });
+    const issues = (quoteType: "FirstPremium" | "Adjustment" | "Renewal") => kinds(checkMapping({ facts: [f], dispositions: [cell] }, f.quote, set, quoteType).issues);
+    expect(issues("Renewal")).toContain("not-for-quote-type");
+    expect(issues("FirstPremium")).not.toContain("not-for-quote-type");
+    expect(issues("Adjustment")).not.toContain("not-for-quote-type");
+  });
+
   it("blocks a question that the quote type does not show, and passes it for a quote type that shows it", () => {
     const f = fact("none known", "Flood detail: none known");
     const first = check([f], [mapped(f, question("RenewalReason"))]);
@@ -940,7 +950,8 @@ describe("checkMapping: every fact ends in the body or with an issue", () => {
 });
 
 describe("checkMapping: a gate in a multi-row question", () => {
-  // A rule with no row on a column of a multi-row question matches any row. The gate is the first row in play.
+  // A rule with no row on a column of a multi-row question matches any row. The gate is the first row in play. Core
+  // always gives a multi-page the row "_Row#0" (IVS:84-94), so that row is the gate.
   it("asks for a gate whose test question is a column of another multi-row question", () => {
     const set = setOf([
       page("Page1", [q("SI", "Money")], [show("SI", rule("MP_Flag", "EQUAL", "String", "Yes"))]),
@@ -949,10 +960,36 @@ describe("checkMapping: a gate in a multi-row question", () => {
     const f = fact("250000", "Buildings sum insured: 250000");
     const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
     const gated = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x" } });
-    expect(gated.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "MP_Flag_Row#1", gateValue: "Yes" })]);
+    expect(gated.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "MP_Flag_Row#0", gateValue: "Yes" })]);
 
     const answered = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "MP_Kind_Row#1": "x", "MP_Flag_Row#1": "No" } });
     expect(answered.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+  });
+
+  // Core never reads row 0 of a table for a rule outside the row (in-play.ts), so an answer there opens nothing.
+  it("asks for no gate in row 0 of a table, and asks for the gate in a later row", () => {
+    const set = setOf([
+      page("Page1", [q("SI", "Money")], [show("SI", rule("T_Flag", "EQUAL", "String", "Yes"))]),
+      page("Page2", [q("T", "TableControl", { columns: [col("Kind", "Text"), col("Flag", "Radio", { options: yesNo() })] })]),
+    ]);
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
+    const one = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "T_Kind_Row#0": "x" } });
+    expect(one.issues).toEqual([expect.objectContaining({ kind: "not-in-play", factId: f.id })]);
+
+    const two = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW, answers: { "T_Flag_Row#0": "Yes", "T_Kind_Row#1": "x" } });
+    expect(two.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "T_Flag_Row#1", gateValue: "Yes" })]);
+  });
+
+  it("asks for the gate in row 0 of a multi-page whose name starts with the name of a table", () => {
+    const set = setOf([
+      page("Page1", [q("SI", "Money")], [show("SI", rule("Prop_Units_Flag", "EQUAL", "String", "Yes"))]),
+      page("Page2", [q("Prop", "TableControl", { columns: [col("Kind", "Text")] }), q("Prop_Units", "MultiPage", { columns: [col("Flag", "Radio", { options: yesNo() })] })]),
+    ]);
+    const f = fact("250000", "Buildings sum insured: 250000");
+    const mapping: Mapping = { facts: [f], dispositions: [mapped(f, question("SI"))] };
+    const result = checkMapping(mapping, SUBMISSION, set, "FirstPremium", { now: NOW });
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "gate", factId: f.id, gate: "Prop_Units_Flag_Row#0", gateValue: "Yes" })]);
   });
 });
 

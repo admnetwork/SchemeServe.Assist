@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
@@ -22,6 +25,7 @@ const SESSION_URL = "/apps/assist/api/session";
 const DEV = "https://api.dev.schemeserve.com";
 const LIVE = "https://api.schemeserve.com";
 const PAGE = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" };
+const LIVE_HOST = "acme.schemeserve.com";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic property owners";
 const QUESTION_SET_ID = 9;
@@ -201,9 +205,9 @@ function documentReply(visible = true) {
   };
 }
 
-type Options = { quote?: FetchHandler; upload?: FetchHandler; attach?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
+type Options = { quote?: FetchHandler; answers?: FetchHandler; upload?: FetchHandler; attach?: FetchHandler; viaAgent?: boolean; environment?: "dev" | "live" };
 
-function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }: Options = {}) {
+function routes({ quote, answers, upload, attach, viaAgent = true, environment = "dev" }: Options = {}) {
   const base = environment === "live" ? LIVE : DEV;
   let sent: Answer[] = [];
   const table: Record<string, FetchHandler> = {
@@ -227,7 +231,7 @@ function routes({ quote, upload, attach, viaAgent = true, environment = "dev" }:
       sent = (JSON.parse(String(init.body)) as Body).answers;
       return quote ? quote(url, init) : json(200, { caseRecord: caseRecord() });
     },
-    [`${base}/cases/caserecords/${RECORD_ID}/answers`]: () => json(200, storedAnswers(sent)),
+    [`${base}/cases/caserecords/${RECORD_ID}/answers`]: (url, init) => (answers ? answers(url, init) : json(200, storedAnswers(sent))),
     [`${base}/fileuploads/upload`]: (url, init) => (upload ? upload(url, init) : json(202, { ...UPLOAD_IDS, correlationUri: "x", messageUri: "y" })),
     [`${base}/documents/`]: (url, init) => {
       if (attach) return attach(url, init);
@@ -251,6 +255,11 @@ async function start(api: Api = routes(), hostname = PAGE.hostname) {
   render(<App fetch={api.fetch} page={{ ...PAGE, hostname }} />);
   await screen.findByText("Test Person");
   return api;
+}
+
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Api) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
 }
 
 function proposalPanel() {
@@ -546,9 +555,36 @@ describe("the proposal and the check", () => {
 });
 
 describe("live", () => {
-  it("shows no proposal and sends no quote", async () => {
+  it("shows the quote step with the email warning in a cookie session, and Confirm sends one write to live", async () => {
     const api = routes({ environment: "live" });
-    await start(api, "acme.schemeserve.com");
+    await start(api, LIVE_HOST);
+    await openScheme();
+    await dropSubmission();
+    await answerAll();
+    await proposalPanel().findByRole("listitem", { name: "Step 1: Create the quote" });
+    const button = proposalPanel().getByRole("button", { name: "Confirm 2 changes on live" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(proposalPanel().queryByText("This session is read-only")).toBeNull();
+    expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.noWrite)).toBeNull();
+    expect(proposalPanel().queryByText("not available on live")).toBeNull();
+    expect(quoteCalls(api, LIVE)).toHaveLength(0);
+    fireEvent.click(button);
+    await resultShows("Done");
+    expect(quoteCalls(api, LIVE).map((call) => [call.init.method, call.url])).toEqual([["POST", "https://api.schemeserve.com/quote/"]]);
+    // Step 2 attaches the file once, after the quote, also on live.
+    const documents = "https://api.schemeserve.com/documents/";
+    await waitFor(() => expect(api.calls.some((call) => call.url === documents)).toBe(true));
+    await settle();
+    const writes = api.calls.filter((call) => call.init.method === "POST" && ["https://api.schemeserve.com/quote/", documents].includes(call.url));
+    expect(writes.map((call) => call.url)).toEqual(["https://api.schemeserve.com/quote/", documents]);
+  });
+
+  it("shows no proposal and sends no quote in an own session", async () => {
+    const api = routes({ environment: "live" });
+    await startOwnLive(api);
     await openScheme();
     await dropSubmission();
     await answerAll();
@@ -557,7 +593,8 @@ describe("live", () => {
     expect(proposalPanel().queryByRole("listitem", { name: "Step 1: Create the quote" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(quoteCalls(api, LIVE)).toHaveLength(0);
-    // Slice 5 Task 20: no automatic client search on live.
+    expect(proposalPanel().getByText(INGEST_COLUMN_TEXT.noWrite)).toBeTruthy();
+    // Slice 5 Task 20: no automatic client search in a read-only session.
     expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/clients/`))).toBe(false);
   });
 });
@@ -980,5 +1017,123 @@ describe("the attach of a converted file", () => {
     fireEvent.click(confirmButton()!);
     await attachShows(/^File .* is on record/);
     expect(await (uploadCalls(api)[0]!.init.body as Blob).text()).toBe(SUBMISSION_TEXT);
+  });
+});
+
+// Slice 14 Task 11: each SchemeServe call of a submission has the job id in x-ss-correlationid. A call before the
+// submission has none.
+describe("the job id on the SchemeServe calls of a submission", () => {
+  const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  // The path and the job id of each SchemeServe call from the call with the given index.
+  function coreCalls(api: Api, from = 0) {
+    return api.calls
+      .slice(from)
+      .filter((call) => call.url.startsWith(DEV))
+      .map((call) => ({ path: new URL(call.url).pathname, id: new Headers(call.init.headers).get("x-ss-correlationid") }));
+  }
+  const ids = (calls: { id: string | null }[]) => [...new Set(calls.map((call) => call.id))];
+
+  it("the form reads, the searches, the quote, the upload, the attach, and the read-back send one id, and the reads before the drop send none", async () => {
+    const api = await start();
+    await openScheme();
+    const before = api.calls.length;
+    await dropSubmission();
+    await answerAll();
+    const who = within(proposalPanel().getByRole("group", { name: "Who the quote is for" }));
+    fireEvent.click(who.getByRole("button", { name: "Find an agent" }));
+    fireEvent.click(who.getByRole("button", { name: "Search agents" }));
+    await who.findByRole("button", { name: `Pick Synthetic Agent, agent ${AGENT_ID}` });
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    await attachShows(`File ${FILE_NAME} is on record ${RECORD_ID}, document ${DOCUMENT_ID}.`);
+
+    const reads = coreCalls(api).slice(0, coreCalls(api).length - coreCalls(api, before).length);
+    expect(reads.map((call) => call.path)).toEqual(expect.arrayContaining(["/users/self", "/schemes/", `/schemes/${SCHEME_ID}`]));
+    expect(ids(reads)).toEqual([null]);
+
+    const calls = coreCalls(api, before);
+    expect(calls.map((call) => call.path)).toEqual(
+      expect.arrayContaining([
+        INITIALISE_PATH,
+        `/questionsets/${QUESTION_SET_ID}`,
+        CHECK_PATH,
+        `/datalookups/${LOOKUP_ID}`,
+        `/schemes/${SCHEME_ID}`,
+        "/clients/",
+        "/agents/",
+        "/quote/",
+        `/cases/caserecords/${RECORD_ID}/answers`,
+        "/fileuploads/upload",
+        "/documents/",
+      ]),
+    );
+    expect(ids(calls)).toHaveLength(1);
+    expect(calls[0]!.id).toMatch(GUID);
+    // The Worker routes never get the header.
+    expect(api.calls.filter((call) => call.url.startsWith("/") && new Headers(call.init.headers).has("x-ss-correlationid"))).toEqual([]);
+  });
+
+  it("a second submission has an id of its own, and a scheme search after Remove has none", async () => {
+    const api = await toValid();
+    const first = api.calls.length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    fireEvent.click(await proposalPanel().findByLabelText("Answer the required questions by hand"));
+    fireEvent.change(proposalPanel().getByLabelText("Submission file"), { target: { files: [new File([SUBMISSION_TEXT], FILE_NAME)] } });
+    await answerAll();
+    const firstIds = ids(coreCalls({ ...api, calls: api.calls.slice(0, first) })).filter((id) => id !== null);
+    const secondIds = ids(coreCalls(api, first));
+    expect(firstIds).toHaveLength(1);
+    expect(secondIds).toHaveLength(1);
+    expect(secondIds[0]).toMatch(GUID);
+    expect(secondIds[0]).not.toBe(firstIds[0]);
+
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    await settle();
+    const removed = api.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(coreCalls(api, removed).map((call) => call.path)).toContain("/schemes/"));
+    expect(ids(coreCalls(api, removed))).toEqual([null]);
+  });
+});
+
+// Slice 14 Task 12: the job ends at the read-back of the quote.
+describe("the summary of the job after Confirm", () => {
+  const summaries = (api: Api) =>
+    api.calls.filter((call) => call.url === "/apps/assist/api/usage").map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+
+  it.each<[string, string, Options]>([
+    ["Done", "confirmed", {}],
+    ["Held", "confirmed", { quote: () => json(200, { caseRecord: caseRecord({ referred: true, totalPremium: 0 }) }) }],
+    ["Failed", "failed", { quote: () => json(200, { validationErrors: [{ questionName: "PolicyholderType", errorMessage: "Synthetic message" }] }) }],
+    ["Outcome unknown", "failed", { quote: () => json(500, {}) }],
+    // The quote is made, so the record exists, also when Assist could not read its answers again.
+    ["Done", "confirmed", { answers: () => json(500, {}) }],
+  ])("%s gives one summary, %s, and Remove sends no second one", async (text, outcome, options) => {
+    const api = await toValid(routes(options));
+    expect(summaries(api)).toEqual([]);
+    fireEvent.click(confirmButton()!);
+    await resultShows(text);
+    await waitFor(() => expect(summaries(api)).toHaveLength(1));
+    // By hand, no model reads the submission, so the job has no event.
+    expect(summaries(api)[0]).toMatchObject({ workflow: "ingestion", outcome, browserEvents: 0, browserInputKind: "markdown" });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Remove the submission" }));
+    window.dispatchEvent(new Event("pagehide"));
+    await settle();
+    expect(summaries(api)).toHaveLength(1);
+  });
+
+  it("the summary has the job id of the SchemeServe calls of the submission", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    await waitFor(() => expect(summaries(api)).toHaveLength(1));
+    const calls = api.calls.filter((call) => call.url.startsWith(DEV)).map((call) => ({ url: call.url, id: new Headers(call.init.headers).get("x-ss-correlationid") }));
+    const { jobId } = summaries(api)[0]!;
+    expect(calls.filter((call) => call.url === `${DEV}/quote/`)).toEqual([{ url: `${DEV}/quote/`, id: jobId }]);
+    expect([...new Set(calls.map((call) => call.id))]).toEqual([null, jobId]);
   });
 });

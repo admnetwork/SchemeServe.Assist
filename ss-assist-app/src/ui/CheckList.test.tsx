@@ -84,6 +84,11 @@ describe("CheckList", () => {
     expect(within(row("Check note")).queryByRole("button")).toBeNull();
   });
 
+  it("shows the note of a check that found something and could not decide the rest", () => {
+    render(<CheckList results={[result("part", { state: "failed", findings: [finding], note: "Made-up note of the rest." })]} />);
+    expect(screen.getByText("Made-up note of the rest.")).toBeTruthy();
+  });
+
   it("shows the first 5 findings of a row, and the rest in a closed list", () => {
     const findings = Array.from({ length: 7 }, (_, index) => ({ target: `Q${index}`, message: `Finding ${index + 1}.` }));
     render(<CheckList results={[result("many", { state: "failed", findings })]} />);

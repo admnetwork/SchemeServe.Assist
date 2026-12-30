@@ -1,7 +1,8 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import type { BundleKind, CutItem, Manifest, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
+import { sourceSchemeName } from "./origin";
+import type { BuiltFileKind, BundleFrom, BundleKind, CutItem, LookupFrom, Manifest, ManifestRating, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
 // before import. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
@@ -34,7 +35,19 @@ export const SUMMARY_TEXT = {
   customVisibility: "CustomSchemeVisibility is on. The users allocated to the scheme do not move. Allocate them again on the target.",
   noSchemeSettings: "This bundle is from before Assist exported the fields and settings of the scheme. It holds none of them.",
   byName: "\"by name\" means that a rule names the item by name, and the bundle has no source id for it. Import must find it on the target by name.",
+  // Slice 10 Task 17.
+  ratingsUnread: "Assist could not read every rating of the scheme. The bundle can miss a lookup that only a rating names.",
+  noRatingLookups: "No rating names a lookup, and the person picked no lookup.",
+  // Slice 12 Task 2.
+  noRatings: "The bundle holds no rating.",
 } as const;
+
+// Slice 10 Task 17: why the export took in a lookup that no unit has to name.
+const LOOKUP_FROM_TEXT: Readonly<Record<LookupFrom, string>> = {
+  rating: "a rating of the scheme names it",
+  "rating-file": "a rating file names it",
+  picked: "the person picked it",
+};
 
 export const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   "question-set": "question set",
@@ -42,6 +55,7 @@ export const KIND_TEXT: Readonly<Record<BundleKind, string>> = {
   endorsements: "endorsements",
   lookups: "lookups",
   templates: "templates",
+  ratings: "ratings",
 };
 
 export const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
@@ -51,6 +65,7 @@ export const UNIT_TEXT: Readonly<Record<UnitKind, [string, string]>> = {
   endorsement: ["endorsement", "endorsements"],
   lookup: ["lookup", "lookups"],
   template: ["template", "templates"],
+  rating: ["rating", "ratings"],
 };
 
 const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
@@ -60,6 +75,7 @@ const UNMOVED_LABEL: Readonly<Record<UnitKind, string>> = {
   endorsement: "Endorsement",
   lookup: "Lookup",
   template: "Template",
+  rating: "Rating",
 };
 
 const ITEM_LABEL: Readonly<Record<UnmovedItem, string>> = {
@@ -132,14 +148,48 @@ function schemeLines({ scheme }: Manifest): string[] {
   return lines;
 }
 
+// Slice 12 Task 2: one line for each rating of the bundle. The insurer has its name from the scheme, else its id. The
+// risk group has its name from the references, else its id. Risk group 0 is Main. The dates are as the read gave them.
+function ratingLines(manifest: Manifest): string[] {
+  const ratings: readonly ManifestRating[] = manifest.ratings ?? [];
+  if (ratings.length === 0) return [SUMMARY_TEXT.noRatings];
+  const insurers = new Map<SourceId, string>([...manifest.scheme.insurers, ...(manifest.scheme.templateInsurers ?? [])].map(({ sourceId, name }) => [sourceId, name]));
+  const riskGroups = new Map<SourceId, string>();
+  for (const { kind, sourceId, name } of manifest.references) if (kind === "risk-group" && sourceId !== null && name !== "") riskGroups.set(sourceId, name);
+  return ratings.map(({ sourceId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate, tables, rows, expired }) => {
+    const insurer = insurers.get(insurerId);
+    const riskGroup = riskGroups.get(riskGroupId);
+    const group = riskGroupId === 0 ? "Main" : `risk group ${riskGroup === undefined ? idText(riskGroupId) : escapeMarkdown(riskGroup)}`;
+    const dates = [
+      ...(effectiveFromDate === undefined ? [] : [`from ${escapeMarkdown(effectiveFromDate)}`]),
+      ...(effectiveToDate === undefined ? [] : [`to ${escapeMarkdown(effectiveToDate)}`]),
+    ];
+    const parts = [`insurer ${insurer === undefined || insurer === "" ? idText(insurerId) : escapeMarkdown(insurer)}`, group, escapeMarkdown(recordType), ...(dates.length === 0 ? [] : [dates.join(" ")])];
+    const size = `${plural(tables, ["table", "tables"])}, ${plural(rows, ["row", "rows"])}.`;
+    return `- Rating ${idText(sourceId)}: ${parts.join(", ")}. ${size}${expired ? " Expired." : ""}`;
+  });
+}
+
+const BUILT_FROM_TEXT: Readonly<Record<BuiltFileKind, string>> = { acturis: "an Acturis workbook", specification: "a specification" };
+
+// Where the bundle comes from: the source environment of an export, or the file of a built bundle (slice 11 Task 9).
+function fromLine({ source, origin }: BundleFrom): string {
+  if (origin) {
+    const { file, fileKind, builtAt, reference } = origin;
+    const from = reference === undefined ? "It has no reference bundle." : `The reference bundle is ${escapeMarkdown(reference.bundleId)}, scheme ${idText(reference.schemeId)}.`;
+    return `Built from ${escapeMarkdown(file)}, ${BUILT_FROM_TEXT[fileKind]}, at ${escapeMarkdown(builtAt)}. ${from}`;
+  }
+  return `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`;
+}
+
 // The text of summary.md for the manifest of a bundle.
 export function bundleSummary(manifest: Manifest): string {
-  const { source, cut, units, batches, references, unmoved } = manifest;
+  const { cut, units, batches, references, unmoved } = manifest;
   const totalBytes = batches.reduce((sum, batch) => sum + batch.bytes, 0);
   const lines: string[] = [
-    `# Bundle of ${escapeMarkdown(source.schemeName)}`,
+    `# Bundle of ${escapeMarkdown(sourceSchemeName(manifest))}`,
     "",
-    `Source: ${source.environment}, scheme ${idText(source.schemeId)}, ${source.questionSetVersion} question set, read at ${escapeMarkdown(source.readAt)}.`,
+    fromLine(manifest),
     `Bundle id: ${escapeMarkdown(manifest.bundleId)}.`,
     "",
     SUMMARY_TEXT.names,
@@ -201,6 +251,21 @@ export function bundleSummary(manifest: Manifest): string {
       lines.push(`- ${REFERENCE_TEXT[kind]}${id} (${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)}): ${reason}`);
     }
   }
+
+  // Slice 10 Task 17: the lookups from the ratings and the picks.
+  const { lookupSources } = manifest;
+  if (lookupSources !== undefined) {
+    lines.push("", "## Lookups from ratings and picks", "");
+    if (lookupSources.ratings === "unread") lines.push(SUMMARY_TEXT.ratingsUnread, "");
+    if (lookupSources.lookups.length === 0) lines.push(SUMMARY_TEXT.noRatingLookups);
+    for (const { sourceId, from } of lookupSources.lookups) {
+      const name = references.find((reference) => reference.kind === "lookup" && reference.sourceId === sourceId)?.name ?? "";
+      const why = from.map((item) => LOOKUP_FROM_TEXT[item]).join(", and ");
+      lines.push(`- Lookup ${idText(sourceId)} (${name === "" ? SUMMARY_TEXT.noName : escapeMarkdown(name)}): ${why}.`);
+    }
+  }
+
+  if (cut.kinds.includes("ratings") || (manifest.ratings ?? []).length > 0) lines.push("", "## Ratings", "", ...ratingLines(manifest));
 
   lines.push("", "## Not moved", "");
   if (unmoved.length === 0) lines.push(SUMMARY_TEXT.noUnmoved);

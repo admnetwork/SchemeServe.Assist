@@ -12,15 +12,18 @@ import {
   type BatchLimits,
   type BundleCut,
   type BundleFiles,
+  type BundleFrom,
   type BundleKind,
   type BundleProblem,
   type BundleInsurer,
   type BundleRecord,
   type BundleScheme,
   type BundleSource,
+  type BuiltOrigin,
   type CutItem,
   type Manifest,
   type ManifestBatch,
+  type ManifestRating,
   type ManifestUnit,
   type NamedSourceId,
   type Reference,
@@ -29,6 +32,7 @@ import {
   type SchemeSetting,
   type SourceIdSlot,
   type UnitInTwoBatches,
+  type LookupSources,
   type UnitKey,
   type Unmoved,
 } from "./types";
@@ -38,9 +42,8 @@ export { MANIFEST_FILE };
 // One batch before export writes it: its file name, the batches it depends on, and its records.
 export type BatchInput = { file: string; dependsOn: string[]; records: BundleRecord[] };
 
-export type BuildManifestInput = {
+export type BuildManifestInput = BundleFrom & {
   bundleId: string;
-  source: BundleSource;
   scheme: BundleScheme;
   cut: BundleCut;
   batches: BatchInput[];
@@ -48,6 +51,10 @@ export type BuildManifestInput = {
   unmoved: Unmoved[];
   // The limits that split the batches. The manifest records them.
   limits?: BatchLimits;
+  // Slice 10 Task 17: the lookups that a rating names or that the person picked.
+  lookupSources?: LookupSources;
+  // Slice 12 Task 1: the manifest entry of each rating. None or empty when the bundle has no ratings.
+  ratings?: ManifestRating[];
 };
 
 // `files` holds the manifest first, then each batch file in order. It keeps the bytes of the manifest only. It makes
@@ -152,6 +159,14 @@ function copySource({ environment, schemeId, schemeName, questionSetVersion, rea
   return { environment, schemeId, schemeName, questionSetVersion, readAt };
 }
 
+function copyOrigin({ kind, file, fileKind, schemeName, reference, builtAt }: BuiltOrigin): BuiltOrigin {
+  return { kind, file, fileKind, schemeName, ...(reference === undefined ? {} : { reference: { bundleId: reference.bundleId, schemeId: reference.schemeId } }), builtAt };
+}
+
+function copyFrom(from: BundleFrom): BundleFrom {
+  return from.origin ? { origin: copyOrigin(from.origin) } : { source: copySource(from.source) };
+}
+
 function copyInsurer(insurer: BundleInsurer): BundleInsurer {
   const { sourceId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration } = insurer;
   return { sourceId, name, prefix, policyRefPrefix, fullname, regulator, tradeDeclaration };
@@ -190,10 +205,11 @@ function copyLeftOut(items: readonly SchemeLeftOut[]): SchemeLeftOut[] {
 
 // Task 10a: copy the secondary category, the fields, the settings, and the left-out items by name. A field that the
 // create of a scheme does not take, or whose value has the wrong type, never reaches the manifest.
-function copyScheme({ primaryCategory, insurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
+function copyScheme({ primaryCategory, insurers, templateInsurers, secondaryCategory, fields, settings, leftOut }: BundleScheme): BundleScheme {
   return {
     primaryCategory: copyNamed(primaryCategory),
     insurers: insurers.map(copyInsurer),
+    ...(templateInsurers === undefined || templateInsurers.length === 0 ? {} : { templateInsurers: templateInsurers.map(copyInsurer) }),
     ...(secondaryCategory === undefined ? {} : { secondaryCategory: copyNamed(secondaryCategory) }),
     ...(fields === undefined ? {} : { fields: copyFields(fields) }),
     ...(settings === undefined ? {} : { settings: copySettings(settings) }),
@@ -216,6 +232,25 @@ function copyReference({ kind, sourceId, byName, name, held, reason, code, looku
     ...(reason === undefined ? {} : { reason }),
     ...(code === undefined ? {} : { code }),
     ...(lookup === undefined ? {} : { lookup: { columns: [...lookup.columns], rowCount: lookup.rowCount } }),
+  };
+}
+
+function copyLookupSources({ ratings, lookups }: LookupSources): LookupSources {
+  return { ratings, lookups: lookups.map(({ sourceId, from }) => ({ sourceId, from: [...from] })) };
+}
+
+function copyRating(rating: ManifestRating): ManifestRating {
+  const { sourceId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate, tables, rows, expired } = rating;
+  return {
+    sourceId,
+    insurerId,
+    riskGroupId,
+    recordType,
+    ...(effectiveFromDate === undefined ? {} : { effectiveFromDate }),
+    ...(effectiveToDate === undefined ? {} : { effectiveToDate }),
+    tables,
+    rows,
+    expired,
   };
 }
 
@@ -316,7 +351,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
   const manifest: Manifest = {
     format: BUNDLE_FORMAT,
     bundleId: input.bundleId,
-    source: copySource(input.source),
+    ...copyFrom(input),
     scheme: copyScheme(input.scheme),
     cut: copyCut(input.cut),
     units,
@@ -324,6 +359,8 @@ export async function buildManifest(input: BuildManifestInput): Promise<BuildMan
     references: input.references.map(copyReference),
     unmoved: input.unmoved.map(copyUnmoved),
     ...(input.limits === undefined ? {} : { limits: copyLimits(input.limits) }),
+    ...(input.lookupSources === undefined ? {} : { lookupSources: copyLookupSources(input.lookupSources) }),
+    ...(input.ratings === undefined || input.ratings.length === 0 ? {} : { ratings: input.ratings.map(copyRating) }),
   };
   return { ok: true, manifest, files: new BundleFileSet(encode(manifest), batchFiles) };
 }

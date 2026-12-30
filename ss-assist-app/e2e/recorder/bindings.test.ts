@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeAi, choicesReply } from "../../test/fake-ai";
+import { FakeAi, choicesReply, fakeStream, firstPart, sse, SSE_DONE, textPart, totalParts } from "../../test/fake-ai";
 import { recordingAi, replayingAi } from "./bindings";
 import { callKey } from "./key";
 import { startRecorder, type Recorder } from "./server";
@@ -38,7 +38,7 @@ describe("recordingAi", () => {
     const recorder = await started({ mode: "record", outDir: out, port: 0 });
     const call = await modelCallOf(extractFactsBody());
     const reply = choicesReply('{"facts":[]}');
-    const real = new FakeAi([{ reply }]);
+    const real = new FakeAi([{ whole: reply }]);
 
     const result = await recordingAi(real, new URL(recorder.url)).run(call.model, call.inputs);
 
@@ -66,12 +66,39 @@ describe("recordingAi", () => {
   });
 });
 
+// Slice 11 Task 36: each call streams. The bytes of a real stream and of its recording must be the same.
+describe("a streamed reply", () => {
+  const chunks = [sse(firstPart(600)), sse(textPart('{"facts":[],"note":"\u00a35"}', "stop")), ...totalParts(600, 6).map(sse), SSE_DONE];
+
+  it("gives the same bytes when it records and when it replays", async () => {
+    const out = folder();
+    const recorder = await startRecorder({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    expect(call.inputs.stream).toBe(true);
+    const recorded = await recordingAi(new FakeAi([{ reply: fakeStream(chunks).stream }]), new URL(recorder.url)).run(call.model, call.inputs);
+    await recorder.stop();
+    expect(await new Response(recorded as ReadableStream).text()).toBe(chunks.join(""));
+
+    const replay = await started({ mode: "replay", recordingsDirs: [out], port: 0 });
+    expect(await new Response((await replayingAi(new URL(replay.url)).run(call.model, call.inputs)) as ReadableStream).text()).toBe(chunks.join(""));
+  });
+
+  it("counts a stream that broke as a failed call, with no recording", async () => {
+    const out = folder();
+    const recorder = await started({ mode: "record", outDir: out, port: 0 });
+    const call = await modelCallOf(extractFactsBody());
+    await expect(recordingAi(new FakeAi([{ reply: fakeStream(chunks.slice(0, 2)).stream }]), new URL(recorder.url)).run(call.model, call.inputs)).rejects.toThrow(/before its end mark/);
+    expect(recorder.status()).toMatchObject({ attempts: 1, recorded: 0, failed: 1 });
+    expect(readdirSync(out)).toEqual([]);
+  });
+});
+
 describe("replayingAi", () => {
   async function recordedFolder(reply: unknown): Promise<string> {
     const out = folder();
     const recorder = await startRecorder({ mode: "record", outDir: out, port: 0 });
     const call = await modelCallOf(extractFactsBody());
-    await recordingAi(new FakeAi([{ reply }]), new URL(recorder.url)).run(call.model, call.inputs);
+    await recordingAi(new FakeAi([{ whole: reply }]), new URL(recorder.url)).run(call.model, call.inputs);
     await recorder.stop();
     return out;
   }

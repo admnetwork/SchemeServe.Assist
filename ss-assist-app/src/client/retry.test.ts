@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../test/fake-fetch";
+import { jobIdsOf } from "../../test/usage-jobs";
 import { createApiClient, type ApiClient } from "./api";
 import { pacedReads, READ_RETRIES, ReadStoppedError, retryAfterMs, type RunReadOptions } from "./retry";
 import { openSession, StaleSessionError, type Session } from "./session";
@@ -188,6 +189,21 @@ describe("pacedReads", () => {
     expect(fake.calls).toHaveLength(1);
   });
 
+  // Slice 14 Task 13: each run of an import or an export has the client of its own job. The queue stays shared.
+  it("sends the reads of a run through the client of the run, and keeps one pace for all runs", async () => {
+    const fake = answers();
+    const session = devSession();
+    const queue = pacedReads(createApiClient(session, { fetch: fake.fetch }));
+    const jobId = "0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01";
+    const isCurrent = () => true;
+    const own = queue.reads({ isCurrent, api: createApiClient(session, { fetch: fake.fetch, jobId }) });
+    const reads = Promise.all([own.get("/schemes/1"), queue.reads({ isCurrent }).get("/schemes/2")]);
+    await vi.runAllTimersAsync();
+    await reads;
+    expect(jobIdsOf(fake.calls)).toEqual([jobId, undefined]);
+    expect(fake.times).toEqual([START, START + 1000]);
+  });
+
   it("sends nothing when the run is no longer current before the read", async () => {
     const fake = answers();
     const reads = runReads(client(fake.fetch), { isCurrent: () => false });
@@ -261,12 +277,13 @@ describe("pacedReads", () => {
   });
 
   it("never queues or sends a write again after a 429", async () => {
-    // The allowlist lets only these POST routes through (allowlist.ts). PUT, PATCH, and DELETE are never sent.
+    // The allowlist lets each of these routes through (allowlist.ts).
     type Reads = ReturnType<typeof runReads>;
     for (const write of [
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }),
       (api: Reads) => api.post("/questionsets/scheme/12/", { name: "A" }, { errorBody: true }),
       (api: Reads) => api.post("/quote/12:setstatus", { status: "Live" }, { errorText: true }),
+      (api: Reads) => api.put("/datalookups/71", { a: 1 }, { errorText: true }),
     ]) {
       const fake = fakeFetch((url, init) => (init.method === "GET" ? json(200, {}) : tooMany("1")));
       const onWait = vi.fn();
@@ -325,5 +342,32 @@ describe("one queue for each session", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await pending).toEqual({ ok: true, status: 200, data: { id: 2 } });
     expect(fake.calls.map((call) => call.url)).toEqual(["https://api.dev.schemeserve.com/rules/1", "https://api.dev.schemeserve.com/rules/2"]);
+  });
+});
+
+// Slice 13 Task 32: a new queue takes the place of a queue whose GET does not end.
+describe("two queues with one pace", () => {
+  it("keeps the wait after a 429 for the new queue, also when an old GET ends during the wait", async () => {
+    const held = deferred<Response>();
+    const sent: [string, number][] = [];
+    const api = client((url) => {
+      const path = new URL(String(url)).pathname;
+      sent.push([path, Date.now() - START]);
+      return path === "/rules/1" ? held.promise : Promise.resolve(path === "/rules/2" && sent.length === 2 ? tooMany("60") : json(200, {}));
+    });
+    const pace = {};
+    const old = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/1");
+    await vi.advanceTimersByTimeAsync(0);
+    const next = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/2");
+    await vi.advanceTimersByTimeAsync(10);
+    held.resolve(json(200, {}));
+    await old;
+    const third = pacedReads(api, { pace }).reads({ isCurrent: () => true }).get("/rules/3");
+    await vi.runAllTimersAsync();
+    await Promise.all([next, third]);
+    expect(sent.map(([path]) => path).slice(0, 2)).toEqual(["/rules/1", "/rules/2"]);
+    const later = sent.slice(2);
+    expect(later.map(([path]) => path).sort()).toEqual(["/rules/2", "/rules/3"]);
+    expect(Math.min(...later.map(([, at]) => at))).toBeGreaterThanOrEqual(60_000);
   });
 });

@@ -27,6 +27,69 @@ describe("oneChangeFixedPart", () => {
   });
 });
 
+// Slice 2a Task 2: the set lists the columns of each multi-row question. The model must not give a column form name
+// where an op asks for the form name of a question.
+describe("the columns of a multi-row question", () => {
+  it("says where the columns are, and that a column is not a question", () => {
+    const task = oneChangeFixedPart().slice(0, oneChangeFixedPart().indexOf("The JSON schema of the reply:"));
+    for (const word of ['"columns"', "TableControl", "MultiPage"]) expect(task, word).toContain(word);
+    expect(task).toMatch(/a column is not a question/i);
+  });
+
+  it("sends the columns in the question set of the user message", () => {
+    const [, user] = oneChangeMessages(curatedContext(validSet(), LOOKUPS, "Any request."), "Any request.");
+    expect(user!.content).toContain('"columns":[{"formName":"Description"');
+  });
+});
+
+// Slice 2a Task 3: the op update-column changes one field of one column.
+describe("the rules for update-column", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+
+  it("tells the model to change a column with update-column, named by the question and the column form names", () => {
+    expect(rules()).toMatch(/"update-column" changes one field of one column/);
+    expect(rules()).toMatch(/"formName" is the formName of the TableControl or MultiPage question/);
+    expect(rules()).toMatch(/"column" is the formName of the column/);
+  });
+
+  it("names the fields of a column change and what it cannot do", () => {
+    for (const field of ["text", "helpText", "infoText", "required", "controlType"]) expect(rules(), field).toContain(field);
+    expect(rules()).toMatch(/never change a column to a lookup type/i);
+    expect(rules()).toMatch(/every match in the scope of the request, the columns included/i);
+  });
+
+  // Review R2 of Task 3.
+  it("asks for a separate change for each column and each field, and names the types that each parent permits", () => {
+    expect(rules()).toContain("Each update-column changes one field of one column. Give a separate change for each column and for each field.");
+    expect(rules()).not.toContain("any listed type");
+    expect(rules()).toMatch(/A column of a TableControl can change its control type only to one of: DatePicker, .*YesNoDropDown, DropDown\./);
+    expect(rules()).toMatch(/A column of a MultiPage can change its control type only to one of: .*CheckBox, Radio/);
+    // Slice 2a Task 4: no type that needs more than a type change.
+    const rule30 = rules().split("\n").find((line) => line.startsWith("30. ")) ?? "";
+    for (const type of ["DvlaLookup", "EmployersReferenceNumber", "Address", "ePostcode_Address_Lookup", "ApiCallback", "PostcodePerilsData"]) {
+      expect(rule30).not.toMatch(new RegExp(`\\b${type}\\b`));
+    }
+  });
+
+  // Slice 2a Task 5, review R1: a request for a type that the parent does not permit still gets its change, so that
+  // Assist shows the blocking issue, as rules 23 and 26 do for an insurer.
+  it("asks for the update-column with a type that the parent does not permit, so that Assist shows a blocking issue", () => {
+    const rule30 = rules().split("\n").find((line) => line.startsWith("30. ")) ?? "";
+    expect(rule30).toContain(
+      'If the request asks for a column type that its parent does not permit, give "update-column" with that type. Assist then shows a blocking issue.',
+    );
+  });
+
+  it("says what a Yes/No question or column is, and limits the matches to the scope of the request", () => {
+    expect(rules()).toContain("A Yes/No question or column is a YesNo or YesNoDropDown, or a Radio or DropDown with exactly the options Yes and No.");
+    expect(rules()).toMatch(/change every match in the scope of the request/);
+  });
+
+  it("keeps the line that a column is not a question", () => {
+    expect(oneChangeFixedPart()).toMatch(/a column is not a question/i);
+  });
+});
+
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 23.
 describe("the rules for changes in order", () => {
   const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
@@ -188,5 +251,137 @@ describe("the rule for a request that is not a scheme edit", () => {
   it("says that a broker submission request is not a scheme edit, and that the item is the only change", () => {
     expect(rules()).toMatch(/broker submission/i);
     expect(rules()).toMatch(/only change in the list/i);
+  });
+});
+
+// Slice 2a Task 9: the record of the previous proposal on the same scheme. A follow-up request, such as "you missed the
+// ones on page MP", refers to the previous request. The model proposes only the changes that are still missing.
+describe("the previous proposal", () => {
+  const rule = () => {
+    const fixed = oneChangeFixedPart();
+    return fixed.split("\n").find((line) => line.startsWith("32. ")) ?? "";
+  };
+  const PREVIOUS = {
+    request: "Change all Yes/No to Text",
+    changed: ["HasAlarm"],
+    coverage: [
+      { level: "question" as const, question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+      { level: "column" as const, question: "StockItems", column: "Description", pageId: "Page1", covered: false },
+    ],
+  };
+
+  it("has a rule that says how to use the previous proposal for a follow-up request", () => {
+    expect(rule()).toContain("previous proposal");
+    expect(rule()).toContain('"you missed the ones on page');
+    expect(rule()).toMatch(/refers to the previous request/);
+    expect(rule()).toMatch(/only the missing changes/);
+    expect(rule()).toMatch(/"covered": false/);
+    expect(rule()).toMatch(/never repeat a change/);
+  });
+
+  // Review R3 of Task 9: the record must not bias a request that does not refer to it. The rule says that first, and
+  // limits the follow-up part to a follow-up.
+  it("says first that a request that does not refer to the previous proposal ignores the record", () => {
+    const first = "If the request does not refer to the previous proposal, ignore the record and answer the request alone.";
+    expect(rule()).toContain(first);
+    expect(rule().indexOf(first)).toBeLessThan(rule().indexOf("you missed the ones on page"));
+    expect(rule()).toMatch(/For such a follow-up, propose only the missing changes/);
+  });
+
+  // Review O3 of Task 9: a name in "changed" can still have a match that the previous plan did not cover, such as a
+  // help text change to a Yes/No question that kept its type.
+  it("lets a match with covered false take a change even when its name is in changed", () => {
+    expect(rule()).toMatch(/A match with "covered": false can take a change even when its name is in "changed"\./);
+  });
+
+  it("keeps the rule for a JSON reply only as the last rule", () => {
+    const lines = oneChangeFixedPart().split("\n").filter((line) => /^\d+\. /.test(line));
+    expect(lines.at(-1)).toBe("35. Reply with the JSON object only. Do not add text before or after it.");
+  });
+
+  it("puts the previous proposal after the shortlist and before the request, and keeps the prefix of the set", () => {
+    const request = "You missed the ones on page Page1.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    const without = oneChangeMessages(context, request);
+    const withPrevious = oneChangeMessages(context, request, PREVIOUS);
+    expect(withPrevious[0]).toEqual(without[0]);
+    const before = (without[1]?.content ?? "").slice(0, (without[1]?.content ?? "").lastIndexOf("The request:\n"));
+    expect(withPrevious[1]?.content).toBe(
+      `${before}The previous proposal on this scheme, as names only (rule 32):\n${JSON.stringify(PREVIOUS)}\n\nThe request:\n${request}`,
+    );
+  });
+});
+
+// Slice 15 Task 5: a request to change a system id gives change-system-id. Spec:
+// docs/specs/doing/slice-15-system-id-change.md, "Operation". All names are synthetic.
+describe("the rule for a system id change", () => {
+  const rules = () => oneChangeFixedPart().slice(oneChangeFixedPart().indexOf("Rules:"));
+  const rule = (n: number) => rules().split("\n").find((line) => line.startsWith(`${n}. `)) ?? "";
+
+  it("tells the model to give change-system-id, never duplicate and never not-scheme-edit", () => {
+    expect(rule(33)).toMatch(/^33\. "change-system-id" changes the system id of one question or one column\./);
+    expect(rule(33)).toMatch(/never give "duplicate" or "not-scheme-edit"/i);
+  });
+
+  it("says that the new name of a column is the new formName of the column only", () => {
+    expect(rule(33)).toMatch(/"column" is the formName of the column/);
+    expect(rule(33)).toMatch(/"newName" is the new formName of the column only, with no question part/);
+  });
+
+  it("keeps a system id request out of the rule for a request that is not a scheme edit", () => {
+    expect(rule(28)).toMatch(/A request to change a system id is a change to the question set\. Give "change-system-id" \(rule 33\)\./);
+  });
+
+  it("tells the model not to give the changes of the list again", () => {
+    expect(rule(34)).toMatch(/system id changes that code reads from a list in the request/);
+    expect(rule(34)).toMatch(/Do not give a listed change again/);
+  });
+
+  // The Task 5 review: rule 28 and rule 34 must not conflict when the other words are not a scheme edit.
+  it("says that rule 28 wins when the other words are not a scheme edit", () => {
+    expect(rule(34)).toMatch(/If the other words are not a change to the question set, the risk groups, or the insurers, give only one "not-scheme-edit" change \(rule 28\)\. Code keeps the listed changes\./);
+  });
+
+  it("names the questions and columns of a later change in rule 33, for each request with a system id change", () => {
+    expect(rule(33)).toMatch(/In each other change of the same request, name each question and column by the formName that the question set gives it now, which is the old name\./);
+    expect(rule(34)).not.toMatch(/Name each question and column/);
+  });
+
+  it("says that rule 5 does not apply to the new names of a swap, and that the checks decide", () => {
+    expect(rule(33)).toMatch(/Rule 5 does not apply to "newName" when the request changes two or more system ids, for example a swap of two names\. The checks on the set after all the changes decide\./);
+  });
+});
+
+describe("the system id changes of the list in the user message", () => {
+  const LIST = [
+    { op: "change-system-id" as const, formName: "ShopName", newName: "StoreName" },
+    { op: "change-system-id" as const, formName: "StockItems", column: "Value", newName: "Amount" },
+  ];
+
+  it("puts the changes of the list after the shortlist and before the request, and keeps the prefix of the set", () => {
+    const request = "Make the shop type optional.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    const without = oneChangeMessages(context, request);
+    const withList = oneChangeMessages(context, request, undefined, LIST);
+    expect(withList[0]).toEqual(without[0]);
+    const before = (without[1]?.content ?? "").slice(0, (without[1]?.content ?? "").lastIndexOf("The request:\n"));
+    expect(withList[1]?.content).toBe(`${before}The system id changes that code reads from the list in the request (rule 34):\n${JSON.stringify(LIST)}\n\nThe request:\n${request}`);
+  });
+
+  it("gives the same user message as before for an empty list", () => {
+    const request = "Make the shop type optional.";
+    const context = curatedContext(validSet(), LOOKUPS, request, INSURERS, ACCOUNT);
+    expect(oneChangeMessages(context, request, undefined, [])).toEqual(oneChangeMessages(context, request));
+  });
+});
+
+describe("the question that the person answered (slice 13 Task 16)", () => {
+  it("has its rules beside it, so a request with no question keeps the same messages", () => {
+    const context = curatedContext(validSet(), LOOKUPS, "1");
+    const without = oneChangeMessages(context, "1");
+    const withQuestion = oneChangeMessages(context, "1", undefined, undefined, "Which page?");
+    expect(withQuestion[0]).toEqual(without[0]);
+    expect(JSON.stringify(without)).not.toContain("question of Assist");
+    expect(withQuestion[1]?.content).toMatch(/Take from it only what the person chose[\s\S]*"Which page\?"\n\nThe request:\n1$/);
   });
 });

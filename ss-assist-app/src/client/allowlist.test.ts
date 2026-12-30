@@ -1,23 +1,104 @@
 import { describe, expect, it } from "vitest";
-import { canCheck, canSend, canWrite, CHECK_ROUTES, WRITE_ROUTES } from "./allowlist";
+import { canCheck, canSend, canWrite, CHECK_ROUTES, READ_POST_ROUTES, WRITE_ROUTES } from "./allowlist";
+import { ENVIRONMENTS, type EnvironmentName } from "./environments";
+import { openSession, type SessionMode } from "./session";
 
 const dev = { environment: "dev", base: "https://api.dev.schemeserve.com", readOnly: false } as const;
-// A live session is always read-only (session.ts, openSession).
+// A session of the own login on live. It is read-only (session.ts, openSession).
 const live = { environment: "live", base: "https://api.schemeserve.com", readOnly: true } as const;
 
 describe("canWrite", () => {
-  it("allows a known base that is not live and not read-only", () => {
+  it("allows a known base that is not read-only", () => {
     expect(canWrite(dev)).toBe(true);
   });
 
+  it("allows live when the session is not read-only", () => {
+    expect(canWrite({ ...live, readOnly: false })).toBe(true);
+  });
+
   it.each([
-    ["live", live],
+    ["the own login on live", live],
     ["a read-only session", { ...dev, readOnly: true }],
     ["an unknown base", { ...dev, base: "https://api.dev.schemeserve.com.evil.test" }],
     ["a base with a trailing slash", { ...dev, base: "https://api.dev.schemeserve.com/" }],
     ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
   ])("refuses %s", (_name, session) => {
     expect(canWrite(session)).toBe(false);
+  });
+
+  const NAMES = Object.keys(ENVIRONMENTS) as EnvironmentName[];
+  const MISMATCHES = NAMES.flatMap((environment) => NAMES.filter((other) => other !== environment).map((other) => [other, environment] as const));
+
+  it.each(MISMATCHES)("refuses the base of %s under the name of %s", (other, environment) => {
+    expect(canWrite({ environment, base: ENVIRONMENTS[other].base, readOnly: false })).toBe(false);
+  });
+});
+
+// Slice 13 Task 1: the sessions that openSession makes, in each mode on each environment. Only the own login on live
+// cannot write.
+describe("canSend in each mode on each environment", () => {
+  const LOCK_ID = "QUJD";
+  const WRITES: readonly (readonly ["POST" | "PUT" | "PATCH", string])[] = [
+    ["POST", "/questionsets/scheme/12/"],
+    ["POST", "/questionsets/scheme/12:publish"],
+    ["POST", "/interfaceaccess/access"],
+    ["POST", `/interfaceaccess/access/${LOCK_ID}:release`],
+    ["POST", "/quote/900003:setstatus"],
+    ["POST", "/quote/900003:setoncover"],
+    ["POST", "/quote/900003:proceed"],
+    ["POST", "/quote/"],
+    ["POST", "/quote/adjustment"],
+    ["POST", "/quote/renewal"],
+    ["POST", "/fileuploads/upload"],
+    ["POST", "/documents/"],
+    ["POST", "/schemes/"],
+    ["POST", "/insurers/"],
+    ["POST", "/datalookups/"],
+    ["POST", "/datalookups/fromfile"],
+    ["PUT", "/datalookups/12"],
+    ["POST", "/endorsements/"],
+    ["POST", "/rules/"],
+    ["POST", "/documenttemplates/"],
+    ["POST", "/documenttemplates/12:uploaddocument"],
+    ["PATCH", "/endorsements/12"],
+    ["PATCH", "/rules/12"],
+    ["PATCH", "/emails/templates/12"],
+    ["POST", "/ratings/"],
+  ];
+  const CASES: readonly (readonly [SessionMode, EnvironmentName, boolean])[] = [
+    ["cookie", "dev", true],
+    ["cookie", "labs", true],
+    ["cookie", "beta", true],
+    ["cookie", "live", true],
+    ["own", "dev", true],
+    ["own", "labs", true],
+    ["own", "beta", true],
+    ["own", "live", false],
+  ];
+
+  it("has one sample for each write route", () => {
+    expect(WRITES).toHaveLength(WRITE_ROUTES.length);
+    for (const route of WRITE_ROUTES) {
+      expect(WRITES.filter(([method, path]) => method === route.method && route.pattern.test(path)), String(route.pattern)).toHaveLength(1);
+    }
+  });
+
+  it.each(CASES)("a %s session on %s can write: %s", (mode, environment, writes) => {
+    const { identity } = openSession({ mode, environment, accountId: 7, userId: 42 });
+    expect(canWrite(identity)).toBe(writes);
+    for (const [method, path] of WRITES) expect(canSend(identity, method, path), `${method} ${path}`).toBe(writes);
+  });
+
+  it.each(CASES)("a %s session on %s can run a check and the log search", (mode, environment) => {
+    const { identity } = openSession({ mode, environment, accountId: 7, userId: 42 });
+    expect(canCheck(identity)).toBe(true);
+    expect(canSend(identity, "POST", "/quote/0b7c2f4e-1a2d-4c3b-9e8f-5a6b7c8d9e01:validate-all")).toBe(true);
+    expect(canSend(identity, "POST", "/logs/search/adm")).toBe(true);
+  });
+
+  it("a cookie session on live still cannot send a route that is not in the list", () => {
+    const { identity } = openSession({ mode: "cookie", environment: "live", accountId: 7, userId: 42 });
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(canSend(identity, method, "/schemes/9")).toBe(false);
   });
 });
 
@@ -148,7 +229,7 @@ describe("canSend with the insurer reads", () => {
 // The obsolete route GET questionsets/scheme/{id}/{fileName} can save a set: for the default file, a missing file
 // makes Core save a new one (QSA/Controllers/QuestionSetsController.cs:139-155, QSA/DAL/QuestionSetsData.cs:345-356).
 describe("canSend with the question set file route", () => {
-  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
+  it.each(["/questionsets/scheme/12/saved", "/questionsets/scheme/12/Published", "/questionsets/scheme/12/saved?x=1", "/questionsets/scheme/12/published", "/questionsets/scheme/12", "/questionsets/305"])(
     "allows GET %s",
     (path) => {
       expect(canSend(dev, "GET", path)).toBe(true);
@@ -193,7 +274,7 @@ describe("canSend with the edit lock routes", () => {
     },
   );
 
-  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live, read-only, and an unknown base", (path) => {
+  it.each(["/interfaceaccess/access", `/interfaceaccess/access/${ACCESS_ID}:release`])("refuses POST %s on live with the own login, read-only, and an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
@@ -241,6 +322,21 @@ describe("canSend with the edit lock routes", () => {
   });
 });
 
+// Slice 13 Task 17: On Cover and Pending below Administrators (QA/Controllers/QuoteController.cs:176, :156).
+describe.each(["setoncover", "proceed"])("canSend with the route :%s", (route) => {
+  it("allows one POST with an id, on a session that can write", () => {
+    expect(canSend(dev, "POST", `/quote/900003:${route}`)).toBe(true);
+    expect(canSend(live, "POST", `/quote/900003:${route}`)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", `/quote/900003:${route}`)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", `/quote/900003:${route}`)).toBe(false);
+    for (const method of ["PUT", "PATCH", "DELETE", "post"]) expect(canSend(dev, method, `/quote/900003:${route}`)).toBe(false);
+  });
+
+  it.each(["/quote/0:R", "/quote/012:R", "/quote/:R", "/quote/2147483648:R", "/quote/900003:R?x=1", "/quote/900003:R/", "/quote/900003/:R", "/Quote/900003:R", "/quote/900003/900004:R"])("refuses %s", (path) => {
+    expect(canSend(dev, "POST", path.replace("R", route))).toBe(false);
+  });
+});
+
 // Slice 4 Task 9: the status change of a case record. POST /quote/{caseRecordId}:setstatus
 // (QA/Controllers/QuoteController.cs:198-205, prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62).
 describe("canSend with the status route", () => {
@@ -257,7 +353,7 @@ describe("canSend with the status route", () => {
     expect(canSend(session, "POST", "/quote/2147483647:setstatus")).toBe(true);
   });
 
-  it("refuses the route on live, on a read-only session, and on an unknown base", () => {
+  it("refuses the route on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", "/quote/900003:setstatus")).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/900003:setstatus")).toBe(false);
@@ -284,7 +380,6 @@ describe("canSend with the status route", () => {
     "/quote/900003/:setstatus",
     "/Quote/900003:setstatus",
     "/quote/900003:setautorenew",
-    "/quote/900003:proceed",
     "/quote/900003:saveforlater",
     "/quote/900003",
     "/quote/900003/900004:setstatus",
@@ -297,7 +392,7 @@ describe("canSend with the status route", () => {
 
 // Slice 5 Task 1: the validation check. POST /quote/{requestId}:validate-all (QA/Controllers/ValidationController.cs:117-127,
 // prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:62). It is a check, not a business write, so it
-// is allowed on live. No other POST is allowed on live.
+// is allowed on a read-only session on live.
 describe("canSend with the check route", () => {
   const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
   const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
@@ -319,7 +414,7 @@ describe("canSend with the check route", () => {
     expect(canSend(session, "POST", "/quote/0B7C2F4E-1A2D-4C3B-9E8F-5A6B7C8D9E01:validate-all")).toBe(true);
   });
 
-  // Nic's decision, 2026-11-27: canCheck ignores readOnly, because every live session is read-only.
+  // Nic's decision, 2026-11-27: canCheck ignores readOnly, because a check is not a business write.
   it("allows the check on a read-only session", () => {
     expect(canCheck({ ...dev, readOnly: true })).toBe(true);
     expect(canSend({ ...dev, readOnly: true }, "POST", CHECK)).toBe(true);
@@ -394,9 +489,8 @@ describe("canSend with the new quote route", () => {
     expect(canSend(session, "POST", "/quote/")).toBe(true);
   });
 
-  it("refuses POST /quote/ on live and on a read-only session", () => {
+  it("refuses POST /quote/ on live with the own login and on a read-only session", () => {
     expect(canSend(live, "POST", "/quote/")).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", "/quote/")).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", "/quote/")).toBe(false);
@@ -437,9 +531,8 @@ describe("canSend with the attach routes", () => {
     for (const path of ROUTES) expect(canSend(session, "POST", path)).toBe(true);
   });
 
-  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+  it.each(ROUTES)("refuses POST %s on live with the own login, on a read-only session, and on an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...labs, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
@@ -484,9 +577,8 @@ describe("canSend with the adjustment route", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+  it("refuses it on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...labs, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
@@ -525,9 +617,8 @@ describe("canSend with the renewal route", () => {
     expect(canSend(session, "POST", ROUTE)).toBe(true);
   });
 
-  it("refuses it on live, on a read-only session, and on an unknown base", () => {
+  it("refuses it on live with the own login, on a read-only session, and on an unknown base", () => {
     expect(canSend(live, "POST", ROUTE)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
@@ -567,9 +658,8 @@ describe("canSend with the create routes", () => {
       expect(canSend(session, "POST", route)).toBe(true);
     });
 
-    it("is refused on live, on a read-only session, and on an unknown base", () => {
+    it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
       expect(canSend(live, "POST", route)).toBe(false);
-      expect(canSend({ ...live, readOnly: false }, "POST", route)).toBe(false);
       expect(canSend({ ...dev, readOnly: true }, "POST", route)).toBe(false);
       expect(canSend({ ...beta, readOnly: true }, "POST", route)).toBe(false);
       expect(canSend({ ...dev, base: "https://example.test" }, "POST", route)).toBe(false);
@@ -587,7 +677,7 @@ describe("canSend with the create routes", () => {
       `/${name}/12`,
       `/${name}/12/`,
       `/${name}/?x=1`,
-      `/${name}/fromfile`,
+      ...(name === "datalookups" ? [] : [`/${name}/fromfile`]),
       `/${name.toUpperCase()}/`,
       `/${name}s/`,
       `/api/${name}/`,
@@ -597,9 +687,87 @@ describe("canSend with the create routes", () => {
     });
   });
 
-  it("refuses the lookup file route and the logo route on dev", () => {
-    expect(canSend(dev, "POST", "/datalookups/fromfile")).toBe(false);
+  it("refuses the logo route on dev", () => {
     expect(canSend(dev, "POST", "/insurers/12:uploadlogo")).toBe(false);
+  });
+});
+
+// Slice 10 Task 10: POST /datalookups/fromfile creates a lookup from an uploaded file
+// (DataLookupsApi/Controllers/DataLookupsController.cs:34-55). It makes a record on the target, so it is a business
+// write and needs canWrite.
+describe("canSend with the lookup file route", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/datalookups/fromfile";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("is allowed on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...beta, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/datalookups/fromfile/", "/datalookups/FromFile", "/datalookups/fromfile?x=1", "/datalookups/12/fromfile", "/datalookups/fromfiles", "/api/datalookups/fromfile", "datalookups/fromfile"])(
+    "refuses POST %s on dev",
+    (path) => {
+      expect(canSend(dev, "POST", path)).toBe(false);
+    },
+  );
+});
+
+// Slice 13 Task 27: PUT /datalookups/{id} replaces each row and column of a lookup
+// (DataLookupsApi/Controllers/DataLookupsController.cs:283-315). Only the notes use it.
+describe("canSend with the lookup replace route", () => {
+  it.each(["/datalookups/1", "/datalookups/71", "/datalookups/2147483647"])("allows PUT %s on a session that can write", (path) => {
+    expect(canSend(dev, "PUT", path)).toBe(true);
+    expect(canSend({ ...live, readOnly: false }, "PUT", path)).toBe(true);
+  });
+
+  it("is refused on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PUT", "/datalookups/71")).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PUT", "/datalookups/71")).toBe(false);
+  });
+
+  it.each(["POST", "PATCH", "DELETE", "put"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, "/datalookups/71")).toBe(false);
+  });
+
+  it.each([
+    "/datalookups",
+    "/datalookups/",
+    "/datalookups/0",
+    "/datalookups/071",
+    "/datalookups/-1",
+    "/datalookups/1.5",
+    "/datalookups/1e3",
+    "/datalookups/2147483648",
+    "/datalookups/99999999999",
+    "/datalookups/71/",
+    "/datalookups/71?x=1",
+    "/datalookups/71/file",
+    "/datalookups/71:undelete",
+    "/datalookups/fromfile",
+    "/DataLookups/71",
+    "/api/datalookups/71",
+    "datalookups/71",
+    "/datalookups/71\n",
+  ])("refuses PUT %j on dev", (path) => {
+    expect(canSend(dev, "PUT", path)).toBe(false);
   });
 });
 
@@ -620,9 +788,8 @@ describe("canSend with the template routes", () => {
     for (const path of ROUTES) expect(canSend(session, "POST", path), path).toBe(true);
   });
 
-  it.each(ROUTES)("refuses POST %s on live, on a read-only session, and on an unknown base", (path) => {
+  it.each(ROUTES)("refuses POST %s on live with the own login, on a read-only session, and on an unknown base", (path) => {
     expect(canSend(live, "POST", path)).toBe(false);
-    expect(canSend({ ...live, readOnly: false }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, readOnly: true }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://example.test" }, "POST", path)).toBe(false);
     expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", path)).toBe(false);
@@ -715,5 +882,179 @@ describe("canSend with the document list", () => {
 
   it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses %s to the list route on dev", (method) => {
     expect(canSend(dev, method, LIST)).toBe(false);
+  });
+});
+
+// Slice 10 Task 9: PATCH /endorsements/{id} updates a matched endorsement of an existing scheme. It is the base
+// CrudController.Patch with UpdateAuthorise (BaseApi/Controllers/CrudController.cs:188) on EndorsementsController
+// (EndorsementsApi/Controllers/EndorsementsController.cs:13-15). It is a business write, so it needs canWrite.
+describe("canSend with the endorsement update", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/endorsements/21001";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows PATCH on %s", (_name, session) => {
+    expect(canSend(session, "PATCH", ROUTE)).toBe(true);
+    expect(canSend(session, "PATCH", "/endorsements/2147483647")).toBe(true);
+  });
+
+  it("refuses PATCH on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "DELETE", "patch", "POST"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each([
+    "/endorsements/",
+    "/endorsements",
+    "/endorsements/0",
+    "/endorsements/021001",
+    "/endorsements/2147483648",
+    "/endorsements/21001/",
+    "/endorsements/21001?x=1",
+    "/endorsements/deleted/21001",
+    "/Endorsements/21001",
+    "/endorsements/x",
+  ])("refuses PATCH %s on dev", (path) => {
+    expect(canSend(dev, "PATCH", path)).toBe(false);
+  });
+
+  it("still refuses PATCH to the other routes on dev", () => {
+    expect(canSend(dev, "PATCH", "/schemes/12")).toBe(false);
+    expect(canSend(dev, "PATCH", "/documenttemplates/12")).toBe(false);
+  });
+});
+
+// Slice 15 Task 6: PATCH /rules/{id} changes the test value of a rule condition for a system id change. It is the base
+// CrudController.Patch with UpdateAuthorise (BaseApi/Controllers/CrudController.cs:188-212) on RulesController
+// (RulesApi/Controllers/RulesController.cs:16-18). It is a business write, so it needs canWrite.
+describe("canSend with the rule update", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/rules/31001";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows PATCH on %s", (_name, session) => {
+    expect(canSend(session, "PATCH", ROUTE)).toBe(true);
+    expect(canSend(session, "PATCH", "/rules/2147483647")).toBe(true);
+  });
+
+  it("refuses PATCH on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "PATCH", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "PATCH", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "DELETE", "patch"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/rules/", "/rules", "/rules/0", "/rules/031001", "/rules/2147483648", "/rules/31001/", "/rules/31001?x=1", "/rules/deleted/31001", "/Rules/31001", "/rules/x"])(
+    "refuses PATCH %s on dev",
+    (path) => {
+      expect(canSend(dev, "PATCH", path)).toBe(false);
+    },
+  );
+});
+
+// Slice 15 Task 8: POST /ratings/ makes a new rating with the new system ids, and Core then deletes the old rating
+// (RatingsApi/BLL/RatingsService.cs:31-60). It is CrudController.Post (BaseApi/Controllers/CrudController.cs:150-183) on
+// the root route of the ratings service, so the route has the slash. It is a business write, so it needs canWrite.
+describe("canSend with the rating create", () => {
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+  const ROUTE = "/ratings/";
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+  ])("allows POST on %s", (_name, session) => {
+    expect(canSend(session, "POST", ROUTE)).toBe(true);
+  });
+
+  it("refuses POST on live with the own login, on a read-only session, and on an unknown base", () => {
+    expect(canSend(live, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, readOnly: true }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://example.test" }, "POST", ROUTE)).toBe(false);
+    expect(canSend({ ...dev, base: "https://api.schemeserve.com" }, "POST", ROUTE)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the route on dev", (method) => {
+    expect(canSend(dev, method, ROUTE)).toBe(false);
+  });
+
+  it.each(["/ratings", "/ratings/convert", "/ratings/31001", "/ratings/drafts", "/ratings/drafts/", "/ratings/?x=1", "/Ratings/", "/ratings//"])("refuses POST %s on dev", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+  });
+});
+
+// Slice 14 Task 14: the Arden search. POST /logs/search/adm (SchemeServe.LogsApi/Controllers/ArdenQueryController.cs:37-50,
+// prefix from SchemeServe.Libs/SchemeServe.Core.Common/RoutePrefixes.cs:52). It reads and writes nothing, so it is
+// allowed on live.
+describe("canSend with the read-POST route", () => {
+  const SEARCH = "/logs/search/adm";
+  const labs = { environment: "labs", base: "https://api.labs.schemeserve.com", readOnly: false } as const;
+  const beta = { environment: "beta", base: "https://api.beta.schemeserve.com", readOnly: false } as const;
+
+  it("holds one route only", () => {
+    expect(READ_POST_ROUTES).toHaveLength(1);
+  });
+
+  it.each([
+    ["dev", dev],
+    ["labs", labs],
+    ["beta", beta],
+    ["live", live],
+    ["a read-only session", { ...dev, readOnly: true }],
+  ])("allows POST /logs/search/adm on %s", (_name, session) => {
+    expect(canSend(session, "POST", SEARCH)).toBe(true);
+  });
+
+  it.each([
+    ["an unknown base", { ...dev, base: "https://example.test" }],
+    ["a live base under another name", { ...dev, base: "https://api.schemeserve.com" }],
+    ["an environment that is not known", { ...dev, environment: "prod" as "dev" }],
+  ])("refuses the search on %s", (_name, session) => {
+    expect(canSend(session, "POST", SEARCH)).toBe(false);
+  });
+
+  it.each(["PUT", "PATCH", "DELETE", "post"])("refuses %s to the search route", (method) => {
+    expect(canSend(dev, method, SEARCH)).toBe(false);
+    expect(canSend(live, method, SEARCH)).toBe(false);
+  });
+
+  it.each([
+    "/logs/sink",
+    "/logs/sink/",
+    "/logs",
+    "/logs/",
+    "/logs/adm",
+    "/logs/search",
+    "/logs/search/",
+    "/logs/search/adm/",
+    "/logs/search/adm?x=1",
+    "/logs/search/adm\n",
+    "/logs/search/adm/1",
+    "/Logs/search/adm",
+    "/logs/search/ADM",
+    "/api/logs/search/adm",
+    "logs/search/adm",
+  ])("refuses POST %j on dev and on live", (path) => {
+    expect(canSend(dev, "POST", path)).toBe(false);
+    expect(canSend(live, "POST", path)).toBe(false);
   });
 });

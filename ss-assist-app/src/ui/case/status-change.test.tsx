@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
@@ -359,7 +360,7 @@ describe("the status picker", () => {
 });
 
 describe("Confirm and the read-back", () => {
-  it("sends one POST with the status only, reads the record and the history again, and shows done", async () => {
+  it("reads the record, sends one POST with the status only, reads the record and the history again, and shows done", async () => {
     const api = server();
     await caseOnScheme(api);
     await pick("User Saved");
@@ -369,8 +370,8 @@ describe("Confirm and the read-back", () => {
     expect(row.getByText("done")).toBeTruthy();
     expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
     const after = callsAfter(api, count);
-    expect(after[0]).toBe(`POST ${SET_STATUS_PATH}`);
-    expect(after.slice(1, 3).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
+    expect(after.slice(0, 2)).toEqual([`GET ${CASE_PATH}`, `POST ${SET_STATUS_PATH}`]);
+    expect(after.slice(2, 4).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
     expect(setStatusCalls(api)).toHaveLength(1);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
     expect(within(screen.getByRole("log")).getByText("Done. I read the record again and it is at User Saved. I cannot see which documents went out, so check the case screen.")).toBeTruthy();
@@ -476,10 +477,29 @@ describe("only the Confirm button writes", () => {
   });
 });
 
-describe("the case on live", () => {
+describe("the case on live with a cookie session", () => {
+  it("shows the picker, and takes one status change through Confirm to one write, with the live text and the email warning", async () => {
+    const api = server({ env: "live" });
+    await caseOnScheme(api, "live");
+    await pick("User Saved");
+    expect(proposalPanel().queryByText("This session is read-only")).toBeNull();
+    expect(part("Change").getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(part("Change").getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(confirmButton().disabled).toBe(false);
+    expect(setStatusCalls(api)).toHaveLength(0);
+    fireEvent.click(confirmButton());
+    const row = await result();
+    expect(row.getByText("done")).toBeTruthy();
+    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(setStatusCalls(api).map((call) => [call.init.method, call.url])).toEqual([["POST", `https://api.schemeserve.com${SET_STATUS_PATH}`]]);
+    expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
+  });
+});
+
+describe("the case on live with the own login", () => {
   it("shows no picker and no Confirm, and sends no call other than GET", async () => {
     const api = server({ env: "live" });
-    await start(api, "live");
+    render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
     await openCase();
     expect(proposalPanel().queryByRole("group", { name: "Set the status of the latest record" })).toBeNull();
     expect(proposalPanel().queryByRole("button", { name: /^Confirm/ })).toBeNull();
@@ -578,9 +598,9 @@ describe("the result of a status change", () => {
   });
 
   it("says that Assist could not read the record again after a refusal", async () => {
-    // The case open reads the record once. The read after the change fails.
+    // The case open and the check before the send read the record. The read after the change fails.
     let reads = 0;
-    const record: FetchHandler = () => (++reads <= 1 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
+    const record: FetchHandler = () => (++reads <= 2 ? json(200, caseRecord({ status: "Quotation", referred: false, records: [] })) : json(500, {}));
     const view = await confirmAndRead(server({ onSetStatus: () => json(403, {}), extra: { [`${BASES.dev}${CASE_PATH}`]: record } }));
     expect(view.getByText("Assist could not read the record again.")).toBeTruthy();
     expect(view.queryByRole("group", { name: "Read again" })).toBeNull();
@@ -618,7 +638,7 @@ describe("review changes", () => {
   });
 
   it("turns the picker off with the busy reason, linked to each option", () => {
-    render(<StatusPicker current="Quotation" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
+    render(<StatusPicker record={{ status: "Quotation", referred: false, laterQuote: false }} accessGroup="Administrators" onPick={() => {}} offReason={PICKER_TEXT.busy} />);
     const group = within(screen.getByRole("group", { name: "Set the status of the latest record" }));
     const options = group.getAllByRole("button") as HTMLButtonElement[];
     expect(options.every((option) => option.disabled)).toBe(true);

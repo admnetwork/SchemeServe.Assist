@@ -1,14 +1,16 @@
-import { newNameCollisions } from "../checks/name-collisions";
+import { newNameCollisions, saveCheckCollisions, serializerCollisions } from "../checks/name-collisions";
 import { CALCULATION_PAGE_ID } from "../question-set/calculation-page";
-import { isMultiRow, loadOrDiscountType, parseControlType, type ControlType } from "../question-set/control-types";
-import type { NameIndex } from "../question-set/names";
+import { COLUMN_TYPES_NEED_SETUP, compositeSuffixes, isMultiRow, loadOrDiscountType, parseControlType, permittedChildren, type ControlType } from "../question-set/control-types";
+import { buildNameIndex, type NameEntry, type NameIndex } from "../question-set/names";
 import type { ParseIssue } from "../question-set/parse";
 import { isReservedName } from "../question-set/reserved-names";
-import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../question-set/types";
+import { isBlank } from "../question-set/blank";
+import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../question-set/types";
 import { hasWhiteSpace } from "../question-set/whitespace";
 import { sameJson } from "./diff";
 import { insurerById, resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
+import type { SystemIdReferenceProblem } from "./system-id-apply";
 
 // One change to a question set, as the model proposes it for E1 and slice 2.
 // Spec: docs/specs/done/slice-1-domain-library.md, "The one-change shape", and
@@ -63,6 +65,56 @@ export type AddQuestion = {
 export type UpdateQuestion = {
   [F in UpdateField]: { op: "update-question"; formName: string; field: F; value: FieldValues[F] } & (F extends "controlType" ? { fileLookup?: string } : unknown);
 }[UpdateField];
+
+// The fields that update-column may change, each with the type of its value. Plan:
+// docs/specs/doing/slice-2a-feedback-from-user-plan.md, "Architecture decisions" and Task 3. A column change sets no
+// lookup, so it has no fileLookup field.
+export type ColumnFieldValues = {
+  text: string;
+  helpText: string;
+  infoText: string;
+  required: boolean;
+  controlType: string;
+} & Record<QuoteTypeFlag, boolean>;
+export type ColumnField = keyof ColumnFieldValues;
+
+// Change one field of one column of a multi-row question. formName is the form name of the question, and column is
+// the form name of the column.
+export type UpdateColumn = {
+  [F in ColumnField]: { op: "update-column"; formName: string; column: string; field: F; value: ColumnFieldValues[F] };
+}[ColumnField];
+
+// A column of a new table. A new column sets no lookup, so it has no fileLookup field.
+export type NewTableColumn = Omit<NewQuestion, "fileLookup">;
+
+// The values of a new table that a source can leave open. keyColumn is the form name of the column that identifies a
+// row, linkText the text of the link that adds a row, and rowLimit the largest number of rows.
+export type TableSettings = { keyColumn: string; linkText: string; rowLimit: number };
+export type OpenTableSettings = { [F in keyof TableSettings]: TableSettings[F] | null };
+
+type TableWith<Settings> = {
+  op: "add-table";
+  page: string;
+  after: string | null;
+  question: Omit<NewQuestion, "options" | "fileLookup"> & Settings & { columns: NewTableColumn[] };
+};
+
+// Add a TableControl or a MultiPage question together with its columns (slice 11 Task 26). page and after are as in
+// add-question. Only the section call of a specification build gives this op (src/domain/build/spec-table.ts). It is not
+// in OneChange, OPS, or ONE_CHANGE_SCHEMA, so the chat does not offer it, and E1 measures the same prompt.
+// checkOneChange and applyChange take it.
+export type AddTable = TableWith<TableSettings>;
+
+// The change as the model gives it: a setting that the source does not give is null.
+export type OpenAddTable = TableWith<OpenTableSettings>;
+
+// Add columns to a TableControl or a MultiPage question that exists (slice 11 Task 28). formName is the form name of the
+// table. after is the form name of the column before the new columns, or null for the start. The table keeps its key
+// question and its settings. Like add-table, only a specification build gives this op, and the chat does not offer it.
+export type AddColumns = { op: "add-columns"; formName: string; after: string | null; columns: NewTableColumn[] };
+
+// The changes that only a specification build makes.
+export type BuildOnlyChange = AddTable | AddColumns;
 
 export type RemoveQuestion = { op: "remove-question"; formName: string };
 
@@ -127,18 +179,40 @@ export function notSchemeEditAlone(changes: readonly OneChange[]): boolean {
   return changes.length <= 1 || !changes.some((change) => change.op === "not-scheme-edit");
 }
 
+// Change the system id of one question, or of one column of a multi-row question. Spec:
+// docs/specs/doing/slice-15-system-id-change.md, "Operation". formName is the system id of the question. column is the
+// form name of the column, as in update-column. newName is the new form name of the question, or of the column when
+// the change names a column. So the new system id of a column is "<formName>_<newName>".
+// The list reader gives this op, and the model gives it for a request in words (slice 15 Task 5).
+export type ChangeSystemId = { op: "change-system-id"; formName: string; column?: string; newName: string };
+
+// One change of a system id in a group. item is the number of the item in the request, from 1. It is unique in the
+// group, and the problems of the item name it by this number. modelChange is the place of the change in the reply of
+// the model, from 1, for a change that the model gave. It is absent for an item of the list. The issues name an item
+// of the list as "Item n of the list", and a change of the model as "Change n" (slice 15 Task 5).
+export type SystemIdItem = { item: number; change: ChangeSystemId; modelChange?: number };
+
+// All the changes of a system id of one request, as one change. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
+// Task 15. Each item names a system id of the set as the request read it. Code applies all the items together to one
+// copy of the set, and the checks run on the set after all the changes. So the proposal has one diff and one Confirm.
+// Code makes this op from the changes of a request (system-id-group.ts). It is never in OPS, and the model never gives it.
+export type ChangeSystemIds = { op: "change-system-ids"; items: SystemIdItem[] };
+
 export type OneChange =
   | AddQuestion
   | UpdateQuestion
   | RemoveQuestion
   | AddOption
   | UpdateOption
+  | UpdateColumn
   | Duplicate
   | AddPage
   | SetInsurer
   | ClearInsurer
   | AddInsurer
-  | NotSchemeEdit;
+  | NotSchemeEdit
+  | ChangeSystemId
+  | ChangeSystemIds;
 
 export const OPS = [
   "add-question",
@@ -146,14 +220,17 @@ export const OPS = [
   "remove-question",
   "add-option",
   "update-option",
+  "update-column",
   "duplicate",
   "add-page",
   "risk-group.set-insurer",
   "risk-group.clear-insurer",
   "scheme.add-insurer",
   "not-scheme-edit",
+  "change-system-id",
 ] as const;
 export const UPDATE_FIELDS: readonly UpdateField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS, "fileLookup"];
+export const COLUMN_FIELDS: readonly ColumnField[] = ["text", "helpText", "infoText", "required", "controlType", ...QUOTE_TYPE_FLAGS];
 
 export type ParseOneChangeResult = { ok: true; change: OneChange } | { ok: false; issues: ParseIssue[] };
 
@@ -233,6 +310,65 @@ class Reader {
     return { ...question, options: fields.options.map((option, index) => this.option(option, `${path}.options[${index}]`)) };
   }
 
+  column(value: unknown, path: string): NewTableColumn {
+    if (isRecord(value) && "fileLookup" in value) this.issue(path, "has a field that the op does not allow");
+    return this.question(value, path);
+  }
+
+  columns(value: unknown, path: string): NewTableColumn[] {
+    if (Array.isArray(value)) return value.map((column, index) => this.column(column, `${path}[${index}]`));
+    this.issue(path, "expected a list");
+    return [];
+  }
+
+  // A text that is not blank, or null.
+  textOrNull(value: unknown, path: string): string | null {
+    if (value === null || (typeof value === "string" && !isBlank(value))) return value;
+    this.issue(path, "expected a string that is not blank, or null");
+    return null;
+  }
+
+  // A number or null. checkAddTable checks the value.
+  numberOrNull(value: unknown, path: string): number | null {
+    if (value === null || typeof value === "number") return value;
+    this.issue(path, "expected a number or null");
+    return null;
+  }
+
+  addTable(json: unknown): OpenAddTable | null {
+    const fields = this.object(json, "$", ["op", "page", "after", "question"]);
+    if (fields === null) return null;
+    if (fields.op !== "add-table") this.issue("$.op", "expected add-table");
+    const path = "$.question";
+    const table = this.object(fields.question, path, ["formName", "controlType", "text", "required", ...QUOTE_TYPE_FLAGS, "keyColumn", "linkText", "rowLimit", "columns"]);
+    if (table === null) return null;
+    const { keyColumn, linkText, rowLimit, columns, ...own } = table;
+    return {
+      op: "add-table",
+      page: this.string(fields.page, "$.page", true),
+      after: this.after(fields.after, "$.after"),
+      question: {
+        ...this.question(own, path),
+        keyColumn: this.textOrNull(keyColumn, `${path}.keyColumn`),
+        linkText: this.textOrNull(linkText, `${path}.linkText`),
+        rowLimit: this.numberOrNull(rowLimit, `${path}.rowLimit`),
+        columns: this.columns(columns, `${path}.columns`),
+      },
+    };
+  }
+
+  addColumns(json: unknown): AddColumns | null {
+    const fields = this.object(json, "$", ["op", "formName", "after", "columns"]);
+    if (fields === null) return null;
+    if (fields.op !== "add-columns") this.issue("$.op", "expected add-columns");
+    return {
+      op: "add-columns",
+      formName: this.string(fields.formName, "$.formName", true),
+      after: this.after(fields.after, "$.after"),
+      columns: this.columns(fields.columns, "$.columns"),
+    };
+  }
+
   page(value: unknown, path: string): NewPage {
     const fields = this.object(value, path, ["questionPageId", "pageTitle", "stubTitle", ...QUOTE_TYPE_FLAGS]);
     if (fields === null) return { questionPageId: "", pageTitle: "", stubTitle: "" };
@@ -271,6 +407,28 @@ class Reader {
         return { op: "update-question", formName, field, value: this.string(value, "$.value", true) };
       default:
         return { op: "update-question", formName, field, value: this.string(value, "$.value") };
+    }
+  }
+
+  updateColumn(fields: Fields): UpdateColumn | null {
+    const formName = this.string(fields.formName, "$.formName", true);
+    const column = this.string(fields.column, "$.column", true);
+    const field = COLUMN_FIELDS.find((name) => name === fields.field);
+    if (field === undefined) {
+      this.issue("$.field", `expected one of: ${COLUMN_FIELDS.join(", ")}`);
+      return null;
+    }
+    const value = fields.value;
+    switch (field) {
+      case "required":
+      case "showOnFirstPremiumQuote":
+      case "showOnMtaQuote":
+      case "showOnRenewalQuote":
+        return { op: "update-column", formName, column, field, value: this.boolean(value, "$.value") };
+      case "controlType":
+        return { op: "update-column", formName, column, field, value: this.string(value, "$.value", true) };
+      default:
+        return { op: "update-column", formName, column, field, value: this.string(value, "$.value") };
     }
   }
 
@@ -315,6 +473,10 @@ class Reader {
         // The key is read as the key of add-option is read.
         return { op, formName, key: this.string(fields.key, "$.key"), value: this.string(fields.value, "$.value") };
       }
+      case "update-column": {
+        const fields = this.object(json, "$", ["op", "formName", "column", "field", "value"]);
+        return fields === null ? null : this.updateColumn(fields);
+      }
       case "duplicate": {
         const fields = this.object(json, "$", ["op", "formName", "reason"]);
         if (fields === null) return null;
@@ -351,6 +513,15 @@ class Reader {
         if (fields === null) return null;
         return { op, insurerName: this.string(fields.insurerName, "$.insurerName") };
       }
+      case "change-system-id": {
+        // column is present only for a column. checkOneChange checks the names against the set.
+        const fields = this.object(json, "$", ["op", "formName", "column", "newName"]);
+        if (fields === null) return null;
+        const formName = this.string(fields.formName, "$.formName", true);
+        const newName = this.string(fields.newName, "$.newName", true);
+        if (!("column" in fields)) return { op, formName, newName };
+        return { op, formName, column: this.string(fields.column, "$.column", true), newName };
+      }
     }
   }
 }
@@ -367,6 +538,29 @@ export function parseOneChange(json: unknown): ParseOneChangeResult {
   }
   if (change === null || reader.issues.length > 0) return { ok: false, issues: reader.issues };
   return { ok: true, change };
+}
+
+type ReadChange<T> = { ok: true; change: T } | { ok: false; issues: ParseIssue[] };
+
+// Read one add-table change from JSON, as strictly as parseOneChange reads a change. It never throws.
+export function parseAddTable(json: unknown): ReadChange<OpenAddTable> {
+  return readBuildOnly((reader) => reader.addTable(json));
+}
+
+// Read one add-columns change from JSON, in the same way.
+export function parseAddColumns(json: unknown): ReadChange<AddColumns> {
+  return readBuildOnly((reader) => reader.addColumns(json));
+}
+
+function readBuildOnly<T>(read: (reader: Reader) => T | null): ReadChange<T> {
+  const reader = new Reader();
+  try {
+    const change = read(reader);
+    return change === null || reader.issues.length > 0 ? { ok: false, issues: reader.issues } : { ok: true, change };
+  } catch {
+    // A getter or a proxy in the input can throw. Fixed text only.
+    return { ok: false, issues: [{ path: "$", message: "could not be read" }] };
+  }
 }
 
 export type ParseChangesResult = { ok: true; changes: OneChange[] } | { ok: false; issues: ParseIssue[] };
@@ -449,6 +643,8 @@ export type ChangeProblem =
   | { kind: "page-id-exists"; page: string }
   | { kind: "page-id-has-whitespace"; page: string }
   | { kind: "page-id-reserved"; page: string }
+  // A question or a table of a specification build is on one of Core's own pages. See corePageProblems.
+  | { kind: "core-page-question"; page: string; formName: string }
   | { kind: "after-page-not-found"; after: string }
   | { kind: "page-after-post-quote"; page: string; after: string }
   // risk-group.set-insurer. riskGroup is the risk group name of the change. insurerName is its insurer name. See
@@ -470,13 +666,65 @@ export type ChangeProblem =
   | { kind: "insurer-not-in-account"; insurerName: string }
   | { kind: "account-insurer-name-repeated"; insurerName: string }
   | { kind: "insurer-already-on-scheme"; insurerName: string }
-  | { kind: "insurer-name-on-scheme"; insurerName: string };
+  | { kind: "insurer-name-on-scheme"; insurerName: string }
+  // update-column. formName is the question form name and column the column form name of the change. See
+  // checkUpdateColumn.
+  | { kind: "column-not-found"; formName: string; column: string }
+  | { kind: "column-control-type-change-not-allowed"; formName: string; column: string; controlType: string }
+  | { kind: "column-no-options-for-type"; formName: string; column: string; controlType: string }
+  | { kind: "column-lookup-type-not-allowed"; formName: string; column: string; controlType: string }
+  // The parent type does not permit the new type for a column. parentType is the type of the question, as Core spells it.
+  | { kind: "column-type-not-permitted"; formName: string; column: string; controlType: string; parentType: string }
+  | { kind: "column-text-no-form-name"; formName: string; column: string }
+  // A composite type, or a type that needs a setting (COLUMN_TYPES_NEED_SETUP in control-types.ts).
+  | { kind: "column-type-needs-setup"; formName: string; column: string; controlType: string }
+  // A change from a composite type. controlType is the current type of the column.
+  | { kind: "column-composite-type-change"; formName: string; column: string; controlType: string }
+  // add-table. formName is the form name of the new table, and column the form name of its column. See checkAddTable.
+  // A name of the new table differs only in case from a name of the set or of the table. formName is the full name.
+  | { kind: "name-case-only"; formName: string; existing: string }
+  | { kind: "new-column-type-not-allowed"; formName: string; column: string; controlType: string; parentType: string }
+  | { kind: "new-column-no-options"; formName: string; column: string; controlType: string }
+  | { kind: "table-no-columns"; formName: string }
+  | { kind: "key-column-not-found"; formName: string; column: string }
+  // max is the largest row limit of the table type.
+  | { kind: "row-limit-not-allowed"; formName: string; max: number }
+  // add-columns. formName is the form name of the table. See checkAddColumns.
+  | { kind: "not-a-table"; formName: string }
+  | { kind: "no-new-columns"; formName: string }
+  // Only a specification build refuses these. The name index of a build (src/domain/build/spec-index.ts) cannot hold the
+  // name, the page id, or the page title, because it is longer than max characters or has a control character.
+  | { kind: "name-not-in-index"; formName: string; max: number }
+  | { kind: "page-not-in-index"; page: string; part: "id" | "title"; max: number }
+  // change-system-id. systemId is the system id before the change. newName is a full system id after the change: the
+  // new system id, or a name that SchemeServe makes from it. See checkChangeSystemId.
+  | { kind: "system-id-not-found"; systemId: string }
+  | { kind: "system-id-unchanged"; systemId: string }
+  | { kind: "system-id-empty"; systemId: string }
+  | { kind: "system-id-has-whitespace"; systemId: string; newName: string }
+  | { kind: "system-id-reserved"; systemId: string; newName: string }
+  | { kind: "system-id-exists"; systemId: string; newName: string }
+  | { kind: "system-id-case-only"; systemId: string; newName: string; existing: string }
+  // A change of IPT or PolicyFee. systemId is the system id before the change.
+  | { kind: "system-id-calculation-change"; systemId: string }
+  // A change that gives the name IPT or PolicyFee to another item. newName is the new system id.
+  | { kind: "system-id-calculation-target"; systemId: string; newName: string }
+  // A change of a rate name. rateName is the rate name before the change: the system id, or a name that follows it.
+  | { kind: "system-id-rate-name-change"; systemId: string; rateName: string }
+  // A change that gives a rate name. newName is the rate name after the change. newSystemId is the system id after the
+  // change when the rate name follows from it, such as a column name of a changed question.
+  | { kind: "system-id-rate-name-target"; systemId: string; newName: string; newSystemId?: string }
+  // change-system-ids. items are the item numbers, in order. See checkChangeSystemIds.
+  | { kind: "system-id-items-same-system-id"; items: number[]; systemId: string }
+  | { kind: "system-id-items-same-new-name"; items: number[]; newName: string }
+  // A problem of one item of the group. item is the number of the item.
+  | { kind: "system-id-item"; item: number; problem: ChangeProblem | SystemIdReferenceProblem };
 
 // The types whose options a person chooses from. The read turns YesNo and YesNoDropDown into Radio and DropDown
 // (QSA/BLL/QuestionSetSerializerService.cs:589-603), so a read set holds only these two.
 export const SELECT_TYPES: readonly ControlType[] = ["Radio", "DropDown"];
 
-function isSelect(controlType: string): boolean {
+export function isSelect(controlType: string): boolean {
   const type = parseControlType(controlType);
   return type !== null && SELECT_TYPES.includes(type);
 }
@@ -494,6 +742,14 @@ function findQuestion(set: QuestionSet, formName: string): { question: Question;
     if (question) return { question, page };
   }
   return undefined;
+}
+
+// The column with the form name, in a multi-row question. The match is exact, as for a form name. Core reads the
+// columns of a question only for a multi-row type (QuestionSetsService.cs:415, as control-types.ts cites), so a
+// column of another type is not found. The apply uses the same lookup.
+export function findColumn(question: Question, column: string): TableColumn | undefined {
+  if (!isMultiRow(question.controlType)) return undefined;
+  return question.columns.find((item) => item.formName === column);
 }
 
 // The ids of the loaded data lookups, from lookupIds in lookups.ts. Undefined when Assist could not read the list.
@@ -515,15 +771,31 @@ function lookupProblems(
   return lookups.has(fileLookup) ? [] : [{ kind: "lookup-not-found", formName, fileLookup }];
 }
 
-function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): ChangeProblem[] {
-  const problems: ChangeProblem[] = [];
-  const { formName, controlType, options, fileLookup } = change.question;
-  // The name index has no map of pages, so find the page in the set.
+// The problems of the place of a new question. The name index has no map of pages, so find the page in the set.
+function placeProblems(change: AddQuestion | AddTable, set: QuestionSet): ChangeProblem[] {
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
-  if (page === undefined) problems.push({ kind: "page-not-found", page: change.page });
-  else if (change.after !== null && !page.questions.some((item) => item.formName === change.after)) {
-    problems.push({ kind: "after-not-on-page", page: change.page, after: change.after });
+  if (page === undefined) return [{ kind: "page-not-found", page: change.page }];
+  if (change.after === null || page.questions.some((item) => item.formName === change.after)) return [];
+  return [{ kind: "after-not-on-page", page: change.page, after: change.after }];
+}
+
+// The problems of the options of a new question or a new column with each other.
+function newOptionProblems(formName: string, options: readonly NewOption[]): ChangeProblem[] {
+  const problems: ChangeProblem[] = [];
+  const keys = new Set<string>();
+  const values = new Set<string>();
+  for (const { key, value } of options) {
+    if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
+    if (values.has(normalizeText(value))) problems.push({ kind: "option-value-repeated", formName });
+    keys.add(key);
+    values.add(normalizeText(value));
   }
+  return problems;
+}
+
+function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, lookups: LoadedLookups): ChangeProblem[] {
+  const { formName, controlType, options, fileLookup } = change.question;
+  const problems = placeProblems(change, set);
   if (newNameCollisions(nameIndex, formName, controlType).length > 0) problems.push({ kind: "name-refused", formName });
   if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
   if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
@@ -534,16 +806,143 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, l
   else if (options !== undefined && options.length > 0 && !isSelect(controlType)) {
     problems.push({ kind: "field-not-allowed", formName, field: "options" });
   }
-  const keys = new Set<string>();
-  const values = new Set<string>();
-  for (const { key, value } of options ?? []) {
-    if (keys.has(key)) problems.push({ kind: "option-key-repeated", formName, key });
-    if (values.has(normalizeText(value))) problems.push({ kind: "option-value-repeated", formName });
-    keys.add(key);
-    values.add(normalizeText(value));
-  }
+  problems.push(...newOptionProblems(formName, options ?? []));
   problems.push(...lookupProblems(formName, controlType, fileLookup, isLookupType(controlType), lookups));
   return problems;
+}
+
+// The types that a new column of the table type can have: the types that Core permits for it, with no lookup type and
+// no type that needs a setting outside the question set (COLUMN_TYPES_NEED_SETUP in control-types.ts). A composite type,
+// such as Address, is allowed here, because checkAddTable checks the names of its parts.
+export function newColumnTypes(parentType: string): readonly ControlType[] {
+  return (permittedChildren(parentType) ?? []).filter(
+    (type) => !isLookupType(type) && (!COLUMN_TYPES_NEED_SETUP.includes(type) || compositeSuffixes(type).length > 0),
+  );
+}
+
+// The types that show a text or a space and take no answer, so they cannot identify a row.
+const NO_ANSWER_TYPES: readonly ControlType[] = ["Title", "SmallTitle", "Spacer"];
+
+export function takesAnswer(controlType: string): boolean {
+  const type = parseControlType(controlType);
+  return type === null || !NO_ANSWER_TYPES.includes(type);
+}
+
+// The names of the set, and the names that Core adds, by their key with no case.
+function takenNames(nameIndex: NameIndex): Map<string, string> {
+  return new Map([...nameIndex.entries, ...nameIndex.addedByCore].map(({ name }) => [caseKey(name), name]));
+}
+
+// The names of a new question that differ only in case from a name of the set: its form name, and each name that Core
+// makes for a part of it. Such names would share one answer (tableNameProblems). Only a specification build uses this
+// check (src/domain/build/spec-build.ts). The chat does not refuse such a name.
+export function caseOnlyProblems({ formName, controlType }: NewQuestion, nameIndex: NameIndex): ChangeProblem[] {
+  const taken = takenNames(nameIndex);
+  return [formName, ...compositeSuffixes(controlType).map((suffix) => `${formName}_${suffix}`)].flatMap((name): ChangeProblem[] => {
+    const existing = taken.get(caseKey(name));
+    return existing === undefined || existing === name ? [] : [{ kind: "name-case-only", formName: name, existing }];
+  });
+}
+
+type NameClaims = { problems: ChangeProblem[]; claim: (name: string) => void };
+
+// Claim names one at a time. A name that the set or an earlier claim has gives a problem.
+function nameClaims(nameIndex: NameIndex): NameClaims {
+  const problems: ChangeProblem[] = [];
+  const taken = takenNames(nameIndex);
+  const claim = (name: string) => {
+    const existing = taken.get(caseKey(name));
+    if (existing === undefined) taken.set(caseKey(name), name);
+    else if (existing === name) problems.push({ kind: "name-refused", formName: name });
+    else problems.push({ kind: "name-case-only", formName: name, existing });
+  };
+  return { problems, claim };
+}
+
+// Claim the names of new columns of the table formName, with the rules of tableNameProblems.
+function claimColumns(formName: string, columns: readonly NewTableColumn[], { problems, claim }: NameClaims): void {
+  for (const column of columns) {
+    const name = `${formName}_${column.formName}`;
+    if (hasWhiteSpace(column.formName)) problems.push({ kind: "name-has-whitespace", formName: name });
+    if (isReservedName(name)) problems.push({ kind: "name-reserved", formName: name });
+    claim(name);
+    for (const suffix of compositeSuffixes(column.controlType)) claim(`${name}_${suffix}`);
+  }
+}
+
+// The problems of the names of a new table: its form name, each "<question>_<column>" name, and each name that Core
+// makes for a part of a column. Core's save check and its serializer refuse a name that occurs twice
+// (name-collisions.ts). Core compares with case, but the answer match ignores case
+// (docs/core-contract-questions.md:195), so two names that differ only in case would share one answer.
+function tableNameProblems({ formName, columns }: AddTable["question"], nameIndex: NameIndex): ChangeProblem[] {
+  const claims = nameClaims(nameIndex);
+  const { problems, claim } = claims;
+  // Core refuses white space and a reserved name in a question name and in a "<question>_<column>" name
+  // (QuestionSetsService.cs:377-401, :417-444). It does not check the name of a part.
+  if (hasWhiteSpace(formName)) problems.push({ kind: "name-has-whitespace", formName });
+  if (isReservedName(formName)) problems.push({ kind: "name-reserved", formName });
+  claim(formName);
+  claimColumns(formName, columns, claims);
+  return problems;
+}
+
+// The problems of one new column of a table: its type and its options.
+function newColumnProblems({ formName, controlType: parentType }: { formName: string; controlType: string }, column: NewTableColumn): ChangeProblem[] {
+  const { controlType, options = [] } = column;
+  const type = parseControlType(controlType);
+  // TableLoad and TableDiscount are not in CONTROL_TYPES, but Assist names them as load and discount types.
+  if (type === null && loadOrDiscountType(controlType) === null) return [{ kind: "unknown-control-type", controlType }];
+  if (type === null || !newColumnTypes(parentType).includes(type)) {
+    return [{ kind: "new-column-type-not-allowed", formName, column: column.formName, controlType, parentType: parseControlType(parentType) ?? parentType }];
+  }
+  const name = `${formName}_${column.formName}`;
+  // No change adds an option to a column, so a select column with no options would stay with no choices.
+  if (isSelect(controlType) && options.length === 0) return [{ kind: "new-column-no-options", formName, column: column.formName, controlType }];
+  if (!isSelect(controlType) && options.length > 0) return [{ kind: "field-not-allowed", formName: name, field: "options" }];
+  return newOptionProblems(name, options);
+}
+
+// The largest row limit of a table type.
+// - TableControl: 200. The Mono editor refuses a higher value
+//   (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:715-719), and its dialog shows
+//   the field for a MultiPage only, so a person could not correct the value there.
+// - MultiPage: the largest C# int, because MaxPageLimit is an int (QSA/Models/QuestionSets/Question.cs:144). The rule of
+//   the editor for a MultiPage replaces the limit of 200 (index.ts:720-723).
+function maxRowLimit(controlType: string): number {
+  return parseControlType(controlType) === "TableControl" ? 200 : 2_147_483_647;
+}
+
+// The problems of a new table.
+// - The type is TableControl or MultiPage, and at least one column takes an answer.
+// - The key question is one column that takes an answer. So a table always has exactly one key question.
+// - The row limit is a whole number from 1 to the limit of the table type (maxRowLimit).
+function checkAddTable(change: AddTable, set: QuestionSet, nameIndex: NameIndex): ChangeProblem[] {
+  const { question } = change;
+  const { formName, controlType, columns, keyColumn, rowLimit } = question;
+  const problems = [...placeProblems(change, set), ...tableNameProblems(question, nameIndex)];
+  if (!isMultiRow(controlType)) return [...problems, { kind: "control-type-not-allowed", formName, controlType }];
+  problems.push(...columns.flatMap((column) => newColumnProblems(question, column)));
+  const answers = columns.filter((column) => takesAnswer(column.controlType));
+  if (answers.length === 0) problems.push({ kind: "table-no-columns", formName });
+  else if (!answers.some((column) => column.formName === keyColumn)) problems.push({ kind: "key-column-not-found", formName, column: keyColumn });
+  const max = maxRowLimit(controlType);
+  if (!Number.isInteger(rowLimit) || rowLimit < 1 || rowLimit > max) problems.push({ kind: "row-limit-not-allowed", formName, max });
+  return problems;
+}
+
+// The problems of new columns for a table that exists. The question is a TableControl or a MultiPage, after names one of
+// its columns, and each new column follows the rules of a column of a new table.
+function checkAddColumns({ formName, after, columns }: AddColumns, question: Question, nameIndex: NameIndex): ChangeProblem[] {
+  const { controlType } = question;
+  if (controlType === null || !isMultiRow(controlType)) return [{ kind: "not-a-table", formName }];
+  if (columns.length === 0) return [{ kind: "no-new-columns", formName }];
+  const claims = nameClaims(nameIndex);
+  claimColumns(formName, columns, claims);
+  return [
+    ...(after === null || findColumn(question, after) !== undefined ? [] : [{ kind: "column-not-found" as const, formName, column: after }]),
+    ...claims.problems,
+    ...columns.flatMap((column) => newColumnProblems({ formName, controlType }, column)),
+  ];
 }
 
 // The page ids that Core gives a meaning. The match is case-sensitive, as Core's is.
@@ -553,6 +952,20 @@ function checkAdd(change: AddQuestion, set: QuestionSet, nameIndex: NameIndex, l
 // - PageUnderwriting: Core computes IsUnwritingPage from it (QuestionPage.cs:43). Core's new set gives it to the
 //   Endorsements page (QSA/Models/QuestionSets/QuestionSetInput.cs:72-77).
 export const RESERVED_PAGE_IDS: readonly string[] = [CALCULATION_PAGE_ID, "PageUnderwriting"];
+
+// The problem of a new question, a new table, or new columns on one of Core's own pages. formName is the form name of the
+// question or the table. Only a specification build uses this check (src/domain/build/spec-build.ts), because the model
+// can put a question there by the title of the page. The chat permits such a place, because a person can ask for it.
+export function corePageProblems(page: string | null, formName: string): ChangeProblem[] {
+  return page !== null && RESERVED_PAGE_IDS.includes(page) ? [{ kind: "core-page-question", page, formName }] : [];
+}
+
+// The problem of a new page id that differs only in case from one of Core's own page ids. Core's match is case-sensitive,
+// so such a page would be a normal page that looks like Core's own. Only a specification build uses this check.
+// checkAddPage refuses the exact id, also for the chat.
+export function corePageIdProblems(id: string): ChangeProblem[] {
+  return !RESERVED_PAGE_IDS.includes(id) && RESERVED_PAGE_IDS.some((reserved) => caseKey(reserved) === caseKey(id)) ? [{ kind: "page-id-reserved", page: id }] : [];
+}
 
 // The problems of a new page. Source: ../SchemeServe.Core at 247c7db46. SER is
 // QSA/BLL/QuestionSetSerializerService.cs.
@@ -685,7 +1098,7 @@ export function checkRiskGroupEdit(before: QuestionSet, after: QuestionSet, risk
 // gets the problem insurers-not-read. accountInsurers is the account's insurer list, for an add of an insurer to the
 // scheme. A caller that has no list gives none, and then each add gets the problem account-insurers-not-read.
 export function checkOneChange(
-  change: OneChange,
+  change: OneChange | BuildOnlyChange,
   set: QuestionSet,
   nameIndex: NameIndex,
   lookups?: LoadedLookups,
@@ -693,11 +1106,14 @@ export function checkOneChange(
   accountInsurers?: InsurerList,
 ): ChangeProblem[] {
   if (change.op === "add-question") return checkAdd(change, set, nameIndex, lookups);
+  if (change.op === "add-table") return checkAddTable(change, set, nameIndex);
   if (change.op === "add-page") return checkAddPage(change, set);
   if (change.op === "risk-group.set-insurer") return checkSetInsurer(change, set, insurers);
   if (change.op === "risk-group.clear-insurer") return [{ kind: "insurer-clear-not-allowed", riskGroup: change.riskGroup }];
   if (change.op === "scheme.add-insurer") return checkAddInsurer(change, insurers, accountInsurers);
   if (change.op === "not-scheme-edit") return [];
+  if (change.op === "change-system-id") return checkChangeSystemId(change, set);
+  if (change.op === "change-system-ids") return checkChangeSystemIds(change, set);
   const found = findQuestion(set, change.formName);
   if (found === undefined) return [{ kind: "question-not-found", formName: change.formName }];
   const { question, page } = found;
@@ -724,9 +1140,53 @@ export function checkOneChange(
       if (others.some((item) => normalizeText(item.value) === normalizeText(change.value))) return [{ kind: "option-value-exists", formName }];
       return [];
     }
+    case "update-column":
+      return checkUpdateColumn(change, question);
+    case "add-columns":
+      return checkAddColumns(change, question, nameIndex);
     case "duplicate":
       return [];
   }
+}
+
+// The problems of a column update. Source: ../SchemeServe.Core at 247c7db46. SER is
+// QSA/BLL/QuestionSetSerializerService.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
+// - The control type: not to or from a multi-row, load, or discount type, as for a question. A column change sets no
+//   lookup, so a lookup type is refused. The new type must be in Core's list for the parent type (permittedChildren in
+//   control-types.ts). The column's own current type is always allowed, because Core saves a YesNo column as Radio
+//   (SER:1155-1169), also in a TableControl, whose list has no Radio. A type that needs more than a type change
+//   (COLUMN_TYPES_NEED_SETUP in control-types.ts) is refused. A change from a composite type is refused too: Core
+//   reserves the part names "<column>_<suffix>" (QuestionSetsService.cs:446-456), and triggers or rules may still use
+//   them. A select type needs options, as for a question.
+// - The text: the save writes the column text as its Name and QuestionName (SER:1149-1153). The read takes the
+//   FormName attribute when it exists, and the Name only when it does not (TP:392-399, :464-467). The apply keeps the
+//   form name, so a text change never renames a column with a form name. A column with no form name would take the
+//   new text as its name, and its triggers and rules would break. So a text change of such a column is refused.
+function checkUpdateColumn(change: UpdateColumn, question: Question): ChangeProblem[] {
+  const { formName, column: name } = change;
+  const column = findColumn(question, name);
+  if (column === undefined) return [{ kind: "column-not-found", formName, column: name }];
+  if (change.field === "text" && isBlank(column.formName)) return [{ kind: "column-text-no-form-name", formName, column: name }];
+  if (change.field !== "controlType") return [];
+  const value = change.value;
+  const type = parseControlType(value);
+  if (type === null) return [{ kind: "unknown-control-type", controlType: value }];
+  // The same type in another case is not a change. A column with an unknown type (null) always differs.
+  const changes = parseControlType(column.controlType) !== type;
+  if (changes && (isRowOrLoadType(column.controlType) || isRowOrLoadType(value))) {
+    return [{ kind: "column-control-type-change-not-allowed", formName, column: name, controlType: value }];
+  }
+  if (changes && compositeSuffixes(column.controlType).length > 0) {
+    return [{ kind: "column-composite-type-change", formName, column: name, controlType: parseControlType(column.controlType) ?? String(column.controlType) }];
+  }
+  if (changes && isLookupType(value)) return [{ kind: "column-lookup-type-not-allowed", formName, column: name, controlType: value }];
+  const permitted = permittedChildren(question.controlType) ?? [];
+  if (changes && !permitted.includes(type)) {
+    return [{ kind: "column-type-not-permitted", formName, column: name, controlType: value, parentType: parseControlType(question.controlType) ?? question.controlType }];
+  }
+  if (changes && COLUMN_TYPES_NEED_SETUP.includes(type)) return [{ kind: "column-type-needs-setup", formName, column: name, controlType: value }];
+  if (isSelect(value) && column.options.length === 0) return [{ kind: "column-no-options-for-type", formName, column: name, controlType: value }];
+  return [];
 }
 
 // The problems of a control type update.
@@ -748,4 +1208,247 @@ function checkTypeUpdate(formName: string, question: Question, value: string, fi
   // A change to a lookup type needs a lookup in the same change. The same type in another case is not a change, so
   // the question keeps its lookup. A change away from a lookup type needs none, and the apply clears the lookup.
   return lookupProblems(formName, value, fileLookup, changes && isLookupType(value), lookups);
+}
+
+// The system id that a change of a system id changes: the question form name, or "<question>_<column>".
+export function oldSystemId(change: ChangeSystemId): string {
+  return change.column === undefined ? change.formName : `${change.formName}_${change.column}`;
+}
+
+// The system id that a change of a system id gives: the new form name, or "<question>_<new column form name>".
+export function newSystemId(change: ChangeSystemId): string {
+  return change.column === undefined ? change.newName : `${change.formName}_${change.newName}`;
+}
+
+// A key for a match that ignores case. Core's answer match ignores case (docs/core-contract-questions.md:195).
+function caseKey(name: string): string {
+  return name.toUpperCase();
+}
+
+// Publish finds these two questions by name (QSD:296-336). QSD is QSA/DAL/QuestionSetsData.cs. Core reads the rate
+// name through the database, so the match ignores case.
+const PUBLISH_NAME_KEYS: ReadonlySet<string> = new Set(["IPT", "PolicyFee"].map(caseKey));
+
+function isPublishName(name: string): boolean {
+  return PUBLISH_NAME_KEYS.has(caseKey(name));
+}
+
+// The names that Core makes for the risk group modifiers: <Modifier>_<RiskGroup>, or the modifier form name when it
+// ends with "_<RiskGroup>" (QSA/DAL/QuestionSetsData.cs:683-685, SER:1352-1357). SER is
+// QSA/BLL/QuestionSetSerializerService.cs. These names belong to the modifier, not to a question.
+export function modifierNames(set: QuestionSet): string[] {
+  return set.riskGroups.flatMap((group) =>
+    group.modifiers.flatMap((modifier) => {
+      if (!modifier.formName || !group.name) return [];
+      const suffix = `_${group.name}`;
+      return [modifier.formName.endsWith(suffix) ? modifier.formName : `${modifier.formName}${suffix}`];
+    }),
+  );
+}
+
+// The rate names of Core fact 10 that Publish makes from a risk group id, and the names RISKGROUP_ID_<id>_*
+// (QSD:496-515). docs/specs/doing/slice-15-system-id-change.md, Core fact 10. Core reads the rate name through the database, so the
+// match ignores case.
+const RISK_GROUP_RATE_NAME = /^(?:(?:Basic|Net|Commission|CommissionFromInsurer)_\d+|RISKGROUP_ID_\d+_.*)$/i;
+
+// A test for a rate name: a risk group rate name, or the name of a risk group modifier of the set. Plan:
+// docs/specs/doing/slice-15-system-id-change-plan.md, Task 10. IPT and PolicyFee have their own check.
+function rateNameTest(set: QuestionSet): (name: string) => boolean {
+  const modifierKeys = new Set(modifierNames(set).map(caseKey));
+  return (name) => RISK_GROUP_RATE_NAME.test(name) || modifierKeys.has(caseKey(name));
+}
+
+// The first question with the form name, with its page index and its question index, as findQuestion finds it.
+function findQuestionPlace(set: QuestionSet, formName: string): { question: Question; pageIndex: number; questionIndex: number } | undefined {
+  for (const [pageIndex, page] of set.questionPages.entries()) {
+    const questionIndex = page.questions.findIndex((item) => item.formName === formName);
+    const question = page.questions[questionIndex];
+    if (question) return { question, pageIndex, questionIndex };
+  }
+  return undefined;
+}
+
+// The problems of a change of a system id. Spec: docs/specs/doing/slice-15-system-id-change.md, "Checks before the
+// proposal is ready". See systemIdProblems.
+function checkChangeSystemId(change: ChangeSystemId, set: QuestionSet): ChangeProblem[] {
+  return systemIdProblems([change], set)[0] ?? [];
+}
+
+// The place of the item that a change of a system id names: the question, and the column for a column change.
+export type SystemIdPlace = { pageIndex: number; questionIndex: number; columnIndex: number | null };
+
+// The place of the item that the change names, as findQuestion and findColumn find it, or undefined.
+export function systemIdPlace(set: QuestionSet, change: ChangeSystemId): SystemIdPlace | undefined {
+  const place = findQuestionPlace(set, change.formName);
+  if (place === undefined) return undefined;
+  const { question, pageIndex, questionIndex } = place;
+  if (change.column === undefined) return { pageIndex, questionIndex, columnIndex: null };
+  const column = findColumn(question, change.column);
+  return column === undefined ? undefined : { pageIndex, questionIndex, columnIndex: question.columns.indexOf(column) };
+}
+
+// The problems of each change of a system id in a list, in the order of the list. The changes apply together. Source:
+// ../SchemeServe.Core at 247c7db46. QSS is QSA/BLL/QuestionSetsService.cs.
+// The check changes the names in a copy of the set and indexes the copy. The entries of each changed question, or of
+// each changed column, are the new names. A change of a question also gives new names to its columns and its parts.
+// - Each new name must pass Core's save check (QSS:341-472): no white space and no reserved name for a question name
+//   and for a column name of a multi-row question, and no name that Core holds already. The save check and the
+//   serializer each refuse a name that occurs twice (name-collisions.ts). A new name is not in the last saved set, so
+//   Core's exemption for saved names does not apply.
+// - Core compares names with case, but the answer match ignores case. So no new name may differ only in case from
+//   another name of the copy. A change of the case of the item's own name is allowed.
+// - The change must not touch IPT or PolicyFee, as the old system id or the new one. The match ignores case.
+// - The change must not touch a rate name of Core fact 10, as an old name or a new name (rateNameTest).
+// - The new system id must differ from the old one. A change of case only is allowed.
+// A change that names no item, changes nothing, or has an empty name does not go into the copy.
+// The copy is for the check only. The apply (system-id-apply.ts) also changes the references.
+function systemIdProblems(changes: readonly ChangeSystemId[], set: QuestionSet): ChangeProblem[][] {
+  const problems = changes.map((): ChangeProblem[] => []);
+  const valid: { index: number; place: SystemIdPlace }[] = [];
+  for (const [index, change] of changes.entries()) {
+    const own = problems[index];
+    const systemId = oldSystemId(change);
+    const place = systemIdPlace(set, change);
+    if (place === undefined) {
+      own.push({ kind: "system-id-not-found", systemId });
+      continue;
+    }
+    // A change of the case of the own name is a change. The same name is not.
+    if (newSystemId(change) === systemId) {
+      own.push({ kind: "system-id-unchanged", systemId });
+      continue;
+    }
+    if (isPublishName(systemId)) own.push({ kind: "system-id-calculation-change", systemId });
+    if (isPublishName(newSystemId(change))) own.push({ kind: "system-id-calculation-target", systemId, newName: newSystemId(change) });
+    if (change.newName.length === 0) {
+      own.push({ kind: "system-id-empty", systemId });
+      continue;
+    }
+    valid.push({ index, place });
+  }
+  if (valid.length === 0) return problems;
+
+  const copy = structuredClone(set);
+  for (const { index, place } of valid) {
+    const copyQuestion = copy.questionPages[place.pageIndex]?.questions[place.questionIndex];
+    const copyColumn = place.columnIndex === null ? undefined : copyQuestion?.columns[place.columnIndex];
+    if (copyColumn) copyColumn.formName = changes[index].newName;
+    else if (copyQuestion) copyQuestion.formName = changes[index].newName;
+  }
+  const nameIndex = buildNameIndex(copy);
+  // The change that gives the entry its new name: the change of its column, else the change of its question. An entry
+  // that Core adds has a page index after the last page, so it has no change.
+  const changeOf = (entry: NameEntry): number | undefined => {
+    let byQuestion: number | undefined;
+    for (const { index, place } of valid) {
+      if (entry.pageIndex !== place.pageIndex || entry.questionIndex !== place.questionIndex) continue;
+      if (place.columnIndex === null) byQuestion ??= index;
+      else if (entry.columnIndex === place.columnIndex) return index;
+    }
+    return byQuestion;
+  };
+  const add = (index: number, problem: ChangeProblem) => problems[index].push(problem);
+  const systemIdOf = (index: number) => oldSystemId(changes[index]);
+
+  // A rate name before or after the change, of the item or of a name that follows it, such as a column of a question.
+  // A column item has the full name <Q>_<C>. Each name gives one problem.
+  const isRateName = rateNameTest(set);
+  const before = buildNameIndex(set).entries;
+  for (const { index, place } of valid) {
+    const owned = before.filter(
+      (entry) => entry.pageIndex === place.pageIndex && entry.questionIndex === place.questionIndex && (place.columnIndex === null || entry.columnIndex === place.columnIndex),
+    );
+    for (const rateName of new Set(owned.map((entry) => entry.name).filter(isRateName))) add(index, { kind: "system-id-rate-name-change", systemId: systemIdOf(index), rateName });
+  }
+  // The system id of each item after the changes. For a column item in a list, it has the new name of its question.
+  const newSystemIds = new Map<number, string>();
+  for (const { index, place } of valid) {
+    const own = nameIndex.entries.find(
+      (entry) =>
+        entry.pageIndex === place.pageIndex &&
+        entry.questionIndex === place.questionIndex &&
+        (place.columnIndex === null ? entry.kind === "question" : entry.kind === "column" && entry.columnIndex === place.columnIndex),
+    );
+    if (own) newSystemIds.set(index, own.name);
+  }
+  const rateTargets = new Set<string>();
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
+    if (index === undefined || !isRateName(entry.name) || rateTargets.has(entry.name)) continue;
+    rateTargets.add(entry.name);
+    const newSystemId = newSystemIds.get(index);
+    const follows = newSystemId !== undefined && newSystemId !== entry.name ? { newSystemId } : {};
+    add(index, { kind: "system-id-rate-name-target", systemId: systemIdOf(index), newName: entry.name, ...follows });
+  }
+
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
+    // Core checks a column name only for a multi-row question, and never checks a part name (QSS:376-401, :417-444).
+    if (index === undefined || entry.kind === "composite" || (entry.kind === "column" && !entry.multiRow)) continue;
+    if (hasWhiteSpace(entry.name)) add(index, { kind: "system-id-has-whitespace", systemId: systemIdOf(index), newName: entry.name });
+    if (isReservedName(entry.name)) add(index, { kind: "system-id-reserved", systemId: systemIdOf(index), newName: entry.name });
+  }
+
+  const taken = new Set<string>();
+  for (const { entry, first } of [...saveCheckCollisions(nameIndex), ...serializerCollisions(nameIndex)]) {
+    const index = changeOf(entry) ?? changeOf(first);
+    if (index !== undefined && !taken.has(entry.name)) {
+      taken.add(entry.name);
+      add(index, { kind: "system-id-exists", systemId: systemIdOf(index), newName: entry.name });
+    }
+  }
+
+  // Each name of the copy by its key with no case, with the change that gave it, if any.
+  const byKey = new Map<string, { name: string; index: number | undefined }[]>();
+  for (const entry of [...nameIndex.entries, ...nameIndex.addedByCore]) {
+    const key = caseKey(entry.name);
+    const list = byKey.get(key) ?? [];
+    list.push({ name: entry.name, index: changeOf(entry) });
+    byKey.set(key, list);
+  }
+  const caseOnly = new Set<string>();
+  for (const entry of nameIndex.entries) {
+    const index = changeOf(entry);
+    if (index === undefined || caseOnly.has(entry.name)) continue;
+    const existing = byKey.get(caseKey(entry.name))?.find((other) => other.index !== index && other.name !== entry.name);
+    if (existing === undefined) continue;
+    caseOnly.add(entry.name);
+    add(index, { kind: "system-id-case-only", systemId: systemIdOf(index), newName: entry.name, existing: existing.name });
+  }
+  return problems;
+}
+
+// The item numbers of each group of items with the same key, for each key that more than one item has.
+function repeatedKeys(items: readonly SystemIdItem[], keyOf: (item: SystemIdItem) => string): { key: string; items: number[] }[] {
+  const byKey = new Map<string, number[]>();
+  for (const item of items) byKey.set(keyOf(item), [...(byKey.get(keyOf(item)) ?? []), item.item]);
+  return [...byKey].filter(([, numbers]) => numbers.length > 1).map(([key, numbers]) => ({ key, items: numbers }));
+}
+
+// The problems of a group of changes of a system id. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 15.
+// - Two items for the same system id, or two items that give the same new system id, block the group. Such items do
+//   not go into the checks of the names. The new system id of a column item has the new name of its question when
+//   another item changes that question.
+// - systemIdProblems checks the other items together, on the set after all their changes. Each problem names its item.
+function checkChangeSystemIds(change: ChangeSystemIds, set: QuestionSet): ChangeProblem[] {
+  const questionNames = new Map<string, string>();
+  for (const { change: item } of change.items) if (item.column === undefined && !questionNames.has(item.formName)) questionNames.set(item.formName, item.newName);
+  const finalSystemId = (item: ChangeSystemId) => (item.column === undefined ? item.newName : `${questionNames.get(item.formName) ?? item.formName}_${item.newName}`);
+
+  const problems: ChangeProblem[] = [];
+  const repeated = new Set<number>();
+  for (const group of repeatedKeys(change.items, (item) => oldSystemId(item.change))) {
+    problems.push({ kind: "system-id-items-same-system-id", items: group.items, systemId: group.key });
+    for (const n of group.items) repeated.add(n);
+  }
+  for (const group of repeatedKeys(change.items, (item) => finalSystemId(item.change))) {
+    problems.push({ kind: "system-id-items-same-new-name", items: group.items, newName: group.key });
+    for (const n of group.items) repeated.add(n);
+  }
+  const checked = change.items.filter((item) => !repeated.has(item.item));
+  const itemProblems = systemIdProblems(checked.map((item) => item.change), set);
+  checked.forEach((item, index) => {
+    for (const problem of itemProblems[index] ?? []) problems.push({ kind: "system-id-item", item: item.item, problem });
+  });
+  return problems;
 }

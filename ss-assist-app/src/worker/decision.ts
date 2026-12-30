@@ -63,6 +63,7 @@ export type DecisionReply = {
   confidence: number;
   durationMs: number;
   inputTokens: number;
+  outputTokens: number;
 };
 
 export type DecisionRead = Omit<DecisionReply, "model" | "durationMs">;
@@ -132,5 +133,5 @@ export function readDecisionReply(reply: unknown, labels: readonly string[]): De
   if (Math.abs(sum - 1) > SUM_TOLERANCE) return null;
   if (labels.some((label) => read[label]! > read[choice]!)) return null;
 
-  return { choice, probabilities: read, confidence, inputTokens: usage.input_tokens as number };
+  return { choice, probabilities: read, confidence, inputTokens: usage.input_tokens as number, outputTokens: usage.output_tokens as number };
 }

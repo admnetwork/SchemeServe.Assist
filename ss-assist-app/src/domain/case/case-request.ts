@@ -1,6 +1,7 @@
 // A typed request on cases, as one case action. The model gives the JSON. Code reads it strictly, checks it against
 // the curated context, then runs it. The model never gives a status before a change, a record, or a client.
 // Spec: docs/specs/done/slice-4-case-status.md, "Requests in words". Plan Task 12.
+import { statusAccess } from "./status-access";
 import type { EnvironmentName } from "../environments";
 import type { ParseIssue } from "../question-set/parse";
 import {
@@ -201,8 +202,11 @@ export function parseCaseRequest(input: unknown): ParseCaseRequestResult {
 // The context that a CaseRequest must agree with. The browser builds it from its own state.
 export type CaseRequestContext = {
   environment: EnvironmentName;
-  // False for a read-only session. The browser sets it from canWrite of the session.
+  // False for a read-only session, which is the own login on live (session.ts, openSession). Only this field decides
+  // whether a status change can go on. The environment does not.
   canWrite: boolean;
+  // The access group of the session. It decides which status the user can ask for (status-access.ts).
+  accessGroup: string | undefined;
   // The open scheme, or null when no scheme is open.
   schemeId: number | null;
   // The open case, or null when no case is open.
@@ -213,7 +217,6 @@ export type CheckCaseRequestResult = { ok: true; request: CaseRequest } | { ok: 
 
 // Fixed texts. A text holds no value from the request.
 const REFUSAL = {
-  live: "Live is read-only. Assist does not change a status on live.",
   readOnly: "This session cannot write. Assist does not change a status.",
   noCase: "No case is open. Name the case id.",
   noScheme: "No scheme is open. Open a scheme first.",
@@ -231,15 +234,18 @@ function refusal(request: CaseRequest, context: CaseRequestContext): string | nu
       if (context.schemeId === null) return REFUSAL.noScheme;
       // A YYYY-MM-DD date sorts as text in date order.
       return request.from !== undefined && request.to !== undefined && request.to < request.from ? REFUSAL.dates : null;
-    case "propose-status":
-      if (context.environment === "live") return REFUSAL.live;
+    case "propose-status": {
       if (!context.canWrite) return REFUSAL.readOnly;
+      // No record is read yet, so this checks the group only.
+      const access = statusAccess(context.accessGroup, null, request.status);
+      if (!access.ok) return access.reason;
       return request.caseId === undefined && context.caseId === null ? REFUSAL.noCase : null;
+    }
   }
 }
 
 // Check a parsed request against the context. A request that the context refuses becomes none, with a reason from a
-// fixed text.
+// fixed text, or the reason of the access rule.
 export function checkCaseRequest(request: CaseRequest, context: CaseRequestContext): CheckCaseRequestResult {
   const reason = refusal(request, context);
   return reason === null ? { ok: true, request } : { ok: false, request: { kind: "none", reason } };

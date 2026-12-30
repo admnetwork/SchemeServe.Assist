@@ -188,6 +188,42 @@ button.session-chip:focus-visible {
   color: var(--muted);
 }
 
+/* Coverage of a request kind */
+.coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.coverage__title,
+.coverage__label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.coverage__list,
+.coverage__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverage__page-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.coverage__items {
+  padding-left: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* Evidence */
 .evidence-list,
 .issue-list,
@@ -869,6 +905,11 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.source-viewer--words th,
+.source-viewer--words td {
+  overflow-wrap: break-word;
+}
+
 .source-viewer__table th {
   position: sticky;
   top: 0;
@@ -1127,7 +1168,10 @@ button.session-chip:focus-visible {
   white-space: nowrap;
 }
 
+/* The short types have one width, so the marks of the notes stand in one column. */
 .qs-tree__type {
+  min-width: 4em;
+  text-align: right;
   flex-shrink: 0;
   font-size: 11px;
   color: var(--muted);
@@ -1522,6 +1566,18 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.assist-says__text--short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.assist-says__more {
+  align-self: flex-start;
+}
+
 /* Below 640, as in A12a: the tiles take two columns, and the state of a step wraps under its head. */
 .workspace.narrow .change-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
@@ -1645,6 +1701,17 @@ button.session-chip:focus-visible {
   animation: working-line-shimmer 2.4s linear infinite;
 }
 
+/* The line of the phase below the text. Its height stays when it has no text. */
+.working-line__phase {
+  display: block;
+  min-height: 1lh;
+}
+
+/* The time stays at the end of the line, also when the phase is longer than the text. */
+.working-line--phase-below .working-line__text {
+  flex: 1;
+}
+
 .working-line__time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1682,4 +1749,142 @@ button.session-chip:focus-visible {
     color: var(--text);
     animation: none;
   }
+}
+
+/* The list of planned changes of a request (slice 2a Task 6). Read-only. */
+.planned {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.planned__title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.planned__pages,
+.planned__changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planned__page-name {
+  margin: 4px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.planned__changes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 12px;
+}
+
+.planned-change__summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.planned-change__n {
+  color: var(--muted);
+}
+
+.planned-change--current .planned-change__text {
+  font-weight: 600;
+}
+
+.state-label--planned-current {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.state-label--planned-saved {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.state-label--planned-cannot-apply {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
+.state-label--planned-planned,
+.state-label--planned-insurers-later,
+.state-label--planned-no-save {
+  background: var(--blocked-surface);
+  color: var(--muted);
+}
+
+/* Slice 15 Task 12: a write of the open scheme that did not finish. */
+.write-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.write-resume h3,
+.write-resume p {
+  margin: 0;
+}
+
+.write-resume__steps {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.write-resume__message {
+  white-space: pre-line;
+}
+
+.write-resume__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Slice 13 Task 16: the words of the person for a change that the chat started, directly above Confirm. */
+.chat-origin {
+  margin: 12px 0;
+}
+
+.chat-origin__words {
+  margin: 4px 0;
+  padding-left: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-origin__question {
+  margin: 8px 0 0;
+}
+
+.chat-origin__question blockquote {
+  max-height: 240px;
+  margin: 4px 0;
+  padding: 4px 12px;
+  overflow-y: auto;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-origin__used {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--warning-surface);
+  color: var(--warning-text);
 }

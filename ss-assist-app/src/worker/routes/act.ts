@@ -1,11 +1,11 @@
 // POST /apps/assist/api/act. The Act stage of the loop. The body names the task:
-// - No task: the echo task. The route calls the model once and returns a Proposal that passes validateProposal.
 // - task "scheme-edit": the route calls the model once for an ordered list of changes to a question set, and returns
 //   the parsed changes. It does not apply them. The browser applies each change, runs the checks, and builds one
 //   proposal for each change, in order (docs/specs/done/slice-2-scheme-edit-plan.md, Task 23).
 //   Spec: docs/specs/done/slice-2-scheme-edit.md, "worker" and "Contracts".
 //   A request that is not a scheme edit, such as "Add a submission", gives one item with the op "not-scheme-edit" and a
-//   reason from a closed list (slice 5 Task T3b). The browser makes no proposal from it.
+//   reason from a closed list (slice 5 Task T3b). The browser makes no proposal from it. The body can hold the record
+//   of the previous proposal on the same scheme, with names only (slice 2a Task 9).
 // - task "rules-request": the route calls the model once for one view action on the rules view, and returns the parsed
 //   ViewRequest. The body holds the request text and the curated context only: no rule body, case, or answer.
 //   Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words" and "worker".
@@ -32,17 +32,56 @@
 //   and the option words of its text layer. The browser checks the reply against the option words
 //   (src/domain/ingest/page-vision.ts). The task is part of the act route, because it is one model call with a JSON
 //   body: it uses the same origin check, body limit, error statuses, and model adapter as the other tasks.
+// - task "build-plan": the route calls GLM 5.3 once, at its default effort, for the plan of a specification build (slice
+//   11 Task 20). The body holds the section ids and titles of the specification and the page titles of the reference
+//   set only, never the text of a section. Code checks that each section is in exactly one page or in notUsed with a
+//   reason (src/domain/build/spec-plan.ts). A plan that fails the check goes back as null with its problems.
+//   Spec: docs/specs/doing/slice-11-build-from-specification.md, "The model build".
+// - task "build-page": the route calls GLM 5.3 once, at its default effort, for the operations of one section of a
+//   page of a specification build (slice 11 Tasks 21 and 28). The body holds the name index of the set so far, the title
+//   and the id of the page, and the text of the section only. Code reads each operation with the slice 2 readers
+//   (src/domain/build/spec-build.ts). The route does not apply the operations. The browser applies them with
+//   recordSection, which runs the checks and records the coverage.
+// - task "build-correct": the route calls GLM 5.3 once, at its default effort, for the faults of one section of a built
+//   specification (slice 11 Task 33). The body holds the text of the section, its faults, the questions that have them, the
+//   questions that a condition can need, and the name index. It never holds the whole set. The browser applies the reply
+//   with applyCorrection (src/domain/build/spec-correct.ts), which refuses a change to a question with no fault.
+// - task "build-suggest": the route calls GLM 5.3 once, at its default effort, for the questions that the rules of a
+//   specification need and that the built set does not ask (slice 11 Task 34). The body holds one part of the
+//   specification, the titles of its other sections, and the questions of the set. The browser checks each suggestion with checkSuggestions
+//   (src/domain/build/spec-suggest.ts). A question goes in the set only when the person accepts it.
+// - task "build-sections": the route calls GLM 5.3 once, at its default effort, for the places where a new subject starts in a
+//   specification with no heading (slice 11 Task 35). The body holds the text of the specification only. The reply has the first
+//   words of each subject and a title, never a copy of the text. The browser finds the words and cuts the text
+//   (src/domain/build/spec-divide.ts). A specification with headings makes no such call.
+// - task "build-checklist": the route calls GLM 5.3 once, at its default effort, for the questions that the text of one section asks for
+//   (slice 11 Task 35). The body holds the title and the text of the section, and the questions that code read from its tables. The
+//   browser checks each quote and each value (src/domain/build/spec-checklist-text.ts), and compares the build with the list.
+// - task "write-submission": the route calls GLM 5.3 once, at its default effort, for the text of one section of a made-up
+//   presentation (slice 13 Task 38). The body holds made-up answers and the words of their questions only. The route
+//   checks the form of the reply. The browser proves the text against the answers (src/domain/synthetic/proof.ts).
+// - task "find-personal": the route calls GLM 5.3 once, at the effort high, for the names, companies, and addresses in
+//   one part of a document (slice 13 Task 42). The body holds the original text of the part only. The browser makes the
+//   parts, and checks each quote against the text (src/domain/privacy/find.ts).
+// - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
+//   with no match (slice 13 Task 49). The body holds those values, their questions, and the options only. The browser sends it
+//   only with "Use real data", and takes an option only when it is in the list (src/ui/ingest/list-run.ts).
+// - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the summary of one unit of the facts and
+//   the notes of a scheme (slice 13 Task 33): sentences, and a subject for each rule that refers or declines. The body holds
+//   the texts and the ids that code gave only. The browser makes the units, and it checks the sentences and writes the rules
+//   (src/domain/scheme-doc/summary.ts).
+// The route of the Worker is actReply (act-stream.ts). It calls act, and it keeps the connection to the browser open in a long call.
 // It logs no request body, no field of the context, no image, no model text, and no token. It stores nothing.
 
 import { isEnvironmentName } from "../../domain/environments";
-import type { EnvironmentName } from "../../domain/environments";
-import { readCuratedContext } from "../../domain/change/context";
+import { readCuratedContext, readListChanges, readPreviousProposal, type PreviousProposal } from "../../domain/change/context";
 import { CHANGES_SCHEMA } from "../../domain/change/one-change-schema";
-import { parseChanges, type OneChange } from "../../domain/change/one-change";
-import type { Issue, Proposal, Source } from "../../domain/proposal";
-import { validateProposal } from "../../domain/validate-proposal";
+import { parseChanges, type ChangeSystemId, type OneChange } from "../../domain/change/one-change";
+import type { Issue } from "../../domain/proposal";
 import { originAllowed, type AccessAllowed, type AccessEnv } from "../access";
-import { ModelError, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
+import { ModelError, ModelStopped, type ChatMessage, type Decider, type Model, type ModelErrorKind, type ModelReply, type ModelRequest, type ReasoningEffort } from "../model";
+import type { RouteObserver } from "../usage/collector";
+import type { FileKind } from "../../domain/usage/event";
 import { ONE_CHANGE_OUTPUT_NAME, oneChangeMessages } from "../prompts/one-change";
 import { RULES_REQUEST_OUTPUT_NAME, rulesRequestMessages } from "../prompts/rules-request";
 import { readRulesRequestContext } from "../../domain/rules/request-context";
@@ -64,6 +103,26 @@ import { MAP_SUBMISSION_OUTPUT_NAME, mapSubmissionMessages } from "../prompts/ma
 import { chooseOptionDecision, optionAnswerId, optionOfAnswerId, readChooseOptionInput } from "../prompts/choose-option";
 import { PAGE_IMAGE_MAX_CHARS } from "../../domain/ingest/page-vision";
 import { readPageInput, readPageLines, readPageRequest } from "../prompts/read-page";
+import { checkPlanCoverage, parsePlan, type PlanProblem, type SpecPlan } from "../../domain/build/spec-plan";
+import { buildPlanRequest, readBuildPlanInput } from "../prompts/build-plan";
+import { isEmptyReply, parseSectionReply, type SectionReply } from "../../domain/build/spec-build";
+import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/spec-correct";
+import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
+import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
+import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
+import { parseListed, type ListedQuestion } from "../../domain/build/spec-checklist-text";
+import { buildSectionsRequest, readBuildSectionsInput } from "../prompts/build-sections";
+import { buildChecklistRequest, readBuildChecklistInput } from "../prompts/build-checklist";
+import { buildSuggestRequest, readBuildSuggestInput } from "../prompts/build-suggest";
+import { buildPageRequest, readBuildPageInput } from "../prompts/build-page";
+import { parsePersonalItems, type ModelItem } from "../../domain/privacy/find";
+import { parseMatches, type OptionMatch } from "../../domain/ingest/match-options";
+import { matchOptionsRequest, readMatchOptionsInput } from "../prompts/match-options";
+import { findPersonalRequest, readFindPersonalInput } from "../prompts/find-personal";
+import { parseSummary, type ModelSummary } from "../../domain/scheme-doc/summary";
+import { readSchemeSummaryInput, schemeSummaryRequest } from "../prompts/scheme-summary";
+import { parseBlocks, type SectionBlock } from "../../domain/synthetic/presentation";
+import { readWriteSubmissionInput, writeSubmissionRequest } from "../prompts/write-submission";
 
 export type ActResult = { status: number; body: unknown };
 
@@ -124,7 +183,50 @@ export type ChooseOptionReply = {
 // the reply is not one list of lines, and issues then holds one blocking issue. The browser checks the lines.
 export type ReadPageReply = { lines: string[] | null; model: string; durationMs: number; issues: Issue[] };
 
-// One body limit for every task. Slice 0 sized 256 KiB for the echo body, which holds no scheme data.
+// The reply of the build-plan task. plan is null when the model reply does not parse, or when the coverage check finds
+// a problem. issues then holds one blocking issue for each kind of failure, and problems lists each problem of the
+// coverage check. A problem holds a section id of the request or a place in the reply, never an id of the model.
+export type BuildPlanReply = { plan: SpecPlan | null; problems: PlanProblem[]; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-page task. reply is null when the model reply does not parse, or when it builds nothing and has no
+// reason. issues then holds one blocking issue. The browser records a null reply as a failed section (recordSection in
+// spec-build.ts).
+export type BuildPageReply = { reply: SectionReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-correct task. reply is null when the model reply does not parse, and issues then holds one blocking
+// issue. The faults then stay.
+export type BuildCorrectReply = { reply: CorrectionReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-suggest task. reply is null when the model reply does not parse, and issues then holds one blocking
+// issue.
+export type BuildSuggestReply = { reply: SuggestReply | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
+// issue. The Worker does not look for the quotes in the text. The browser does.
+export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; changes: string[]; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the build-checklist task. questions is null when the model reply does not parse, and issues then holds one blocking
+// issue. The Worker does not look for the quotes in the text. The browser does.
+export type BuildChecklistReply = { questions: ListedQuestion[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the write-submission task. blocks is null when the model reply is not the text of a section, and issues then
+// holds one blocking issue. The browser reads the blocks again and proves them.
+export type WriteSubmissionReply = { blocks: SectionBlock[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the find-personal task. items is null when the model reply is not a list of kinds and quotes, and issues then
+// holds one blocking issue. The part then has no answer. The Worker stores and logs none of the items.
+export type FindPersonalReply = { items: ModelItem[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the match-options task. matches is null when the model reply does not have exactly one match for each value, and
+// issues then holds one blocking issue. The Worker stores and logs none of them.
+export type MatchOptionsReply = { matches: OptionMatch[] | null; model: string; durationMs: number; issues: Issue[] };
+
+// The reply of the scheme-summary task. summary is null when the model reply has another form, and issues then holds one
+// blocking issue. A sentence can name an id that does not exist, because the browser checks the ids and counts the refused
+// sentences. The Worker stores and logs none of them.
+export type SchemeSummaryReply = { summary: ModelSummary | null; model: string; durationMs: number; issues: Issue[] };
+
+// One body limit for every task.
 // The curated context of a large question set can be larger. Nic chose one limit of 10 MiB for all tasks on
 // 2026-11-25. A larger body gets 413, and nothing is cut.
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
@@ -133,7 +235,7 @@ export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 // tokens of the full prompt as its UTF-8 bytes divided by 3. A token of English text or JSON is often longer than
 // 3 bytes, so the estimate is usually high. A prompt above the window by the estimate gets 413, so that the platform never cuts a prompt.
 export const MODEL_WINDOW_TOKENS = 1_048_576;
-const BYTES_PER_TOKEN = 3;
+export const BYTES_PER_TOKEN = 3;
 const MAX_MESSAGE_CHARS = 20_000;
 // The character limit of the submission field of the map-submission task, counted as a person counts characters.
 // MAX_MESSAGE_CHARS does not apply to it. It must take each submission that the browser takes
@@ -145,24 +247,6 @@ export const MAX_SUBMISSION_CHARS = 200_000;
 // far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
 // test ties the limits together.
 export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;
-const MAX_SOURCES = 50;
-const MAX_FIELDS = 1000;
-const MAX_SIZE_KEYS = 50;
-const MAX_TITLE_CHARS = 80;
-const MAX_NAME_CHARS = 80;
-
-// A source summary holds only these keys. Any other key gives 400, so that no record values arrive.
-// The browser builds each summary from fixed names and paths and from the field names and counts of a read.
-// It never builds a summary from record values.
-const SOURCE_KEYS: ReadonlySet<string> = new Set(["name", "environment", "path", "readAt", "size", "fields"]);
-const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
-const API_PATH = /^\/[A-Za-z0-9_./-]{0,299}$/;
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
-
-const SYSTEM_PROMPT =
-  "You are SchemeServe Assist. This is an echo test of the model connection. " +
-  "Restate the person's message in one short sentence. Do not add facts.";
 
 const UNREADABLE_CHANGE: Issue = {
   id: "act:unreadable-change",
@@ -213,11 +297,115 @@ const UNREADABLE_PAGE: Issue = {
   blocking: true,
 };
 
-const LOCAL_ACCOUNT_NOTE: Issue = {
-  id: "local:account",
-  title: "No verified account in local dev",
-  reason: "Local dev mode has no ss_access token, so the Worker has no account id. The proposal shows account 0. The UI holds the account of the own login.",
-  blocking: false,
+const UNREADABLE_PLAN: Issue = {
+  id: "act:unreadable-plan",
+  title: "The model did not give a plan that Assist can read",
+  reason: "The reply of the model is not one plan of pages in the expected form. No page is built. Make the plan again.",
+  blocking: true,
+};
+
+// One issue for each kind of coverage problem, in the order of the problems of checkPlanCoverage.
+const PLAN_PROBLEM_ISSUES: Readonly<Record<PlanProblem["kind"], Issue>> = {
+  "no-pages": {
+    id: "act:plan-no-pages",
+    title: "The plan has no page",
+    reason: "A plan must have at least one page. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  "duplicate-page": {
+    id: "act:plan-duplicate-page",
+    title: "The plan has two pages with the same title",
+    reason: "Each page of the plan must have its own title. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  unknown: {
+    id: "act:plan-unknown-section",
+    title: "The plan names a section that is not in the specification",
+    reason: "A page or a section that no page reads has an id that Assist did not give. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  duplicate: {
+    id: "act:plan-duplicate-section",
+    title: "The plan puts a section in more than one place",
+    reason: "Each section must be on one page, or be listed as not used with a reason. No page is built. Make the plan again.",
+    blocking: true,
+  },
+  missing: {
+    id: "act:plan-missing-section",
+    title: "The plan leaves out a section",
+    reason: "Each section must be on one page, or be listed as not used with a reason. No page is built. Make the plan again.",
+    blocking: true,
+  },
+};
+
+const UNREADABLE_BUILD_PAGE: Issue = {
+  id: "act:unreadable-build-page",
+  title: "The model did not give changes for the section that Assist can read",
+  reason: "The reply of the model is not one list of changes in the expected form. The section is not built. Run the section again.",
+  blocking: true,
+};
+
+const EMPTY_BUILD_PAGE: Issue = {
+  id: "act:build-page-empty",
+  title: "The model built no part of the section and gave no reason",
+  reason: "A section must have a change that is more than a new page, or a reason. The section is not built. Run the section again.",
+  blocking: true,
+};
+
+const UNREADABLE_BUILD_CORRECT: Issue = {
+  id: "act:unreadable-build-correct",
+  title: "The model did not give a correction that Assist can read",
+  reason: "The reply of the model is not one correction in the expected form. The questions of the section stay as they are.",
+  blocking: true,
+};
+
+const UNREADABLE_BUILD_SUGGEST: Issue = {
+  id: "act:unreadable-build-suggest",
+  title: "The model did not give suggestions that Assist can read",
+  reason: "The reply of the model is not one list of suggestions in the expected form. The build stays as it is.",
+  blocking: true,
+};
+
+const UNREADABLE_BUILD_SECTIONS: Issue = {
+  id: "act:unreadable-build-sections",
+  title: "The model did not give sections that Assist can read",
+  reason: "The reply of the model is not one list of subjects in the expected form. Assist cuts the text at paragraphs.",
+  blocking: true,
+};
+
+const UNREADABLE_BUILD_CHECKLIST: Issue = {
+  id: "act:unreadable-build-checklist",
+  title: "The model did not give questions that Assist can read",
+  reason: "The reply of the model is not one list of questions in the expected form. Assist does not check the text of this section.",
+  blocking: true,
+};
+
+const UNREADABLE_SUBMISSION: Issue = {
+  id: "act:unreadable-submission",
+  title: "The model did not give a text that Assist can read",
+  reason: "The reply of the model is not one section of a presentation in the expected form. The section has no text. Write the presentation again.",
+  blocking: true,
+};
+
+const UNREADABLE_PERSONAL: Issue = {
+  id: "act:unreadable-personal",
+  title: "The model did not give a list that Assist can read",
+  reason: "The reply of the model is not one list of personal data in the expected form. This part of the document is not checked. Send the part again.",
+  blocking: true,
+};
+
+const UNREADABLE_MATCHES: Issue = {
+  id: "act:unreadable-matches",
+  title: "The model did not give matches that Assist can read",
+  reason: "The reply of the model does not have one match for each value in the expected form. The values have no suggestion. Choose the options yourself.",
+  blocking: true,
+};
+
+const UNREADABLE_SUMMARY: Issue = {
+  id: "act:unreadable-summary",
+  title: "The model did not give a summary that Assist can read",
+  reason: "The reply of the model does not have the expected form. Send this part of the scheme again.",
+  blocking: true,
 };
 
 function error(status: number, code: string, message: string): ActResult {
@@ -230,7 +418,7 @@ const tooLarge = (): ActResult => error(413, "too_large", "The request is too la
 // The media type must be application/json. Parameters such as charset are ignored. Case is ignored.
 // Another type gives 415. A cross-origin page cannot send this type without a CORS preflight,
 // and the Worker answers no preflight, so another page or local tool cannot send a simple POST.
-function isJson(request: Request): boolean {
+export function isJson(request: Request): boolean {
   const type = request.headers.get("Content-Type");
   return type !== null && type.split(";")[0]!.trim().toLowerCase() === "application/json";
 }
@@ -239,63 +427,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Return the sources, or a text that says why the input is not a valid list of source summaries.
-function readSources(value: unknown): Source[] | string {
-  if (!Array.isArray(value)) return "sources must be a list.";
-  if (value.length > MAX_SOURCES) return `sources can hold no more than ${MAX_SOURCES} items.`;
-  const sources: Source[] = [];
-  for (const [index, item] of value.entries()) {
-    const at = `Source ${index + 1}`;
-    if (!isObject(item)) return `${at} must be an object.`;
-    for (const key of Object.keys(item)) {
-      if (!SOURCE_KEYS.has(key)) return `${at} has a key that is not part of a source summary.`;
-    }
-    const { name, environment, path, readAt, size, fields } = item;
-    if (typeof name !== "string" || !name.trim() || name.length > MAX_NAME_CHARS || CONTROL.test(name))
-      return `${at} needs a name of no more than ${MAX_NAME_CHARS} characters.`;
-    if (!isEnvironmentName(environment)) return `${at} has an unknown environment.`;
-    if (typeof path !== "string" || !API_PATH.test(path) || path.includes("//") || path.includes(".."))
-      return `${at} needs an API path with no query.`;
-    if (typeof readAt !== "string" || !ISO_TIME.test(readAt) || !Number.isFinite(Date.parse(readAt)))
-      return `${at} needs readAt as an ISO 8601 time.`;
-    if (!isObject(size)) return `${at} needs size as an object of counts.`;
-    const sizeEntries = Object.entries(size);
-    if (sizeEntries.length > MAX_SIZE_KEYS) return `${at} has too many counts.`;
-    for (const [key, count] of sizeEntries) {
-      if (!FIELD_NAME.test(key) || typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
-        return `${at} has a size entry that is not a count.`;
-    }
-    const source: Source = {
-      id: `source-${index + 1}`,
-      name,
-      environment,
-      path,
-      readAt,
-      size: Object.fromEntries(sizeEntries) as Record<string, number>,
-    };
-    if (fields !== undefined) {
-      if (!Array.isArray(fields) || fields.length > MAX_FIELDS) return `${at} needs fields as a list of field names.`;
-      if (!fields.every((field) => typeof field === "string" && FIELD_NAME.test(field)))
-        return `${at} has an item in fields that is not a field name.`;
-      source.fields = [...fields] as string[];
-    }
-    sources.push(source);
-  }
-  return sources;
-}
-
-// The first line of the message that has text, cut to the title length.
-function titleOf(message: string): string {
-  const line = message.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() ?? "";
-  return line.length <= MAX_TITLE_CHARS ? line : `${line.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
-}
-
 export async function act(
   request: Request,
   env: AccessEnv,
   access: AccessAllowed | "local",
   model: Model,
   decider: Decider,
+  observer?: RouteObserver,
 ): Promise<ActResult> {
   if (request.method !== "POST") return error(405, "method_not_allowed", "Use POST.");
 
@@ -307,91 +445,51 @@ export async function act(
 
   if (!isJson(request)) return error(415, "unsupported_media_type", "The request must be application/json.");
 
-  // Local dev mode takes the environment from the body, after the body is read. It is dev when the body has none.
-  let environment: EnvironmentName = "dev";
-  let accountId: string;
-  if (access === "local") {
-    accountId = "0";
-  } else {
+  if (access !== "local") {
     if (!isEnvironmentName(access.environment)) return error(500, "unknown_environment", "The Worker environment is not known.");
     if (access.accountId === null) return error(403, "no_account", "Your SchemeServe session has no account id.");
-    environment = access.environment;
-    accountId = String(access.accountId);
   }
 
   // Refuse a large body before the read when Content-Length states its size.
   // A chunked body has no Content-Length, so the read counts the bytes and stops when the count passes the limit.
   const declared = Number(request.headers.get("Content-Length") ?? "0");
   if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return tooLarge();
-  const raw = await readLimited(request);
-  if (raw === null) return tooLarge();
+  const read = await readLimited(request, MAX_BODY_BYTES);
+  if (read === null) return tooLarge();
+  const { text: raw, bytes: requestBytes } = read;
+  observer?.measure({ requestBytes });
   let body: unknown;
   try {
     body = JSON.parse(raw);
   } catch {
     return bad("The request body must be JSON.");
   }
-  if (!isObject(body)) return bad("The request body must be an object with message and sources.");
-  if (body.task !== undefined) {
-    if (body.task === "scheme-edit") return schemeEdit(body, model);
-    if (body.task === "rules-request") return rulesRequest(body, model);
-    if (body.task === "case-request") return caseRequest(body, model);
-    if (body.task === "case-status") return caseStatus(body, decider);
-    if (body.task === "extract-facts") return extractFacts(body, model);
-    if (body.task === "map-submission") return mapSubmission(body, model);
-    if (body.task === "choose-option") return chooseOption(body, decider);
-    if (body.task === "read-page") return readPage(body, model);
-    return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, or read-page, or absent for the echo task.");
-  }
-  if (Object.keys(body).some((key) => key !== "message" && key !== "sources" && key !== "environment"))
-    return bad("The request body can hold only message, sources, and environment.");
-  // Only local dev mode uses the environment of the body. It has no ss_access token that names one.
-  // A deployed Worker ignores it and keeps the environment of DEPLOYMENT_ENV.
-  if (local && body.environment !== undefined) {
-    if (!isEnvironmentName(body.environment)) return bad("environment must be dev, labs, beta, or live.");
-    environment = body.environment;
-  }
-  const { message } = body;
-  if (typeof message !== "string" || !message.trim()) return bad("message must be text that is not empty.");
-  if (message.length > MAX_MESSAGE_CHARS) return bad(`message can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
-  const sources = readSources(body.sources);
-  if (typeof sources === "string") return bad(sources);
-
-  const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: message },
-  ];
-  const reply = await runModel(model, { task: "echo", messages });
-  if ("status" in reply) return reply;
-
-  const proposal: Proposal = {
-    id: crypto.randomUUID(),
-    title: titleOf(message),
-    environment,
-    accountId,
-    context: { sources, notRead: [] },
-    action: {
-      method: { kind: "model", model: reply.model, task: "echo", durationMs: reply.durationMs },
-      coverage: [],
-      evidence: [{ kind: "model-reply", quote: reply.text }],
-      questions: [],
-      issues: local ? [LOCAL_ACCOUNT_NOTE] : [],
-    },
-    change: { steps: [] },
-    result: null,
-  };
-
-  // Never return a proposal that fails its checks.
-  if (validateProposal(proposal).length > 0) {
-    return error(500, "invalid_proposal", "Assist made a proposal that failed its checks. Nothing is shown.");
-  }
-  return { status: 200, body: proposal };
+  if (!isObject(body)) return bad("The request body must be an object with a task.");
+  if (body.task === "scheme-edit") return schemeEdit(body, model);
+  if (body.task === "rules-request") return rulesRequest(body, model);
+  if (body.task === "case-request") return caseRequest(body, model);
+  if (body.task === "case-status") return caseStatus(body, decider, observer);
+  if (body.task === "extract-facts") return extractFacts(body, model, observer);
+  if (body.task === "map-submission") return mapSubmission(body, model, observer);
+  if (body.task === "choose-option") return chooseOption(body, decider, observer);
+  if (body.task === "read-page") return readPage(body, model, observer);
+  if (body.task === "build-plan") return buildPlan(body, model);
+  if (body.task === "build-page") return buildPageTask(body, model);
+  if (body.task === "build-correct") return buildCorrectTask(body, model);
+  if (body.task === "build-suggest") return buildSuggestTask(body, model);
+  if (body.task === "build-sections") return buildSectionsTask(body, model);
+  if (body.task === "build-checklist") return buildChecklistTask(body, model);
+  if (body.task === "write-submission") return writeSubmission(body, model);
+  if (body.task === "find-personal") return findPersonalTask(body, model, observer);
+  if (body.task === "match-options") return matchOptionsTask(body, model);
+  if (body.task === "scheme-summary") return schemeSummaryTask(body, model);
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-sections, build-checklist, write-submission, find-personal, match-options, or scheme-summary.");
 }
 
-// Read the body as text. Return null as soon as the byte count passes MAX_BODY_BYTES, so that a large body is never
-// held in full. The decoder replaces bytes that are not UTF-8, as Request.text() does.
-async function readLimited(request: Request): Promise<string | null> {
-  if (request.body === null) return "";
+// Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
+// body is never held in full. The decoder replaces bytes that are not UTF-8, as Request.text() does.
+export async function readLimited(request: Request, maxBytes: number): Promise<{ text: string; bytes: number } | null> {
+  if (request.body === null) return { text: "", bytes: 0 };
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   const parts: string[] = [];
@@ -400,14 +498,14 @@ async function readLimited(request: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_BODY_BYTES) {
+    if (bytes > maxBytes) {
       await reader.cancel().catch(() => undefined);
       return null;
     }
     parts.push(decoder.decode(value, { stream: true }));
   }
   parts.push(decoder.decode());
-  return parts.join("");
+  return { text: parts.join(""), bytes };
 }
 
 // A high estimate of the tokens of the full prompt: the UTF-8 bytes of each message, divided by 3.
@@ -422,7 +520,7 @@ function estimatedTokens(messages: readonly ChatMessage[]): number {
 // - too-large: 413. Code measured the input before the call and refused it, as for too_large_for_model.
 // - bad-request: 500. Assist built a request that the model does not accept. It is an Assist fault, not a platform fault.
 // - Any other kind: 502. The platform or the model failed.
-function modelErrorStatus(kind: ModelErrorKind): number {
+export function modelErrorStatus(kind: ModelErrorKind): number {
   switch (kind) {
     case "rate-limited":
       return 429;
@@ -435,19 +533,22 @@ function modelErrorStatus(kind: ModelErrorKind): number {
   }
 }
 
-// Make one model call. A model error gives the status of modelErrorStatus.
+// Make one model call. A model error gives the status of modelErrorStatus. 499 is the usual status in a log for a browser that left.
+// Only the usage event shows it.
 async function runCall<T>(call: () => Promise<T>): Promise<T | ActResult> {
   try {
     return await call();
   } catch (caught) {
+    if (caught instanceof ModelStopped) return error(499, "stopped", "The browser stopped the request.");
     const failure = caught instanceof ModelError ? caught : new ModelError("failed");
     // Log the kind, and the HTTP status and the Workers AI code when the platform gave them, as numbers only (Task 9o).
     // The error holds no platform text and no model text.
     const detail = { ...(failure.status === undefined ? {} : { status: failure.status }), ...(failure.code === undefined ? {} : { code: failure.code }) };
     console.warn(JSON.stringify({ event: "act.model_error", kind: failure.kind, ...detail }));
     const result = error(modelErrorStatus(failure.kind), failure.kind, failure.message);
-    // The body gives the code only, as a number, so that the UI can show it.
-    return failure.code === undefined ? result : { ...result, body: { ...(result.body as Record<string, unknown>), code: failure.code } };
+    // The body gives the code only, as a number, so that the UI can show it. silent tells the build to make the call one more time.
+    const more = { ...(failure.code === undefined ? {} : { code: failure.code }), ...(failure.silent ? { silent: true } : {}) };
+    return { ...result, body: { ...(result.body as Record<string, unknown>), ...more } };
   }
 }
 
@@ -456,18 +557,44 @@ function runModel(model: Model, request: ModelRequest): Promise<ModelReply | Act
   return runCall(() => model.run(request));
 }
 
-// The scheme-edit task. The body holds exactly task, request, and context.
+// The scheme-edit task. The body holds task, request, and context. It can hold previous: the record of the previous
+// proposal on the same scheme, with names only (slice 2a Task 9). It can hold listChanges: the system id changes of the
+// list items of a mixed request, with names only (slice 15 Task 5). It can hold answered: the question of the chat that the last
+// message of the request answers (slice 13 Task 16). It holds no other key.
+export const SCHEME_EDIT_KEYS: readonly string[] = ["task", "request", "context", "previous", "listChanges", "answered"];
+
 async function schemeEdit(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  if (Object.keys(body).some((key) => key !== "task" && key !== "request" && key !== "context"))
-    return bad("The scheme-edit body can hold only task, request, and context.");
+  if (Object.keys(body).some((key) => !SCHEME_EDIT_KEYS.includes(key)))
+    return bad("The scheme-edit body can hold only task, request, context, previous, listChanges, and answered.");
   const { request } = body;
   if (typeof request !== "string" || !request.trim()) return bad("request must be text that is not empty.");
   if (request.length > MAX_MESSAGE_CHARS) return bad(`request can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
   const read = readCuratedContext(body.context);
   if (!read.ok) return bad(read.message);
   const { context } = read;
+  // The record of the previous proposal is optional (slice 2a Task 9). When the key is there, it must read strictly.
+  let previous: PreviousProposal | undefined;
+  if (Object.hasOwn(body, "previous")) {
+    const readPrevious = readPreviousProposal(body.previous);
+    if (!readPrevious.ok) return bad(readPrevious.message);
+    previous = readPrevious.previous;
+  }
 
-  const messages = oneChangeMessages(context, request);
+  // The system id changes of the list are optional. When the key is there, they must read strictly.
+  let listChanges: ChangeSystemId[] | undefined;
+  if (Object.hasOwn(body, "listChanges")) {
+    const readList = readListChanges(body.listChanges);
+    if (!readList.ok) return bad(readList.message);
+    listChanges = readList.listChanges;
+  }
+
+  const { answered } = body;
+  if (Object.hasOwn(body, "answered")) {
+    if (typeof answered !== "string" || !answered.trim()) return bad("answered must be text that is not empty.");
+    if (answered.length > MAX_MESSAGE_CHARS) return bad(`answered can hold no more than ${MAX_MESSAGE_CHARS} characters.`);
+  }
+
+  const messages = oneChangeMessages(context, request, previous, listChanges, answered as string | undefined);
   if (estimatedTokens(messages) > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The question set is too large for one model call.");
   }
@@ -554,11 +681,12 @@ async function caseRequest(body: Record<string, unknown>, model: Model): Promise
 
 // The case-status task. The body holds exactly task and request. Clef gets the request text alone as the state.
 // The decider measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state.
-async function caseStatus(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+async function caseStatus(body: Record<string, unknown>, decider: Decider, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "request")) return bad("The case-status body can hold only task and request.");
   const request = caseRequestText(body.request);
   if (typeof request !== "string") return request;
 
+  observer?.measure({ task: "case-status" });
   const reply = await runCall(() => decider.decide(caseStatusDecision(request)));
   if ("status" in reply) return reply;
 
@@ -589,17 +717,23 @@ function readSubmission(value: unknown): string | ActResult {
   return value;
 }
 
-// The reasoning effort of the extract-facts and map-submission tasks (T9d, Nic's decision of 2026-11-27). In the E3
-// runs at the default max, 7 of 24 units exceeded the ~235 s Workers AI limit. At high, E3 found 301 of 322
-// destinations with no timeout, mean 38 s and p95 114 s (docs/model-results.md). Every other task sends no effort.
-// A body cannot set the effort.
+// The reasoning effort of the extract-facts and map-submission tasks, Nic, 2026-12-26. In E3, high
+// gives the same quality as the default max, with about 5 times less waiting time and about 4 times less cost
+// (docs/model-results.md). max has one run. find-personal has its own effort, in its prompt module. A body cannot set the effort.
 const MAPPING_EFFORT: ReasoningEffort = "high";
 
+// The reasoning effort of the build-sections, build-checklist, and build-suggest tasks, Nic, 2026-12-26. In E4 with the plain
+// specification, one run at the default took 130 s to find the sections, 1146 s to the end of the list calls, and 130 s for the
+// suggestions. One run at high took 20 s, 33 s, and 63 s. Its quality was not lower. There is one run for each setting (docs/model-results.md).
+// The runner of E4 uses this constant too.
+export const BUILD_READING_EFFORT: ReasoningEffort = "high";
+
 // The extract-facts task. The body holds exactly task and submission. The model gets the submission alone.
-async function extractFacts(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+async function extractFacts(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "submission")) return bad("The extract-facts body can hold only task and submission.");
   const submission = readSubmission(body.submission);
   if (typeof submission !== "string") return submission;
+  observer?.measure({ submissionChars: characterCount(submission, MAX_SUBMISSION_CHARS) });
   const messages = extractFactsMessages(submission);
   if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission is too large for one model call.");
@@ -646,7 +780,7 @@ function readFacts(value: unknown): Pick<Fact, "id" | "label" | "value" | "quote
 
 // The map-submission task. The body holds exactly task, submission, context, and facts. The context holds only the
 // fields of MappingContext, so an answer, a case, or an id of a scheme, a case, a client, or an agent gives 400.
-async function mapSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+async function mapSubmission(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
   if (Object.keys(body).some((key) => key !== "task" && key !== "submission" && key !== "context" && key !== "facts"))
     return bad("The map-submission body can hold only task, submission, context, and facts.");
   const submission = readSubmission(body.submission);
@@ -657,8 +791,9 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
   const facts = readFacts(body.facts);
   if (typeof facts === "string") return bad(facts);
 
+  observer?.measure({ submissionChars: characterCount(submission, MAX_SUBMISSION_CHARS), unitPages: context.pages.length, facts: facts.length });
   const messages = mapSubmissionMessages(context, facts, submission);
-  // The browser slices the context into small units of whole pages (sliceForModel). A unit that leaves no room for the
+  // The browser slices the context into units of whole pages (sliceForModel). A unit that leaves no room for the
   // output reserve gets 413, and nothing is cut. The reserve is room in the window, not a cap on the output.
   if (estimatedTokens(messages) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
     return error(413, "too_large_for_model", "The submission and the pages of this unit are too large for one model call.");
@@ -692,10 +827,11 @@ async function mapSubmission(body: Record<string, unknown>, model: Model): Promi
 // The choose-option task. Clef gets one fact value and one option list, or one gate with its evidence. The decider
 // measures the input before the call. An input that may not fit gives 413, and Clef never cuts a state. An error never
 // gives a default option.
-async function chooseOption(body: Record<string, unknown>, decider: Decider): Promise<ActResult> {
+async function chooseOption(body: Record<string, unknown>, decider: Decider, observer?: RouteObserver): Promise<ActResult> {
   const input = readChooseOptionInput(body, ["task"]);
   if (typeof input === "string") return bad(input);
 
+  observer?.measure({ task: "choose-option" });
   const reply = await runCall(() => decider.decide(chooseOptionDecision(input)));
   if ("status" in reply) return reply;
 
@@ -707,12 +843,23 @@ async function chooseOption(body: Record<string, unknown>, decider: Decider): Pr
   return { status: 200, body: result };
 }
 
-// The read-page task. The body holds exactly task, image, and options. The image goes to the model for this one call.
+// The kind and the bytes of a page image. readPageInput accepts only a PNG or a JPEG as padded base64.
+function imageSize(uri: string): { fileKind: FileKind; fileBytes: number } {
+  const data = uri.slice(uri.indexOf(",") + 1);
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return { fileKind: uri.startsWith("data:image/png") ? "png" : "jpeg", fileBytes: (data.length / 4) * 3 - padding };
+}
+
+// The read-page task. The body holds task, image, and options. For a page of a specification it also holds document, which gives the workflow of
+// the usage event. The prompt is the same. The image goes to the model for this one call.
 // The route keeps no copy and logs no field. max_tokens is the room left in the window of the vision model, because its
 // default is 256 tokens: a high estimate of the text tokens and the image reserve are taken from the window.
-async function readPage(body: Record<string, unknown>, model: Model): Promise<ActResult> {
-  const input = readPageInput(body, ["task"]);
+async function readPage(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
+  const input = readPageInput(body, ["task", "document"]);
   if (typeof input === "string") return bad(input);
+  if (body.document !== undefined && body.document !== "specification") return bad("document can only be specification.");
+  if (body.document === "specification") observer?.measure({ workflow: "build" });
+  observer?.measure(imageSize(input.image));
   // The same request as the read-page method of the eval Worker (eval/worker.ts).
   const request = readPageRequest(input.image, input.options);
   if (request.maxTokens <= 0) return error(413, "too_large_for_model", "The option words of the page are too large for one model call.");
@@ -723,5 +870,186 @@ async function readPage(body: Record<string, unknown>, model: Model): Promise<Ac
     lines === null
       ? { lines: null, model: reply.model, durationMs: reply.durationMs, issues: [UNREADABLE_PAGE] }
       : { lines, model: reply.model, durationMs: reply.durationMs, issues: [] };
+  return { status: 200, body: result };
+}
+
+// The build-plan task. The body holds exactly task, sections, and pageTitles. Each section holds only its id and its
+// title, so the text of a section gives 400. The route sends no effort and no token cap. It keeps no copy and logs no
+// field. The model text of the plan goes back only after the coverage check passes.
+async function buildPlan(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildPlanInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildPlanRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The titles of the specification are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const failed = (issues: Issue[], problems: PlanProblem[]): ActResult => {
+    const result: BuildPlanReply = { plan: null, problems, model: reply.model, durationMs: reply.durationMs, issues };
+    return { status: 200, body: result };
+  };
+  const parsed = parsePlan(reply.value);
+  if (!parsed.ok) return failed([UNREADABLE_PLAN], []);
+  const problems = checkPlanCoverage(parsed.plan, input.sections.map((section) => section.id));
+  if (problems.length > 0) {
+    const kinds = [...new Set(problems.map((problem) => problem.kind))];
+    return failed(kinds.map((kind) => PLAN_PROBLEM_ISSUES[kind]), problems);
+  }
+  const result: BuildPlanReply = { plan: parsed.plan, problems: [], model: reply.model, durationMs: reply.durationMs, issues: [] };
+  return { status: 200, body: result };
+}
+
+// The build-page task. The body holds task, pageTitle, pageId, section, index, and maybe others. The index holds page ids, page
+// titles, and form names only, so a question text gives 400. The route sends no effort and no token cap. It keeps no
+// copy and logs no field. The route does not apply the operations.
+async function buildPageTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildPageInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildPageRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSectionReply(reply.value, { needsConditions: true, unseen: (input.others ?? []).map(({ id }) => id) });
+  const issue = !parsed.ok ? UNREADABLE_BUILD_PAGE : isEmptyReply(parsed.reply) ? EMPTY_BUILD_PAGE : null;
+  const result: BuildPageReply = { reply: parsed.ok && issue === null ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: issue === null ? [] : [issue] };
+  return { status: 200, body: result };
+}
+
+// The build-correct task. The body holds exactly task and the fields of CorrectionInput. The route sends no effort and no
+// token cap. It keeps no copy and logs no field.
+async function buildCorrectTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildCorrectInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildCorrectRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseCorrectionReply(reply.value);
+  const result: BuildCorrectReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_CORRECT] };
+  return { status: 200, body: result };
+}
+
+// The build-suggest task. The body holds exactly task, sections, otherSections, and pages. The effort is BUILD_READING_EFFORT, with
+// no token cap. It keeps no copy and logs no field.
+async function buildSuggestTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildSuggestInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = { ...buildSuggestRequest(input), effort: BUILD_READING_EFFORT };
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The specification and the question set are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSuggestReply(reply.value);
+  const result: BuildSuggestReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SUGGEST] };
+  return { status: 200, body: result };
+}
+
+// The build-sections task. The body holds task, text, and part for a part of a long text only, so a file name gives 400. The effort is BUILD_READING_EFFORT, with no
+// token cap. It keeps no copy and logs no field.
+async function buildSectionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildSectionsInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = { ...buildSectionsRequest(input), effort: BUILD_READING_EFFORT };
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The specification is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseSubjects(reply.value);
+  const result: BuildSectionsReply = { starts: parsed.ok ? parsed.starts : null, general: parsed.ok ? parsed.general : [], changes: parsed.ok ? parsed.changes : [], model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_SECTIONS] };
+  return { status: 200, body: result };
+}
+
+// The build-checklist task. The body holds exactly task, section, and known, so a build or a file name gives 400. The effort is
+// BUILD_READING_EFFORT, with no token cap. It keeps no copy and logs no field.
+async function buildChecklistTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildChecklistInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = { ...buildChecklistRequest(input), effort: BUILD_READING_EFFORT };
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseListed(reply.value);
+  const result: BuildChecklistReply = { questions: parsed.ok ? parsed.questions : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_CHECKLIST] };
+  return { status: 200, body: result };
+}
+
+// The write-submission task. The body holds exactly task, style, section, items, and again. An item holds its id, the words
+// of its question, its kind, its values, and its row, so a case, a scheme id, or an option list gives 400. The route sends no
+// effort and no token cap. It keeps no copy and logs no field.
+async function writeSubmission(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readWriteSubmissionInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = writeSubmissionRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The section is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const value = isObject(reply.value) ? reply.value.blocks : undefined;
+  const blocks = parseBlocks(value, input.items.map(({ id }) => id));
+  const result: WriteSubmissionReply = { blocks, model: reply.model, durationMs: reply.durationMs, issues: blocks === null ? [UNREADABLE_SUBMISSION] : [] };
+  return { status: 200, body: result };
+}
+
+// The find-personal task. The body holds exactly task and text, so a file name or a case gives 400. The route sends the effort
+// high and no token cap. It keeps no copy and logs no field.
+async function findPersonalTask(body: Record<string, unknown>, model: Model, observer?: RouteObserver): Promise<ActResult> {
+  const input = readFindPersonalInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  observer?.measure({ submissionChars: characterCount(input.text, MAX_SUBMISSION_CHARS) });
+  const reply = await runModel(model, findPersonalRequest(input.text));
+  if ("status" in reply) return reply;
+  const items = parsePersonalItems(reply.value);
+  const result: FindPersonalReply = { items, model: reply.model, durationMs: reply.durationMs, issues: items === null ? [UNREADABLE_PERSONAL] : [] };
+  return { status: 200, body: result };
+}
+
+// The match-options task. The body holds exactly task, values, and options, so a scheme id or a case gives 400. The browser
+// puts a long list in parts (listParts). A list that leaves no room for the reply gets 413, and nothing is cut. The route sends no
+// effort and no token cap. It keeps no copy and logs no field.
+async function matchOptionsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readMatchOptionsInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = matchOptionsRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The list is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+  const matches = parseMatches(reply.value, input.values.map(({ id }) => id));
+  const result: MatchOptionsReply = { matches, model: reply.model, durationMs: reply.durationMs, issues: matches === null ? [UNREADABLE_MATCHES] : [] };
+  return { status: 200, body: result };
+}
+
+// The scheme-summary task. The body holds exactly task and items, so a scheme id, a case, or the author of a note gives 400. A
+// unit that leaves no room for the reply gets 413, and nothing is cut. The route sends no effort and no token cap. It keeps no copy
+// and logs no field.
+async function schemeSummaryTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readSchemeSummaryInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = schemeSummaryRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) + UNIT_OUTPUT_RESERVE_TOKENS > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "The unit is too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+  const summary = parseSummary(reply.value);
+  const result: SchemeSummaryReply = { summary, model: reply.model, durationMs: reply.durationMs, issues: summary === null ? [UNREADABLE_SUMMARY] : [] };
   return { status: 200, body: result };
 }

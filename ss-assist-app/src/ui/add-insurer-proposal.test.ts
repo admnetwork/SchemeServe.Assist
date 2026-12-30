@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { validSet } from "../../test/question-set-builder";
 import { curatedContext } from "../domain/change/context";
 import type { OneChange } from "../domain/change/one-change";
@@ -51,10 +51,10 @@ function base(overrides: Partial<EditBase> = {}): EditBase {
   };
 }
 
-function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev") {
-  return buildSchemeEditProposal({
+function build(change: OneChange, editBase: EditBase = base(), environment: "dev" | "live" = "dev", readOnly = false, make = buildSchemeEditProposal) {
+  return make({
     id: "scheme-edit-1",
-    identity: { environment, accountId: 7 },
+    identity: { environment, accountId: 7, readOnly },
     request: "Add Fernhill Casualty to this scheme.",
     base: editBase,
     context: curatedContext(editBase.set, [], "Add Fernhill Casualty to this scheme.", editBase.insurers, editBase.accountInsurers),
@@ -119,7 +119,7 @@ describe("the proposal of an add of an insurer to the scheme", () => {
 
   it("blocks Confirm in part A with one plain reason that the add is not available yet, and no other issue", () => {
     const { proposal } = build(ADD);
-    const issues = validateProposal(proposal);
+    const issues = validateProposal(proposal, { readOnly: false });
     expect(issues).toEqual([ADD_INSURER_NOT_AVAILABLE]);
     expect(ADD_INSURER_NOT_AVAILABLE).toMatchObject({ id: "scheme-edit:add-insurer-not-available", blocking: true });
     expect(ADD_INSURER_NOT_AVAILABLE.title).toBe("Assist cannot add an insurer yet");
@@ -128,8 +128,26 @@ describe("the proposal of an add of an insurer to the scheme", () => {
     );
   });
 
-  it("has no steps on live, as for every slice 2 change", () => {
+  // The texts of the chat use the same switch (domain/change/can-build.test.ts).
+  it("has no block when the switch of the domain is on", async () => {
+    vi.resetModules();
+    vi.doMock("../domain/change/add-insurer-available", () => ({ ADD_INSURER_AVAILABLE: true }));
+    try {
+      const fresh = await import("./scheme-edit-proposal");
+      expect(blockingReasons(build(ADD, base(), "dev", false, fresh.buildSchemeEditProposal).proposal)).toEqual([]);
+    } finally {
+      vi.doUnmock("../domain/change/add-insurer-available");
+      vi.resetModules();
+    }
+  });
+
+  it("has its step on live when the session can write", () => {
     const { proposal } = build(ADD, base(), "live");
+    expect(proposal.change.steps.map((item) => item.destination.environment)).toEqual(["live"]);
+  });
+
+  it("has no steps in a read-only session on live, as for every slice 2 change", () => {
+    const { proposal } = build(ADD, base(), "live", true);
     expect(proposal.change.steps).toEqual([]);
     expect(blockingReasons(proposal)).toEqual([]);
   });

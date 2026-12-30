@@ -146,6 +146,21 @@ Each increment changes one logical thing. Don't mix concerns:
 
 After each increment, the project must build and existing tests must pass. Don't leave the codebase in a broken state between slices.
 
+### Rule 2.5: Check the Machine Before a Heavy Command
+
+Other sessions, sub-agents, and worktrees share this machine, and you cannot see them. Two test suites at the same time can use all the memory, and then everything stops, the user's own work too.
+
+Run each **heavy command** through `.agent/tools/run-heavy.sh -- <command>`. Heavy commands are the full test suite, a type check of the whole project, a build, and an end-to-end run. The tool waits for its turn and for enough free memory, and then runs the command.
+
+- `.agent/tools/run-heavy.sh --status` says who runs now and if there is room.
+- Start it in the background when the wait can be long. Do light work until it ends.
+- Do not run a second heavy command beside it, also not one that seems small. The queue exists because a type check beside a build was enough to fill the memory.
+- Exit code 75 means that the command did **not** run. Report that with the reason. Never start the command without the tool, and never report a pass.
+- Do not stop a process of another session to make room. Tell the user who has the lock.
+- `HARNESS_HEAVY_WORKERS` holds a worker count that fits the free memory. Pass it to a runner that takes one, such as `sh -c '<test-command> --workers=$HARNESS_HEAVY_WORKERS'`. vitest reads it by itself.
+- A run of a few test files is not heavy. Run it directly, with a small number of workers.
+- When you write a script that starts other runs, or a brief for a sub-agent, put this rule in it.
+
 ### Rule 3: Feature Flags for Incomplete Features
 
 If a feature isn't ready for users but you need to merge increments:
@@ -240,6 +255,7 @@ After each increment, verify:
 - Building abstractions before the third use case demands it
 - Touching files outside the task scope "while I'm here"
 - Creating new utility files for one-time operations
+- Starting a full suite, a type check, or a build without `run-heavy.sh`
 - Running the same build/test command twice in a row without any intervening code change
 
 ## Verification

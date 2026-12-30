@@ -141,6 +141,8 @@ export function compareSets(before: QuestionSet, after: QuestionSet, names: { lo
   return { entries, plain };
 }
 
+export type PickedVersions = { from: string; to: string; n: number };
+
 type CompareOptions = {
   session: Session;
   fetch: FetchLike;
@@ -154,6 +156,8 @@ export function useCompareVersions({ session, fetch, onSessionEnded, base }: Com
   const [schemeId, setSchemeId] = useState<number | undefined>(undefined);
   const [list, setList] = useState<VersionListState>({ status: "reading" });
   const [state, setState] = useState<CompareState>({ status: "idle" });
+  // The versions that a tool of the chat compares, for the two controls. n is new for each start. A start by hand clears it.
+  const [picked, setPicked] = useState<PickedVersions | undefined>(undefined);
   // Only the last list read and the last compare count. A late reply of an earlier one is dropped.
   const listRun = useRef(0);
   const run = useRef(0);
@@ -173,67 +177,78 @@ export function useCompareVersions({ session, fetch, onSessionEnded, base }: Com
   }, []);
 
   // Start a compare of the versions of a scheme. Each start reads the version list again, so the list holds a version
-  // that a publish made after the last start. It clears the last result.
+  // that a publish made after the last start. It clears the last result. It gives the list, or undefined when a later start
+  // or the end of the session dropped it. A tool of the chat gives the client of its usage job and the versions that it compares.
   const start = useCallback(
-    (id: number) => {
+    (id: number, client: ApiClient = api, versions?: Omit<PickedVersions, "n">): Promise<VersionListState | undefined> => {
       const request = ++listRun.current;
       // A compare that is still reading is dropped.
       run.current += 1;
       setSchemeId(id);
       setList({ status: "reading" });
       setState({ status: "idle" });
+      setPicked(versions && { ...versions, n: request });
       const identity = session.identity;
       const current = () => mounted.current && request === listRun.current && session.current() === identity;
-      void listQuestionSetVersions(api, id)
+      const give = (next: VersionListState): VersionListState => {
+        setList(next);
+        return next;
+      };
+      return listQuestionSetVersions(client, id)
         .then((read) => {
           if (!read.ok && ended(read.kind)) {
             if (mounted.current) endedRef.current();
-            return;
+            return undefined;
           }
-          if (!current()) return;
-          setList(read.ok ? { status: "read", published: read.data.published, unpublished: read.data.unpublished } : { status: "failed" });
+          if (!current()) return undefined;
+          return give(read.ok ? { status: "read", published: read.data.published, unpublished: read.data.unpublished } : { status: "failed" });
         })
         .catch((error: unknown) => {
-          if (error instanceof StaleSessionError || !current()) return;
-          setList({ status: "failed" });
+          if (error instanceof StaleSessionError || !current()) return undefined;
+          return give({ status: "failed" });
         });
     },
     [api, session],
   );
 
-  // Read the two versions, then diff them once.
+  // Read the two versions, then diff them once. It gives the state that the view shows, or undefined when nothing ran or a
+  // later compare replaced it. A tool of the chat gives the client of its usage job.
   const compare = useCallback(
-    async (from: VersionChoice, to: VersionChoice) => {
+    async (from: VersionChoice, to: VersionChoice, client?: ApiClient): Promise<CompareState | undefined> => {
       // Two picks of the same version send no read.
-      if (schemeId === undefined || versionKey(from) === versionKey(to)) return;
+      if (schemeId === undefined || versionKey(from) === versionKey(to)) return undefined;
       const request = ++run.current;
       const identity = session.identity;
       const current = () => mounted.current && request === run.current && session.current() === identity;
+      const give = (next: CompareState): CompareState => {
+        setState(next);
+        return next;
+      };
       setState({ status: "reading" });
       try {
         const [before, after] = await Promise.all([
-          readVersion(api, session, schemeId, from, "compare-from"),
-          readVersion(api, session, schemeId, to, "compare-to"),
+          readVersion(client ?? api, session, schemeId, from, "compare-from"),
+          readVersion(client ?? api, session, schemeId, to, "compare-to"),
         ]);
         if (before.kind === "ended" || after.kind === "ended") {
           if (mounted.current) endedRef.current();
-          return;
+          return undefined;
         }
-        if (!current()) return;
+        if (!current()) return undefined;
         // The reason of the first failed read. No diff shows.
-        if (before.kind === "failed") return setState({ status: "failed", reason: before.reason });
-        if (after.kind === "failed") return setState({ status: "failed", reason: after.reason });
+        if (before.kind === "failed") return give({ status: "failed", reason: before.reason });
+        if (after.kind === "failed") return give({ status: "failed", reason: after.reason });
         const names = await namesOf(baseRef.current, schemeId);
-        if (!current()) return;
+        if (!current()) return undefined;
         const { entries, plain } = compareSets(before.set, after.set, names);
-        setState({ status: "compared", from: versionLabel(from), to: versionLabel(to), entries, plain, sources: [before.source, after.source] });
+        return give({ status: "compared", from: versionLabel(from), to: versionLabel(to), entries, plain, sources: [before.source, after.source] });
       } catch (error) {
-        if (error instanceof StaleSessionError || !current()) return;
-        setState({ status: "failed", reason: TEXT.unexpected });
+        if (error instanceof StaleSessionError || !current()) return undefined;
+        return give({ status: "failed", reason: TEXT.unexpected });
       }
     },
     [api, session, schemeId],
   );
 
-  return { schemeId, list, state, start, compare };
+  return { schemeId, list, state, picked, start, compare };
 }

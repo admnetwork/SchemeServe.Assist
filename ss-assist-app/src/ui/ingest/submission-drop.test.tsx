@@ -41,9 +41,15 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     const file = new File([syntheticPdf()], "broker.pdf", { type: "application/pdf" });
     choose(file);
     await waitFor(() => expect(onSubmission).toHaveBeenCalledTimes(1));
-    expect(convert).toHaveBeenCalledWith(file, "pdf");
+    // Slice 14 Task 10: convert and the submission get the same job, with the sizes of the original.
+    const job = { jobId: expect.stringMatching(/^[0-9a-f-]{36}$/), browserInputKind: "pdf", browserInputBytes: file.size, browserInputFiles: 1 };
+    expect(convert).toHaveBeenCalledWith(file, "pdf", job);
     // The original file goes with the submission, for the attach (Nic, 2026-11-27).
-    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model", "new-business");
+    expect(onSubmission).toHaveBeenCalledWith({ name: "broker.pdf", kind: "pdf", text: SYNTHETIC_LINE, characters: SYNTHETIC_LINE.length, original: file }, "model", "new-business", {
+      ...job,
+      browserInputChars: SYNTHETIC_LINE.length,
+    });
+    expect(onSubmission.mock.calls[0]![3].jobId).toBe((convert.mock.calls[0] as unknown[] as [File, string, { jobId: string }])[2].jobId);
     expect(onSubmission.mock.calls[0]![0].original).toBe(file);
   });
 
@@ -101,6 +107,25 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     await waitFor(() => expect(screen.queryByText(DROP_TEXT.converting)).toBeNull());
     expect(onSubmission).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Slice 14 Task 12: the job of the drop still ends, with the pages that the conversion gave.
+  it.each<[string, ConvertResult, string]>([
+    ["not-confirmed", { ok: true, text: SYNTHETIC_LINE, pages: 3 }, "a good result"],
+    ["failed", { ok: false, reason: "failed" }, "a failed conversion"],
+  ])("ends the job as %s after a scheme change", async (outcome, result, _name) => {
+    const { convert, finish } = held();
+    const job = { jobId: "5d3c2a90-7b1e-4f6a-8c55-0e9a41b7d302" };
+    const jobs = { open: vi.fn(() => job), update: vi.fn(), endIfCalled: vi.fn() };
+    const drop = (name: string) => <SubmissionDrop schemeName={name} onSubmission={vi.fn()} convert={convert} jobs={jobs} />;
+    const view = render(drop("Synthetic scheme"));
+    fireEvent.change(screen.getByLabelText("Submission file"), { target: { files: [new File([syntheticPdf()], "one.pdf")] } });
+    view.rerender(drop("Another synthetic scheme"));
+    expect(jobs.endIfCalled).not.toHaveBeenCalled();
+    finish(result);
+    const ended = result.ok ? { ...job, browserInputPages: 3 } : job;
+    await waitFor(() => expect(jobs.endIfCalled.mock.calls).toEqual([[ended, outcome]]));
+    expect(jobs.update.mock.calls).toEqual([[ended]]);
   });
 
   it("drops a result that comes after the drop closes", async () => {

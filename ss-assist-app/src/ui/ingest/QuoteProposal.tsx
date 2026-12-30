@@ -13,7 +13,9 @@ import { EMAIL_OPERATIONS, NO_APPLY, Part } from "../Proposal";
 import { SAVE_TEXT } from "../save-step";
 import { RESULT_LABEL } from "../SchemeEditParts";
 import { plainCell } from "../plain-read-back";
+import { EMPTY } from "../plain-values";
 import { plural } from "../text";
+import { CLEAN_TEXT } from "./clean-rule";
 import { ClientAgentPick } from "./ClientAgentPick";
 import type { QuoteWrite } from "./useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -30,12 +32,15 @@ import { WorkingLine } from "../parts/WorkingLine";
 
 export const QUOTE_PROPOSAL_VIEW_TEXT = {
   waiting: "The proposal shows here when the check is Valid.",
+  outdated: "The scheme changed after the check",
   steps: "Write steps",
   quoteSummary: (count: number) => `New business quote with ${plural(count, "answer", "answers")}`,
   landsOn: "Lands on",
   newCase: "A new case of the scheme",
   noCase: "No case yet.",
   fromDraft: (count: number) => `From the submission and your decisions: ${plural(count, "answer", "answers")}`,
+  // A form with no submission (slice 13 Task 47).
+  fromAnswers: (count: number) => `From your answers: ${plural(count, "answer", "answers")}`,
   atDefault: (count: number) => `Left at the scheme default: ${plural(count, "answer", "answers")}`,
   showAnswers: (count: number) => `Show the ${plural(count, "answer", "answers")} of the draft, each with its default and its value`,
   answersTable: "Answers of the draft",
@@ -106,6 +111,10 @@ export const RENEWAL_VIEW_TEXT = {
   running: "Assist is making the renewal.",
 } as const;
 
+// An answer of the request, as Assist sends it. An empty answer has a word, because it takes off a tick of the case or of the
+// default.
+const sentCell = (value: string | undefined) => (value === "" ? EMPTY : value);
+
 // The texts that differ by purpose.
 function purposeText(write: QuoteWrite) {
   if (write.purpose === "renewal") return RENEWAL_VIEW_TEXT;
@@ -156,7 +165,7 @@ function sizeText(bytes: number): string {
   return bytes < 1024 ? `${plural(bytes, "byte", "bytes")}` : `${Math.ceil(bytes / 1024)} KB`;
 }
 
-function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
+function QuoteStepRow({ step, state, noSubmission }: { step: Step; state: StateLabel; noSubmission: boolean }) {
   const { before, after, answerCount, inceptionDate, expiryDate } = valuesOf(step);
   const names = Object.keys(after);
   return (
@@ -176,7 +185,7 @@ function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
       </div>
       <p className="proposal-part__text">{QUOTE_PROPOSAL_VIEW_TEXT.noCase}</p>
       <ul className="quote-step__counts">
-        <li>{QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(names.length)}</li>
+        <li>{noSubmission ? QUOTE_PROPOSAL_VIEW_TEXT.fromAnswers(names.length) : QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(names.length)}</li>
         <li>{QUOTE_PROPOSAL_VIEW_TEXT.atDefault(Math.max(0, answerCount - names.length))}</li>
       </ul>
       {(inceptionDate !== undefined || expiryDate !== undefined) && (
@@ -206,7 +215,7 @@ function QuoteStepRow({ step, state }: { step: Step; state: StateLabel }) {
                       <code className="step-diff__path">{name}</code>
                     </td>
                     <td>{beforeText(before[name])}</td>
-                    <td>{after[name]?.value}</td>
+                    <td>{sentCell(after[name]?.value)}</td>
                     <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                   </tr>
                 ))}
@@ -286,7 +295,7 @@ function CaseStepRow({ step, state, write }: { step: Step; state: StateLabel; wr
                     <code className="step-diff__path">{name}</code>
                   </td>
                   <td>{before[name]?.value ?? ADJUSTMENT_VIEW_TEXT.noAnswer}</td>
-                  <td>{after[name]?.value}</td>
+                  <td>{sentCell(after[name]?.value)}</td>
                   <td>{after[name] ? SOURCE_LABEL[after[name].source] : ""}</td>
                 </tr>
               ))}
@@ -396,6 +405,7 @@ function AttachStepRow({ step, state, write }: { step: Step; state: StateLabel; 
         </span>
       </div>
       <p className="proposal-part__text">{purposeText(write).attachSummary}</p>
+      {write.isFromCleanCopy && <p className="proposal-part__text">{CLEAN_TEXT.attach}</p>}
       <div className="step-row__lands">
         <span className="step-row__lands-label">{QUOTE_PROPOSAL_VIEW_TEXT.landsOn}</span>
         <EnvTag environment={step.destination.environment} />
@@ -444,10 +454,11 @@ function AttachResultView({ write }: { write: QuoteWrite }) {
 // The Confirm box state, as ProposalView works it out: validate first, then the run, then the wait.
 function confirmState(proposal: Proposal, write: QuoteWrite): ConfirmState {
   if (write.progress !== undefined) return { kind: "confirmed" };
-  const issues = validateProposal(proposal);
+  const issues = validateProposal(proposal, { readOnly: !write.writable });
   const blocking = issues.find((issue) => issue.blocking);
   if (blocking) return { kind: "blocked", reason: blocking.title };
   if (issues.length > 0 || proposal.change.steps.length === 0) return { kind: "blocked", reason: NO_APPLY };
+  if (write.outdated) return { kind: "blocked", reason: QUOTE_PROPOSAL_VIEW_TEXT.outdated };
   if (write.running) return { kind: "blocked", reason: SAVE_TEXT.wait };
   return { kind: "enabled", onConfirm: write.confirm };
 }
@@ -483,14 +494,14 @@ function PostmanNote({ forCase }: { forCase: boolean }) {
   );
 }
 
-// Part 3, Change. On live, or with a read-only session, the caller does not show it. postmanNote is true for a quote
+// Part 3, Change. In a read-only session, the caller does not show it. postmanNote is true for a quote
 // request.
 export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite; postmanNote?: boolean }) {
   const { proposal } = write;
   const step = proposal?.change.steps[0];
   const attach = proposal?.change.steps.find((entry) => entry.operation === "case.attach-file");
   const results = write.progress?.kind === "finished" ? write.progress.run.result.steps : [];
-  const issues = proposal ? validateProposal(proposal) : [];
+  const issues = proposal ? validateProposal(proposal, { readOnly: !write.writable }) : [];
   const attachRuns = attach !== undefined && write.attachIncluded;
   return (
     <>
@@ -534,7 +545,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
             {step.operation === "quote.adjust" || step.operation === "quote.renew" ? (
               <CaseStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} write={write} />
             ) : (
-              <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} />
+              <QuoteStepRow step={step} state={stateOf(results.find((result) => result.n === step.n), true)} noSubmission={write.noSubmission} />
             )}
             {attach !== undefined && <AttachStepRow step={attach} state={stateOf(results.find((result) => result.n === attach.n), write.attachIncluded)} write={write} />}
           </ol>

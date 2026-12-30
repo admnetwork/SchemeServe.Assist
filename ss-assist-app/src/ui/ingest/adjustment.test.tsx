@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { ownLiveSession } from "../../../test/live-sessions";
 import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import type { Disposition } from "../../domain/ingest/facts";
 import { App } from "../App";
+import { LoopWorkspace } from "../LoopWorkspace";
 import { EMAIL_OPERATIONS } from "../Proposal";
+import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
@@ -295,6 +298,11 @@ async function start(api: Api, hostname = PAGE.hostname) {
   return api;
 }
 
+// The own login on live (local dev). It is read-only (session.ts, openSession).
+async function startOwnLive(api: Api) {
+  render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
+}
+
 function proposalPanel() {
   return within(screen.getByRole("region", { name: "Proposal" }));
 }
@@ -557,9 +565,39 @@ describe("Confirm", () => {
 });
 
 describe("live", () => {
-  it("shows no proposal and sends no adjustment", async () => {
+  it("shows the adjustment step with the email warning in a cookie session, and Confirm sends one write to live", async () => {
     const api = routes({ environment: "live" });
     await start(api, LIVE_HOST);
+    await openScheme();
+    await openCase();
+    await showDrop();
+    fireEvent.click(purpose("Adjustment"));
+    drop();
+    await (await checkStatus()).findByText("Valid");
+    await proposalPanel().findByRole("listitem", { name: "Step 1: Create the adjustment" });
+    const button = proposalPanel().getByRole("button", { name: "Confirm 2 changes on live" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(proposalPanel().queryByText("This session is read-only")).toBeNull();
+    expect(proposalPanel().getByText("This is live. The change affects real customers.")).toBeTruthy();
+    expect(proposalPanel().getByText(/On live the emails that the platform sends are real/)).toBeTruthy();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.liveCheck)).toBeNull();
+    expect(proposalPanel().queryByText(INGEST_COLUMN_TEXT.noWrite)).toBeNull();
+    expect(proposalPanel().queryByText("not available on live")).toBeNull();
+    expect(adjustCalls(api, LIVE)).toHaveLength(0);
+    fireEvent.click(button);
+    await resultShows("Done");
+    expect(adjustCalls(api, LIVE).map((call) => [call.init.method, call.url])).toEqual([["POST", "https://api.schemeserve.com/quote/adjustment"]]);
+    // Step 2 attaches the file once, after the quote, also on live.
+    const documents = "https://api.schemeserve.com/documents/";
+    await waitFor(() => expect(api.calls.some((call) => call.url === documents)).toBe(true));
+    await settle();
+    const writes = api.calls.filter((call) => call.init.method === "POST" && ["https://api.schemeserve.com/quote/adjustment", documents].includes(call.url));
+    expect(writes.map((call) => call.url)).toEqual(["https://api.schemeserve.com/quote/adjustment", documents]);
+  });
+
+  it("shows no proposal and sends no adjustment in an own session", async () => {
+    const api = routes({ environment: "live" });
+    await startOwnLive(api);
     await openScheme();
     await openCase();
     await showDrop();

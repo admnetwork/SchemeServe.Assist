@@ -1,14 +1,16 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part, type Stage } from "../Proposal";
 import { plural } from "../text";
+import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
 import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
 import type { MappingProgress } from "./mapping-run";
+import { CLEAN_TEXT, unreadPagesText } from "./clean-rule";
 import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunView";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -17,17 +19,25 @@ import type { QuoteWrite } from "./useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { offerView, type AdjustmentOffer } from "./adjustment-offer";
 import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
+import type { ReportUnsent } from "../useUnsent";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
-// business proposal, and Confirm (Task 14). On live, or with a read-only session, part 3 says that nothing is written.
+// business proposal, and Confirm (Task 14). In a read-only session, part 3 says that nothing is written.
 
 export const INGEST_COLUMN_TEXT = {
   title: "Quote from a submission: no proposal open",
+  // A form with no submission, from "Get quote" (slice 13 Task 47).
+  formTitle: "New quote: answer the required questions",
+  removeForm: "Remove the form",
   reading: "Reading the scheme defaults and the question set.",
   extracting: "Reading the facts of the submission with the model.",
   byHand: "Answer the required questions by hand",
   decisions: "Decisions",
+  // The chat names this button (slice 13 Task 17).
+  mapNow: MAP_BUTTON,
+  // The check after a start by the chat.
+  heldCheck: "The chat started this, so the check waits for you. Press the button to run it.",
   noRows: "Every required question in play has an answer.",
   checkTitle: "Validation check by the platform",
   checkNote: "The check is a POST. SchemeServe saves a copy of the request and the reply. It creates no quote.",
@@ -44,11 +54,17 @@ export const INGEST_COLUMN_TEXT = {
   checkAgain: "Check again",
   openDecisions: "The check runs by itself when you close the last one.",
   runsAgain: "The check runs again after each change.",
-  noWrite: "Nothing is written here. Live and a read-only session have no Confirm.",
+  noWrite: "Nothing is written here. A read-only session has no Confirm.",
   remove: "Remove the submission",
   // After a failed read of the scheme defaults by Run again (slice 5 Task 24).
   tryAgain: "Try again",
+  // After a Publish of the scheme in this page (slice 13 Task 47).
+  outdated: "A Publish of this scheme ran after Assist read its questions and defaults. Read them again before you confirm.",
+  readAgain: "Read and check again",
+  removedAnswers: (names: readonly string[]) => `The new question set does not have these questions, so Assist removed your answers: ${names.join(", ")}.`,
+  removedAnswersLabel: "Removed answers",
   waiting: "The proposal shows here when the check is Valid.",
+  // Only for a read-only session, which is the own login on live.
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
 
@@ -225,10 +241,11 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
       <>
         <p className="check-status__title">{INGEST_COLUMN_TEXT.notChecked}</p>
         {check.text !== null && <p className="check-status__text">{check.text}</p>}
+        {check.held && <p className="check-status__text">{INGEST_COLUMN_TEXT.heldCheck}</p>}
         {check.anyway && (
           <>
             <p className="check-status__text">{`${plural(check.open, "decision", "decisions")} ${check.open === 1 ? "is" : "are"} open.`}</p>
-            <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>
+            {!check.held && <p className="check-status__text">{INGEST_COLUMN_TEXT.openDecisions}</p>}
           </>
         )}
         {check.before !== null && <p className="check-status__text">The last check, at {formatTime(check.before)}, was before your changes.</p>}
@@ -253,14 +270,45 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   );
 }
 
+// The notes of a review and the data choice (slice 13 Task 44): what code could not put back, the answers that can hold a made-up
+// value, the pages that went to no model, and why the review sends nothing more.
+function CleanReviewNotes({ ingest: { state, cleanReview, choiceNote, sayRight } }: { ingest: Ingest }) {
+  const pages = cleanReview !== null && state.kind === "ready" && state.submission !== null ? unreadPagesText(state.submission) : undefined;
+  if (cleanReview === null && choiceNote === undefined) return null;
+  return (
+    <section className="mapping-run__notes" aria-label="Clean copy and personal data" data-clarity-mask="true">
+      {choiceNote !== undefined && <p className="proposal-part__text">{choiceNote}</p>}
+      {cleanReview !== null && <p className="proposal-part__text">{cleanReview.count === 0 ? CLEAN_TEXT.allBack : CLEAN_TEXT.open(cleanReview.count, cleanReview.open)}</p>}
+      {pages !== undefined && <p className="proposal-part__text">{CLEAN_TEXT.pages(pages)}</p>}
+      {cleanReview !== null && cleanReview.madeUp.length > 0 && (
+        <>
+          <p className="error" role="alert">
+            {CLEAN_TEXT.madeUp}
+          </p>
+          <ul className="mapping-run__list" aria-label="Answers with a made-up value">
+            {cleanReview.madeUp.map(({ name, value }) => (
+              <li key={`${name}\n${value}`}>
+                <code className="mono">{name}</code>: {value}{" "}
+                <button type="button" className="small-button" aria-label={`${CLEAN_TEXT.isRight}: ${name}`} onClick={() => sayRight(name, value)}>
+                  {CLEAN_TEXT.isRight}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 // The progress of the model job, in fixed text with counts only.
-function progressText(progress: MappingProgress): string {
+function progressText(progress: MappingProgress, atWork: string): string {
   if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
   if (progress.step === "units") {
-    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done.`;
+    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done${atWork}.`;
     return progress.retrying === undefined ? done : `${done} ${retryingText(progress.retrying)}`;
   }
-  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done.`;
+  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done${atWork}.`;
 }
 
 export type IngestColumnProps = {
@@ -275,6 +323,11 @@ export type IngestColumnProps = {
   renewal?: AdjustmentOffer;
   // The open case. A quote request body with another CaseId is refused (quote request plan Task 25).
   caseId?: number;
+  onUnsent?: ReportUnsent;
+  // The test of the ingestion, when the submission is a made-up document (slice 13 Task 39).
+  score?: ReactNode;
+  // The step that makes a clean copy, while the ingestion waits for one (slice 13 Task 44).
+  clean?: ReactNode;
 };
 
 // The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
@@ -285,22 +338,71 @@ function caseTarget(purpose: Purpose, adjustment: AdjustmentOffer | undefined, r
 }
 
 // The Apply stage of the loop strip.
-function applyStatus(live: boolean, quote: QuoteWrite | undefined): string {
-  if (live || quote === undefined || !quote.writable) return live ? "not available on live" : "nothing to apply";
+function applyStatus(quote: QuoteWrite | undefined): string {
+  if (quote === undefined) return "nothing to apply";
+  if (!quote.writable) return "not available on live";
   if (quote.progress?.kind === "running") return "running";
   // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
   if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
+  if (quote.outdated) return "blocked";
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
   const targets: DecisionTarget[] =
     review !== null
       ? ingest.reviewRows.map(({ decision }) => ({ number: decision.number, name: decision.name, parts: decision.parts }))
       : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
-  const live = environment === "live";
+  // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
+  const readOnly = quote !== undefined && !quote.writable;
+  // A button that goes away on a press moves the focus to the title.
+  const mapOffId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+  useEffect(() => {
+    if (!focusTitle.current) return;
+    focusTitle.current = false;
+    title.current?.focus();
+  });
+  const thenTitle = (action: () => void) => () => {
+    focusTitle.current = true;
+    action();
+  };
+  // A quote that the person confirmed needs no new check.
+  const outdated = ingest.outdated && quote?.confirmed !== true;
+  const checkArea = (
+    <>
+      {/* The element is always there, so a screen reader hears the text when it comes. */}
+      <p className={ingest.removedAnswers.length > 0 ? "proposal-part__text" : "visually-hidden"} role="status" aria-label={INGEST_COLUMN_TEXT.removedAnswersLabel}>
+        {ingest.removedAnswers.length > 0 && INGEST_COLUMN_TEXT.removedAnswers(ingest.removedAnswers)}
+      </p>
+      {ingest.defaultsRead?.kind === "failed" ? (
+        // A failed read of Run again, or after a Publish, blocks the check and Confirm until a read ends well.
+        <>
+          <p className="error" role="alert">
+            {ingest.defaultsRead.text}
+          </p>
+          <button type="button" className="small-button" onClick={thenTitle(ingest.retryDefaults)}>
+            {INGEST_COLUMN_TEXT.tryAgain}
+          </button>
+        </>
+      ) : outdated && ingest.defaultsRead === null ? (
+        <>
+          <p className="proposal-part__text">{INGEST_COLUMN_TEXT.outdated}</p>
+          <button type="button" className="small-button" onClick={thenTitle(ingest.readAgain)}>
+            {INGEST_COLUMN_TEXT.readAgain}
+          </button>
+        </>
+      ) : (
+        <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+      )}
+    </>
+  );
+  const noSubmission = "submission" in state && state.submission === null;
+  // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
+  const sample = environment !== "live";
   const sources = ingest.sources.length;
   const stages: Stage[] = [
     { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
@@ -315,13 +417,15 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               ? "stopped"
               : state.kind === "mapping"
                 ? "the model maps the submission"
+                : state.kind === "cleaning"
+                  ? "waiting for your clean copy"
                 : "waiting",
       done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready" || state.kind === "mapping",
+      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
     },
     {
       name: "Apply",
-      status: applyStatus(live, quote),
+      status: applyStatus(quote),
       done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
       current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
     },
@@ -329,30 +433,38 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   return (
     <article className="proposal manual-form">
       <header className="proposal__header">
-        <h1 className="proposal__title" tabIndex={-1}>
-          {INGEST_COLUMN_TEXT.title}
+        <h1 ref={title} className="proposal__title" tabIndex={-1}>
+          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
         <LoopStrip stages={stages} />
       </header>
-      {live && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
+      {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
+      {score}
       {state.kind === "empty" ? (
         <SubmissionDrop
           schemeName={schemeName}
           schemeId={ingest.schemeId}
           caseId={caseId}
-          onSubmission={(submission, mode, purpose) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal))}
+          onSubmission={(submission, mode, purpose, job) => void ingest.start(submission, mode, caseTarget(purpose, adjustment, renewal), job)}
           adjustment={adjustment === undefined ? undefined : offerView(adjustment)}
           renewal={renewal === undefined ? undefined : offerView(renewal)}
-          onSample={live ? undefined : ingest.startSample}
+          onSample={sample ? ingest.startSample : undefined}
           convert={ingest.convert}
+          jobs={ingest.jobs}
+          onUnsent={onUnsent}
+          needsClean={ingest.needsClean}
         />
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
-            {"submission" in state && <UnreadPagesNote pages={state.submission.unreadPages} reads={ingest.pageReads} />}
+            {state.kind === "cleaning" && clean}
+            {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}
             {(state.kind === "loading" || state.kind === "mapping") && (
-              // One line for both states, so the time counts from the drop to the end of the mapping.
-              <WorkingLine text={state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress)} />
+              // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
+              // own line while the vision model reads, so this one is then hidden, and its time goes on.
+              <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
+                <WorkingLine text={(atWork) => (state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress, atWork))} progress={ingest.jobs.progress} />
+              </div>
             )}
             {state.kind === "failed" && (
               <>
@@ -369,14 +481,15 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
             {state.kind === "ready" && review !== null && (
               <>
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
+                <CleanReviewNotes ingest={ingest} />
                 <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={(unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} />}
-                <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={ingest.needsClean && ingest.cleanReview === null ? undefined : (unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
+                {checkArea}
               </>
             )}
             {state.kind === "ready" && review === null && (
               <>
-                {state.submission.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
+                {state.submission?.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
                 <RequestIssues ingest={ingest} />
                 <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
                 {rows.length === 0 ? (
@@ -398,31 +511,31 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
-                {ingest.defaultsRead?.kind === "failed" ? (
-                  // A failed read of Run again blocks the check and Confirm until a read of :initialise ends well.
-                  <>
-                    <p className="error" role="alert">
-                      {ingest.defaultsRead.text}
-                    </p>
-                    <button type="button" className="small-button" onClick={ingest.retryDefaults}>
-                      {INGEST_COLUMN_TEXT.tryAgain}
-                    </button>
-                  </>
-                ) : (
-                  <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+                {checkArea}
+              </>
+            )}
+            {ingest.mapOffer !== undefined && quote?.confirmed !== true && (
+              <>
+                <button type="button" className="small-button" disabled={ingest.mapOffer.off !== undefined || quote?.running === true} aria-describedby={ingest.mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
+                  {!ingest.needsClean ? INGEST_COLUMN_TEXT.mapNow : ingest.hasSignedCopy ? CLEAN_TEXT.mapAgain : CLEAN_TEXT.makeCopy}
+                </button>
+                {ingest.mapOffer.off !== undefined && (
+                  <p id={mapOffId} className="proposal-part__text">
+                    {ingest.mapOffer.off}
+                  </p>
                 )}
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={ingest.clear}>
-              {INGEST_COLUMN_TEXT.remove}
+            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running"} onClick={thenTitle(ingest.clear)}>
+              {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>
           <Part n={3} title="Change" subtitle={quote?.confirmed ? "what was signed off" : "the exact thing to sign off"}>
-            {live || quote === undefined || !quote.writable ? (
+            {quote === undefined || readOnly ? (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noWrite}</p>
             ) : state.kind === "ready" ? (
-              <QuoteChange write={quote} postmanNote={state.submission.kind === "quote-request"} />
+              <QuoteChange write={quote} postmanNote={state.submission?.kind === "quote-request"} />
             ) : (
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.waiting}</p>
             )}

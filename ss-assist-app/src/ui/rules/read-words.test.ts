@@ -73,4 +73,43 @@ describe("readWords", () => {
       `In ${ROWS_LISTED + 1} of 9 rows, the value is Flour.`,
     );
   });
+
+  it("says how many rows the condition did not read", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const some = { kind: "rows", total: 3, rows: [{ row: 1, value: "Salt" }], leftOut: 2 } as const;
+    expect(wordsText(readWords(item, "false", { ...some, rows: [...some.rows] }, new Map()))).toBe(
+      "In 1 of 3 rows, the value is not Flour: row 1 is Salt. The condition does not read 2 rows, because they have no answer.",
+    );
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [], leftOut: 1 }, new Map()))).toBe(
+      "No row of SynthStock has an answer to read, so the condition is false.",
+    );
+  });
+
+  it("says that a condition by ColumnIndex stops at the first row with no answer", () => {
+    const item = condition("Get Table Column", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnIndex: "0" });
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 3, rows: [{ row: 0, value: "Salt" }], leftOut: 2 }, new Map()))).toBe(
+      "In 1 of 3 rows, the value is not Flour: row 0 is Salt. The condition does not read 2 rows, because it stops at the first row with no answer.",
+    );
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 2, rows: [], leftOut: 2 }, new Map()))).toBe(
+      "The first row of SynthStock has no answer, so the condition reads no row and is false.",
+    );
+  });
+
+  it("says that a row is deleted, and does not call it a row with no answer", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    const read = { kind: "rows" as const, total: 2, rows: [{ row: 1, value: "Flour" }], leftOut: 1, deleted: 1 };
+    expect(wordsText(readWords(item, "true", read, new Map()))).toBe(
+      "In 1 of 2 rows, the value is Flour: row 1 is Flour. The condition does not read 1 row, because it has no answer. The table also has 1 deleted row, and Assist does not know its answers.",
+    );
+    expect(wordsText(readWords(item, "true", { kind: "rows", total: 1, rows: [{ row: 0, value: "Flour" }], deleted: 2 }, new Map()))).toBe(
+      "In 1 of 1 row, the value is Flour: row 0 is Flour. The table also has 2 deleted rows, and Assist does not know their answers.",
+    );
+  });
+
+  it("names an empty cell with a fixed word", () => {
+    const item = condition("Get Table Column (by name)", "Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
+    expect(wordsText(readWords(item, "false", { kind: "rows", total: 1, rows: [{ row: 0, value: "" }] }, new Map()))).toBe(
+      "In 1 of 1 row, the value is not Flour: row 0 is empty.",
+    );
+  });
 });

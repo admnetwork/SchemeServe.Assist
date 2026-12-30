@@ -165,7 +165,7 @@ Follow `../SchemeServe.Frontend.Mono/tests/playwright.instructions.md`:
 - `expect` only in spec files.
 - A `// Expectation Source:` comment above each test. Here the source is `baseline.json` or `transcript.txt`.
 - Deterministic actions with no defensive checks.
-- No timeout overrides, except for a model call in the live tier, with a one-line comment that names the ~235 s Workers AI limit.
+- No timeout overrides, except for a model call in the live tier, with a one-line comment that gives the time of a long call.
 
 Follow the Mono mock shape and the strict rule: each SchemeServe call matches a mock, or the test fails.
 Follow this repo's rules for prose in comments (ASD-STE100) and for data (no client data outside `inputs/`).
@@ -216,6 +216,29 @@ Nic, 2026-12-02:
 9. Nic, 2026-12-02 (Task 27 review): the signature also holds what code or the platform writes: the facts with an issue, the unused facts with their state and value, the platform's messages, and the value of each fact that a decision closed. The Summary counts stay out, because they repeat these items. Only free text that the model writes stays out.
 10. Nic, 2026-12-02 (Task 27): the copy of the review appends a JSON block with the same review data, and the signature reads that block, not the text (Task 35). The text parser could not always tell model text from code text.
 11. Nic, 2026-12-02 (review O9 of Task 27): the count of texts whose encoding code repaired stays out of the equality check. The live report shows it as information. "The same answer" means the same decisions, body, and the other signature items.
+
+## Findings of 2026-12-30
+
+Nic ran case 16837811 again and saw a worse result than before. The saved copies are in `inputs/`. This table compares their counts.
+
+| Run | Facts | Mapped | Decisions |
+|---|---|---|---|
+| 2026-11-30, run 5 | 89 | 51 | 14 |
+| A later saved copy | 87 | 48 | 16 |
+| 2026-12-30 | 86 | 44 | 22 |
+
+Nic remembers runs of this submission with no dropped fact. The runs were not on one fixed scheme, and the scheme of 2026-12-30 probably came from an import. So the table does not prove that the model or the code became worse. The mocks of a captured entry remove that doubt.
+
+The tests must show these four problems:
+
+1. **Dropped facts.** Two declarations have a ticked box in the PDF. The quote check dropped both, and the page says that the text is not in the submission. Each label wraps over lines, with the boxes in the middle.
+2. **Negative tick boxes.** Four statements in the negative, each with tick boxes, became "Conversion" decisions. The model gave an answer, and code could not prove it.
+3. **A default against a fact.** The scheme default answered a question about employees. A fact of the submission does not agree with that answer, and the page showed the fact as one with no question.
+4. **A convention that did not apply.** An earlier run filled one rating from a convention. This run left it open.
+
+Decision (Nic, 2026-12-30): these findings go in this spec. No ingestion code changes before a test protects the result. Tasks 30 to 32 of the plan come first.
+
+A baseline sets the right result. So Nic must not approve a run that has one of these four problems as the baseline, unless the entry names the problem.
 
 ## Open Questions
 

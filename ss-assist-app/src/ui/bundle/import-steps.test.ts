@@ -1,15 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { BLOCKED_UNITS, COLUMNS, extraRule, MANIFEST, OFFSET, RECORDS, RESOLVING, SCHEME_10A, SCHEME_FIELDS_10A, SCHEME_SETTINGS_10A, TARGET, TEMPLATE_31_BODY, TEMPLATE_BYTES } from "../../../test/import-plan";
-import { createApiClient } from "../../client/api";
+import { acturisBundle } from "../../../test/acturis-bundle";
+import { baseSet, makeUnits } from "../../../test/acturis-units";
+import { buildFromUnits } from "../../domain/build/acturis-build";
+import { BUILT_SCHEME, builtBundle, SOURCE_ID_TEXT } from "../../../test/built-bundle";
+import { boundSession } from "../../../test/bound-session";
+import { cookieLiveSession } from "../../../test/live-sessions";
+import { createApiClient, type ApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
+import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
-import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type MissingItem } from "./import-steps";
+import { dependsOnItem, importRuns, readSchemeInsurers, STEP_TEXT, type ImportProgress, type MissingItem } from "./import-steps";
+import { WITHOUT_SETTINGS_CODE } from "../../domain/bundle/settings-access";
+import { withTemplatePicks } from "../../domain/bundle/template-pick";
+import { referenceSettings } from "../../domain/build/reference-settings";
+import { SCHEME_FIELDS, SCHEME_SETTING_KEYS } from "../../domain/bundle/scheme-record";
+import { validSet } from "../../../test/question-set-builder";
+import { ON_LOOKUPS } from "../../../test/lookup-choices";
+import { ratingRecord } from "../../domain/bundle/ratings";
+import { unzipSync } from "fflate";
+import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
 
 // Slice 7 Task 10: the steps for insurers, the scheme, lookups, and endorsements. A fake Core on dev gives every new
 // record an id far from every source id, and the target items of the fixture differ from their source ids by OFFSET.
@@ -35,7 +51,7 @@ function guid(n: number): string {
 const TYPE_EXTENSION: Record<string, string> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
-function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: () => number } = {}) {
+function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession() }: { now?: () => number; session?: Session } = {}) {
   const insurers = new Map<number, Row>([
     [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
     [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
@@ -201,7 +217,6 @@ function fakeCore(fail: Failure = () => undefined, { now = () => 0 }: { now?: ()
     }
     return json(404, {});
   });
-  const session = makeSession();
   const api = createApiClient(session, { fetch: fake.fetch });
   return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
 }
@@ -228,15 +243,15 @@ function setup(
   edits: Partial<ImportEdits> = {},
   records: BundleRecord[] = RECORDS_6,
   manifest: Manifest = MANIFEST_6,
-  { target = TARGET, choices = [], settingsReadable = true }: { target?: MappingTarget; choices?: [string, MappingChoice][]; settingsReadable?: boolean } = {},
+  { target = TARGET, choices = [], settingsReadable = true, environment = "dev" }: { target?: MappingTarget; choices?: [string, MappingChoice][]; settingsReadable?: boolean; environment?: "dev" | "live" } = {},
 ) {
   const review = reviewMappings(buildMappings(manifest, records, target), new Map([...RESOLVING, ...choices]), target);
-  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
+  const plan = buildImportPlan({ manifest, records, review, environment, targetInsurers: target.insurers, settingsReadable, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT, ...edits } });
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
   return { review, plan, proposal, manifest, records, target };
 }
 
-type RunOptions = { onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
+type RunOptions = { reads?: ApiClient; onProgress?: (progress: ImportProgress) => void; onRatingFiles?: (files: RatingFiles) => void; writes?: ApiClient; onMapSaved?: (map: ImportMap) => boolean; only?: ReadonlySet<string>; writeGapMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void>; lastWrite?: { at?: number }; settingsReadable?: boolean };
 
 async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map: ImportMap = emptyImportMap(MANIFEST.bundleId, "dev"), options: RunOptions = {}) {
   const saved: ImportMap[] = [];
@@ -244,6 +259,7 @@ async function run(core: ReturnType<typeof fakeCore>, setupResult = setup(), map
   const details: string[] = [];
   const missing: MissingItem[] = [];
   const built = importRuns({
+    readOnly: false,
     writes: core.api,
     reads: core.api,
     plan: setupResult.plan,
@@ -314,6 +330,40 @@ describe("importRuns: a whole run", () => {
     expect(stateOf("endorsements:endorsements-1.json")?.state).toBe("done");
     expect(result.readBack.length).toBeGreaterThan(0);
     expect(result.readBack.filter(({ matches }) => !matches)).toEqual([]);
+  });
+
+  // Slice 13 Task 4: each write of an import on live, in order. Each one goes to live, and none changes an existing rule.
+  it("on live, sends each write to live, and changes no existing rule", async () => {
+    const core = fakeCore(undefined, { session: cookieLiveSession() });
+    const built = setup({ leftOutUnits: WITH_TEMPLATES }, RECORDS_6, MANIFEST_6, { environment: "live" });
+    const { result } = await run(core, built, emptyImportMap(MANIFEST.bundleId, "live"));
+    expect(result.steps.filter(({ state }) => state !== "done" && state !== "not run")).toEqual([]);
+    const writes = core.fake.calls.filter(({ init }) => (init.method ?? "GET") !== "GET");
+    expect(writes.map(({ url, init }) => `${init.method} ${new URL(url).pathname.replace(/\d+/, "{id}")}`)).toEqual([
+      "POST /insurers/",
+      "POST /schemes/",
+      "POST /datalookups/",
+      "POST /datalookups/",
+      "POST /endorsements/",
+      "POST /endorsements/",
+      "POST /fileuploads/upload",
+      "POST /documenttemplates/",
+      "POST /documenttemplates/{id}:uploaddocument",
+      "POST /questionsets/scheme/{id}/",
+      "POST /rules/",
+      "POST /rules/",
+      "POST /rules/",
+      "POST /rules/",
+    ]);
+    expect(core.fake.calls.every(({ url }) => url.startsWith("https://api.schemeserve.com/"))).toBe(true);
+  });
+
+  it("gives no step in a read-only session", () => {
+    const core = fakeCore();
+    const { plan, manifest, records, review, target } = setup();
+    const built = importRuns({ readOnly: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: emptyImportMap(MANIFEST.bundleId, "dev"), onMap: () => true, settingsReadable: true });
+    expect(built).toEqual({ ok: false, reason: STEP_TEXT.readOnly });
+    expect(core.fake.calls).toEqual([]);
   });
 
   it("creates a held lookup that the person empties with its columns and no rows, in one write", async () => {
@@ -446,7 +496,7 @@ describe("importRuns: a failure part way", () => {
     const key = mappingKey("scheme", 501);
     core.schemes.delete(entryOf(first.map, key)?.targetId ?? 0);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([key]) });
     expect(built.ok).toBe(false);
     if (!built.ok) {
       expect(built.reason).toMatch(/END1/);
@@ -458,7 +508,7 @@ describe("importRuns: a failure part way", () => {
     const core = fakeCore();
     const first = await run(core);
     const { plan, manifest, records, review, target } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target, map: first.map, onMap: () => {}, only: new Set([mappingKey("insurer", 9)]) });
     expect(built.ok).toBe(false);
   });
 
@@ -593,6 +643,24 @@ describe("importRuns: no second copy after an unknown outcome (review R1)", () =
     expect(calls()).toBe(2);
   });
 
+  it("fails, not created, when the client refuses the create as an auth route before the send, with no read after it", async () => {
+    const core = fakeCore();
+    // The client refuses an auth route before the send (client/api.ts). The insurer create path never is one, so a
+    // client that answers "auth-route" for it simulates that refusal.
+    const writes = {
+      ...core.api,
+      post: (path: string, body?: unknown, options?: object) => (path === "/insurers" ? Promise.resolve({ ok: false, kind: "auth-route" }) : core.api.post(path, body, options as never)),
+    } as ApiClient;
+    const reads = () => core.fake.calls.filter(({ url, init }) => (init.method ?? "GET") === "GET" && new URL(url).pathname === "/insurers/").length;
+    const { stateOf } = await run(core, setup(), undefined, { writes });
+    const step = stateOf("insurers");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/It was not created\./);
+    expect(core.posts.filter(({ path }) => path === "/insurers/")).toHaveLength(0);
+    // The read by name before the create, and none after it.
+    expect(reads()).toBe(1);
+  });
+
   it("fails, not created, on a 400 that Core gives before the create, with no read after it", async () => {
     const core = fakeCore((method, path, body) =>
       method === "POST" && path === "/datalookups/" && body?.displayName === "Synth Rates" ? json(400, { title: "Column names cannot contain the ']' character.", status: 400 }) : undefined,
@@ -708,14 +776,14 @@ describe("importRuns: the checks before a write", () => {
       ...emptyImportMap(MANIFEST.bundleId, "dev"),
       entries: [{ key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 50 + OFFSET, how: "matched" }],
     };
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map, onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 
   it("refuses a map of another bundle or environment", () => {
     const core = fakeCore();
     const { plan, manifest, records, review } = setup();
-    const built = importRuns({ settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
+    const built = importRuns({ readOnly: false, settingsReadable: true, writes: core.api, reads: core.api, plan, manifest, records, review, target: TARGET, map: emptyImportMap(MANIFEST.bundleId, "labs"), onMap: () => {} });
     expect(built.ok).toBe(false);
   });
 });
@@ -872,6 +940,39 @@ describe("importRuns: the fields and settings of the scheme (Task 10a)", () => {
     expect(leftOut.issues.some(({ reason }) => reason === STEP_TEXT.settingsAccess)).toBe(false);
   });
 
+  // Slice 10 Task 3: the person outside AdmSuperUsers chose "Create the scheme without its settings" at load.
+  it("creates the scheme with no setting, and the result lists each setting as left out with the reason code (slice 10 Task 3)", async () => {
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const setupResult = setup({ withoutSettings: true }, RECORDS_6, MANIFEST_10A, { settingsReadable: false });
+    expect(setupResult.plan.ready).toBe(true);
+    const { result, stateOf, map } = await run(core, setupResult, undefined, { settingsReadable: false });
+    expect(stateOf("scheme")?.state).toBe("done");
+    expect(schemeBody(core)).not.toHaveProperty("schemeSettings");
+    const message = stateOf("scheme")?.message ?? "";
+    for (const { key } of SCHEME_SETTINGS_10A) expect(message).toContain(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE})`);
+    expect(message).not.toContain(STEP_TEXT.settingsAccess);
+    const markdown = importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map);
+    for (const { key } of SCHEME_SETTINGS_10A) expect(markdown).toContain(`Setting ${key} left out (${WITHOUT_SETTINGS_CODE})`);
+  });
+
+  // Review of Task 3: no setting value reaches the step message or the result markdown. The values are distinct, because
+  // "30" and "Synth" of SCHEME_SETTINGS_10A are also in other text of the fixture, such as the name Synth Home.
+  it("puts no setting value in the step message or the result markdown (slice 10 Task 3)", async () => {
+    const values = ["73916", "QvxSentinelLookup"];
+    const manifest: Manifest = { ...MANIFEST_10A, scheme: { ...SCHEME_10A, settings: [{ key: "DaysQuoteValid", value: values[0] }, { key: "AddressLookup", value: values[1] }] } };
+    const core = coreWith((record) => coreRead(record, { settings: false }));
+    const setupResult = setup({ withoutSettings: true }, RECORDS_6, manifest, { settingsReadable: false });
+    const { result, stateOf, map } = await run(core, setupResult, undefined, { settingsReadable: false });
+    const message = stateOf("scheme")?.message ?? "";
+    expect(message).toContain(`Setting DaysQuoteValid left out (${WITHOUT_SETTINGS_CODE})`);
+    const markdown = importResultMarkdown(setupResult.plan, { result, loadAgain: false }, map);
+    for (const value of values) {
+      expect(message).not.toContain(value);
+      expect(markdown).not.toContain(value);
+      expect(JSON.stringify(core.posts)).not.toContain(value);
+    }
+  });
+
   it("sends no field outside the create's fields, and no setting that the export may not hold", async () => {
     const core = coreWith((record) => coreRead(record));
     const rogue: Manifest = {
@@ -942,6 +1043,32 @@ describe("importRuns: templates (Task 14)", () => {
     expect(rows.filter(({ matches }) => !matches)).toEqual([]);
   });
 
+  // Slice 10 Task 12: template 31 is under insurer 60, which is not on the source scheme. The bundle holds its record.
+  it("creates the insurer of a template that is not on the source scheme, keeps it off the new scheme, and creates the template under it", async () => {
+    const spare = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const records = templateRecord({ insurerId: 60 }).map((record) =>
+      record.unit.kind === "template" ? { ...record, sourceIds: record.sourceIds.map((slot) => (slot.path === "insurerId" ? { ...slot, sourceId: 60 } : slot)) } : record,
+    );
+    const manifest: Manifest = {
+      ...MANIFEST_6,
+      scheme: { ...MANIFEST_6.scheme, templateInsurers: [spare] },
+      references: [...MANIFEST_6.references, { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true }],
+    };
+    const core = fakeCore();
+    const { map, stateOf } = await run(core, setup({ leftOutUnits: WITH_TEMPLATES }, records, manifest, { choices: [[mappingKey("insurer", 60), { kind: "create" }]] }));
+    const insurerPosts = core.posts.filter(({ path }) => path === "/insurers/").map(({ body }) => (body as { name: string }).name);
+    expect(insurerPosts).toEqual(["Calder Re", "Spare Insurer"]);
+    const spareId = entryOf(map, mappingKey("insurer", 60))?.targetId;
+    expect(spareId).toBeDefined();
+    expect(spareId).not.toBe(60);
+    const scheme = core.posts.find(({ path }) => path === "/schemes/")?.body as { insurers: number[] };
+    expect(scheme.insurers).not.toContain(spareId);
+    const create = core.posts.find(({ path }) => path === "/documenttemplates/")?.body as { insurerId: number };
+    expect(create.insurerId).toBe(spareId);
+    expect(stateOf("insurers")?.state).toBe("done");
+    expect(stateOf("templates:templates-1.json")?.state).toBe("done");
+  });
+
   it("puts the source key and the new id of each template in the import map, at once, for Task 11", async () => {
     const core = fakeCore();
     const { map, saved } = await run(core, withTemplates());
@@ -979,6 +1106,77 @@ describe("importRuns: templates (Task 14)", () => {
     expect(step?.message).toMatch(/extension/);
     expect(entryOf(map, mappingKey("template", 31))).toBeUndefined();
     expect(stateOf("question-set:question-set-1.json")?.state).toBe("not run");
+  });
+
+  // Slice 10 Task 13: the person sets the type of the template to that of its file.
+  it("creates the template with the type of its file when the person sets it, attaches the file, and names the change", async () => {
+    const core = fakeCore();
+    const { stateOf, map, result } = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, templateRecord({ type: "DOCX" })));
+    expect(templatePosts(core).map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/fileuploads/upload", "/documenttemplates/", "/documenttemplates/{id}:uploaddocument"]);
+    const [upload, create] = templatePosts(core);
+    expect(upload.body).toEqual({ fileName: "documenttemplate.pdf", size: TEMPLATE_BYTES.byteLength });
+    expect(create.body.type).toBe("PDF");
+    const id = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(core.templates.get(id as number)?.fileExtension).toBe("pdf");
+    expect(core.templates.get(id as number)?.file).toEqual(TEMPLATE_BYTES);
+    const step = stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toMatch(/set the type of template Schedule from DOCX to PDF, the type of its file/);
+    expect(result.readBack.find(({ field }) => field === "Template Schedule: type")).toMatchObject({ intended: "PDF", readBack: "PDF", matches: true });
+  });
+
+  it("refuses before the upload a type change that the plan did not offer", async () => {
+    const core = fakeCore();
+    const { stateOf } = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, templateRecord({ type: "DOCX", file: { ...TEMPLATE_31_BODY.file, fileExtension: "qsd" } })));
+    expect(templatePosts(core)).toEqual([]);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
+  });
+
+  // Review of Task 13: the step runs the offer again on the body. A change in the plan that code did not offer goes in
+  // no write.
+  it("refuses before the upload a type change in the plan for a body that has no offer", async () => {
+    const core = fakeCore();
+    const records = templateRecord({ type: "DOCX", file: { ...TEMPLATE_31_BODY.file, fileExtension: "qsd" } });
+    const base = withTemplates({}, records);
+    const forged = { ...base, plan: { ...base.plan, templateTypes: [{ key: TEMPLATE_31, name: "Schedule", from: "DOCX", to: "QSD", set: true }] } };
+    const { stateOf } = await run(core, forged);
+    expect(templatePosts(core)).toEqual([]);
+    expect(stateOf("templates:templates-1.json")?.state).toBe("failed");
+  });
+
+  it("keeps the type of the bundle when the plan has a change for a body whose file matches its type", async () => {
+    const core = fakeCore();
+    const base = withTemplates();
+    const forged = { ...base, plan: { ...base.plan, templateTypes: [{ key: TEMPLATE_31, name: "Schedule", from: "PDF", to: "DOC", set: true }] } };
+    const { stateOf } = await run(core, forged);
+    expect(core.posts.find(({ path }) => path === "/documenttemplates/")?.body.type).toBe("PDF");
+    expect(stateOf("templates:templates-1.json")?.message ?? "").not.toMatch(/set the type/);
+  });
+
+  it("names the type change when a second run attaches the file to a template that an earlier run created with the type of the file", async () => {
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
+    const records = templateRecord({ type: "DOCX" });
+    const first = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records));
+    expect(first.stateOf("templates:templates-1.json")?.state).toBe("outcome unknown");
+    const second = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records), first.map);
+    const step = second.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toMatch(/set the type of template Schedule from DOCX to PDF, the type of its file/);
+  });
+
+  it("says that the target template already has the type of the file when the person removed the type change between runs", async () => {
+    let attaches = 0;
+    const core = fakeCore((method, path) => (method === "POST" && path.endsWith(":uploaddocument") && ++attaches === 1 ? json(500, {}) : undefined));
+    const records = templateRecord({ type: "DOCX" });
+    const first = await run(core, withTemplates({ templateTypes: [TEMPLATE_31] }, records));
+    const before = core.posts.length;
+    const second = await run(core, withTemplates({}, records), first.map);
+    expect(core.posts.slice(before).filter(({ path }) => path.startsWith("/documenttemplates") || path === "/fileuploads/upload")).toEqual([]);
+    const step = second.stateOf("templates:templates-1.json");
+    expect(step?.state).toBe("failed");
+    expect(step?.message).toMatch(/already has the type PDF, the type of its file/);
+    expect(step?.message).not.toMatch(/needs the file extension/);
   });
 
   it("refuses before the upload a file whose bytes do not match its size", async () => {
@@ -1503,6 +1701,34 @@ describe("importRuns: the rules (Task 11)", () => {
     expect(entryOf(map, mappingKey("rule", 42))).toBeUndefined();
   });
 
+  // 2026-12-30: the token expired during a create, and the text did not say what to do.
+  it("says that a new Confirm continues, when the sign-in expired during a create and Assist found no new rule, and it does", async () => {
+    let posts = 0;
+    const session: Session = boundSession();
+    session.refresh = async () => true;
+    const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && ++posts === 1 ? json(401, {}) : undefined), { session });
+    const first = await run(core);
+    expect(first.stateOf("rules:rules-1.json")?.message).toContain("The sign-in expired during the call. It is valid again now.");
+    expect(first.stateOf("rules:rules-1.json")?.message).toContain("A new Confirm continues the run.");
+    const second = await run(core, setup(), first.map);
+    expect(second.stateOf("rules:rules-1.json")?.state).toBe("done");
+    expect(core.rules.size).toBe(3);
+  });
+
+  it("does not say that a new Confirm continues, when Assist cannot tell if the create landed", async () => {
+    let posted = false;
+    const session: Session = boundSession();
+    session.refresh = async () => true;
+    const core = fakeCore((method, path) => {
+      if (path !== "/rules/") return undefined;
+      if (method === "POST") posted = true;
+      return posted ? json(method === "POST" ? 401 : 500, {}) : undefined;
+    }, { session });
+    const { stateOf } = await run(core);
+    expect(stateOf("rules:rules-1.json")?.message).toContain("The sign-in expired during the call.");
+    expect(stateOf("rules:rules-1.json")?.message).not.toContain("A new Confirm");
+  });
+
   it("stops before a create when the new scheme has a rule of the same content that the import map does not have", async () => {
     const core = fakeCore();
     const first = await run(core);
@@ -1691,6 +1917,15 @@ describe("importRuns: a later batch (Task 12)", () => {
     for (const batch of LATER_MANIFEST.batches.filter(({ file }) => doneFiles(map).includes(file))) expect(isBatchDone(map, batch)).toBe(true);
   });
 
+  // Slice 2a Task 16: the map records the batch total of the bundle, so that the rules view can say that an import of
+  // the scheme did not finish.
+  it("records the batch total of the bundle in the map", async () => {
+    const { map, saved } = await firstSession(fakeCore());
+    expect(map.total).toBe(LATER_MANIFEST.batches.length);
+    expect(saved.every((item) => item.total === LATER_MANIFEST.batches.length)).toBe(true);
+    expect(doneFiles(map).length).toBeLessThan(LATER_MANIFEST.batches.length);
+  });
+
   it("records no batch with a step that failed or did not run, and no batch with a unit that the person left out", async () => {
     let endorsementPosts = 0;
     const core = fakeCore((method, path) => (method === "POST" && path === "/endorsements/" && ++endorsementPosts === 2 ? json(500, {}) : undefined));
@@ -1825,6 +2060,26 @@ describe("importRuns: a later batch (Task 12)", () => {
     expect((body.actions as Row[])[0]).toEqual({ actionTypeId: 9, parameters: [{ name: "RiskGroup", value: String(groupId) }] });
   });
 
+  // Nic, 2026-12-04: a later batch got a Publish step for risk groups that only a left-out rule named, or that the
+  // bundle does not hold. Publish cannot give such a group an id, and no kept unit needs it.
+  it("adds no later Publish for a risk group that only a left-out rule names, or that the bundle does not hold", async () => {
+    const core = fakeCore();
+    const QS_ONLY = new Set(["lookups-1.json", "lookups-2.json", "templates-1.json", "question-set-1.json"]);
+    const batchOf = new Map(LATER_MANIFEST.units.map((unit) => [JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null]), unit.batch]));
+    const records = RECORDS_6.filter(({ unit }) => QS_ONLY.has(batchOf.get(JSON.stringify([unit.kind, unit.sourceId, unit.part ?? null])) ?? ""));
+    const first = await run(core, laterSetup(records, undefined), emptyImportMap(LATER_MANIFEST.bundleId, "dev"));
+    const map = newSession(first.map);
+    const insurers = await insurersOf(core, map);
+    const left = laterSetup([LATER], map, { leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 47 })] }, insurers);
+    expect(left.plan.steps.map(({ key }) => key)).not.toContain("publish");
+    const notHeld: BundleRecord = {
+      ...LATER,
+      sourceIds: LATER.sourceIds.map((slot) => (slot.idKind === "risk-group" ? { ...slot, sourceId: 999 } : slot)),
+    };
+    const other = laterSetup([notHeld], map, {}, insurers);
+    expect(other.plan.steps.map(({ key }) => key)).not.toContain("publish");
+  });
+
   // Review R3: a later batch keeps the insurers of the scheme that the first run created.
   it("does not put a matched insurer that the person removed in the import map", async () => {
     const { map } = await run(fakeCore(), setup({ removedInsurers: [mappingKey("insurer", 7)] }));
@@ -1878,6 +2133,102 @@ describe("importRuns: a later batch (Task 12)", () => {
     const kept = laterSetup([LATER, RULE_49], map, {}, await insurersOf(core, map)).plan;
     expect(kept.leftOut.some(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 49 }))).toBe(false);
   });
+
+  // Slice 10 Task 12, review: template 32 is in templates-2.json, under insurer 60. Insurer 60 is not on the source
+  // scheme, so it is never on the scheme of the map. Its target id comes from the import map, a pick, or a create in this
+  // run, never from the bundle.
+  describe("a template of an insurer that is not on the source scheme", () => {
+    const SPARE = { sourceId: 60, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: null, tradeDeclaration: null };
+    const TEMPLATE_32: BundleRecord = {
+      unit: { kind: "template", sourceId: 32 },
+      sourceIds: [
+        { path: "documentTemplateId", idKind: "template", sourceId: 32 },
+        { path: "schemeId", idKind: "scheme", sourceId: 501 },
+        { path: "insurerId", idKind: "insurer", sourceId: 60 },
+      ],
+      body: { ...TEMPLATE_31_BODY, name: "Old schedule", insurerId: 60 },
+    };
+    const MANIFEST_T: Manifest = {
+      ...LATER_MANIFEST,
+      scheme: { ...LATER_MANIFEST.scheme, templateInsurers: [SPARE] },
+      units: [...LATER_MANIFEST.units, { kind: "template", sourceId: 32, batch: "templates-2.json" }],
+      batches: [...LATER_MANIFEST.batches, { file: "templates-2.json", kinds: [], unitCount: 1, bytes: 1, sha256: "d".repeat(64), dependsOn: [] }],
+      references: [...LATER_MANIFEST.references, { kind: "template", sourceId: 32, name: "Old schedule", held: true }, { kind: "insurer", sourceId: 60, name: "Spare Insurer", held: true }],
+    };
+    const spareKey = mappingKey("insurer", 60);
+
+    function templateSetup(map: ImportMap, schemeInsurers: readonly number[], choices: [string, MappingChoice][] = []) {
+      const records = [TEMPLATE_32];
+      const review = reviewMappings(buildMappings(MANIFEST_T, records, TARGET), new Map([...RESOLVING, ...choices]), TARGET);
+      const plan = buildImportPlan({ manifest: MANIFEST_T, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers });
+      const proposal = importProposal(plan, { manifest: MANIFEST_T, accountId: 4471, sources: [], notRead: [] });
+      return { review, plan, proposal, manifest: MANIFEST_T, records, target: TARGET };
+    }
+
+    async function laterRun(choices: [string, MappingChoice][], change: (map: ImportMap) => ImportMap = (map) => map) {
+      const core = fakeCore();
+      const first = await firstSession(core);
+      const map = change(newSession(first.map));
+      const setupResult = templateSetup(map, await insurersOf(core, map), choices);
+      const before = core.posts.length;
+      const ran = await run(core, setupResult, map);
+      return { core, setupResult, ran, posts: core.posts.slice(before), map };
+    }
+
+    const templateCreate = (posts: { path: string; body: Row }[]) => posts.find(({ path }) => path === "/documenttemplates/")?.body;
+
+    it("uses the insurer that an earlier batch created, by the import map", async () => {
+      const { setupResult, ran, posts } = await laterRun([], (map) => addEntry(map, { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" }));
+      expect(setupResult.plan.leftOut.some(({ key }) => key === planUnitKey({ kind: "template", sourceId: 32 }))).toBe(false);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(posts.map(({ path }) => path.replace(/\d+/, "{id}"))).not.toContain("/insurers/");
+      expect(templateCreate(posts)?.insurerId).toBe(80060);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
+    it("uses the insurer that the person picks from the target", async () => {
+      const { setupResult, ran, posts, map } = await laterRun([[spareKey, { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(templateCreate(posts)?.insurerId).toBe(50 + OFFSET);
+      expect(templateCreate(posts)?.schemeId).toBe(entryOf(map, mappingKey("scheme", 501))?.targetId);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
+    it("creates the insurer in the later batch, and adds it to no scheme", async () => {
+      const { setupResult, ran, posts } = await laterRun([[spareKey, { kind: "create" }]]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(setupResult.plan.steps.map(({ key }) => key)).toEqual(["insurers", "templates:templates-2.json"]);
+      expect(posts.map(({ path }) => path.replace(/\d+/, "{id}"))).toEqual(["/insurers/", "/fileuploads/upload", "/documenttemplates/", "/documenttemplates/{id}:uploaddocument"]);
+      const created = entryOf(ran.map, spareKey)?.targetId;
+      expect(created).toBeDefined();
+      expect(created).not.toBe(60);
+      expect(templateCreate(posts)?.insurerId).toBe(created);
+    });
+
+    it("does not show a create of an insurer that the import map already has, and uses the id of the map", async () => {
+      const { setupResult, ran, posts } = await laterRun([[spareKey, { kind: "create" }]], (map) =>
+        addEntry(map, { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" }),
+      );
+      expect(setupResult.plan.templateInsurers ?? []).toEqual([]);
+      expect(setupResult.plan.steps.map(({ key }) => key)).toEqual(["templates:templates-2.json"]);
+      expect(setupResult.plan.ready).toBe(true);
+      expect(posts.map(({ path }) => path)).not.toContain("/insurers/");
+      expect(templateCreate(posts)?.insurerId).toBe(80060);
+      expect(ran.stateOf("templates:templates-2.json")?.state).toBe("done");
+    });
+
+    it("still leaves out a later rule under that insurer, because the rule needs the insurer on the scheme", async () => {
+      const core = fakeCore();
+      const first = await firstSession(core);
+      const map = addEntry(newSession(first.map), { key: spareKey, idKind: "insurer", sourceId: 60, name: "Spare Insurer", targetId: 80060, how: "created" });
+      const rule = { ...RULE_48, sourceIds: RULE_48.sourceIds.map((slot) => (slot.idKind === "insurer" ? { ...slot, sourceId: 60 } : slot)), body: { insurerId: 60, conditions: [], actions: [] } };
+      const records = [TEMPLATE_32, rule];
+      const review = reviewMappings(buildMappings(MANIFEST_T, records, TARGET), new Map(RESOLVING), TARGET);
+      const plan = buildImportPlan({ manifest: MANIFEST_T, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers: await insurersOf(core, map) });
+      expect(plan.leftOut.find(({ key }) => key === planUnitKey({ kind: "rule", sourceId: 48 }))?.by).toBe("insurer");
+      expect(plan.leftOut.some(({ key }) => key === planUnitKey({ kind: "template", sourceId: 32 }))).toBe(false);
+    });
+  });
 });
 
 // A scheme that the import map names can be gone from the target, for example after a person deleted it. The read
@@ -1893,5 +2244,226 @@ describe("readSchemeInsurers", () => {
   it("does not mark another failure as gone", async () => {
     const read = await readSchemeInsurers(reads(500), 70002);
     expect(read.ok === false && read.gone).toBe(false);
+  });
+});
+
+// Slice 10 Task 11: a held template that the person picked in place of template 777, which the bundle does not hold.
+// The template step creates it. The import map then records 777 as matched to its new id, so that a later batch keeps
+// one target for 777, and the question set holds that id.
+describe("importRuns: a picked held template in the same run (slice 10 Task 11)", () => {
+  const PAGE_5: BundleRecord = {
+    unit: { kind: "page", sourceId: "p-5" },
+    sourceIds: [{ path: "questions.0.downloadDocumentTemplateId", idKind: "template", sourceId: 777, match: "777", at: 0 }],
+    body: { name: "Wording", questions: [{ name: "Docs", controlType: "DownloadDocument", downloadDocumentTemplateId: "777" }] },
+  };
+  const manifest: Manifest = {
+    ...MANIFEST_6,
+    units: [...MANIFEST_6.units, { kind: "page", sourceId: "p-5", batch: "question-set-1.json" }],
+    references: [...MANIFEST_6.references, { kind: "template", sourceId: 777, name: "", held: false, reason: "x" }],
+  };
+  const records = [...RECORDS_6, PAGE_5];
+
+  it("records the picked id as matched to the new id of the held template, and saves that id in the set", async () => {
+    const choices = new Map<string, MappingChoice>([...RESOLVING, [mappingKey("template", 777), { kind: "held", key: mappingKey("template", 31) }]]);
+    const review = withTemplatePicks(reviewMappings(buildMappings(manifest, records, TARGET), choices, TARGET), { kind: "new" });
+    const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: WITH_TEMPLATES } });
+    const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
+    const core = fakeCore();
+    const { map } = await run(core, { review, plan, proposal, manifest, records, target: TARGET });
+    const templateId = entryOf(map, mappingKey("template", 31))?.targetId;
+    expect(templateId).toBeDefined();
+    expect(entryOf(map, mappingKey("template", 777))).toMatchObject({ how: "matched", targetId: templateId });
+    const set = core.posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as { questionPages: { name: string; questions: Row[] }[] };
+    expect(set.questionPages.find(({ name }) => name === "Wording")?.questions[0].downloadDocumentTemplateId).toBe(String(templateId));
+    expect(JSON.stringify(set)).not.toContain("777");
+  });
+});
+
+// Slice 11 Task 9: a built bundle runs through the same steps. Every source id of the fixture matches SOURCE_ID_TEXT, so
+// the test reads the whole text of each write body, not only the id keys.
+describe("importRuns: a built bundle", () => {
+  it("creates the scheme, the lookup, and the question set, with no source id in any write body", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap("b-built-1", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done", "done", "done"]);
+    const schemeId = entryOf(map, mappingKey("scheme", "b-built-1"))?.targetId;
+    const lookupId = entryOf(map, mappingKey("lookup", 8103))?.targetId;
+    // Publish sends no body, so the fake does not record it.
+    expect(core.posts.map(({ path }) => path)).toEqual(["/schemes/", "/datalookups/", `/questionsets/scheme/${schemeId}/`]);
+    for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(SOURCE_ID_TEXT);
+    expect(core.posts[0].body).toMatchObject({ name: BUILT_SCHEME, primaryCategoryId: 4, insurers: [7 + OFFSET] });
+    const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
+    expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
+    expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  // Slice 11 Task 15: the hand-over step shows the settings of the reference scheme before the import.
+  it("creates the scheme with each value that the hand-over step shows, and with no other value", async () => {
+    const { manifest, records } = await builtBundle("b-built-1");
+    const values = { flag: true, number: 12.5, integer: 12, date: "2026-01-01T00:00:00", text: "Synth" };
+    const scheme = {
+      ...manifest.scheme,
+      fields: SCHEME_FIELDS.filter(([name]) => !["description", "schemeRef", "schemeSetLiveDate"].includes(name)).map(([name, kind]) => ({ name, value: values[kind] })),
+      settings: [...SCHEME_SETTING_KEYS, "SynthNewKey"].map((key) => ({ key, value: "True" })),
+    };
+    const core = fakeCore();
+    await run(core, setup({ leftOutUnits: [] }, records, { ...manifest, scheme }), emptyImportMap("b-built-1", "dev"));
+    const { schemeSettings, name: _name, primaryCategoryId: _category, insurers: _insurers, ...fields } = core.posts[0].body as Row & { schemeSettings: { key: string; value: string }[] };
+    const { open, other } = referenceSettings(scheme);
+    const shown = [...open.flatMap(({ items }) => items), ...other].map(({ name, value }) => [name, value]);
+    const sent = [...Object.entries(fields).map(([name, value]) => [name, String(value)]), ...schemeSettings.map(({ key, value }) => [key, value])];
+    expect(shown.sort()).toEqual(sent.sort());
+    expect(shown).toContainEqual(["isSharedScheme", "false"]);
+  });
+
+  // Slice 11 Task 12: the build gives each long list its own source id, because no environment has the lookup yet. The
+  // question, the column, and each instance get the id that SchemeServe gives the created lookup.
+  it("creates each lookup of an Acturis build, and points its question and its columns at the new id", async () => {
+    const units = makeUnits(
+      { question: "Trade", type: "Power List", answers: ["Baker", "Butcher"] },
+      { part: ["Premises"], max: 5, question: "Use", type: "Power List", answers: ["Shop"] },
+      { part: ["Premises", "Occupant"], max: 2, question: "Trade", type: "Power List", answers: ["Baker", "Butcher"] },
+    );
+    const base = baseSet();
+    const riskGroups = base.riskGroups.map((group) => ({ ...group, defaultInsurer: 8107 }));
+    const build = buildFromUnits({ units, base: { ...base, riskGroups }, choices: ON_LOOKUPS });
+    const { manifest, records } = await acturisBundle(build);
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap(manifest.bundleId, "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(["done", "done", "done", "done"]);
+
+    const created = core.posts.filter(({ path }) => path === "/datalookups/").map(({ body }) => body.displayName);
+    expect(created).toEqual(["Synth Product - Trade", "Synth Product - Use"]);
+    const [trade, use] = build.lookups.map(({ sourceId }) => entryOf(map, mappingKey("lookup", sourceId))?.targetId);
+    expect(core.lookups.get(trade ?? 0)?.displayName).toBe("Synth Product - Trade");
+    const saved = core.posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as { questionPages: { questions: (Row & { columns: Row[] })[] }[] };
+    const [first, premises] = saved.questionPages.map((page) => page.questions[0]);
+    expect(first.fileLookup).toBe(String(trade));
+    expect(premises.columns.map((column) => column.fileLookup)).toEqual([String(use), String(trade), String(trade)]);
+    for (const { sourceId } of build.lookups) {
+      for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toContain(String(sourceId));
+    }
+  });
+
+  it("keeps the scheme of each built bundle of one workbook under its own key", async () => {
+    const schemes: (number | undefined)[] = [];
+    const core = fakeCore();
+    for (const [bundleId, schemeName] of [["b-built-1", "Synth One"], ["b-built-2", "Synth Two"]]) {
+      const { manifest, records } = await builtBundle(bundleId);
+      const left = [planUnitKey({ kind: "lookup", sourceId: 8103 })];
+      const { map } = await run(core, setup({ schemeName, leftOutUnits: left }, records, manifest), emptyImportMap(bundleId, "dev"));
+      expect(map.entries.filter(({ idKind }) => idKind === "scheme").map(({ key }) => key)).toEqual([mappingKey("scheme", bundleId)]);
+      schemes.push(entryOf(map, mappingKey("scheme", bundleId))?.targetId);
+    }
+    expect(new Set(schemes).size).toBe(2);
+  });
+});
+
+// Slice 12 Task 9: a new-scheme import with ratings. The ratings step runs after Publish, maps each rating with the ids
+// of the import map, and gives the rating files. It sends no request to /ratings. The ratings name the rate names of risk
+// group Buildings only, because the run leaves out page p-1 with question Town.
+describe("importRuns: the rating files of a new scheme (slice 12 Task 9)", () => {
+  const ratingItem = (name: string, parameter: string, value: string, columnIndex: number) => ({ name, parameter, value, columnIndex });
+  const ratingOf = (ratingId: number, insurerId: number, riskGroupId: number) => {
+    const raw = {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 501,
+      insurerId,
+      riskGroupId,
+      recordType: "First Premium",
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: [{ runIndex: 0, rows: [{ conditions: [ratingItem("Rate", "Basic_11", "1", 0)], actions: [ratingItem("SetRate", "Basic_11", "1.5", 1)] }] }],
+    };
+    const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
+    if (!result.ok) throw new Error("expected a rating record");
+    return result;
+  };
+  // Rating 6101: insurer 7 (matched), risk group 11. Rating 6104: insurer 9 (created), the main rating.
+  const ratings = [ratingOf(6101, 7, 11), ratingOf(6104, 9, 0)];
+  const manifest: Manifest = {
+    ...MANIFEST_6,
+    cut: { ...MANIFEST_6.cut, kinds: [...MANIFEST_6.cut.kinds, "ratings"] },
+    units: [...MANIFEST_6.units, ...ratings.map(({ record }) => ({ ...record.unit, batch: "ratings-1.json" }))],
+    batches: [...MANIFEST_6.batches, { file: "ratings-1.json", kinds: [], unitCount: 2, bytes: 1, sha256: "r".repeat(64), dependsOn: [] }],
+    ratings: ratings.map(({ entry }) => entry),
+  };
+  const records = [...RECORDS_6, ...ratings.map(({ record }) => record)];
+  // The reads of the run. While the ratings step runs, the saved set comes from the valid fixture, with the risk group
+  // records of the fake Core, so that it passes the parser of Core's contract. The question-set step reads the set of
+  // the fake Core. onProgress tells which step runs. Every other read goes to the fake Core.
+  const readsOf = (core: ReturnType<typeof fakeCore>, plan: { steps: readonly { n: number; kind: string }[] }) => {
+    const ratingsN = plan.steps.find(({ kind }) => kind === "ratings")?.n;
+    const step = { n: 0 };
+    const fake = fakeFetch(async (url, init) => {
+      const found = /^\/questionsets\/scheme\/(\d+)\/saved$/.exec(new URL(url).pathname);
+      if ((init.method ?? "GET") !== "GET" || !found || step.n !== ratingsN) return core.fake.fetch(url, init);
+      const schemeId = Number(found[1]);
+      const base = validSet();
+      const groups = core.riskGroupRecords.filter((record) => record.schemeId === schemeId);
+      return json(200, { ...base, schemeId, riskGroups: groups.map((record, at) => ({ ...base.riskGroups[0], id: record.riskGroupId, name: record.name, position: at })) });
+    });
+    return { reads: createApiClient(core.session, { fetch: fake.fetch }), onProgress: (progress: ImportProgress) => (step.n = progress.n) };
+  };
+
+  it("builds a file for each rating with the ids of the new scheme after Publish, and sends no request to /ratings", async () => {
+    const core = fakeCore();
+    const files: RatingFiles[] = [];
+    const built = setup({}, records, manifest);
+    expect(built.plan.ready).toBe(true);
+    const { stateOf, map } = await run(core, built, undefined, { ...readsOf(core, built.plan), onRatingFiles: (next) => files.push(next) });
+    expect(stateOf("publish")?.state).toBe("done");
+    const step = stateOf("ratings:ratings-1.json");
+    expect(step?.state).toBe("done");
+    expect(step?.message).toContain(RATING_FILES_TEXT.done(2, "dev"));
+    const schemeId = entryOf(map, mappingKey("scheme", 501))?.targetId;
+    const groupId = entryOf(map, mappingKey("risk-group", 11))?.targetId;
+    const insurerId = entryOf(map, mappingKey("insurer", 9))?.targetId;
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe(RATING_FILES_TEXT.zipName("dev", Number(schemeId)));
+    const zip = unzipSync(files[0].bytes);
+    expect(Object.keys(zip)).toEqual([
+      `rating-scheme${String(schemeId)}-insurer${7 + OFFSET}-riskgroup${String(groupId)}-first-premium-2026-01-01.csv`,
+      `rating-scheme${String(schemeId)}-insurer${String(insurerId)}-riskgroup0-first-premium-2026-01-01.csv`,
+      RATING_FILES_TEXT.listName,
+    ]);
+    expect(new TextDecoder().decode(zip[Object.keys(zip)[0]])).toContain(`"Rate:Basic_${String(groupId)}"`);
+    const list = new TextDecoder().decode(zip[RATING_FILES_TEXT.listName]);
+    expect(list).toContain('"Synth Insurer"');
+    expect(list).toContain('"Calder Re"');
+    expect(list).toContain('"Buildings"');
+    expect(core.fake.calls.map(({ url }) => new URL(url).pathname).filter((path) => path.startsWith("/ratings"))).toEqual([]);
+  });
+
+  it("puts the step message in the result markdown", async () => {
+    const core = fakeCore();
+    const built = setup({}, records, manifest);
+    const { result, map } = await run(core, built, undefined, readsOf(core, built.plan));
+    expect(importResultMarkdown(built.plan, { result, loadAgain: false }, map)).toContain("Assist built 2 rating files");
+  });
+
+  // Review R1: a run that leaves a rules step failed runs again. The ratings batch is not done in the map, so the second
+  // run gives the zip again.
+  it("gives the zip again on a run after a failed rules step", async () => {
+    let refuse = true;
+    const core = fakeCore((method, path) => {
+      if (method !== "POST" || path !== "/rules/" || !refuse) return undefined;
+      refuse = false;
+      return json(400, { title: "Synthetic refusal" });
+    });
+    const files: RatingFiles[] = [];
+    const firstSetup = setup({}, records, manifest);
+    const first = await run(core, firstSetup, undefined, { ...readsOf(core, firstSetup.plan), onRatingFiles: (next) => files.push(next) });
+    expect(first.result.steps.some(({ state }) => state === "failed")).toBe(true);
+    expect(first.stateOf("ratings:ratings-1.json")?.state).toBe("done");
+    expect(isBatchDone(first.map, { file: "ratings-1.json", sha256: "r".repeat(64) })).toBe(false);
+    const again = setup({}, records, manifest);
+    const plan = buildImportPlan({ manifest, records, review: again.review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: LEFT_OUT }, map: first.map });
+    expect(plan.steps.find(({ kind }) => kind === "ratings")?.included).toBe(true);
+    const second = await run(core, { ...again, plan, proposal: importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] }) }, first.map, { ...readsOf(core, plan), onRatingFiles: (next) => files.push(next) });
+    expect(second.stateOf("ratings:ratings-1.json")?.state).toBe("done");
+    expect(files).toHaveLength(2);
+    expect(files[1].files).toBe(2);
   });
 });

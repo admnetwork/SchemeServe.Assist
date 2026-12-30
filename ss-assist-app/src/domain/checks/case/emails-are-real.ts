@@ -3,8 +3,7 @@ import { passed } from "../types";
 import { shows, type StatusCheck } from "./types";
 
 // Core does not read sendAllEmailsTo, so emails go to the scheme's own recipients (R11).
-// The spec warns on labs and beta, where these emails are real (REAL_EMAIL_ENVIRONMENTS). Live is read-only, so it has
-// no status change.
+// The check warns on labs, beta, and live, where these emails are real (REAL_EMAIL_ENVIRONMENTS).
 
 export const emailsAreReal: StatusCheck = {
   id: "emails-are-real",

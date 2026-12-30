@@ -88,7 +88,6 @@ describe("UnreadPagesNote with the vision model", () => {
   });
 
   it.each([
-    ["timed-out", "The vision model gave no reply in 240 s."],
     ["render", "Assist could not make an image of the page."],
     ["image-too-large", "The image of the page is too large to send."],
     ["failed", "The model call failed."],
@@ -212,6 +211,8 @@ describe("SubmissionDrop with a PDF that has no page read", () => {
     expect(submission.unreadPages).toEqual(unread);
     expect(submission.kind).toBe("pdf");
     expect(onSubmission.mock.calls[0]![1]).toBe("model");
+    // Slice 14 Task 10: with no page read, the job counts each page of the refusal.
+    expect(onSubmission.mock.calls[0]![3]).toMatchObject({ browserInputKind: "pdf", browserInputPages: unread.length, browserInputFiles: 1 });
   });
 
   it("refuses the PDF by hand, as before", async () => {

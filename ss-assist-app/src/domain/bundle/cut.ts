@@ -201,3 +201,19 @@ export function cutQuestionSet(set: Json, chosen: readonly string[]): QuestionSe
 export function leftOutById(leftOut: readonly CutItem[]): Map<SourceId, string> {
   return new Map(leftOut.filter(({ sourceId }) => sourceId !== 0).map(({ sourceId, name }) => [sourceId, name]));
 }
+
+// The cut of the ratings. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 3. Spec:
+// docs/specs/doing/slice-12-ratings.md, "Part A, Export", step 6.
+// - leftOutRiskGroups: the ids of the risk groups that the cut leaves out. Empty means no cut by risk group.
+// - mainKept: true when the cut keeps Main. The main ratings (risk group 0) go only then.
+// - insurers: the ids of the chosen insurers. Empty means every insurer.
+export type RatingCut = { leftOutRiskGroups: ReadonlySet<SourceId>; mainKept: boolean; insurers: ReadonlySet<SourceId> };
+
+// True when the cut keeps the rating. As for a rule, a rating under any insurer (0) goes with every cut by insurer.
+// A rating of a risk group that the cut does not leave out goes, also when the set has no risk group of that id, as a
+// page of a risk group that is not in the set goes. The insurer and the risk group come from the read of the rating.
+export function ratingInCut(rating: { insurerId: SourceId; riskGroupId: SourceId }, cut: RatingCut): boolean {
+  if (cut.insurers.size > 0 && rating.insurerId !== 0 && !cut.insurers.has(rating.insurerId)) return false;
+  if (rating.riskGroupId === 0) return cut.mainKept;
+  return !cut.leftOutRiskGroups.has(rating.riskGroupId);
+}

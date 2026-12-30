@@ -4,6 +4,7 @@ import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { CaseSourceIcon, Chevron, type CaseSourceIconName } from "../icons";
 import { formatTime, SourceShow } from "../parts/SourceRow";
+import { useReadOnly } from "../read-only";
 
 // One source of the open case in Context, artboard C03. It starts open, as in C03, and the head opens and closes it.
 // The head shows the title, the environment, the code, the time read, and the summary. Debug adds the API path.
@@ -24,6 +25,7 @@ export function CaseSourceRow({ title, icon, source, code, summary, children }: 
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   const { debug } = useDebug();
+  const readOnly = useReadOnly();
   const opens = children !== undefined && children !== null && children !== false;
   const head = (
     <>
@@ -32,7 +34,7 @@ export function CaseSourceRow({ title, icon, source, code, summary, children }: 
       <span className="scheme-source__summary">
         <span className="source-row__head">
           <span className="source-row__name">{title}</span>
-          {source.environment === "live" && (
+          {readOnly && (
             <span className="source-row__read-only case-source__read-only">
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
                 <rect x="5" y="11" width="14" height="9" rx="2" />

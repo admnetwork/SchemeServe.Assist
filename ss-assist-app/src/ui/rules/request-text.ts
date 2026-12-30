@@ -34,7 +34,7 @@ export type RuleRef = { ruleId: number; canOpen: boolean };
 
 // One rule of a list: what the rule does in words, its record type, and a reason when the reason is not one fixed
 // text for each line. raw is the raw form of each condition and action, for Debug only.
-export type ComparisonLine = RuleRef & { words: Words; raw: string[]; recordType: string | null; reason: string | null };
+export type ComparisonLine = RuleRef & { words: Words; raw: string[]; recordType: string | null; reason: string | null; similarRuleId?: number };
 
 // The lines of one status, in run order. A rule with no status is under "No status".
 export type StatusLines = { status: string; lines: ComparisonLine[] };
@@ -62,7 +62,11 @@ export type ComparisonPair = {
 // A comparison or an insurer change, as the group on the Rules tab shows it. reply is the line of the conversation.
 // summary has one line of counts for each side. sideNames are the column names of the pairs. A comparison has
 // both. An insurer change has no summary, no pairs, and no same list.
+// kind and equalCounts are for the chat, and the page does not show them. equalCounts has the rules of each side with an equal rule on the
+// other side.
 export type RulesComparison = {
+  kind: "compare" | "run-off" | "add";
+  equalCounts: [number, number] | null;
   title: string;
   notes: string[];
   reply: string;
@@ -279,6 +283,8 @@ function pairedComparison(result: RulePairing, left: SideSpec, right: SideSpec, 
   const counts = (side: SideSpec, same: number, only: number) =>
     `${side.name}: ${same} the same, ${result.pairs.length} ${result.pairs.length === 1 ? "that differs" : "that differ"} in a value, ${only} only ${place} ${side.name}.`;
   return {
+    kind: "compare" as const,
+    equalCounts: [result.sameLeft.length, result.sameRight.length] as [number, number],
     summary: [counts(left, result.sameLeft.length, result.leftOnly.length), counts(right, result.sameRight.length, result.rightOnly.length)],
     sideNames: [left.name, right.name] as [string, string],
     pairs: result.pairs.map(
@@ -354,12 +360,12 @@ export function schemeComparison(
 export function insurerChangeComparison(rules: readonly Rule[], change: InsurerChange, names: InsurerNames, questions: QuestionTexts): RulesComparison {
   const changed = insurerChange(rules, change, names);
   const from = insurerLabel(change.from, names);
-  const lines = changed.lines.map((item) => ({ status: item.status, line: lineOf(item.rule, questions, true, item.reason) }));
+  const lines = changed.lines.map((item) => ({ status: item.status, line: { ...lineOf(item.rule, questions, true, item.reason), ...(item.similarRuleId === undefined ? {} : { similarRuleId: item.similarRuleId }) } }));
   const count = plural(lines.length, "switched-on rule", "switched-on rules");
   const notes: string[] = [];
   if (changed.switchedOffLeftOut > 0) notes.push(`The list leaves out ${plural(changed.switchedOffLeftOut, "switched-off rule", "switched-off rules")} under ${from}.`);
   notes.push(REQUEST_TEXT.nothingChanges);
-  const base = { notes, summary: [], sideNames: null, pairs: [], same: null };
+  const base = { kind: change.mode, equalCounts: null, notes, summary: [], sideNames: null, pairs: [], same: null };
   if (change.mode === "run-off") {
     return {
       ...base,

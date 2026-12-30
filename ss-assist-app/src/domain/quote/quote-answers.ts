@@ -1,3 +1,4 @@
+import { lastOfEach } from "../last-of-each";
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 
@@ -76,8 +77,9 @@ export function parseInitialise(value: unknown): Initialise | null {
   return { requestId, schemeId, questionSetId, quoteType, quoteStage, answers: read };
 }
 
-// :initialise names a table or multi-page cell <name>_Row<n> (ValidationService.cs:76-82). Core counts the rows of a
-// write from the _Row#<n> names only, so a _Row<n> cell is lost (QA/BLL/CaseRecordCreationService.cs:1259-1310).
+// :initialise names a table or multi-page cell <name>_Row#0 (ValidationService.cs:76-82). A Core before 892c59cc9
+// (2026-11-30) names it <name>_Row0. Core counts the rows of a write from the _Row#<n> names only, so a _Row<n> cell
+// is lost (QA/BLL/CaseRecordCreationService.cs:1259-1310).
 // Core matches a name with no regard to case, so these patterns ignore case too, and the rename keeps the case.
 const PLAIN_ROW = /_(Row)(\d+)$/i;
 const ANY_ROW = /_Row#?\d+$/i;
@@ -222,12 +224,11 @@ export function sourcedAnswers(defaults: readonly QuoteAnswer[], draft: QuoteDra
     if (value === null) continue;
     byName.set(name.toLowerCase(), { questionName: name, value, source: "default" });
   }
-  for (const [questionName, answer] of draft) {
+  const drafted = [...draft].map(([questionName, { value, source }]): [string, SourcedAnswer] => {
     const name = rowName(questionName);
-    byName.delete(name.toLowerCase());
-    byName.set(name.toLowerCase(), { questionName: name, value: answer.value, source: answer.source });
-  }
-  return [...byName.values()];
+    return [name.toLowerCase(), { questionName: name, value, source }];
+  });
+  return lastOfEach([...byName, ...drafted]);
 }
 
 // The answers as the request sends them: the name and the value only.

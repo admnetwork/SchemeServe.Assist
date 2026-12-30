@@ -6,7 +6,7 @@ import { nodeViolations } from "../test/import-check";
 // each source file of src/ that is not a test: an import of a Node built-in, and a use of the global process.
 
 // Every file in src, read as text. Keys are relative to this folder.
-const files = import.meta.glob<string>("./**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+const files = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true });
 
 function isTest(file: string): boolean {
   return /\.test\.tsx?$/.test(file);
@@ -71,5 +71,6 @@ describe("source files of src", () => {
   it("import no Node built-in and use no global process", () => {
     const bad = sources.flatMap(([file, source]) => nodeViolations(file, source));
     expect(bad).toEqual([]);
-  });
+    // It parses each source file, so it needs more than 5 s when the computer is busy.
+  }, 30_000);
 });

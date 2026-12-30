@@ -493,6 +493,107 @@
         },
         {
           "cancellationCalculation": "ProRata",
+          "controlType": "MultiPage",
+          "formName": "OtherPremises",
+          "group": "Standard",
+          "required": false,
+          "resetIfHidden": false,
+          "showOnFirstPremiumQuote": true,
+          "showOnMtaQuote": true,
+          "showOnRenewalQuote": true,
+          "text": "Other premises that the business uses",
+          "uploadTypes": "",
+          "terms": [],
+          "charges": [],
+          "modifiers": [],
+          "columns": [
+            {
+              "formName": "OtherAddress",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "Text",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Address of the other premises",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "OtherOccupied",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "Radio",
+              "defaultTime": "00:00:00",
+              "options": [
+                {
+                  "key": "Yes",
+                  "value": "Yes"
+                },
+                {
+                  "key": "No",
+                  "value": "No"
+                }
+              ],
+              "text": "Is the other premises occupied at night?",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "OtherAlarmFitted",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "Radio",
+              "defaultTime": "00:00:00",
+              "options": [
+                {
+                  "key": "Yes",
+                  "value": "Yes"
+                },
+                {
+                  "key": "No",
+                  "value": "No"
+                }
+              ],
+              "text": "Is an intruder alarm fitted at the other premises?",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            },
+            {
+              "formName": "OtherFloorArea",
+              "required": true,
+              "resetIfHidden": false,
+              "sum": false,
+              "controlType": "Number",
+              "defaultTime": "00:00:00",
+              "options": [],
+              "text": "Floor area of the other premises",
+              "showOnFirstPremiumQuote": true,
+              "showOnMtaQuote": true,
+              "showOnRenewalQuote": true,
+              "cancellationCalculation": "ProRata",
+              "uploadTypes": "",
+              "reOrdered": false
+            }
+          ],
+          "options": []
+        },
+        {
+          "cancellationCalculation": "ProRata",
           "controlType": "CheckBox",
           "formName": "SprinklersFitted",
           "group": "Standard",

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Operation, Proposal, ReadBackRow, Step, StepResult, StepState } from "../domain/proposal";
+import type { RecordResult } from "../domain/change/write-steps";
 import { validateProposal } from "../domain/validate-proposal";
+import type { Session } from "../client/session";
+import { startLine } from "../client/session-log";
+import type { ErrorCode } from "../domain/session-log/log";
 
 // The step runner of Apply. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions".
 // It runs the included steps of one proposal in order, and records one StepResult for each step. It knows nothing
@@ -27,6 +31,9 @@ export type StepOutcome = {
   readBack?: ReadBackRow[];
   // True when the person must load the scheme again before a new request.
   loadAgain?: boolean;
+  // What the step did to each of its records (slice 15 Task 12). The stored write plan keeps them. The runner ignores
+  // them.
+  records?: RecordResult[];
 };
 
 export type StepRun = () => Promise<StepOutcome>;
@@ -50,6 +57,15 @@ export type ConfirmRun = { result: NonNullable<Proposal["result"]>; loadAgain: b
 
 export type ConfirmProgress = { kind: "running" } | { kind: "finished"; run: ConfirmRun };
 
+// The code of a step in the session log. The message of a step can hold a text of SchemeServe, so it stays out.
+const STEP_CODES: Readonly<Record<StepState, ErrorCode | undefined>> = {
+  done: undefined,
+  failed: "step-failed",
+  held: "step-held",
+  "not run": "step-not-run",
+  "outcome unknown": "step-outcome-unknown",
+};
+
 function resultOf(n: number, outcome: StepOutcome): StepResult {
   const result: StepResult = { n, state: outcome.state };
   if (outcome.message !== undefined) result.message = outcome.message;
@@ -60,8 +76,8 @@ function resultOf(n: number, outcome: StepOutcome): StepResult {
 // Run the steps in order. runs[i] is the function of steps[i]. Before any call, the count and the operation of each
 // function must match the steps. Else no step runs. A step runs only when it is included and each step that it
 // depends on has a state in the after list of its function, "done" by default. A function that throws gives "outcome unknown", because the step may have written before the
-// error.
-export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], isIncluded: (step: Step) => boolean): Promise<ConfirmRun> {
+// error. With a session, each step adds one line to the session log.
+export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], isIncluded: (step: Step) => boolean, session?: Session): Promise<ConfirmRun> {
   const matches = runs.length === steps.length && steps.every((step, index) => runs[index].operation === step.operation);
   if (!matches) {
     const results = steps.map((step) => resultOf(step.n, { state: "not run", message: RUNNER_TEXT.mismatch }));
@@ -76,6 +92,7 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
       const state = results.find((result) => result.n === n)?.state;
       return state === undefined || !after.includes(state);
     });
+    const log = session && startLine(session);
     let outcome: StepOutcome;
     if (!isIncluded(step)) outcome = { state: "not run", message: RUNNER_TEXT.leftOut };
     else if (notDone !== undefined) outcome = { state: "not run", message: RUNNER_TEXT.dependsOn(notDone) };
@@ -86,6 +103,7 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
         outcome = { state: "outcome unknown", message: RUNNER_TEXT.unexpected, loadAgain: true };
       }
     }
+    log?.(() => ({ kind: "step", operation: step.operation, code: STEP_CODES[outcome.state] }));
     results.push(resultOf(step.n, outcome));
     if (outcome.readBack) readBack.push(...outcome.readBack);
     if (outcome.loadAgain) loadAgain = true;
@@ -94,7 +112,8 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
 }
 
 // The runs of this session, keyed by proposal id. The state lives in memory only.
-export function useConfirm() {
+// readOnly is that of the session. A read-only session runs no step. With session, the steps go in its log.
+export function useConfirm({ readOnly }: { readOnly: boolean }, session?: Session) {
   const [runs, setRuns] = useState<ReadonlyMap<string, ConfirmProgress>>(() => new Map());
   // A ref, so a second click before the next render finds the first run.
   const started = useRef(new Set<string>());
@@ -131,21 +150,21 @@ export function useConfirm() {
     [record],
   );
 
-  // Returns undefined when it does not run: another run is going, the proposal ran before, it is on live, or it has
-  // an issue. The cleanup runs after the last step on every path, also after an unmount, because the run still ends
+  // Returns undefined when it does not run: another run is going, the proposal ran before, the session is
+  // read-only, or the proposal has an issue. The cleanup runs after the last step on every path, also after an unmount, because the run still ends
   // then. It does not delay the result: its notes join the finished run when it ends.
   const confirm = useCallback(
     async (proposal: Proposal, runs: readonly StepFn[], isIncluded: (step: Step) => boolean, cleanup?: RunCleanup): Promise<ConfirmRun | undefined> => {
       if (active.current || started.current.has(proposal.id)) return undefined;
-      // Live is read-only. A proposal with any issue never enables Confirm. The runner checks both again.
-      if (proposal.environment === "live" || validateProposal(proposal).length > 0) return undefined;
+      // A read-only session never writes. A proposal with any issue never enables Confirm. The runner checks both again.
+      if (readOnly || validateProposal(proposal, { readOnly }).length > 0) return undefined;
       active.current = true;
       started.current.add(proposal.id);
       record(proposal.id, { kind: "running" });
       let run: ConfirmRun | undefined;
       try {
         await cleaning.current;
-        run = await runSteps(proposal.change.steps, runs, isIncluded);
+        run = await runSteps(proposal.change.steps, runs, isIncluded, session);
         record(proposal.id, { kind: "finished", run });
         return run;
       } finally {
@@ -153,7 +172,7 @@ export function useConfirm() {
         if (cleanup) cleaning.current = cleanAfter(proposal.id, cleanup, run);
       }
     },
-    [record, cleanAfter],
+    [readOnly, record, cleanAfter, session],
   );
 
   // True while a run is going. The UI blocks Confirm on every proposal then.

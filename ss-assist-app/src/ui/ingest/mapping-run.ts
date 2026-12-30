@@ -16,7 +16,8 @@ import { ACT_ROUTE } from "../useLoop";
 // 3. map-submission: one call for each unit, at most UNIT_PARALLEL_LIMIT at one time. joinUnits joins the units. A unit
 //    that failed leaves its pages not covered. A unit call that failed with a kind of UNIT_RETRY_KINDS gets one more call
 //    after a wait (Task 9o, Nic, 2026-11-29). The model adapter does not retry. The extract-facts call gets no retry.
-// 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call.
+// 4. choose-option: one Clef call for each misfit and gate that wants Clef. A long list gets no call here.
+//    With "Use real data", its values go to the model with the full list (list-run.ts, slice 13 Task 49).
 // The submission, the facts, and the lookup rows stay in memory. Each act body goes to the Worker for one request.
 // Nothing here logs or stores a value.
 
@@ -109,7 +110,9 @@ export type MappingCall =
       firstFailure?: UnitFailure;
       repaired?: number;
     }
-  | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number };
+  | { kind: "clef"; key: string; name: string; model: string; task: "choose-option"; durationMs: number }
+  // One call with a full list (list-run.ts). values and options are counts.
+  | { kind: "list"; number: number; model: string; task: "match-options"; durationMs: number; values: number; options: number };
 
 export type MappingResult = {
   mapping: Mapping;
@@ -160,6 +163,8 @@ export type MappingInput = {
   onSessionEnded?: () => void;
   // The waits before the retry of a unit. UNIT_RETRY when absent. A test can give shorter waits.
   retryWaits?: RetryWaits;
+  // The facts whose decisions get no Clef call (slice 13 Task 44): their values are made up, so an option would come from them.
+  noClefFor?: (mapping: Mapping) => ReadonlySet<string>;
   // The count of the form field values that Assist read from a PDF (Task 18d), for the message when no fact is found.
   formFieldValues?: number;
 };
@@ -217,7 +222,7 @@ function platformCode(reply: ActReply | null): number | undefined {
 }
 
 // The failure of an act reply that is not a readable mapping, with the Workers AI code when the route gave one.
-function failureOf(reply: ActReply | null, durationMs: number): UnitFailure {
+export function failureOf(reply: ActReply | null, durationMs: number): UnitFailure {
   const code = platformCode(reply);
   return code === undefined ? { kind: failureKind(reply), durationMs } : { kind: failureKind(reply), durationMs, code };
 }
@@ -415,49 +420,83 @@ export type UnitsInput = {
   retryWaits?: RetryWaits;
 };
 
-// The map-submission calls of a job, at most UNIT_PARALLEL_LIMIT at one time. A call that failed with a kind of
-// UNIT_RETRY_KINDS gets one more call after a wait (Task 9o). The wait and the second call keep the place of the unit in
-// the pool, so they count in the limit. An abort ends the wait at once, and no second call goes out. results and calls
-// come in the order of units. A unit that the job did not call, because the job stopped, has no entry.
-export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult[]; calls: MappingCall[] }> {
-  const { send, signal, current, job, units } = input;
-  const results = new Map<string, UnitResult>();
-  const calls = new Map<string, MappingCall>();
-  const retrying = new Set<number>();
+// One call for each unit, at most UNIT_PARALLEL_LIMIT at one time, and at most one more call for a unit. again says whether
+// the first result needs that call: "wait" first waits, so that units that failed together do not call again at one moment,
+// and "now" does not wait. The second call keeps the place of the unit in the pool, so it counts in the limit. An abort ends
+// the wait at once, and no second call goes out. A unit that the run did not call, because it stopped, has no result.
+export async function callUnits<U, R>(input: {
+  units: readonly U[];
+  signal: AbortSignal;
+  current: () => boolean;
+  // UNIT_RETRY when absent.
+  retryWaits?: RetryWaits;
+  // first is the result of the first call, in the second call only.
+  call: (unit: U, index: number, first: R | null) => Promise<R>;
+  again: (result: R) => "wait" | "now" | null;
+  onAgain?: (index: number, first: R) => void;
+  onDone?: (index: number, result: R) => void;
+}): Promise<(R | undefined)[]> {
+  const { units, signal, current } = input;
+  const results: (R | undefined)[] = units.map(() => undefined);
   let retries = 0;
+  await inPool([...units.keys()], UNIT_PARALLEL_LIMIT, async (index) => {
+    if (!current()) return;
+    const unit = units[index]!;
+    let result = await input.call(unit, index, null);
+    const next = input.again(result);
+    if (next !== null && current() && !signal.aborted) {
+      const delay = retryWait(input.retryWaits ?? UNIT_RETRY, retries);
+      if (next === "wait") retries += 1;
+      input.onAgain?.(index, result);
+      if (next === "wait") await wait(delay, signal);
+      if (current() && !signal.aborted) result = await input.call(unit, index, result);
+    }
+    results[index] = result;
+    input.onDone?.(index, result);
+  });
+  return results;
+}
+
+// The map-submission calls of a job. A call that failed with a kind of UNIT_RETRY_KINDS gets one more call after a wait
+// (Task 9o). results and calls come in the order of units. A unit that the job did not call has no entry.
+export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult[]; calls: MappingCall[] }> {
+  const { send, signal, current, job, units, retryWaits } = input;
+  const retrying = new Set<number>();
   let done = 0;
   const report = () => {
     if (!current()) return;
     const waiting = [...retrying].sort((a, b) => a - b);
     input.onProgress(waiting.length === 0 ? { step: "units", done, total: units.length } : { step: "units", done, total: units.length, retrying: waiting });
   };
+  const failureIn = ({ call }: { call: MappingCall }) => (call.kind === "unit" ? call.failure : null);
   input.onProgress({ step: "units", done: 0, total: units.length });
-  await inPool(units, UNIT_PARALLEL_LIMIT, async (unit: Unit) => {
-    if (!current()) return;
-    const number = units.indexOf(unit) + 1;
-    let outcome = await mapUnit(send, signal, job, unit, number);
-    const first = outcome.call.kind === "unit" ? outcome.call.failure : null;
-    if (first !== null && UNIT_RETRY_KINDS.has(first.kind) && current() && !signal.aborted) {
-      const delay = retryWait(input.retryWaits ?? UNIT_RETRY, retries);
-      retries += 1;
-      retrying.add(number);
+  const outcomes = await callUnits<Unit, { result: UnitResult; call: MappingCall }>({
+    units,
+    signal,
+    current,
+    retryWaits,
+    call: async (unit, index, first) => {
+      const outcome = await mapUnit(send, signal, job, unit, index + 1);
+      const firstFailure = first === null ? null : failureIn(first);
+      return firstFailure !== null && outcome.call.kind === "unit" ? { result: outcome.result, call: { ...outcome.call, firstFailure } } : outcome;
+    },
+    again: (outcome) => {
+      const failure = failureIn(outcome);
+      return failure !== null && UNIT_RETRY_KINDS.has(failure.kind) ? "wait" : null;
+    },
+    onAgain: (index) => {
+      retrying.add(index + 1);
       report();
-      await wait(delay, signal);
-      if (current() && !signal.aborted) {
-        const second = await mapUnit(send, signal, job, unit, number);
-        outcome = second.call.kind === "unit" ? { result: second.result, call: { ...second.call, firstFailure: first } } : second;
-      }
-      retrying.delete(number);
-    }
-    const { result, call } = outcome;
-    if (call.kind === "unit" && call.failure?.kind === "session-ended" && current()) input.onSessionEnded?.();
-    results.set(unit.id, result);
-    calls.set(unit.id, call);
-    done += 1;
-    report();
+    },
+    onDone: (index, outcome) => {
+      retrying.delete(index + 1);
+      if (failureIn(outcome)?.kind === "session-ended" && current()) input.onSessionEnded?.();
+      done += 1;
+      report();
+    },
   });
-  const order = units.filter((unit) => results.has(unit.id));
-  return { results: order.map((unit) => results.get(unit.id)!), calls: order.map((unit) => calls.get(unit.id)!) };
+  const made = outcomes.filter((outcome) => outcome !== undefined);
+  return { results: made.map(({ result }) => result), calls: made.map(({ call }) => call) };
 }
 
 // Run fn on each item, at most limit at one time.
@@ -561,7 +600,9 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   const checked = checkMapping(joined.mapping, submission, set, quoteType, { defaults: input.defaults, answers: {}, lookups });
   const decisions = resolveDecisions(checked, set, quoteType, {});
   const byId = new Map(checked.facts.map((fact) => [fact.id, fact]));
+  const noClef = input.noClefFor?.(joined.mapping);
   const asks = decisions.flatMap((decision) => {
+    if (noClef !== undefined && decision.factIds.some((id) => noClef.has(id))) return [];
     const body = clefBody(decision, byId);
     return body === null ? [] : [{ decision, body }];
   });

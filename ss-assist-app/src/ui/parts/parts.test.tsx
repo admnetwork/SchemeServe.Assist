@@ -6,8 +6,10 @@ import type { Source } from "../../domain/proposal";
 import { Banner } from "./Banner";
 import { ConfirmBox, emailWarning, TYPED_REPLY_NOTE, type PublishInBox } from "./ConfirmBox";
 import { DebugProvider } from "../debug";
+import { ReadOnlyProvider } from "../read-only";
 import { IssueRow } from "./IssueRow";
 import { formatDuration, MethodBadge } from "./MethodBadge";
+import { SchemeSourceRow } from "./SchemeSourceRow";
 import { NotReadRow, SourceRow } from "./SourceRow";
 
 afterEach(cleanup);
@@ -85,10 +87,18 @@ describe("SourceRow", () => {
     expect(screen.getByText("1 field")).toBeTruthy();
   });
 
-  it("marks a source from live as read only", () => {
-    renderDebug(<SourceRow source={{ ...userSource, environment: "live" }} />);
-    expect(screen.getByText("Read only")).toBeTruthy();
-    expect(screen.getByText("LIVE, read only")).toBeTruthy();
+  // Slice 13 Task 2: the label belongs to the session, not to the environment.
+  it.each([
+    ["source", () => <SourceRow source={{ ...userSource, environment: "live" }} />],
+    ["scheme", () => <SchemeSourceRow name="Synthetic cargo" schemeId={55} reads={[{ ...userSource, environment: "live" }]} />],
+  ])("marks a %s row from live as read only in a read-only session only", (_name, row) => {
+    render(<ReadOnlyProvider readOnly>{row()}</ReadOnlyProvider>);
+    expect(screen.getAllByText("Read only").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("LIVE, read only").length).toBeGreaterThan(0);
+    cleanup();
+    render(<ReadOnlyProvider readOnly={false}>{row()}</ReadOnlyProvider>);
+    expect(screen.queryByText(/read only/i)).toBeNull();
+    expect(screen.getAllByText("LIVE").length).toBeGreaterThan(0);
   });
 
   it("does not mark a source from dev as read only", () => {
@@ -141,10 +151,10 @@ describe("MethodBadge", () => {
 
 describe("IssueRow", () => {
   it("shows the title and the reason of an issue that blocks sign-off", () => {
-    render(<IssueRow issue={{ id: "validate:live-steps", title: "Live is read only", reason: "A proposal on live must have no steps.", blocking: true }} />);
+    render(<IssueRow issue={{ id: "validate:live-steps", title: "This session is read-only", reason: "A proposal in a read-only session must have no steps.", blocking: true }} />);
     expect(screen.getByText("Blocks sign-off")).toBeTruthy();
-    expect(screen.getByText("Live is read only")).toBeTruthy();
-    expect(screen.getByText("A proposal on live must have no steps.")).toBeTruthy();
+    expect(screen.getByText("This session is read-only")).toBeTruthy();
+    expect(screen.getByText("A proposal in a read-only session must have no steps.")).toBeTruthy();
   });
 
   it("shows the Debug detail of an issue only when Debug is on", () => {
@@ -231,15 +241,15 @@ describe("ConfirmBox email warning", () => {
   const warning = (environment: string) =>
     `On ${environment} the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.`;
 
-  it.each(["labs", "beta"] as const)("gives the full warning on %s, in words that fit a status change and a quote", (environment) => {
+  it.each(["labs", "beta", "live"] as const)("gives the full warning on %s, in words that fit a status change and a quote", (environment) => {
     expect(emailWarning(environment)).toBe(warning(environment));
   });
 
-  it.each(["dev", "live"] as const)("gives no warning on %s", (environment) => {
-    expect(emailWarning(environment)).toBeNull();
+  it("gives no warning on dev", () => {
+    expect(emailWarning("dev")).toBeNull();
   });
 
-  it.each(["labs", "beta"] as const)("shows the warning on %s after the text, in the same sentence run", (environment) => {
+  it.each(["labs", "beta", "live"] as const)("shows the warning on %s after the text, in the same sentence run", (environment) => {
     render(<ConfirmBox count={1} environment={environment} state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
     expect(screen.getByText(/^Writes 1 change\./).textContent).toBe(`Writes 1 change. ${warning(environment)}`);
   });
@@ -261,11 +271,66 @@ describe("ConfirmBox email warning", () => {
   });
 
   it("names no recipient", () => {
-    for (const environment of ["labs", "beta"] as const) {
+    for (const environment of ["labs", "beta", "live"] as const) {
       const text = emailWarning(environment)!;
       expect(text).not.toMatch(/@/);
       expect(text).not.toMatch(/\b(broker|client|agent|insurer|underwriter|customer)s?\b/i);
     }
+  });
+});
+
+// Slice 13 Task 1: a write on live affects real customers, so the box says it for each kind of write.
+describe("ConfirmBox on live", () => {
+  const LIVE_NOTE = "This is live. The change affects real customers.";
+
+  it("shows the live text and names live on the enabled button", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "enabled", onConfirm }} />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm 1 change on live" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the live text and the email warning for a write that sends emails", () => {
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.getByText(/^Writes 1 change\./).textContent).toBe(`Writes 1 change. ${emailWarning("live")}`);
+  });
+
+  it("shows the live text and no email warning for a save", () => {
+    render(<ConfirmBox count={1} unit="step" environment="live" state={{ kind: "blocked", reason: "Wait" }} save="Saves 1 change." />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.queryByText(/emails that the platform sends are real/)).toBeNull();
+  });
+
+  it("describes each button with the live text of its own box, enabled or blocked", () => {
+    render(
+      <>
+        <ConfirmBox count={1} environment="live" state={{ kind: "enabled", onConfirm: () => {} }} />
+        <ConfirmBox count={2} environment="live" state={{ kind: "blocked", reason: "Wait" }} />
+      </>,
+    );
+    const notes = screen.getAllByText(LIVE_NOTE);
+    const ids = ["Confirm 1 change on live", "Confirm 2 changes on live"].map((name) => screen.getByRole("button", { name }).getAttribute("aria-describedby"));
+    expect(ids.map((id) => document.getElementById(id ?? ""))).toEqual(notes);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("gives the button no description on dev", () => {
+    render(<ConfirmBox count={1} environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} />);
+    expect(screen.getByRole("button", { name: "Confirm 1 change on dev" }).hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("keeps the live text after Confirm", () => {
+    render(<ConfirmBox count={1} environment="live" state={{ kind: "confirmed" }} />);
+    expect(screen.getByText(LIVE_NOTE)).toBeTruthy();
+    expect(screen.getByText("Confirmed")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it.each(["dev", "labs", "beta"] as const)("shows no live text on %s", (environment) => {
+    render(<ConfirmBox count={1} environment={environment} state={{ kind: "blocked", reason: "Wait" }} text="Writes 1 change." emails />);
+    expect(screen.queryByText(/real customers/)).toBeNull();
   });
 });
 
@@ -312,6 +377,11 @@ describe("ConfirmBox with Save and Publish", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("names each other step in the order of the run", () => {
+    render(<ConfirmBox count={4} unit="step" environment="dev" state={{ kind: "enabled", onConfirm: () => {} }} save={SAVE} publish={publish({ n: 3, of: 4 })} others={[{ n: 2, name: "Change the rules" }, { n: 4, name: "Move the notes" }]} />);
+    expect(screen.getAllByText(/^Step \d of 4: /).map(({ textContent }) => textContent)).toEqual(["Step 1 of 4: save", "Step 2 of 4: change the rules", "Step 3 of 4: publish", "Step 4 of 4: move the notes"]);
   });
 
   it("gives the include choice to onInclude", () => {
@@ -366,7 +436,7 @@ describe("Banner", () => {
   it("shows the read only message", () => {
     render(<Banner kind="read-only" />);
     const banner = screen.getByRole("status");
-    expect(banner.textContent).toContain("Changes cannot be applied on live. This environment is read only.");
+    expect(banner.textContent).toContain("Local dev does not write to live, so Assist cannot apply a change here.");
   });
 
   it("uses an alert role for a stop", () => {

@@ -9,6 +9,7 @@ import type { OneChange } from "../domain/change/one-change";
 import { App } from "./App";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
+import { startOnLive } from "../../test/live-sessions";
 
 // Confirm and save. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9. All names and values are synthetic.
@@ -16,7 +17,6 @@ import { pickProposal } from "../../test/history";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -29,6 +29,8 @@ const PUBLISHED_URL = `${DEV}/questionsets/scheme/${SCHEME_ID}/published`;
 const { take: TAKE_URL, release: RELEASE_URL } = lockUrls(DEV);
 // Step 1 and step 2 after a Confirm with step 2 included.
 const FULL_RUN = [`POST ${TAKE_URL}`, `GET ${SAVED_URL}`, `POST ${SAVE_URL}`, `POST ${PUBLISH_URL}`, `GET ${PUBLISHED_URL}`, `POST ${RELEASE_URL}`];
+// After the last save of a request, Assist reads the saved set again (plan Task 8 of slice 2a).
+const RUN_AND_READ = [...FULL_RUN, `GET ${SAVED_URL}`];
 
 const TEXT = {
   changed: "The saved set changed after the load.",
@@ -44,6 +46,9 @@ const TEXT = {
   reload: "Load the scheme again before a new save.",
   olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
 } as const;
+
+// The live text of ConfirmBox.
+const LIVE_NOTE = "This is live. The change affects real customers.";
 
 type QuestionSetJson = { questionPages: { questions: Record<string, unknown>[] }[] } & Record<string, unknown>;
 
@@ -82,12 +87,12 @@ function editReply(change: OneChange) {
 // A small SchemeServe double. The saved set is state: a save replaces it, unless a test gives its own handler.
 // Publish writes a new template row with a new id. After it, the saved read gives the published template, because
 // its row is newer than the saved file (QSA/DAL/QuestionSetsData.cs:213-217).
-function server(extra: Record<string, FetchHandler> = {}, base = DEV, environment: "dev" | "live" = "dev") {
+function server(extra: Record<string, FetchHandler> = {}, base = DEV) {
   let saved: Record<string, unknown> = validSet();
   let published: Record<string, unknown> = validSet();
   let nextId = 3002;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -193,7 +198,7 @@ describe("Confirm and save", () => {
 
     await confirmAndWait();
 
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     const sent = JSON.parse(String(posts(api)[0].init.body)) as QuestionSetJson;
     const expected = validSet();
     questionIn(expected, "ShopName").required = false;
@@ -401,7 +406,7 @@ describe("Confirm and save", () => {
     });
     await part("Result").findByRole("list", { name: "Results" });
 
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
   });
 
   it("keeps the proposal in the proposal column when Open or find is pressed during a Confirm", async () => {
@@ -511,9 +516,9 @@ describe("Confirm and save", () => {
 
     const before = api.calls.length;
     await confirmAndWait();
-    expect(callsAfter(api, before)).toEqual(FULL_RUN);
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
     expect(stepResult(1).getByText("done")).toBeTruthy();
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/?Skip=`))).toHaveLength(1);
   });
 
   it("keeps the sets out of browser storage after a save", async () => {
@@ -522,7 +527,7 @@ describe("Confirm and save", () => {
     await openScheme();
     await proposalReady();
     await confirmAndWait();
-    for (const [key] of setItem.mock.calls) expect(key).toBe(PANEL_SIZES_KEY);
+    expect(setItem.mock.calls.map(([key]) => key).filter((key) => key !== PANEL_SIZES_KEY)).toEqual([]);
   });
 
   it("stops the wait for the lookups when the person opens another version, so the composer is free", async () => {
@@ -544,13 +549,30 @@ describe("Confirm and save", () => {
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("on live gives no Confirm button and sends no write", async () => {
-    const api = await start(server({}, LIVE, "live"), "acme.schemeserve.com");
+  it("with a cookie session on live, saves and publishes as on dev, after the live text", async () => {
+    const api = server();
+    await startOnLive("cookie", api);
+    await openScheme();
+    await proposalReady();
+    expect(part("Change").getByText(LIVE_NOTE)).toBeTruthy();
+    expect(confirmButton().textContent).toBe("Confirm 2 steps on live");
+    expect(confirmButton().disabled).toBe(false);
+    expect(proposalPanel().queryByText(/read[- ]only/i)).toBeNull();
+    const before = api.calls.length;
+    await confirmAndWait();
+    await waitFor(() => expect(callsAfter(api, before)).toEqual(RUN_AND_READ));
+    expect(stepResult(1).getByText("done")).toBeTruthy();
+    expect(stepResult(2).getByText("done")).toBeTruthy();
+  });
+
+  it("with an own session on live, gives no Confirm button and sends no write", async () => {
+    const api = server();
+    await startOnLive("own", api);
     await openScheme();
     request();
     await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.queryAllByRole("button").filter((button) => /confirm/i.test(button.textContent ?? ""))).toEqual([]);
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 });

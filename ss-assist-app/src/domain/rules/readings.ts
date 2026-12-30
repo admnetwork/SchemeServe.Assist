@@ -6,7 +6,7 @@ export type Reading = {
   id: string;
   topic: string;
   reading: string;
-  // "source" when a Core file, a corpus page, or a saved response supports the reading.
+  // "source" when a Core file, a corpus page, a saved response, or the package of the rule engine supports the reading.
   // "assumption" when no source confirms it.
   basis: "source" | "assumption";
   source: string;
@@ -154,15 +154,15 @@ export const TIES: Reading = {
     "An underwriter observed on 2026-11-26 that rules run in the order that the admin \"Editing Rules\" screen shows. No Core source confirms the order by rule id. Core's list sorts by priority only (RA/DAL/RulesDb.cs:187).",
 };
 
-// Assumption. See words.ts, the open rule in src/ui/rules/RuleDetail.tsx, and rule-test/run.ts ruleFires.
+// Source: the rule engine, docs/rule-engine.md. See rule-test/run.ts decideRule and ruleFires.
 export const ALL_CONDITIONS: Reading = {
   id: "all-conditions",
   topic: "Conditions",
   reading:
-    "A rule fires when every condition is true. A false condition decides the rule: the rule does not fire, also when another condition is not evaluated or needs an answer. With no false condition, a condition that needs an answer makes the rule a question, because the answer can decide it. Otherwise a condition that is not evaluated makes the rule not evaluated. A rule with no condition is not evaluated, because no source says whether the platform runs it.",
-  basis: "assumption",
+    "A rule fires when every condition is true. A false condition decides the rule: the rule does not fire, also when another condition is not evaluated or needs an answer. With no false condition, a condition that needs an answer makes the rule a question, because the answer can decide it. Otherwise a condition that is not evaluated makes the rule not evaluated. Two or more conditions on rows of tables work together (reading MULTI_ROW_READINGS), so such a rule can stay off when each condition alone is true. A rule with no condition is not evaluated. The rule engine runs such a rule when it gets one, but Assist did not read the database procedure that chooses the rules.",
+  basis: "source",
   source:
-    "Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleConditions.Evaluate stops at the first false condition. No test on dev confirms it. docs/rule-engine.md. Core stores no AND or OR between conditions, and no order of conditions (RA/Models/RuleCondition.cs:32-43). One corpus screenshot shows AND.",
 };
 
 // Assumption. See checks/rules/types.ts rulesThatRun.
@@ -196,6 +196,17 @@ export const DOCUMENT_NAME_PARAMETER: Reading = {
   basis: "assumption",
   source:
     "Query D1 on dev, scheme 71616, shows DocumentName on Generate Document only. The scheme uses no Generate document and send to agent, to client, or to client and agent action. Query B gives the four type names. docs/core-contract-questions.md, queries B and D1.",
+};
+
+// Assumption. See rules/exclusive-conditions.ts, read by checks/rules/two-document-rules.ts.
+export const EXCLUSIVE_EQUAL_TESTS: Reading = {
+  id: "exclusive-equal-tests",
+  topic: "Rules that cannot both fire",
+  reading:
+    'Two rules cannot both fire when each has an Equal_To test of the same answer with a different fixed value. This depends on reading ALL_CONDITIONS: a rule fires only when every condition is true. A test is a Get Answer condition with only QuestionName, or a Formula condition with Equal_To and the test value true whose formula is one "=" between [Name_Value] and a text or a number. The question names compare with exact case. Two values differ only when no reading makes them equal: an empty value, a date, a month name, a text that Date.parse accepts, case after NFC, or the spaces at the ends keep the doubt. Two numbers differ when their values differ. The list of GET /rules does not mark a deleted condition, so a pair passes only when Assist reads both rules with GET /rules/{id} and their live conditions also differ. Until the reads complete, or when a read fails, the pair keeps the warning. The answer must also stay the same during the run, because a rule can clear an answer and set it again. So a pair passes only when no rule of the scheme, at any status or scope, switched on or off, in the list or read by id, has an action that can change the answer. An action can change it when its type is not one that Assist rules out, when it has no type name, or when a parameter value holds the question name in any case. A parameter value that names the parent of a row cell question also counts: the question name starts with the value and "_". Set Answer changes only the answer that QuestionName names. Set Rate, Set Excess, and the email types count as actions that can change any answer, because no D1 row shows their parameters. They can return to the list of safe types after Nic runs D1 on a scheme that uses them. When a rule of the scheme does not parse, its actions are not known, so no pair passes and Assist reads no rule by id. Answers that change outside rule actions, such as calculated or default questions, are out of scope. Assist reads each rule by id with at most 4 reads at one time. Any other condition keeps the doubt, and the check keeps its warning.',
+  basis: "assumption",
+  source:
+    "Reading ALL_CONDITIONS. Reading CONDITION_OPERATORS for Equal_To. Query D1 gives QuestionName for Get Answer and FormulaOne for Formula (docs/core-contract-questions.md). Core has no source for the rule engine. The list does not filter deleted conditions (RA/DAL/RulesDb.cs:209-230, RA/DAL/RulesData.cs:229-236, reading NO_DELETED_MARKER). GET /rules/{id} gives deletedById and deletedDate on each condition (RA/Models/RuleCondition.cs:80-109). Nic decided the confirmation by id and the rule about actions that change the answer on 2026-12-04. Core has no list of action types (RA/Models/MethodWrapper.cs:12-17, RA/DAL/RulesData.cs:40-44): the type names come from query B and the parameters from query D1, so the list in rules/answer-changers.ts is an assumption. docs/specs/doing/slice-2a-feedback-from-user.md, Phase C.",
 };
 
 // Source: the slice 3 spec. See compare.ts ruleKey.
@@ -463,10 +474,10 @@ export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. This includes a cell of a multi-row question. Assist does not read it as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading EMPTY_TEST_VALUE). The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
+    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). Assist does not read an empty answer as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading EMPTY_TEST_VALUE). The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
   basis: "assumption",
   source:
-    "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). No source says how the platform reads it in a condition.",
+    "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateString reads no value as an empty text, and Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Assumption. See rule-test/conditions.ts parametersOf.
@@ -491,37 +502,37 @@ export const ROW_COLUMN_BY_NAME: Reading = {
     'The experiment\'s dev reads, for Get Multipage Child (by name). Get Table Column (by name) has the same parameters in query D1. The cell names: QuoteApi/BLL/MultiRowIterator.cs:112. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
-// Assumption. See rule-test/conditions.ts.
+// Source: the rule engine, docs/rule-engine.md. See rule-test/conditions.ts byColumnIndex.
 export const COLUMN_INDEX: Reading = {
   id: "column-index",
   topic: "Get Table Column, Get Multipage",
   reading:
-    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated.",
-  basis: "assumption",
+    "QuestionName is the table, and ColumnIndex is the column in question-set order. The first column is 0. An index with no column is not evaluated. The condition reads the rows from 0 and stops at the first row with no stored answer or a null value. It does not stop at an empty text. It does not read the rows after the row where it stops.",
+  basis: "source",
   source:
-    'Nic decided on 2026-11-26. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. No Core source gives the base of ColumnIndex. The order: the experiment\'s dev reads. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: Endorsement.GetTableColumn. No test on dev confirms it. docs/rule-engine.md. Nic decided on 2026-11-26 that the first column is 0. Evidence: 47 of 76 ColumnIndex conditions on scheme 71616 on dev use index 0. The order: the experiment's dev reads.",
 };
 
-// Assumption, from the spec. See rule-test/conditions.ts combineRows.
+// Source: the rule engine, docs/rule-engine.md. See rule-test/rows.ts combineRows.
 export const MULTI_ROW_READINGS: Reading = {
   id: "multi-row-readings",
   topic: "Rows of a multi-row answer",
   reading:
-    "A condition on a column of a multi-row question works out two readings: true when any row matches, and true when every row matches. The rows are the rows that are not deleted. When the two readings differ, the condition is not evaluated. A question with no rows makes the condition false, so the rule does not fire. Nic decided this on 2026-11-26.",
-  basis: "assumption",
+    "A condition on a column of a multi-row question is true when one or more rows match, for each operator. A negative operator is true when one row is different. A row with no stored answer is left out. A question with no rows to read makes the condition false. Two conditions on one table with a key column need one row that matches both. With no key column, the rule engine accepts different rows, but Assist has not confirmed it. So the rule is not evaluated when only different rows match. The same applies when Assist did not read if the table has a key column. With a key column, the rule engine compares the rows of the conditions by position. So a rule is not evaluated when its conditions read different rows, or different tables, and the position can change the outcome. The rule engine also reads deleted rows, and the case read does not give their answers. So a condition is not evaluated when a deleted row can change its outcome.",
+  basis: "source",
   source:
-    'docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome". The rows: QuoteApi/BLL/MultiRowIterator.cs:83-87, :100-115.',
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateMultiItem and AddToMultiRowList, Endorsement.GetTableChildValues and GetTableColumn. No test on dev confirms it. docs/rule-engine.md. Nic decided on 2026-11-26 that a table with no rows makes the condition false. The key column: QSA/Models/QuestionSets/TableColumn.cs:21-22. The case read leaves out deleted answers (CA/DAL/CaseRecordsDb.cs:412).",
 };
 
-// Source. See rule-test/conditions.ts, Table Row Count.
+// Assumption. See rule-test/facts.ts tableCount and rule-test/conditions.ts walkRows.
 export const ROW_COUNT_MISSING: Reading = {
   id: "row-count-missing",
   topic: "Table Row Count",
   reading:
-    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. A multi-row condition reads the same count. When the case has no such answer and no other answer whose name starts with <QuestionName>_, with case ignored, the table has 0 rows. When the case has such an answer and no count answer, the condition is not evaluated. This includes a question that is not a row cell, such as <QuestionName>_Total. When an earlier rule set or may set such an answer, the condition is not evaluated, and the trace names the rule.",
+    "Table Row Count reads the answer <QuestionName>_RowCount, the count of rows that are not deleted. A multi-row condition by ColumnName reads the same count. When the case has no such answer and no other answer whose name starts with <QuestionName>_, with case ignored, the table has 0 rows. When the case has such an answer and no count answer, Assist walks the rows from 0 to 99, as the rule engine does. It stops at the first row with no value in any column. This needs the columns of the Published question set. When Assist did not read them, the condition is not evaluated. When an earlier rule set or may set such an answer, the condition is not evaluated, and the trace names the rule.",
   basis: "assumption",
   source:
-    "Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API walks rows 0 to 99 by trial when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). That is the case-write path, not the rule engine. The rule engine is in the legacy library, and Core has no source for it (question 36 in docs/core-contract-questions.md). So no source says how a rule counts the rows.",
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: TableRowCount and TableIterator. No test on dev confirms it. docs/rule-engine.md. Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API also walks rows 0 to 99 when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). Core has no source for the rule engine (question 36 in docs/core-contract-questions.md).",
 };
 
 // Assumption. See rule-test/conditions.ts, Formula.
@@ -652,6 +663,7 @@ export const READINGS: readonly Reading[] = [
   RULE_CHECKS_READ_ON_RULES,
   OVERLAPPING_SCOPES,
   DOCUMENT_NAME_PARAMETER,
+  EXCLUSIVE_EQUAL_TESTS,
   RULE_MATCH,
   RULE_PAIR,
   COMPARE_READS_ON_RULES,

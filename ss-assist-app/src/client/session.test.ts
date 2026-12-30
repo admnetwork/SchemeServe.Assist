@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { openSession, StaleSessionError } from "./session";
+import { openSession, StaleSessionError, type SessionMode } from "./session";
+import type { EnvironmentName } from "./environments";
 
 describe("openSession", () => {
   it("builds the identity from the environment table", () => {
@@ -15,8 +16,18 @@ describe("openSession", () => {
     expect(Object.isFrozen(state.identity)).toBe(true);
   });
 
-  it("makes live read-only", () => {
-    expect(openSession({ mode: "own", environment: "live", accountId: 7, userId: 42 }).identity.readOnly).toBe(true);
+  // Slice 13 Task 1: only the own login on live is read-only.
+  it.each<[SessionMode, EnvironmentName, boolean]>([
+    ["cookie", "dev", false],
+    ["cookie", "labs", false],
+    ["cookie", "beta", false],
+    ["cookie", "live", false],
+    ["own", "dev", false],
+    ["own", "labs", false],
+    ["own", "beta", false],
+    ["own", "live", true],
+  ])("gives a %s session on %s readOnly %s", (mode, environment, readOnly) => {
+    expect(openSession({ mode, environment, accountId: 7, userId: 42 }).identity.readOnly).toBe(readOnly);
   });
 
   it("gives each session a new revision", () => {

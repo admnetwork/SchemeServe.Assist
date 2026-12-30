@@ -442,6 +442,22 @@
     "note": "\"on cover\" for the open case, on labs."
   },
   {
+    "id": "e6-status-13",
+    "request": "cancel it",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "propose-status",
+      "status": "Cancelled"
+    },
+    "note": "The verb \"cancel\" alone, for the open case."
+  },
+  {
     "id": "e6-none-01",
     "request": "Put it on cover",
     "context": {
@@ -529,5 +545,21 @@
       "reason": "Assist does not take payments."
     },
     "note": "A payment is out of scope. The case id must not give open-case."
+  },
+  {
+    "id": "e6-none-06",
+    "request": "Do not decline it",
+    "context": {
+      "environment": "dev",
+      "canWrite": true,
+      "schemeId": 9901,
+      "caseId": 912345,
+      "today": "2026-11-26"
+    },
+    "expected": {
+      "kind": "none",
+      "reason": "You asked for no change of the status."
+    },
+    "note": "The words name a status and ask for no change. Code finds the status in the words, so only the model can tell (slice 13 Task 17)."
   }
 ]

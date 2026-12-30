@@ -1,0 +1,433 @@
+---
+cardLabel: S12
+type: Guide
+title: "Plan: Slice 12, ratings and rates in the bundle"
+description: Ordered tasks with acceptance criteria and checkpoints for slice 12 Part A. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel.
+tags: [plan, slice-12, rating, bundle]
+timestamp: 2026-12-18T00:00:00Z
+---
+
+# Plan: Slice 12, ratings and rates in the bundle
+
+Status: draft for Nic, 2026-12-18.
+Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
+
+All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
+The spec holds the design. A task cites the spec and does not restate it. Read the cited section before you start a task.
+
+This plan covers Part A only. Part B, the generator, gets its tasks in a later change to this plan, after Part A is in use.
+
+## Overview
+
+Part A builds in five phases. Phases 1, 3, 4, and 5 each end with a feature that Nic can use in the UI on dev.
+
+1. **Phase 1, the export.** Tasks 1 to 3. The bundle holds each live rating of the scheme.
+2. **Phase 2, the import plan.** Tasks 4 to 7. The proposal shows each mapped rating, with its blocks, its groups, and the target ratings that a post would replace.
+3. **Phase 3, the rating files.** Tasks 8 and 9. The import gives a ZIP of mapped rating files. This phase gives the client move.
+4. **Phase 4, the First Premium post.** Task 10. The import posts each First Premium rating that the rule of the spec allows. The other ratings stay in the files.
+5. **Phase 5, the rates.** Tasks 11 to 14. The bundle holds the rates of the Rates & Fees panel. An AdmSuperUser import writes them. An Administrator import gives a list of values.
+
+Nic changed the plan on 2026-12-18: the First Premium post comes before R21, and the rates are part of slice 12. R20 became R21, because R20 was taken.
+
+## Facts found while planning
+
+| Fact | Source |
+|---|---|
+| The export reads the ratings only when the person chooses Lookups. It keeps only the lookup names. | `src/ui/bundle/useExport.ts:465-478`, `src/ui/bundle/export-ratings.ts` |
+| The rules go in the bundle as records with id slots. Ratings can follow the same form. | `src/domain/bundle/scheme.ts:377`, `src/domain/bundle/rules.ts` |
+| `tokenSlots` finds the risk group tokens in a text, with the risk group ids of the source set. | `src/domain/bundle/question-set.ts:84-140` |
+| The engine's reader takes the parameter of a header from the part after the first `:` only. A parameter that holds `:` loses its end in a CSV file. | `src/domain/bundle/rating-lookups.ts:174-178` |
+| The engine's reader drops a row whose first cell is empty, and splits a file at each line break. A value with a line break cannot go in a CSV file. | `src/domain/bundle/rating-lookups.ts:124-170` |
+| `GET /ratings?schemes={id}` gives each rating with its record type, insurer, risk group, and effective dates. One read answers query R5 for one scheme. | `RA/Models/RatingScheme.cs:20-60` |
+| The import step runner is 1608 lines long. New step logic goes in new modules. | `src/ui/bundle/import-steps.ts` |
+| An AdmSuperUser can write a rate. An Administrator cannot. The rates list gives the risk group id and the question name id, but no name. | Spec, Core facts 15 to 18 |
+
+## Task list
+
+### Phase 1: The export
+
+#### Task 1: Rating records in the bundle
+
+**Description:** Add the bundle kind `ratings` and the unit kind `rating`. A new pure module makes one bundle record from each rating read, with its slots. See the spec, "Part A, Export", steps 1 to 5. The slots are the scheme, the insurer, and the risk group. Each risk group token in a name, a parameter, or a value also gets a slot. So does each lookup that the rating names by its id. Risk group 0 has no slot. The manifest entry gives the insurer, the risk group, the record type, the effective dates, the counts of tables and rows, and an expired mark.
+
+**Acceptance criteria:**
+- [ ] A rating record holds the raw JSON of the read and a slot for each id kind of the spec.
+- [ ] `checkBundle` accepts a bundle with ratings. A bundle with no ratings checks as before.
+- [ ] A rating with an effective end date before the export date has the expired mark.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** None.
+**Files likely touched:** `src/domain/bundle/types.ts`, `src/domain/bundle/ratings.ts` (new), `src/domain/bundle/manifest.ts`, `src/domain/bundle/check.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. The RED commits are `test(bundle): failing test for rating records in the bundle` and `test(bundle): failing test for the review findings of the rating records`. The bundle format version stays 1, because the new fields are optional. An older Assist build that opens a bundle with ratings reports `malformed-manifest`. `ratings.ts` adds the `Basic_<id>` and `Net_<id>` tokens for ratings only. The rating body is an allowlist with no account field, audit field, or rating id.
+
+#### Task 2: The export keeps the ratings
+
+**Description:** Change `readRatingLookups` so that it keeps each rating read. The export reads the ratings when the person chooses Lookups, Ratings, or both, and it reads each rating once. With Ratings, `buildSchemeBundle` adds the records of Task 1. A failed read puts the rating in `unmoved` with the reason, and Task 17's `lookupSources.ratings: "unread"` comes from the same read. A 404 read gives no entry. `summary.md` lists the ratings. See the spec, "Part A, Export", steps 2, 8, and 9.
+
+**Acceptance criteria:**
+- [ ] An export with Ratings holds one record for each live rating that the list gives.
+- [ ] An export with Lookups and Ratings reads each rating once.
+- [ ] A failed read is in `unmoved` and in `lookupSources`. A 404 read is in neither.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic exports a labs scheme with Ratings. `summary.md` lists each rating with its insurer, risk group, record type, and dates.
+**Dependencies:** Task 1.
+**Files likely touched:** `src/ui/bundle/export-ratings.ts`, `src/ui/bundle/useExport.ts`, `src/domain/bundle/scheme.ts`, `src/domain/bundle/summary.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. With the Ratings kind, a failed read of the ratings list stops the export, as a failed read of the rules list does. With Lookups only, the export goes on with a warning, as before. A failed rating read goes in `unmoved` with a fixed reason and a code. The rating slots also go in the references. `QUESTION_PARAMETER` moved to the leaf module `question-parameter.ts`, to break an import loop.
+
+#### Task 3: The Ratings kind and the cut
+
+**Description:** Add Ratings to the kinds on the Export screen. The whole-scheme export chooses it by default. A cut by risk group keeps the main ratings only with Main, and each rating of a chosen risk group. A cut by insurer keeps the ratings of the chosen insurers. An empty ratings list shows the account note. See the spec, "Part A, Export", steps 6 and 9.
+
+**Acceptance criteria:**
+- [ ] The Export screen shows the count of ratings in the cut.
+- [ ] Each cut test of the spec gives the right ratings.
+- [ ] An export with no ratings says that SchemeServe lists only the ratings of the account of the signed-in user.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic exports a cut by one risk group, and the bundle holds only its ratings.
+**Dependencies:** Task 2.
+**Files likely touched:** `src/domain/bundle/cut.ts`, `src/ui/bundle/ExportPanel.tsx`, `src/ui/bundle/useExport.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. Ratings is chosen by default with the question set, so a default export also reads the ratings list. A failed list read stops the export and tells the person to clear Ratings to export without them. A rating under insurer 0 goes with each cut by insurer. A rating of a risk group that the set does not have is kept. A failed rating read stays in `unmoved` in each cut.
+
+### Checkpoint: The export
+- [ ] Tests pass and the build is clean.
+- [ ] Nic exports a labs scheme with ratings, and the bundle holds each live rating.
+
+### Phase 2: The import plan
+
+#### Task 4: The mapped rating
+
+**Description:** A new pure module maps one rating record to a `RatingBody` for the target. It uses `remapRecord` for the slots and `applyRatingChanges` for the question name choices. Then it runs the checks of the spec, "Part A, Import plan", step 5. These are `ratingLimits`, an insurer that is not on the target scheme, and a question name that the target set does not hold. Add two checks for the CSV file: a parameter that holds `:`, and a value with a line break. Each check gives a reason in words.
+
+**Acceptance criteria:**
+- [ ] A mapped rating holds only target ids. An id with no target blocks the rating.
+- [ ] A question name choice changes each name in a condition, an action, and a formula.
+- [ ] Each check of step 5 and each CSV check blocks the rating with its reason.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 1.
+**Files likely touched:** `src/domain/bundle/rating-import.ts` (new), `src/domain/bundle/remap.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. `mappedRating` in `rating-import.ts` takes `resolve` from `mapResolver` and a list of target names. Task 5 gives the target names after the import. They include the target rate names, such as `Basic_<id>`. `rating-names.ts` exports `ratingNameChanges`, `checkedQuestionNames`, and `ratingNameKey`. Slice 15 uses the same functions. Insurer 0 blocks a rating, because Core refuses it (`Rating.cs:18`). A colon in an item name or a parameter, or a line break, blocks a rating for the CSV file. A post can send a formula with a colon. So Task 10 must check the CSV limits only for the ratings that go in the files.
+
+#### Task 5: The ratings step in the import plan
+
+**Description:** Add the step kind `ratings` after `publish`. A rating that names a risk group other than 0 makes Publish required, with the existing text. A rating whose insurer the person leaves out is left out by dependency. The plan groups the mapped ratings by target scheme, insurer, and risk group, and marks each group with more than one rating. The person can leave out a rating. See the spec, "Part A, Import plan", steps 1, 2, 6, and 8.
+
+**Acceptance criteria:**
+- [ ] A bundle with ratings gives a `ratings` step after `publish`.
+- [ ] A rating of a risk group makes Publish required. A main rating does not.
+- [ ] A group with more than one rating has a mark. A left-out rating is not in the step.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/bundle/rating-plan.ts` (new), `src/domain/bundle/import-plan.ts`, `src/domain/bundle/import-choices.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. `rating-plan.ts` gives `planRatings`. Each rating is `mapped` (with its body), `pending` (with what it waits for), or `blocked` (with reasons). A target id that exists only after the import keeps a rating pending. The checks run with a temporary id, but no body and no reason keeps it. A new insurer in an existing scheme blocks the rating with its own reason, because a new insurer does not join an existing scheme (R12). The step runner gives `not run` for the ratings step until Tasks 9 and 10. Only an existing scheme that Assist read gives the target names, and that read has no charge or modifier names. Task 6 must add them.
+
+#### Task 6: The target ratings of an existing scheme
+
+**Description:** In existing mode, read the live ratings of the target scheme with `listRatingIds` and `getRating`. For each mapped rating, find the newest live target rating of the same scheme, insurer, and risk group. That is the rating that a post would replace (Core fact 4). The plan shows it. A failed read of the target ratings is a warning, not a block, because Phase 3 makes no write. See the spec, "Part A, Import plan", step 7.
+
+**Acceptance criteria:**
+- [ ] Each mapped rating names the target rating that a post would replace, or none.
+- [ ] A failed target read shows a warning on the step.
+- [ ] A new-scheme import reads no target rating.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 5.
+**Files likely touched:** `src/ui/bundle/target-read.ts`, `src/domain/bundle/target-scheme.ts`, `src/domain/bundle/rating-plan.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. Each planned rating gets a `target` state. `read` gives the live ratings of its group, newest first, and `replaces`, the newest one that a post would delete. `new` means that the import creates the scheme, insurer, or risk group. `unread` gives the reason. The newest rating has the highest id, as Core's delete picks it (`RatingsDb.cs:341-345`). A failed target read gives a warning, not a block. Core lists ratings only for schemes of the user's master account (`RatingsDb.cs:92`), but its post does not refuse a shared scheme. So Assist reads the target ratings only when the scheme's owner account is the session account. A missing value, another owner, or a scheme shared to the session account gives `unread`. Task 10 must not post to a group that is `unread`. The target names now come from the saved set, as Core's post check builds them (`RatingsService.cs:83-119`), the charge and modifier names included.
+
+#### Task 7: The ratings in the proposal
+
+**Description:** Show the ratings step in the import proposal. Each rating shows its target insurer, risk group, record type, dates, and size. It shows the expired mark, the group mark, the target rating that a post would replace, and each block with its reason. The person can leave out a rating, and the choice stays with the other import choices. The step says that Assist gives rating files and does not post a rating until Core R21 is on the target.
+
+**Acceptance criteria:**
+- [ ] The proposal shows each rating of the plan with each mark and block of Tasks 4 to 6.
+- [ ] A leave-out choice changes the plan and stays after a reload.
+- [ ] The step text names R21, the First Premium post, and the rating files.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports a bundle with ratings on dev into a new scheme and into an existing scheme. He reads the ratings step.
+**Dependencies:** Tasks 5 and 6.
+**Files likely touched:** `src/ui/bundle/RatingsReview.tsx` (new), `src/ui/bundle/ImportProposal.tsx`, `src/ui/bundle/useImport.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. `RatingsReview.tsx` shows the ratings step under Steps in the import proposal. It shows the step text and the counts. It shows each rating with its facts, state, marks, target facts, and leave-out action. A leave-out goes through `edits.leftOutUnits`, so it stays after a reload, and Put back works. In a group of more than one rating, the text says that only the first post replaces the live rating. It also says that only the last post stays live. Risk groups show by target id or as the main rating, because the plan has no risk group names.
+
+### Checkpoint: The import plan
+- [ ] Tests pass and the build is clean.
+- [ ] Nic sees each rating of a labs bundle in the proposal, with its target ids and its blocks.
+
+### Phase 3: The rating files
+
+#### Task 8: The rating file builder
+
+**Description:** A new pure module builds one CSV file from one mapped rating. The form is in the spec, "Part A, Interim: mapped CSV files", steps 2 to 4. It also builds the file name and the list of files. The list gives each file with its target insurer, risk group, record type, and effective dates.
+
+**Acceptance criteria:**
+- [ ] `ratingCsvItems` reads each built file to the items of the mapped rating, in order.
+- [ ] A value with a comma, a double quote, or `£` reads back the same.
+- [ ] Two date versions of one slot get two different file names.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 4.
+**Files likely touched:** `src/domain/bundle/rating-csv.ts` (new), tests.
+**Estimated scope:** S.
+
+Status: done. `rating-csv.ts` gives `ratingCsv`, `ratingFileName`, `ratingFileList`, and `ratingFileListCsv`. A CSV file cannot hold a condition range: Core's reader and writer use only the value (`RatingsService.cs:290-298`, `:383-386`). So the builder refuses a rating with a range other than 0, and that rating needs the post. Each line ends with CRLF. Two ratings with the same name get a `-2`, `-3` suffix. The list gives the insurer by id. Task 9 can add the names.
+
+#### Task 9: The ratings step gives the files
+
+**Description:** In this task, the `ratings` step of the import run makes no write. Task 10 adds the First Premium post. After the publish step, the step builds the file of each rating that passes the checks. It offers one ZIP with the files and the list. In existing mode with no publish step, the step uses the risk group ids of the published target set. The import result names each rating that has no file, with the reason. A test proves that the import sends no `POST /ratings`. See the spec, "Part A, Interim: mapped CSV files", steps 5 and 6.
+
+**Acceptance criteria:**
+- [ ] After a new-scheme import, the person can download the ZIP of rating files and the list.
+- [ ] Each file holds only target ids.
+- [ ] No import run sends `POST /ratings` or `POST /ratings/drafts` before Task 10.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports a labs scheme with ratings to another labs site. He uploads the files in the admin screens. A quote on the new scheme gives the same premium as on the source scheme. He tests one file with `£` and a quoted comma first.
+**Dependencies:** Tasks 7 and 8.
+**Files likely touched:** `src/ui/bundle/rating-files-step.ts` (new), `src/ui/bundle/import-steps.ts`, `src/ui/bundle/useImportEnd.ts`, `src/ui/bundle/import-result.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. `rating-files-step.ts` runs `planRatings` again with the import map. It builds a file for each mapped rating that is kept. It gives the files and `rating-files.csv` as one ZIP in memory. The list holds insurer and risk group names. The step sends only GET requests. A batch with a ratings step is never recorded as done, so each run builds the files again. Task 10 must record each posted rating in the map. The step fails only on a read failure. A rating with no file is listed with its reason, and a rating whose state changed since the proposal gets a note.
+
+### Checkpoint: The client move
+- [ ] Tests pass and the build is clean.
+- [ ] Nic moves the client scheme with its ratings from one labs site to another labs site.
+- [ ] Spec success criteria 1 to 6 are met.
+
+### Phase 4: The First Premium post
+
+#### Task 10: The First Premium post
+
+**Description:** A new step posts the First Premium ratings that the rule of the spec allows, one at a time, with `createRating`. See the spec, "Part A, The post". The step runs before the step text offers the files, and the files hold each other rating. It reads back each new rating and compares it with `sameRatingContent`. It records each new rating id in the import map, so that a run again skips it. After the last post, it reads the ratings list again and reports each rating of the plan that is not live. A failed post stops the step, and a run again continues from that rating. The step text tells the person to upload the files only after the import ends. The post of the other record types stays off. Nic decides how to turn it on after R21.
+
+**Acceptance criteria:**
+- [ ] The step posts only a First Premium rating that the rule allows. It posts no Adjustment or Renewal rating.
+- [ ] With a fake API, the step posts in order, reads back, records each id, and reports a rating that Core deleted.
+- [ ] A run again after a failed post continues from that rating and posts no rating twice. A run again after a manual upload posts nothing that deletes the upload.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the first target scheme to another labs site. The 23 First Premium ratings are live after the import, and the files hold the other 36.
+**Dependencies:** Task 9.
+**Files likely touched:** `src/ui/bundle/rating-post-step.ts` (new), `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-map.ts`, tests.
+**Estimated scope:** M.
+
+Status: done. `rating-post-step.ts` posts each First Premium rating that the rule allows, one at a time, then reads it back and records its id in the import map. The rule counts the First Premium ratings of each target group across all manifest entries, and an unknown target blocks the post. Before each post, Assist reads the scheme and the live ratings of the group again, with the owner check. It does not post when the group changed since the proposal, or when the newest live rating is not First Premium. It also does not post when Assist posted the newest live rating for another source rating. Such a rating goes to the files with the reason. A new live First Premium rating with the same content is recorded as posted, so an unknown result never gives a second post. A colon or a line break blocks only the file, not the post. Live is refused before any request. The first post reads about 60 ratings, and each later post makes 3 requests.
+
+#### Task 10b: The ratings review text and the routes of a rating
+
+**Description:** Nic tested an import of only ratings into the existing scheme 89131 on dev (2026-12-19). Many blocks and notes were wrong or unclear. See the spec, "What the build found", "Review of a ratings-only import". This task makes each rating show one route: post, file, or not moved. It also changes the text of the proposal, the mapping review, and the write button. The text must match an import into an existing scheme, and an import of only ratings.
+
+**Acceptance criteria:**
+- [ ] An empty item name or value blocks only the post. An Adjustment or Renewal rating with an empty item goes in the files. A First Premium rating with an empty item goes in the files, with the reason. The text names the table, the row, and the column of the first empty item, and gives the count of the others.
+- [ ] A name of the form `<base>_IndexLevel<n>` is a reserved name when `<base>` is `Basic_<id>`, `Net_<id>`, `Commission_<id>`, or `CommissionFromInsurer_<id>` for a target risk group. It gives no name warning. The rating keeps its post route, and Core decides at the post.
+- [ ] A rating that neither the post nor a file can move shows the state "not moved" with the reason. The summary counts it apart from "mapped", and the proposal says that the `Confirm` button does not move it.
+- [ ] The group note counts only the ratings of the group that Assist posts. "Only the last post stays live" and "Each later post" show only when the import posts more than one rating of the group. A rating that Assist does not post shows no replace text.
+- [ ] A name warning on a rating that Assist does not post has no post sentence. In existing mode, a name warning names "the last saved question set of scheme <id>", not "the target question set after the import".
+- [ ] In existing mode, the Scheme row of the mapping review shows the target scheme as matched. The question set and page id rows do not show "Create".
+- [ ] For a bundle with no rules, the import-into text and the rule match section do not talk about rules.
+- [ ] The text of the `Confirm` button lists only the kinds of the included steps. The time estimate counts only the rules of the included steps.
+- [ ] The ready text of the proposal gives the counts of ratings to post, ratings in the files, and ratings not moved.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic loads the ratings-only bundle into scheme 89131 on dev, and each rating shows one route with a clear reason.
+**Dependencies:** Task 10.
+**Files likely touched:** `src/domain/change/rating-names.ts`, `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/MappingReview.tsx`, `src/ui/bundle/ImportPanel.tsx`, tests.
+**Estimated scope:** M.
+
+Status: built. The code commits are `bb853206`, `912e78b7`, and `0c192b1f`, with the RED commits before them. The plan records no check on dev.
+
+#### Task 10c: Try the post of a rating with an empty item
+
+**Description:** Task 10b made an empty item name or value block the post. Nic tested ratings 153035 and 153037 on dev (2026-12-19). Each has 22 empty items and a range condition, so neither the post nor a file moved it. The empty items can be the values of range conditions, and the source of Core was wrong for names before. See the spec, "Review of a ratings-only import".
+
+**Acceptance criteria:**
+- [ ] An empty item gives a warning on the rating, not a post limit. The warning names the table, the row, and the column of the first empty item, and gives the count of the others.
+- [ ] A First Premium rating with an empty item keeps its post route under the post rule. The run posts it.
+- [ ] When Core refuses that post with a 400, the step shows the message of Core. The rating goes in the files when a file can hold it. Otherwise it is not moved.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings-only bundle into scheme 89131 on dev. Ratings 153035 and 153037 show the route "post" with the warning.
+**Dependencies:** Task 10b.
+**Estimated scope:** S.
+
+Status: built. The code commit is `408cab08`, with the RED commit `ca5fe28d`. The plan records no check on dev.
+
+#### Task 10d: Strip historic tables and change GetCover before the post
+
+**Description:** Nic imported the ratings of scheme 4047 from labs into scheme 88393 on dev (2026-12-21). Core refused each of the 12 posts. Most posts failed on question names that scheme 88393 does not have. Ben says that these names are historic data. One post failed on the condition name `GetCover`, and Ben says that `Cover` does the same work. See the spec, "Import of scheme 4047 from labs into scheme 88393 on dev".
+
+**Acceptance criteria:**
+- [ ] Before the post, Assist checks each item name and parameter with Core's rules. A table with a question name that the target names do not have is a historic table.
+- [ ] The posted body has no historic table. Each other table, row, and item is the same as in the bundle. A rating with no table left is blocked.
+- [ ] In the posted body, each condition `GetCover` is `Cover`, with the same parameter. A rating file keeps `GetCover`.
+- [ ] An `_IndexLevel<n>` name that the target names do not have is not historic. Assist does not strip its table by default, so the rating goes in the rating files when a file can hold it.
+- [ ] For each table with an `_IndexLevel<n>` name, the proposal gives a Strip action. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it. See [R23](/docs/core-issues/r23-rating-post-index-level-names.md).
+- [ ] An unknown condition or action name other than `GetCover` blocks the post.
+- [ ] The proposal shows each stripped table, with its index and its missing names, and each `GetCover` change. The strip is on by default. A Keep action sends the rating to the rating files and stays after a reload.
+- [ ] The step state is "failed" when the step moves no rating. The result gives one line for each rating.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. The China rating 118259 is live after the run.
+**Dependencies:** Task 10c.
+**Files likely touched:** `src/domain/bundle/rating-import.ts`, `src/domain/bundle/rating-plan.ts`, `src/ui/bundle/rating-post-step.ts`, `src/ui/bundle/RatingsReview.tsx`, `src/ui/bundle/import-steps.ts`, tests.
+**Estimated scope:** M.
+
+Status: done (2026-12-21). `rating-strip.ts` builds the posted body. The strip applies only to a First Premium rating that the group rule posts. A rating with no table left after the strip keeps its file, and the file holds each table. With no target names, the proposal strips a pending rating with the names of the bundle's own question set. The run posts a rating only when its strip at run time is the same as the strip in the proposal. Otherwise the rating goes in the rating files. In a later batch with no question set in the bundle, the proposal shows no strip. So a rating with a strip at run time goes in the rating files, also when its only change is `GetCover`. The wiring of the bundle names in `buildImportPlan` has no test of the whole path yet.
+
+#### Task 10e: A rating file holds a range in the value text
+
+**Description:** Task 8 refused a file for each rating with a range, because Core's CSV reader and writer hold only the value. But the value text of a range item holds the range, such as `1-999`. In the bundle of scheme 4047, each of the 180 range items has the value `<min>-<max>`, equal to its range. So the range rule stopped 24 ratings from going in the files, the main ratings included. See the spec, "Rating files".
+
+**Acceptance criteria:**
+- [ ] A rating gets a file when the value text of each range item is `<min>-<max>`, and the two numbers equal `rangeMin` and `rangeMax`.
+- [ ] A rating with a range that differs from its value text gets no file. The reason names the table, the row, the column, the value, and the range of the first such item.
+- [ ] The file writes the value text as it is in the bundle.
+- [ ] The routes, the counts, and the review text follow the new rule.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 10d.
+**Estimated scope:** S.
+
+Status: done (2026-12-21). `rating-csv.ts` gives a file when each range condition has the value `<min>-<max>` with the same decimals as its range. On the bundle of scheme 4047, each of the 37 ratings passes, and the 24 ratings with a range get a file. The check also accepts spaces, negative bounds, and zeros at the start or end of a number. The bundle has only zeros at the end, such as `9.00-9.00`. Nic decided that no upload test is needed. SchemeServe's own download writes each value only, with the range in the value text, and underwriters have uploaded such files for years. For a range item, the file of Assist holds the same text as that download.
+
+#### Task 10f: Names with spaces, and a choice to strip a table with an unknown name
+
+**Description:** Two ratings of scheme 4047 have the action `RemoveAllEndorsements ` with a space at the end. Assist refuses the post, but Core accepts the name. One rating has the condition `Terrorism`, which Core does not know. Nic decided that the person can strip such a table, as for an `_IndexLevel<n>` name. See the spec, "Import of scheme 4047 from labs into scheme 88393 on dev".
+
+**Acceptance criteria:**
+- [x] Assist trims the spaces at the start and end of a condition or action name before it checks the name. The posted body and the file keep the name as it is in the bundle.
+- [x] A table with a condition or action name that Core does not know, other than `GetCover`, is not stripped by default. The rating goes in the rating files when a file can hold it.
+- [x] For each such table, the proposal gives a Strip action with the unknown names. After the strip, the rating has the post route if no other block applies. The choice stays after a reload, and the person can undo it.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the ratings of scheme 4047 into scheme 88393 on dev. Ratings 141723 and 157253 show no block for `RemoveAllEndorsements`. Rating 118259 offers a Strip action for table 78.
+**Dependencies:** Task 10e.
+**Estimated scope:** S.
+
+Status: done (2026-12-21). Nic checked it on dev: ratings 141723 and 157253 show no block for `RemoveAllEndorsements`, and rating 118259 offers a Strip action for table 78. A table with a name that Core does not know uses the same Strip choice as an `_IndexLevel<n>` table. On the bundle of scheme 4047, one table has an unknown name: `Terrorism`, in table 78 of rating 118259. Two items have a name with a space at the end, and none of them refers to a question. Assist also trims the spaces of a name before the question check, but Core does not. So Assist can strip a table that Core would accept, if the name has spaces and its question is not on the target. The person sees such a strip in the proposal, and Keep sends the rating to the files. The criterion of Task 10d that an unknown name blocks the post now means: until the person strips the table.
+
+#### Task 10g: An id of the import map that is not live
+
+**Description:** Ben imported the ratings of scheme 4047 into scheme 88393 on dev (2026-12-21). The import map of his browser held the ids of 9 posted ratings that were no longer live. A later run with another import map had posted the same ratings again, and Core deleted the older ones. The step said that each rating "is not live after the last post", but each First Premium rating was on dev with a new id.
+
+**Acceptance criteria:**
+- [ ] Before the step trusts an id of the import map, it checks that the id is live.
+- [ ] When the id is not live, Assist looks at the live ratings of the same insurer and risk group. The newest live First Premium rating can have the same content as the post body. Then Assist records its id in the import map and says so. Otherwise the rating goes back to the post rule.
+- [ ] The final check uses the same match. "Not live" shows only when no live rating of the group has the content.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Task 10f.
+**Estimated scope:** S.
+
+Status: done (2026-12-21). Before the step trusts an id of the import map, it reads the live ratings. A stale id can match the newest live First Premium rating of the group, with the same content. Then the map gets the new id. Otherwise the rating goes back to the post rule. The final check uses any live rating of the group with the same content.
+
+#### Task 10h: Risk group ids in more forms in a rating
+
+**Description:** A rating file of scheme 4047 on dev still named labs risk group ids (2026-12-21). The bundle has 213 items in 4 forms that the export did not map:
+
+- `[RiskGroup_<id>].Insurer.Name` in a `Formula` parameter (117).
+- The parameter `SetRiskGroupMinNet:<id>` (87), and the same with `|OVERWRITE` (7).
+- `[PreviousAnswer_Basic_<id>_Object.InsurerId]` in a `SetCover` value (2).
+ The question set of the bundle has none of them.
+
+**Acceptance criteria:**
+- [ ] The export maps `RiskGroup_<id>` in each name, parameter, and value of a rating item.
+- [ ] The export maps the parameter of `SetRiskGroupMinNet` when it is `<id>` or `<id>|<text>`.
+- [ ] The export maps `Basic_<id>`, `Net_<id>`, `Commission_<id>`, and `CommissionFromInsurer_<id>` inside a longer name. An example is `PreviousAnswer_Basic_<id>_Object`.
+- [ ] In each form, `<id>` must be a risk group id of the source set. A bundle that an earlier build made gets the new slots when Assist reads it.
+- [ ] Some numbers in a rating item can equal a source risk group id but have no slot. The proposal shows each one as a warning, with its table, row, and column.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic starts a new import map and imports the ratings of scheme 4047 into scheme 88393 on dev. The posted ratings and the rating files name the dev risk group ids.
+**Dependencies:** Task 10f.
+**Estimated scope:** M.
+
+Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads a bundle. So a bundle from an earlier build needs no new export when it holds its question set. On the bundle of scheme 4047, the load adds 213 slots and leaves no coverage warning. A rate name inside a longer name maps when `_` comes before or after it. A question name such as `Basic_2020_Rate` can then map by mistake when 2020 is a source risk group id. The name check or the strip then shows it in the proposal.
+
+### Checkpoint: The First Premium post
+- [ ] Tests pass and the build is clean.
+- [ ] Nic moves a labs scheme. The First Premium ratings are live, and he uploads the other files.
+
+### Phase 5: The rates
+
+#### Task 11: Rates in the bundle
+
+**Description:** Add the bundle kind `rates` and the unit kind `rate`. A new client call reads `GET /rates` for the scheme. A new pure module makes one record for each rate, with slots for the scheme, the insurer, the agent, and the risk group. It names each rate by the question of the exported set that has its question name id. First find how the set read gives the question name id. If the set does not give it, stop and report. A cut by risk group or by insurer filters the rates. See the spec, "Part A: rates in the bundle", Export.
+
+**Acceptance criteria:**
+- [ ] An export with Rates holds one record for each rate of the scheme, with each value field and its rate name.
+- [ ] A rate with no question of the same question name id is in `unmoved` with the reason.
+- [ ] The Export screen shows the count of rates in the cut.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic exports the first target scheme with Rates. `summary.md` lists the Insurer Commission of each risk group.
+**Dependencies:** Task 3.
+**Files likely touched:** `src/client/rates.ts` (new), `src/domain/bundle/rates.ts` (new), `src/domain/bundle/types.ts`, `src/ui/bundle/useExport.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 12: The rates in the import plan
+
+**Description:** Map each rate to the target scheme, insurer, agent, and rate name. A risk group rate name takes the target risk group id. Add a `rates` step after `publish`. In existing mode, read the target rates in the plan. Show each rate with its target value, or "after Publish" for a new scheme, and its value from the bundle. A rate with no change is not listed as a change. See the spec, "Part A: rates in the bundle", Import, steps 1 to 3.
+
+**Acceptance criteria:**
+- [ ] Each rate of the bundle maps to a target rate name and insurer, or is blocked with the reason.
+- [ ] The proposal shows the before and after values of each changed rate.
+- [ ] A rate of a left-out insurer or risk group is left out by dependency.
+
+**Verification:** `pnpm test`, `pnpm build`.
+**Dependencies:** Tasks 7 and 11.
+**Files likely touched:** `src/domain/bundle/rate-plan.ts` (new), `src/domain/bundle/import-plan.ts`, `src/ui/bundle/RatesReview.tsx` (new), `src/ui/bundle/ImportProposal.tsx`, tests.
+**Estimated scope:** M.
+
+#### Task 13: The rate write
+
+**Description:** After Publish, the `rates` step reads the target rates and matches each one by insurer and rate name. For an AdmSuperUser, it writes each changed rate with `PATCH /rates/{id}`, or `POST /rates` for a missing row, and reads it back. For an Administrator, it makes no rate write. It gives a list of the values for each insurer and risk group, in the order of the Rates & Fees panel. Find how the UI knows the access group of the person. If it does not know it, stop and report. See the spec, "Part A: rates in the bundle", Import, steps 2, 4, and 5.
+
+**Acceptance criteria:**
+- [ ] An AdmSuperUser import writes each changed rate and reads it back.
+- [ ] An Administrator import sends no rate write and gives the list of values.
+- [ ] A run again writes no rate a second time.
+
+**Verification:** `pnpm test`, `pnpm build`. Manual check: Nic imports the first target scheme as an AdmSuperUser. The Rates & Fees panel of the target shows Insurer Commission 40.0000 where the source does.
+**Dependencies:** Task 12.
+**Files likely touched:** `src/client/rates.ts`, `src/ui/bundle/rates-step.ts` (new), `src/ui/bundle/import-steps.ts`, `src/ui/bundle/import-result.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 14: The docs
+
+**Description:** Update the docs for Part A. The slice 7 spec line "Ratings wait for slice 12" links to the slice 12 spec. `docs/deferred-checks.md` gets each manual check that Nic leaves for later. The slice 12 spec records what the build found, such as the admin upload behaviour. Run the ASD-STE100 linter on each changed doc.
+
+**Acceptance criteria:**
+- [ ] The slice 7 spec and the slice 12 spec match the build.
+- [ ] Each changed doc has 0 hard violations from the linter.
+
+**Verification:** the linter.
+**Dependencies:** Tasks 10 and 13.
+**Files likely touched:** `docs/specs/doing/slice-7-scheme-export-import.md`, `docs/specs/doing/slice-12-ratings.md`, `docs/deferred-checks.md`.
+**Estimated scope:** S.
+
+Status: the ratings part is done (2026-12-18). The spec section "What the build found" records Tasks 1 to 10, and the slice 7 spec links to the slice 12 spec. Nic deferred no check, so `docs/deferred-checks.md` does not change. The rates part waits for Tasks 11 to 13.
+
+### Checkpoint: Complete
+- [ ] Each success criterion of Part A in the spec is met.
+- [ ] Tests pass offline. No test calls SchemeServe.
+
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| The admin upload does not read the files as the engine's reader does, or does not read UTF-8. | High for Task 9 | Nic tests one file with `£` and a quoted comma on labs before the full move. |
+| `import-steps.ts` and `import-plan.ts` grow further. | Medium | New logic in `rating-plan.ts`, `rating-files-step.ts`, and `rating-post-step.ts`. The review checks the size of each change to the two files. |
+| A large scheme has many ratings, so the export and the bundle get larger. | Medium | Each rating is one unit. Task 1 finds how `planBatches` treats a unit over the size limit, and adds a test for a large rating. |
+| The engine selects among ratings in a way that Assist does not know (Core fact 12). | Medium | Query R5 shows the groups of the client scheme. Nic checks a quote of each record type after the move. |
+
+## Open questions
+
+- Query R5 is answered for the first target scheme on labs. The spec records the counts.
+- Does the admin upload delete a rating of another record type? Nic checks the first upload after the First Premium post.

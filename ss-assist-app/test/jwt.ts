@@ -74,10 +74,12 @@ export async function signToken(
 }
 
 // A Secrets Store slot value in the api-framework bundle shape, with the public or the private key.
+// `fields` replaces or adds slot fields. A field set to undefined is removed.
 export function bundle(
   pair: TestKeyPair,
   kind: "public" | "private",
   window: { notBefore?: string; expiresAt?: string } = {},
+  fields: Record<string, unknown> = {},
 ): string {
   return JSON.stringify({
     keyId: pair.keyId,
@@ -85,6 +87,7 @@ export function bundle(
     expiresAt: window.expiresAt ?? "2099-01-01T00:00:00Z",
     approvedForSigning: true,
     ...(kind === "public" ? { publicKeyPem: pair.publicPem } : { privateKeyPem: pair.privatePem }),
+    ...fields,
   });
 }
 

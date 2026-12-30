@@ -33,7 +33,6 @@ beforeAll(async () => {
 function makeEnv(steps: FakeAiStep[], withAi = true): { env: Env; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     JWT_SIGNING_KEY_A_STORE: secret(bundle(pair, "public")),
@@ -110,14 +109,14 @@ describe("POST /apps/assist/api/act, task map-submission", () => {
     await worker.fetch(post(DEV, mapBody()), env);
     const call = ai.calls[0]!;
     expect(call.model).toBe(MODEL);
-    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format"]);
+    expect(Object.keys(call.inputs).sort()).toEqual(["messages", "reasoning_effort", "response_format", "stream", "stream_options"]);
     expect(call.inputs.reasoning_effort).toBe("high");
     // Task 9h: the schema of the call lists the fact ids of the body in an enum.
     expect(call.inputs.response_format).toEqual({ type: "json_schema", json_schema: { name: MAP_SUBMISSION_OUTPUT_NAME, schema: unitSchema(["fact-1", "fact-2"]), strict: true } });
     expect(call.inputs.messages).toEqual(mapSubmissionMessages(context(), FACTS, SUBMISSION));
   });
 
-  // T9d (Nic, 2026-11-27): the route sets the effort high. A body cannot set the effort.
+  // Nic, 2026-12-26: the route sets the effort high. A body cannot set the effort.
   it.each([
     ["effort", { effort: "low" }],
     ["reasoning_effort", { reasoning_effort: "low" }],

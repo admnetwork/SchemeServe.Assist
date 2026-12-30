@@ -140,6 +140,7 @@ Full detail lives in each skill's `SKILL.md` under `.agent/skills/`, indexed by 
 | `.agent/tools/audit-harness.sh` | On demand, never automatically | The deterministic tier-1 drift checks. `/ship`'s step-2 gate runs it diff-scoped against the merge base; `/harness-audit` runs it over the whole repo. Findings are data, not failure — it exits 0 whether or not it found anything (requires `jq` on PATH) |
 | `.agent/tools/gen-manifest.sh` | On demand, by a **template maintainer** at release | Writes `.agent/harness-manifest.json` — a sha256 per harness-owned file, which is what lets a later upgrade tell a file this project edited from one the template changed. `--check` recomputes and compares, so a manifest left stale fails loudly instead of silently degrading every upgrade into a manual merge. Not run in an installed project (requires `jq` and `sha256sum` on PATH) |
 | `.agent/tools/upgrade-plan.sh` | On demand, by the `upgrade-harness` skill | Classifies every harness-owned file against the local manifest and a newer template checkout: safe to auto-update, needs a human merge, new, deliberately absent, or gone upstream. Read-only and offline — the clone belongs to the skill, so every tool here stays network-free (requires `jq` and `sha256sum` on PATH) |
+| `.agent/tools/run-heavy.sh` | For each full test suite, type check, and build | Runs one heavy command at a time on this machine, across sessions and projects, and only when enough memory is free. `--status` says who runs now |
 
 ## A worked example
 

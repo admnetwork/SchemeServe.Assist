@@ -1,7 +1,8 @@
-import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
-import { createDataLookup, findDataLookups, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
+import type { ApiClient } from "../../client/api";
+import { isDigitsName, startsWithBracket } from "../../domain/bundle/scheme-name";
+import { createDataLookup, createDataLookupFromFile, findDataLookups, LOOKUP_POST_MAX_BYTES, LOOKUP_UPLOAD_TIMEOUT_MS, lookupBodyBytes, NOT_FINISHED_MESSAGE, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
-import { uploadFile } from "../../client/documents";
+import { uploadFile, uploadFileName, type UploadIds } from "../../client/documents";
 import {
   attachTemplateFile,
   createDocumentTemplate,
@@ -23,18 +24,34 @@ import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
+import { ratingRoute } from "../../domain/bundle/rating-plan";
+import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
+import { runEndorsementUpdates } from "./endorsement-update-step";
+import { runAddPages, runAddPagesPublish, type AddPagesRun } from "./add-pages-step";
+import { withoutStalePages, withSavedPageRenames } from "../../domain/bundle/add-pages";
 import { TEMPLATE_FIELDS, templateFileOf } from "../../domain/bundle/templates";
+import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/bundle/template-type";
+import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
-import { addDoneBatch, addEntry, entryOf, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, addPostedRating, entryOf, postedRatingOf, postedSourceOf, replacePostedRating, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
 import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
+import { rewriteQuestionNames } from "../../domain/bundle/question-map";
+import { withSavedQuestionNames } from "../../domain/bundle/question-name-choices";
+import { templateInsurerKeys } from "../../domain/bundle/template-insurers";
+import { sourceSchemeId } from "../../domain/bundle/origin";
 import { mapResolver, remapRecord, type RemapBlock } from "../../domain/bundle/remap";
+import { pickEntries, pickResolver, staleTemplateKeys } from "../../domain/bundle/template-pick";
 import type { BundleRecord, IdKind, Manifest, SourceId, UnitKind } from "../../domain/bundle/types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { checkWriteBody, sourceIdIndex, type SourceIdIndex, type WriteRefusal } from "../../domain/bundle/write-check";
+import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
+import { failureText, notSent } from "../step-failure";
+import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput } from "./rating-files-step";
+import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
 // Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Tasks 10 and 14, "Id switching, for every task", and
@@ -71,6 +88,11 @@ import type { StepFn, StepOutcome } from "../useConfirm";
 // - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
 //   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
 //   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
+// - Slice 10 Task 10: a lookup whose create body is over LOOKUP_POST_MAX_BYTES goes as a file. Assist uploads the body
+//   (POST /fileuploads/upload), then sends POST /datalookups/fromfile with the two ids of the upload. Only the
+//   not-finished 400 of fromfile gets a new send, after a wait (createDataLookupFromFile). The read-back compares the
+//   row count with the bundle, because Core drops a row with fewer items than columns and gives no error
+//   (DataLookupsApi/DAL/DataLookupDb.cs:352-361).
 // - Task 12: the map records each loaded batch that the run completed, by its file name and the hash of its manifest
 //   entry (doneBatchWatch). A later session skips such a batch.
 
@@ -92,9 +114,18 @@ export const STEP_TEXT = {
   digitsOnly: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it is digits only. Rename the new scheme.`,
   bracket: (name: string) => `Assist cannot read the schemes of the target by the name ${name}, because it starts with "[". Rename the new scheme.`,
   matchedChanged: (label: string) => `The import map names another target for ${label} than the mapping review. Assist did not start. Use the mapping of the earlier run, or start again with a new import map.`,
+  readOnly: "This session is read-only. Assist did not start the import, and it wrote nothing.",
   otherMap: "The import map is for another bundle or environment. Assist did not start.",
   noJoin: (name: string) => `The parts of lookup ${name} do not join. Assist did not send it.`,
   sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
+  sendingFile: (name: string, rows: number, bytes: number) => `Lookup ${name}: uploading ${rows} rows as a file of ${(bytes / (1024 * 1024)).toFixed(1)} MB`,
+  uploadFailed: (label: string, failure: string) => `SchemeServe did not confirm the upload of the file of ${label}. ${failure} ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
+  notFinished: (label: string, tries: number) =>
+    `SchemeServe did not finish the upload of the file of ${label}. Assist sent the create from the file ${tries} times, with a wait between the sends, and SchemeServe gave "${NOT_FINISHED_MESSAGE}" each time. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
+  fileRoute: (name: string, bytes: number, ids: UploadIds) =>
+    `Lookup ${name} went as an uploaded file of ${(bytes / (1024 * 1024)).toFixed(1)} MB, through POST /datalookups/fromfile: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
+  rowCount: (name: string, bundle: number, target: number) =>
+    `The read-back of lookup ${name} has ${target} rows, and the bundle has ${bundle}.${target < bundle ? " SchemeServe drops a row that has fewer items than columns, and gives no error." : ""}`,
   counting: (name: string) => `Lookup ${name}: reading back the row count`,
   onlyOther: "Assist created only the item that you asked for. This step had nothing to do.",
   recreateBlocked: (label: string, names: readonly string[]) =>
@@ -105,6 +136,7 @@ export const STEP_TEXT = {
     `The new scheme has a template ${name} of the same insurer already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist wrote no template in this step. Check the templates of the new scheme.`,
   fileTooLarge: (label: string, bytes: number, created: boolean) =>
     `SchemeServe refused the file of ${label} as too large (status 413). The file was ${(bytes / (1024 * 1024)).toFixed(1)} MB. ${created ? "The template is on the target with no file." : "The template was not created."}`,
+  uploadIds: (label: string, ids: UploadIds) => `The file of ${label} is in the upload store of SchemeServe: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
   unusedUpload: (ids: TemplateUploadIds) =>
     `The upload of the file is not used, and stays in the upload store of SchemeServe: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
   noFile: (label: string) => `The read-back of ${label} has no file. SchemeServe gave no file link for it.`,
@@ -139,6 +171,8 @@ export const STEP_TEXT = {
       .join("; ")}.`,
   anyInsurer: (label: string) =>
     `${label.charAt(0).toUpperCase()}${label.slice(1)}: SchemeServe refused a rule under any insurer (insurer 0). The Rules API of this environment does not have the Core fix R3 yet. The rule was not created.`,
+  heldPriority: (label: string, id: number, back: number, planned: number) =>
+    `${label} (id ${id}) is in the import map with priority ${back} on the target. The plan gives priority ${planned}. Assist kept the rule as it is: an earlier run may have created it with a priority that you set then.`,
   lostRule: (label: string, id: number) =>
     `The new scheme has a rule with the content of ${label} already (id ${id}), and the import map does not have it. An earlier run may have created it and lost the save of the map. Assist created no rule in this step. Check the rules of the new scheme.`,
   ruleDiffers: (labels: readonly string[]) => `The read-back of ${labels.slice(0, 10).join(", ")}${labels.length > 10 ? `, and ${labels.length - 10} more` : ""} differs from the bundle.`,
@@ -152,6 +186,8 @@ export type ImportProgress = { n: number; title: string; done: number; total: nu
 export type MissingItem = { key: string; label: string; targetId: number; n: number };
 
 export type ImportRunInput = {
+  // readOnly of the session. The import then does not start.
+  readOnly: boolean;
   // The client for the creates. It never sends a write again.
   writes: ApiClient;
   // The client for the reads. It can wait and retry a read (retry.ts).
@@ -185,6 +221,15 @@ export type ImportRunInput = {
   lastWrite?: { at?: number };
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  // Slice 10 Task 10: a lookup create body over this size goes as a file. The default is LOOKUP_POST_MAX_BYTES. Tests
+  // set a small limit.
+  lookupPostMaxBytes?: number;
+  // Slice 12 Task 9: called with the zip of the rating files when the ratings step builds at least one file. The caller
+  // keeps it in memory for the download.
+  onRatingFiles?: (files: RatingFiles) => void;
+  // Slice 12 Task 10: the MasterAccountId claim of the session. The post reads the live ratings only of a scheme of this
+  // account. Undefined fails closed: the step posts no rating.
+  accountId?: number;
 };
 
 export type ImportRuns = { ok: true; runs: StepFn[]; map: () => ImportMap } | { ok: false; reason: string };
@@ -211,24 +256,14 @@ function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-function failureText(kind: ApiFailureKind | "invalid" | "bad-id" | "incomplete" | "stopped", status: number | undefined, issues?: readonly SaveIssue[]): string {
-  if (kind === "invalid") return `SchemeServe refused it: ${(issues ?? []).map(({ name, message }) => (name ? `${name}: ${message}` : message)).join(" ")}`;
-  if (kind === "http" && status !== undefined) return `SchemeServe returned status ${status}.`;
-  if (kind === "network") return "Assist could not connect to SchemeServe.";
-  if (kind === "timeout") return "SchemeServe did not answer in time.";
-  if (kind === "bad-json") return "The answer is not JSON that Assist can read.";
-  if (kind === "incomplete") return "SchemeServe sent the list in parts that do not agree.";
-  if (kind === "session-ended" || kind === "signed-out") return "The session ended.";
-  return `The call failed (${kind}).`;
-}
-
 function createFailure(result: Exclude<CreateResult, { ok: true }>): string {
   return result.kind === "invalid" ? failureText("invalid", 400, result.issues) : failureText(result.kind, result.status);
 }
 
-// A create that the client did not send: the item is not on the target.
-function notSent(result: Exclude<CreateResult, { ok: true }>): boolean {
-  return result.kind === "bad-path" || result.kind === "read-only" || result.kind === "unknown-base" || result.kind === "signed-out" || result.kind === "no-token";
+// The next action after a sign-in that expired during a write. A caller adds it only when a new run can continue: Assist
+// found no new item on the target, or the import map has the one new item. A new run then does not stop on it.
+function nextConfirm(kind: string): string {
+  return kind === "unauthorized-after-send" ? " A new Confirm continues the run." : "";
 }
 
 // Core's 400 after the create of a lookup of more than 250,000 rows (DataLookupsApi/BLL/DataLookupService.cs:145-149).
@@ -374,14 +409,19 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const gap = input.writeGapMs ?? 0;
   const now = input.now ?? (() => Date.now());
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  if (input.readOnly) return { ok: false, reason: STEP_TEXT.readOnly };
   if (input.map.bundleId !== manifest.bundleId || input.map.environment !== plan.environment) return { ok: false, reason: STEP_TEXT.otherMap };
   const byKey = new Map(review.mappings.map((mapping) => [mapping.key, mapping]));
   const leftOut = new Set(plan.leftOut.map(({ key }) => key));
   const index: SourceIdIndex = sourceIdIndex(manifest, records);
   const want = (key: string) => only === undefined || only.has(key);
 
-  // A create again needs a map with no created item that depends on the missing item.
-  for (const key of only ?? []) {
+  // Slice 10 Task 11: a template id that a pick matched to a template that is created again leaves the map with it, also
+  // when the review of this session has no pick. Its target id is the old one.
+  const stale = only ? staleTemplateKeys(input.map, only) : [];
+  // A create again needs a map with no created item that depends on the missing item, or on a template id picked in its
+  // place.
+  for (const key of [...(only ?? []), ...stale]) {
     const entry = entryOf(input.map, key);
     if (!entry) continue;
     const dependents = input.map.entries.filter((item) => item.how === "created" && dependsOnItem(item, entry, records));
@@ -389,25 +429,67 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   }
 
   // The items to create again leave the map first, so that their create goes through every check of a create.
-  let prepared: ImportMap = only ? { ...input.map, entries: input.map.entries.filter(({ key }) => !only.has(key)) } : input.map;
+  const again = only ? new Set([...only, ...stale]) : undefined;
+  let prepared: ImportMap = again ? { ...input.map, entries: input.map.entries.filter(({ key }) => !again.has(key)) } : input.map;
+  // Slice 2a Task 16: the map records the batch total of the bundle, so that the rules view can say when the import of
+  // the scheme did not finish. The map saves it with its next change.
+  prepared = withTotal(prepared, manifest.batches.length);
+  // Slice 10 Task 4: the existing scheme that the person picked joins the map before step 1, as matched with target
+  // "existing". A map that names another scheme for the bundle stops the run before any write.
+  if (plan.later?.existing) {
+    const withTarget = withExistingTarget(prepared, manifest, { schemeId: plan.later.schemeId, name: plan.later.schemeName });
+    if (!withTarget) return { ok: false, reason: TARGET_TEXT.mapChanged };
+    prepared = withTarget;
+  }
   // The matched insurers and lookups join the map before step 1. Another target in the map for one of them stops.
   // A matched insurer that the person removed from the new scheme, or that is not on the scheme of a later batch, does
   // not join the map, so that no step can use it (review R3 of Task 12).
   const removedKeys = new Set(plan.removedInsurers.map(({ key }) => key));
+  // Slice 10 Task 12: an insurer of held templates is never on the scheme, and only templates keep it in a later batch.
+  const templateInsurers = templateInsurerKeys(manifest);
+  // Slice 10 Task 6: in existing mode a matched risk group joins the map too. Its target id comes from the risk groups of
+  // the target scheme that Assist read in this session (risk-group-map.ts).
+  const matchedKind = (idKind: IdKind) => idKind === "insurer" || idKind === "lookup" || (idKind === "risk-group" && plan.later?.existing === true);
   for (const mapping of review.mappings) {
-    if (mapping.state !== "matched" || !mapping.target || (mapping.idKind !== "insurer" && mapping.idKind !== "lookup")) continue;
+    // Slice 10 Task 11: a template of the target scheme that the person picked joins the map too.
+    if (mapping.state !== "matched" || !mapping.target || !(matchedKind(mapping.idKind) || mapping.idKind === "template")) continue;
     if (mapping.idKind === "insurer" && mapping.sourceId === 0) continue;
-    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || (plan.later?.insurers && !plan.later.insurers.includes(mapping.target.id)))) continue;
+    // Slice 10: in existing mode a matched insurer that is not on the scheme joins the map too. Only an endorsement or a
+    // template can use it: the plan blocks each rule whose insurer is not on the scheme (existingNeedsOf). Task 12: an
+    // insurer of a held template that is not on the scheme joins the map in every later batch.
+    const offScheme = plan.later?.insurers && !plan.later.existing && !plan.later.insurers.includes(mapping.target.id) && !templateInsurers.has(mapping.key);
+    if (mapping.idKind === "insurer" && (removedKeys.has(mapping.key) || offScheme)) continue;
     const found = entryOf(prepared, mapping.key);
     if (found && found.targetId !== mapping.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`${mapping.idKind} ${mapping.name || String(mapping.sourceId)}`) };
     prepared = addEntry(prepared, { key: mapping.key, idKind: mapping.idKind, sourceId: mapping.sourceId, name: mapping.name, targetId: mapping.target.id, how: "matched" });
   }
+  // Slice 10 Task 9: each held endorsement that maps to an endorsement of the existing scheme joins the map as matched,
+  // with the target id from the target read. Another target in the map for one of them stops.
+  for (const match of plan.endorsementMatches ?? []) {
+    const found = entryOf(prepared, match.mappingKey);
+    if (found && found.targetId !== match.target.id) return { ok: false, reason: STEP_TEXT.matchedChanged(`endorsement ${match.identifier}`) };
+    prepared = addEntry(prepared, { key: match.mappingKey, idKind: "endorsement", sourceId: match.sourceId, name: match.identifier, targetId: match.target.id, how: "matched" });
+  }
+  // Slice 10 Task 11: a template id picked in place of a held template joins the map as matched to the target id of
+  // that template, here when the map has it, else when the template step creates it (keep). Another target in the map
+  // stops.
+  const picks = pickEntries(prepared, review.mappings);
+  if (picks.changed) return { ok: false, reason: STEP_TEXT.matchedChanged(`template ${picks.changed.name || String(picks.changed.sourceId)}`) };
+  for (const entry of picks.entries) prepared = addEntry(prepared, entry);
+  // Slice 10 Task 16: in existing mode the question-name choices of the plan join the map before step 1, for the target
+  // scheme. A changed choice replaces the saved one, and a name set to "Not mapped" loses its saved choice.
+  if (plan.later?.existing && plan.questions) prepared = withSavedQuestionNames(prepared, plan.later.schemeId, plan.questions.rows, plan.questions.cleared);
+  // Slice 10 Task 18: the new names of the questions of added pages join the map too, for the target scheme.
+  if (plan.later?.existing && plan.addedPages) prepared = withSavedPageRenames(prepared, plan.addedPages.schemeId, plan.addedPages.renames);
+  // Review O1: a page that the map names as added and the saved set does not have is added again. Its old entries go.
+  if (plan.later?.existing && plan.addedPages) prepared = withoutStalePages(prepared, plan.addedPages.stale);
   let preparedSaved = prepared === input.map;
   let map = prepared;
 
   // Gives false when the caller could not save the map.
   const keep = (entry: ImportMapEntry): boolean => {
     map = addEntry(map, entry);
+    for (const picked of pickEntries(map, review.mappings).entries) map = addEntry(map, picked);
     return onMap(map) !== false;
   };
   const save = () => {
@@ -452,8 +534,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     create: () => Promise<CreateResult>;
     // True to read by name after a 400 too. Core can refuse a lookup with 400 after the create.
     readAfterInvalid: boolean;
-    // The size of the body, for the reason of a 413. Counted only then, because a large body takes time and memory.
+    // The size of the body, for the reason of a 413.
     bytes?: () => number;
+    // After a failed create: the reason when the create callback knows that nothing was created, such as a failed
+    // upload before the create (slice 10 Task 10). The step then stops as failed, with no read by name after it.
+    notCreated?: () => string | undefined;
   }): Promise<Guarded> => {
     const before = await spec.readNamed();
     if (!before.ok) return { kind: "stop", stop: { state: "failed", reason: before.reason } };
@@ -462,19 +547,21 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (unknown.length > 0) return { kind: "stop", stop: { state: "outcome unknown", reason: STEP_TEXT.unmapped(spec.label, unknown) } };
     const result = await write(spec.create);
     if (result.ok) return { kind: "created", id: result.data.id, record: result.data.record };
+    const notCreated = spec.notCreated?.();
+    if (notCreated !== undefined) return { kind: "stop", stop: { state: "failed", reason: notCreated } };
     // A 413 comes from the server before the API runs: DataLookupsApi sets no request size limit, so the default of
     // the server applies. Only FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41).
     if (result.kind === "http" && result.status === 413) return { kind: "stop", stop: { state: "failed", reason: STEP_TEXT.tooLarge(spec.label, spec.bytes?.() ?? 0) } };
     const reason = `SchemeServe did not confirm the create of ${spec.label}. ${createFailure(result)}`;
     const beforeInsert =
       result.kind === "invalid" && (!spec.readAfterInvalid || result.issues.some(({ name }) => name !== undefined) || result.issues.some(({ message }) => BEFORE_INSERT_MESSAGES.some((text) => message.includes(text))));
-    if (notSent(result) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
+    if (notSent(result.kind) || beforeInsert) return { kind: "stop", stop: { state: "failed", reason: `${reason} It was not created.` } };
     const after = await spec.readNamed();
     if (!after.ok) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} ${after.reason} It may exist on the target.` } };
     const added = after.ids.filter((id) => !before.ids.includes(id));
     if (added.length === 1) return { kind: "found", id: added[0], result, reason };
     if (added.length > 1) return { kind: "stop", stop: { state: "outcome unknown", reason: `${reason} The target now has ${added.length} new items of this name (id ${added.join(", ")}).` } };
-    return { kind: "stop", stop: { state: result.kind === "invalid" ? "failed" : "outcome unknown", reason: `${reason} Assist found no new item of this name on the target.` } };
+    return { kind: "stop", stop: { state: result.kind === "invalid" ? "failed" : "outcome unknown", reason: `${reason} Assist found no new item of this name on the target.${nextConfirm(result.kind)}` } };
   };
 
   // The records of a step: the units of its batch and kind that the plan keeps.
@@ -494,7 +581,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const insurersStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
-    const creates = plan.insurers.filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
+    // Slice 10 Task 12: the insurers of held templates too. The scheme step does not add them to the new scheme.
+    const creates = [...plan.insurers, ...(plan.templateInsurers ?? [])].filter((insurer) => insurer.create && !leftOut.has(`insurer:${insurer.key}`) && want(insurer.key));
     progress(step, 0, creates.length);
     for (const [at, insurer] of creates.entries()) {
       const mapping = byKey.get(insurer.key);
@@ -540,14 +628,14 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     return tally.outcome();
   };
 
-  const schemeKey = mappingKey("scheme", manifest.source.schemeId);
+  const schemeKey = mappingKey("scheme", sourceSchemeId(manifest));
 
   // The schemes of the target with this exact name, apart from case.
   const schemesNamed = async (name: string): Promise<Named> => {
     // findSchemes reads a scheme by id for a text of digits only, so such a name cannot be checked by name.
-    if (/^\s*[0-9]+\s*$/.test(name)) return { ok: false, reason: STEP_TEXT.digitsOnly(name) };
+    if (isDigitsName(name)) return { ok: false, reason: STEP_TEXT.digitsOnly(name) };
     // Core's search is Name LIKE %text%, and "[" starts a set of characters in LIKE.
-    if (name.trim().startsWith("[")) return { ok: false, reason: STEP_TEXT.bracket(name) };
+    if (startsWithBracket(name)) return { ok: false, reason: STEP_TEXT.bracket(name) };
     const found = await findSchemes(reads, name.split("[")[0]);
     if (!found.ok) return { ok: false, reason: `Assist could not read the schemes of the target by name. ${failureText(found.kind, found.status)}` };
     if (found.data.full) return { ok: false, reason: STEP_TEXT.tooMany(name) };
@@ -617,6 +705,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     save();
     const tally = new Tally();
     if (!want(schemeKey)) return { state: "done", message: STEP_TEXT.onlyOther };
+    // Slice 10 Task 3: the result lists each setting that the person left out at load, with the reason code.
+    tally.notes.push(...(plan.scheme.leftOutSettings ?? []).map(leftOutSettingNote));
     progress(step, 0, 1);
     const insurers: number[] = [];
     for (const insurer of plan.insurers) {
@@ -647,12 +737,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (!result.ok) {
       // The create is not one transaction (SchemesApi/BLL/SchemesService.cs:41-51). Read by name before anything else.
       const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-      if (notSent(result)) return tally.outcome({ state: "failed", reason });
+      if (notSent(result.kind)) return tally.outcome({ state: "failed", reason });
       const after = await schemesNamed(plan.schemeName);
       if (!after.ok) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The scheme may exist on the target.` });
       if (after.ids.length === 1) {
         const [id] = after.ids;
-        keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: id, how: "created" });
+        keep({ key: schemeKey, idKind: "scheme", sourceId: sourceSchemeId(manifest), name: plan.schemeName, targetId: id, how: "created" });
         tally.exists.push(`${plan.schemeName} (id ${id})`);
         return tally.outcome({
           state: "failed",
@@ -660,9 +750,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         });
       }
       if (after.ids.length > 1) return tally.outcome({ state: "outcome unknown", reason: `${reason} The target now has ${after.ids.length} schemes of this name (id ${after.ids.join(", ")}).` });
-      return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.` });
+      return tally.outcome({ state: "failed", reason: `${reason} Assist found no scheme of this name on the target.${nextConfirm(result.kind)}` });
     }
-    keep({ key: schemeKey, idKind: "scheme", sourceId: manifest.source.schemeId, name: plan.schemeName, targetId: result.data.id, how: "created" });
+    keep({ key: schemeKey, idKind: "scheme", sourceId: sourceSchemeId(manifest), name: plan.schemeName, targetId: result.data.id, how: "created" });
     tally.exists.push(`${plan.schemeName} (id ${result.data.id})`);
     const read = await getScheme(reads, result.data.id);
     if (!read.ok) return tally.outcome({ state: "outcome unknown", reason: `Assist created ${label} and could not read it back. ${failureText(read.kind, read.status)}` });
@@ -694,30 +784,63 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       );
       return read;
     };
+    // Slice 10 Task 10: a count that differs from the bundle adds a note that names both counts. The compare of readBack
+    // marks the difference, so the step fails at its end, after every lookup of the step (review of Task 10).
+    const counted = (rowCount: number): undefined => {
+      if (item.body && rowCount !== item.body.rows.length) tally.notes.push(STEP_TEXT.rowCount(item.name, item.body.rows.length, rowCount));
+      return undefined;
+    };
     if (known) {
       const read = await readBack(known.targetId);
       if (!read.ok) return read.kind === "http" && read.status === 404 ? missing(step, item.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
       tally.kept.push(`${item.name} (id ${known.targetId})`);
-      return undefined;
+      return counted(read.data.rowCount);
     }
     const body = item.body;
     if (!body) return { state: "failed", reason: `The import map has no id for ${label}, which the step of its first part creates.` };
     const refused = refusedBody(label, body);
     if (refused) return { state: "failed", reason: refused };
-    progress(step, at, total, STEP_TEXT.sending(item.name, body.rows.length));
+    const bytes = lookupBodyBytes(body);
+    // Slice 10 Task 10: a body over the limit goes as a file: the upload, then the create from the file. Both run in
+    // the create callback, after the read by name of the guard, so that a stop of that read uploads nothing. The file
+    // is the same body, so the write check above covers it. A failed upload and five not-finished answers leave no
+    // lookup, so the guard stops with no read by name after them (notCreated).
+    const viaFile = bytes.byteLength > (input.lookupPostMaxBytes ?? LOOKUP_POST_MAX_BYTES);
+    let upload: UploadIds | undefined;
+    let notCreated: string | undefined;
+    const createFromFile = async (): Promise<CreateResult> => {
+      const sent = await uploadFile(writes, { name: uploadFileName(`assist-lookup-${item.name}.json`), content: new Blob([bytes as BlobPart]), timeoutMs: LOOKUP_UPLOAD_TIMEOUT_MS });
+      if (!sent.ok) {
+        notCreated = `${STEP_TEXT.uploadFailed(label, failureText(sent.kind, "status" in sent ? sent.status : undefined))}${nextConfirm(sent.kind)}`;
+        return sent;
+      }
+      upload = sent.data;
+      const result = await createDataLookupFromFile(writes, sent.data, { wait: sleep });
+      if (result.ok || result.kind !== "not-finished") return result;
+      notCreated = STEP_TEXT.notFinished(label, result.tries);
+      return { ok: false, kind: "invalid", status: 400, issues: [{ message: NOT_FINISHED_MESSAGE }] };
+    };
+    progress(step, at, total, viaFile ? STEP_TEXT.sendingFile(item.name, body.rows.length, bytes.byteLength) : STEP_TEXT.sending(item.name, body.rows.length));
     const done = await guardedCreate({
       label,
       idKind: "lookup",
       readNamed: () => lookupsNamed(item.name),
       seen: new Set(input.target.lookups.map(({ id }) => id)),
-      create: () => createDataLookup(writes, body),
+      create: viaFile ? createFromFile : () => createDataLookup(writes, body),
       readAfterInvalid: true,
-      bytes: () => new TextEncoder().encode(JSON.stringify(body)).length,
+      bytes: () => bytes.byteLength,
+      notCreated: () => notCreated,
     });
-    if (done.kind === "stop") return done.stop;
+    if (done.kind === "stop") {
+      if (!upload) return done.stop;
+      // A failed stop means that no lookup was created, so the upload is not used. After another stop the lookup may
+      // exist, so the step gives the ids of the upload.
+      return { ...done.stop, reason: `${done.stop.reason} ${done.stop.state === "failed" ? STEP_TEXT.unusedUpload(upload) : STEP_TEXT.uploadIds(label, upload)}` };
+    }
     keep({ key: item.key, idKind: "lookup", sourceId: item.sourceId, name: item.name, targetId: done.id, how: "created" });
     const shown = item.uses ? `${item.name} (id ${done.id}), used by ${item.uses.length > 0 ? and(item.uses) : "no unit of the bundle"}` : `${item.name} (id ${done.id})`;
     (item.uses ? tally.empties : tally.exists).push(shown);
+    if (upload) tally.notes.push(STEP_TEXT.fileRoute(item.name, bytes.byteLength, upload));
     progress(step, at, total, STEP_TEXT.counting(item.name));
     const read = await readBack(done.id);
     if (done.kind === "found") {
@@ -726,7 +849,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       return { state: "failed", reason: `${done.reason} A lookup of this name is now on the target, id ${done.id}. Assist added it to the import map and did not create it again. Check its rows on the target, then run the import again.` };
     }
     if (!read.ok) return { state: "outcome unknown", reason: `Assist created ${label} and could not read it back.` };
-    return undefined;
+    return counted(read.data.rowCount);
   };
 
   const lookupItems = (step: ImportStep): LookupItem[] | { noJoin: string } => {
@@ -794,7 +917,9 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const endorsementsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
-    const list = stepRecords(step, "endorsement").filter((record) => want(mappingKey("endorsement", record.unit.sourceId)));
+    // Slice 10 Task 9: a held endorsement that maps to an endorsement of the existing scheme is used, not created.
+    const used = new Set((plan.endorsementMatches ?? []).map(({ key }) => key));
+    const list = stepRecords(step, "endorsement").filter((record) => want(mappingKey("endorsement", record.unit.sourceId)) && !used.has(planUnitKey(record.unit)));
     if (list.length === 0 && only) return { state: "done", message: STEP_TEXT.onlyOther };
     progress(step, 0, list.length);
     const scheme = entryOf(map, schemeKey);
@@ -837,7 +962,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const result = await write(() => createEndorsement(writes, body as EndorsementCreateBody));
       if (!result.ok) {
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason });
+        if (result.kind === "invalid" || notSent(result.kind)) return tally.outcome({ state: "failed", reason });
         // Core does not keep identifiers unique, so read the endorsements of the new scheme for this identifier and
         // insurer that the map does not have.
         const found = await getEndorsementRecords(reads, scheme.targetId);
@@ -847,11 +972,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           const id = added[0].endorsementLibId as number;
           keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: id, how: "created" });
           tally.exists.push(`${identifier} (id ${id})`);
-          return tally.outcome({ state: "outcome unknown", reason: `${reason} An endorsement ${identifier} is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} An endorsement ${identifier} is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.${nextConfirm(result.kind)}` });
         }
         return tally.outcome({
           state: "outcome unknown",
-          reason: `${reason} ${added.length === 0 ? `Assist found no endorsement ${identifier} on the new scheme that the map does not have.` : `The new scheme has ${added.length} such endorsements.`} Assist did not create ${identifier} or any later endorsement of this step.`,
+          reason: `${reason} ${added.length === 0 ? `Assist found no endorsement ${identifier} on the new scheme that the map does not have.` : `The new scheme has ${added.length} such endorsements.`} Assist did not create ${identifier} or any later endorsement of this step.${added.length === 0 ? nextConfirm(result.kind) : ""}`,
         });
       }
       keep({ key, idKind: "endorsement", sourceId: record.unit.sourceId, name: identifier, targetId: result.data.id, how: "created" });
@@ -903,6 +1028,15 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       onScheme = read;
     }
     const differ: string[] = [];
+    // Slice 10 Task 13: the templates whose type the person set to that of the file, as the plan offered.
+    const typeSet = new Set((plan.templateTypes ?? []).filter(({ set }) => set).map(({ key }) => key));
+    // Slice 10 Task 14: the file to upload, with each source id token that has a target id in the import map changed.
+    // The held bytes go when no token changes. The notes name each change and warning, after the attach.
+    const riskGroupIds = bundleRiskGroupIds(manifest, records);
+    const fileToUpload = (name: string, file: { extension: string; bytes: Uint8Array }) => {
+      const mapped = mapTemplateFile(name, file.extension, file.bytes, riskGroupIds, mapResolver(map));
+      return { ...file, bytes: mapped.bytes, notes: templateIdNotes(mapped.result, "result") };
+    };
 
     // The upload of the file. The file goes as raw bytes, so the request is the size of the file.
     const upload = async (label: string, bytes: Uint8Array, extension: string, created: boolean): Promise<{ ok: true; ids: TemplateUploadIds } | { ok: false; stop: Stop }> => {
@@ -911,7 +1045,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       // FileUploadsApi sets no request size limit (FileUploadsApi/Startup.cs:33-41) and checks no size
       // (BLL/FileUploadsService.cs:69-70, :198-210). So a 413 comes from a server in front of Core, before Core runs.
       if (sent.kind === "http" && sent.status === 413) return { ok: false, stop: { state: "failed", reason: STEP_TEXT.fileTooLarge(label, bytes.byteLength, created) } };
-      const after = created ? "The template is on the target with no file. Run the import again to upload the file." : "The template was not created.";
+      const after = created ? "The template is on the target with no file. Run the import again to upload the file." : `The template was not created.${nextConfirm(sent.kind)}`;
       return { ok: false, stop: { state: "failed", reason: `SchemeServe did not confirm the upload of the file of ${label}. ${failureText(sent.kind, "status" in sent ? sent.status : undefined)} ${after}` } };
     };
 
@@ -922,7 +1056,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       let read: Awaited<ReturnType<typeof getTemplateRecord>> | undefined;
       if (!attached.ok) {
         const reason = `SchemeServe did not confirm the attach of the file of ${label} (id ${id}). ${createFailure(attached)}`;
-        if (attached.kind === "invalid" || notSent(attached)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file. ${STEP_TEXT.unusedUpload(ids)}` };
+        if (attached.kind === "invalid" || notSent(attached.kind)) return { state: "failed", reason: `${reason} The template has no file. Run the import again to upload the file. ${STEP_TEXT.unusedUpload(ids)}` };
         // The read after the failure is also the read-back, when it gives a file link (review N4).
         read = await getTemplateRecord(reads, id);
         if (!read.ok || !read.data.fileStored) {
@@ -937,9 +1071,12 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     };
 
     for (const [at, record] of list.entries()) {
-      const source = isObject(record.body) ? record.body : {};
-      const name = typeof source.name === "string" ? source.name : String(record.unit.sourceId);
+      const held = isObject(record.body) ? record.body : {};
+      const name = typeof held.name === "string" ? held.name : String(record.unit.sourceId);
       const label = `template ${name}`;
+      // The change runs again on the body, so that only a change that code offers can go in the create.
+      const typeChange = typeSet.has(planUnitKey(record.unit)) ? fileTypeChange(held) : undefined;
+      const source = typeChange ? withFileType(held) : held;
       const key = mappingKey("template", record.unit.sourceId);
       const sourceInsurer = source.insurerId;
       let insurerId = 0;
@@ -960,11 +1097,19 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         if (!read.data.fileStored) {
           // An earlier run created the template, and its file did not reach it. Upload and attach the file again.
           const file = templateFileOf(source, label);
-          if (!file.ok) return tally.outcome({ state: "failed", reason: file.reason });
-          const sent = await upload(label, file.bytes, file.extension, true);
+          if (!file.ok) {
+            // Review of Task 13: an earlier run set the type to that of the file, and the person removed the change.
+            const offer = typeChange ? undefined : fileTypeChange(held);
+            if (offer && read.data.record.type === offer.to) return tally.outcome({ state: "failed", reason: TEMPLATE_TYPE_TEXT.targetHas(name, known.targetId, offer) });
+            return tally.outcome({ state: "failed", reason: file.reason });
+          }
+          const changed = fileToUpload(name, file);
+          const sent = await upload(label, changed.bytes, file.extension, true);
           if (!sent.ok) return tally.outcome(sent.stop);
           const stop = await attachAndRead(label, name, known.targetId, sent.ids, body, file.extension);
           if (stop) return tally.outcome(stop);
+          tally.notes.push(...changed.notes);
+          if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
         } else {
           differ.push(...compareTemplate(tally, name, body, read.data, typeof source.file === "object" && source.file !== null ? String((source.file as Json).fileExtension) : ""));
         }
@@ -978,13 +1123,14 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (refused) return tally.outcome({ state: "failed", reason: refused });
       const lost = onScheme.find((item) => item.name !== null && sameName(item.name, name) && item.insurerId === insurerId && !mapped.has(item.documentTemplateId));
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostTemplate(name, lost.documentTemplateId) });
-      const sent = await upload(label, file.bytes, file.extension, false);
+      const changed = fileToUpload(name, file);
+      const sent = await upload(label, changed.bytes, file.extension, false);
       if (!sent.ok) return tally.outcome(sent.stop);
       const created = await write(() => createDocumentTemplate(writes, body as TemplateCreateBody));
       if (!created.ok) {
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(created)}`;
         const unused = STEP_TEXT.unusedUpload(sent.ids);
-        if (created.kind === "invalid" || notSent(created)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. ${unused}` });
+        if (created.kind === "invalid" || notSent(created.kind)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. ${unused}` });
         // The create may have left the template. Read the templates of the new scheme for one of this name and insurer
         // that neither the map nor the read before the create has.
         const after = await readOnScheme();
@@ -997,13 +1143,15 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           tally.exists.push(`${name} (id ${id})`);
           return tally.outcome({ state: "outcome unknown", reason: `${reason} A template ${name} is now on the new scheme, id ${id}. Assist added it to the import map and did not attach the file. Run the import again to attach the file. ${unused}` });
         }
-        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step. ${unused}` });
+        return tally.outcome({ state: "outcome unknown", reason: `${reason} ${added.length === 0 ? `Assist found no new template ${name} on the new scheme.` : `The new scheme has ${added.length} new templates of this name.`} Assist did not create ${name} or any later template of this step.${added.length === 0 ? nextConfirm(created.kind) : ""} ${unused}` });
       }
       keep({ key, idKind: "template", sourceId: record.unit.sourceId, name, targetId: created.data.id, how: "created" });
       mapped.add(created.data.id);
       tally.exists.push(`${name} (id ${created.data.id})`);
+      if (typeChange) tally.notes.push(TEMPLATE_TYPE_TEXT.result(name, typeChange));
       const stop = await attachAndRead(label, name, created.data.id, sent.ids, body, file.extension);
       if (stop) return tally.outcome(stop);
+      tally.notes.push(...changed.notes);
       progress(step, at + 1, list.length);
     }
     if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.templateDiffers(differ) });
@@ -1032,7 +1180,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   };
 
   // The save body of the set with the ids of the import map now.
-  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, mapResolver(map));
+  const saveBodyOf = (settings: BundleRecord, pages: readonly BundleRecord[]) => questionSetSaveBody(settings, pages, pickResolver(map, review.mappings));
 
   // The risk group records of the new scheme after a publish (GET /riskgroups/scheme/{id},
   // RiskGroupsApi/Controllers/RiskGroupsController.cs:43-46). Each risk group of the set joins the import map with the
@@ -1074,7 +1222,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const saved = await write(() => saveQuestionSet(writes, schemeId, built.body as unknown as QuestionSet));
     if (!saved.ok) {
       if (saved.kind === "invalid") return { stop: { state: "failed", reason: STEP_TEXT.saveRefused(saved.issues) } };
-      if (NOT_SENT_FAILURES.has(saved.kind)) return { stop: { state: "failed", reason: STEP_TEXT.saveNotSent } };
+      if (notSent(saved.kind)) return { stop: { state: "failed", reason: STEP_TEXT.saveNotSent } };
       return { stop: { state: "outcome unknown", reason: STEP_TEXT.saveUnknown } };
     }
     tally.exists.push(`a saved question set of scheme ${schemeId}, with ${built.body.questionPages.length} ${built.body.questionPages.length === 1 ? "page" : "pages"}`);
@@ -1092,7 +1240,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         const first = firstSaveOf(settings, pages);
         if (!first.ok) return { state: "failed", reason: first.reason };
         if (first.leftOut.length > 0) tally.notes.push(FIRST_SAVE_TEXT.leftOut(first.leftOut));
-        const built = questionSetSaveBody(first.settings, first.pages, mapResolver(map));
+        const built = questionSetSaveBody(first.settings, first.pages, pickResolver(map, review.mappings));
         if (!built.ok) return { state: "failed", reason: STEP_TEXT.setBlocked(built.blocked) };
         const sent = await sendSave(tally, schemeId, built);
         if ("stop" in sent) return sent.stop;
@@ -1104,7 +1252,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       }
       const published = await write(() => publishQuestionSet(writes, schemeId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return { state: "failed", reason: STEP_TEXT.publishNotSent };
+        if (notSent(published.kind)) return { state: "failed", reason: STEP_TEXT.publishNotSent };
         return { state: "outcome unknown", reason: STEP_TEXT.publishUnknown };
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1123,10 +1271,34 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   // so that a second run reads and checks the saved set, and does not save again. A set that names a risk group by id
   // in text saves in two passes, with a first Publish between them (firstPass). The second save is checked like a
   // single save, and the publish step publishes again.
+  // Slice 10 Task 18: the pages that an import into an existing scheme adds, and their Publish (add-pages-step.ts).
+  const addPagesRun = (step: ImportStep, tally: Tally): AddPagesRun => ({
+    plan,
+    records,
+    leftOut,
+    reads,
+    map: () => map,
+    keep,
+    resolve: () => pickResolver(map, review.mappings),
+    sendSave: (schemeId, built) => sendSave(tally, schemeId, built),
+    publish: async (schemeId) => {
+      const published = await write(() => publishQuestionSet(writes, schemeId));
+      if (!published.ok) return { stop: notSent(published.kind) ? { state: "failed", reason: STEP_TEXT.publishNotSent } : { state: "outcome unknown", reason: STEP_TEXT.publishUnknown } };
+      const id = isObject(published.data) ? published.data.questionSetId : undefined;
+      return typeof id === "number" && Number.isSafeInteger(id) && id >= 1 ? { id } : { stop: { state: "outcome unknown", reason: STEP_TEXT.noPublishedId } };
+    },
+    row: (field, intended, readBack, matches) => tally.row(field, intended, readBack, matches),
+    kept: (text) => tally.kept.push(text),
+    exists: (text) => tally.exists.push(text),
+    blockedText: (blocked) => STEP_TEXT.setBlocked(blocked),
+    progress: (done, total) => progress(step, done, total),
+  });
+
   const questionSetStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
     save();
     const tally = new Tally();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.later?.existing) return tally.outcome(await runAddPages(addPagesRun(step, tally)));
     const { settings, pages } = setRecords(step);
     if (!settings) return tally.outcome({ state: "failed", reason: "The step has no question-set settings, so Assist did not save the question set." });
     const scheme = entryOf(map, schemeKey);
@@ -1179,7 +1351,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     else {
       const published = await write(() => publishQuestionSet(writes, scheme.targetId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
+        if (notSent(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
         return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.publishUnknown });
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1198,6 +1370,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     save();
     const tally = new Tally();
     if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    if (plan.later?.existing) return tally.outcome(await runAddPagesPublish(addPagesRun(step, tally)));
     if (plan.later && !plan.steps.some(({ kind }) => kind === "question-set")) return laterPublishStep(step, tally);
     const draft = plan.steps.find((item) => item.kind === "question-set" && item.included);
     const { settings, pages } = draft ? setRecords(draft) : { settings: undefined, pages: [] };
@@ -1211,7 +1384,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     else {
       const published = await write(() => publishQuestionSet(writes, scheme.targetId));
       if (!published.ok) {
-        if (NOT_SENT_FAILURES.has(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
+        if (notSent(published.kind)) return tally.outcome({ state: "failed", reason: STEP_TEXT.publishNotSent });
         return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.publishUnknown });
       }
       const id = isObject(published.data) ? published.data.questionSetId : undefined;
@@ -1269,15 +1442,24 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (!Array.isArray(read)) return tally.outcome(read);
       onScheme = read;
     }
+    // Slice 10 Task 7: the rule match of the plan gives the priority of each kept rule. The person saw each rule of the
+    // target scheme before Confirm, so such a rule is not a lost create of an earlier run.
+    const planned = plan.ruleMatch?.priorities ?? {};
+    const setByYou = new Set(plan.ruleMatch?.setByYou ?? []);
+    const seenBefore = new Set(plan.ruleMatch?.targetRuleIds ?? []);
     const differ: string[] = [];
     for (const [at, record] of list.entries()) {
       const label = `rule ${String(record.unit.sourceId)}`;
       const shown = `Rule ${String(record.unit.sourceId)}`;
       const key = mappingKey("rule", record.unit.sourceId);
-      const remapped = remapRecord(record, mapResolver(map));
+      const remapped = remapRecord(record, pickResolver(map, review.mappings));
       if (!remapped.ok) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleBlocked(label, remapped.blocked) });
       // The rule belongs to the new scheme. The export keeps schemeId with a slot, so remap gave the same id.
-      const body: Json = { ...(isObject(remapped.body) ? remapped.body : {}), schemeId: scheme.targetId };
+      // Slice 10 Task 5: in existing mode a mapped question name changes in the QuestionName parameters only.
+      const renamed = rewriteQuestionNames(remapped.body, plan.questions?.map ?? {});
+      const body: Json = { ...(isObject(renamed) ? renamed : {}), schemeId: scheme.targetId };
+      const priority = planned[planUnitKey(record.unit)];
+      if (priority !== undefined) body.priority = priority;
       const compare = (id: number, read: unknown) => {
         const matches = sameRule(body, read);
         tally.row(shown, ruleShape(body), ruleShape(read), matches);
@@ -1287,15 +1469,29 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       if (known) {
         const read = await getRule(reads, known.targetId);
         if (!read.ok) return tally.outcome(read.kind === "http" && read.status === 404 ? missing(step, key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, read.status)}` });
-        compare(known.targetId, read.data);
+        // Review R1: the priority of the edits is gone in a new session. A rule of the import map may have the priority
+        // that the person set in the earlier run. Only a difference in the priority is kept, with a note. This applies
+        // only with a rule match (existing mode) and with no priority that the person set in this session. A new-scheme
+        // run and a priority that Core did not keep still fail.
+        const back = ruleShape(read.data).priority;
+        const relaxed = plan.ruleMatch !== undefined && !setByYou.has(planUnitKey(record.unit));
+        if (relaxed && !sameRule(body, read.data) && sameRule({ ...body, priority: back }, read.data)) {
+          tally.row(shown, ruleShape(body), ruleShape(read.data), true);
+          tally.notes.push(STEP_TEXT.heldPriority(shown, known.targetId, Number(back), Number(body.priority ?? 0)));
+        } else compare(known.targetId, read.data);
         tally.kept.push(`${shown} (id ${known.targetId})`);
         progress(step, at + 1, list.length);
         continue;
       }
-      const lost = onScheme.find((item) => !mapped.has(item.id) && sameRule(body, item.rule));
+      const lost = onScheme.find((item) => !mapped.has(item.id) && !seenBefore.has(item.id) && sameRule(body, item.rule));
       if (lost) return tally.outcome({ state: "outcome unknown", reason: STEP_TEXT.lostRule(label, lost.id) });
       const refused = refusedBody(label, body, record);
       if (refused) return tally.outcome({ state: "failed", reason: refused });
+      // Slice 10 review O-a: in existing mode the plan blocks a rule whose insurer is not on the scheme. The step checks
+      // it again before the create, so that no such rule reaches Core.
+      if (plan.later?.existing && body.insurerId !== 0 && !(plan.later.insurers ?? []).includes(body.insurerId as number)) {
+        return tally.outcome({ state: "failed", reason: TARGET_TEXT.ruleInsurerOff(label, Number(body.insurerId), plan.later.schemeId) });
+      }
       const result = await write(() => createRule(writes, body as RuleCreateBody));
       if (!result.ok) {
         if (result.kind === "invalid" && refusesAnyInsurer(body, result.issues)) {
@@ -1304,7 +1500,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           continue;
         }
         const reason = `SchemeServe did not confirm the create of ${label}. ${createFailure(result)}`;
-        if (result.kind === "invalid" || notSent(result)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. Assist created no later rule of this step.` });
+        if (result.kind === "invalid" || notSent(result.kind)) return tally.outcome({ state: "failed", reason: `${reason} It was not created. Assist created no later rule of this step.` });
         // The create may have left the rule. Read the rules of the new scheme for a new one with this content.
         const after = await rulesOnScheme(scheme.targetId);
         if (!Array.isArray(after)) return tally.outcome({ state: "outcome unknown", reason: `${reason} ${after.reason} The rule may exist on the target.` });
@@ -1314,11 +1510,11 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           const id = added[0].id;
           keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: id, how: "created" });
           tally.exists.push(`${shown} (id ${id})`);
-          return tally.outcome({ state: "outcome unknown", reason: `${reason} A rule with this content is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.` });
+          return tally.outcome({ state: "outcome unknown", reason: `${reason} A rule with this content is now on the new scheme, id ${id}. Assist added it to the import map and did not create it again.${nextConfirm(result.kind)}` });
         }
         return tally.outcome({
           state: "outcome unknown",
-          reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.`,
+          reason: `${reason} ${added.length === 0 ? "Assist found no new rule with this content on the new scheme." : `The new scheme has ${added.length} new rules with this content.`} Assist created no later rule of this step.${added.length === 0 ? nextConfirm(result.kind) : ""}`,
         });
       }
       const stored = keep({ key, idKind: "rule", sourceId: record.unit.sourceId, name: shown, targetId: result.data.id, how: "created" });
@@ -1335,6 +1531,94 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     }
     if (differ.length > 0) return tally.outcome({ state: "failed", reason: STEP_TEXT.ruleDiffers(differ) });
     return tally.outcome();
+  };
+
+  // Slice 10 Task 9: the update of each matched endorsement that the person chose (endorsement-update-step.ts).
+  const endorsementUpdatesStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    const matches = (plan.endorsementMatches ?? []).filter(({ key, update }) => update && !leftOut.has(key) && (plan.unitSteps[key] ?? []).includes(step.n));
+    return runEndorsementUpdates({
+      matches,
+      writes,
+      reads,
+      write,
+      check: (label, values, sourceId) => refusedBody(label, values, records.find(({ unit }) => unit.kind === "endorsement" && unit.sourceId === sourceId)),
+      progress: (done, total) => progress(step, done, total),
+    });
+  };
+
+  // Slice 12 Task 9: the rating files (rating-files-step.ts). The step reads the insurers and the saved set of the target
+  // scheme, then maps each kept rating of its batch with the import map. Slice 12 Task 10: first it posts each First
+  // Premium rating that the rule allows (rating-post-step.ts). Only then does it give the files of the other ratings.
+  const ratingsStep = (step: ImportStep) => async (): Promise<StepOutcome> => {
+    save();
+    if (only) return { state: "done", message: STEP_TEXT.onlyOther };
+    const scheme = entryOf(map, schemeKey);
+    if (!scheme) return { state: "failed", message: RATING_FILES_TEXT.noScheme };
+    const list = stepRecords(step, "rating");
+    progress(step, 0, list.length);
+    const insurers = await readSchemeInsurers(reads, scheme.targetId);
+    if (!insurers.ok) return { state: "failed", message: `${insurers.reason} ${RATING_FILES_TEXT.noFiles}` };
+    const set = await getQuestionSet(reads, scheme.targetId, "saved");
+    if (!set.ok) return { state: "failed", message: `${RATING_FILES_TEXT.setUnreadable} ${failureText(set.kind, "status" in set ? set.status : undefined)}` };
+    const labels = new Map((plan.ratings ?? []).map(({ key, label }) => [key, label]));
+    const inBatch = new Set(manifest.units.filter((unit) => unit.batch === step.batch && unit.kind === "rating").map((unit) => planUnitKey(unit)));
+    const filesInput: RatingFilesInput = {
+      ratings: list.map((record) => {
+        const key = planUnitKey(record.unit);
+        return { key, label: labels.get(key) ?? `Rating ${String(record.unit.sourceId)}`, record };
+      }),
+      leftOut: plan.leftOut.filter(({ key }) => inBatch.has(key)).map(({ label, reason }) => ({ label, reason })),
+      entries: manifest.ratings ?? [],
+      resolve: pickResolver(map, review.mappings),
+      questionNames: plan.questions?.map ?? {},
+      schemeId: scheme.targetId,
+      environment: plan.environment,
+      insurers: insurers.ids,
+      set: set.data,
+      // Task 10d: the person's choices of the strip, from the proposal.
+      kept: (key) => (plan.ratings ?? []).some((rating) => rating.key === key && rating.kept === true),
+      indexStrips: (key, table) =>
+        (plan.ratings ?? []).some(
+          (rating) =>
+            rating.key === key &&
+            rating.mapping.state !== "blocked" &&
+            [...(rating.mapping.strip?.indexTables ?? []), ...(rating.mapping.strip?.unknownTables ?? [])].some((item) => item.table === table && item.stripped),
+        ),
+      // Task 10b: a rating that the proposal showed as not moved keeps that state.
+      proposed: new Map((plan.ratings ?? []).map((rating) => [rating.key, ratingRoute(rating).route === "not moved" ? "not moved" : rating.mapping.state])),
+      // The name on the target: from the mapping review for a matched insurer, else from the import map.
+      insurerName: (id) => input.target.insurers.find((item) => item.id === id)?.name ?? map.entries.find((entry) => entry.idKind === "insurer" && entry.targetId === id)?.name,
+    };
+    const planned = ratingsAtRun(filesInput);
+    if (!planned) return { state: "failed", message: RATING_FILES_TEXT.setUnreadable };
+    const posts = await runRatingPosts({
+      writes,
+      reads,
+      schemeId: scheme.targetId,
+      accountId: input.accountId,
+      planned,
+      proposed: plan.ratings ?? [],
+      postedId: (sourceId) => postedRatingOf(map, sourceId),
+      postedFor: (ratingId) => postedSourceOf(map, ratingId),
+      record: (sourceId, targetId, stale) => {
+        map = stale === undefined ? addPostedRating(map, { sourceId, targetId }) : replacePostedRating(map, { sourceId, targetId }, stale);
+        return onMap(map) !== false;
+      },
+      write,
+      progress: (done, total) => progress(step, done, total),
+    });
+    const check = posts.rows.length === 0 ? {} : { readBack: posts.rows, check: posts.rows.every(({ matches }) => matches) ? ("matches" as const) : ("differs" as const) };
+    // Task 10d: one line for each rating.
+    if (posts.stopped) return { state: posts.state, message: posts.lines.join("\n"), ...check };
+    const built = ratingFilesOf({ ...filesInput, posted: posts.posted });
+    progress(step, list.length, list.length);
+    if (built.files) input.onRatingFiles?.(built.files);
+    const state = posts.state === "done" ? built.outcome.state : posts.state;
+    // Task 10d: a step with ratings that moves none, by a post or a file, fails.
+    const moved = posts.posted.size > 0 || built.files !== undefined || list.length === 0;
+    return { state: state === "done" && !moved ? "failed" : state, message: [...posts.lines, built.outcome.message].filter(Boolean).join("\n"), ...check };
   };
 
   const laterTask = async (): Promise<StepOutcome> => ({ state: "not run", message: STEP_TEXT.laterTask });
@@ -1357,6 +1641,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: lookupsStep(step) };
       case "endorsements":
         return { operation, run: endorsementsStep(step) };
+      case "endorsement-updates":
+        return { operation, run: endorsementUpdatesStep(step) };
       case "templates":
         return { operation, run: templatesStep(step) };
       case "question-set":
@@ -1365,6 +1651,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
         return { operation, run: publishStep(step) };
       case "rules":
         return { operation, run: rulesStep(step) };
+      case "ratings":
+        return { operation, run: ratingsStep(step) };
       default:
         return { operation, run: laterTask };
     }
@@ -1405,7 +1693,10 @@ export async function readSchemeInsurers(reads: ApiClient, schemeId: number): Pr
 function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly BundleRecord[], start: ImportMap, keep: (batch: { file: string; sha256: string }) => void): (n: number, state: StepState) => void {
   const unitBatch = new Map(manifest.units.map((unit) => [JSON.stringify([planUnitKey(unit), unit.part ?? null]), unit.batch]));
   const loaded = new Set(records.map((record) => unitBatch.get(JSON.stringify([planUnitKey(record.unit), record.unit.part ?? null]))));
-  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken").map(({ key }) => key));
+  // A unit left out because an existing scheme keeps its question set (slice 10 Task 4) cannot move in a later run
+  // either, so it does not keep its batch from being done. A rule that the target scheme has already (by "match",
+  // slice 10 Task 7) is on the target, so it does not keep its batch from being done either.
+  const leftOut = new Set(plan.leftOut.filter(({ by }) => by !== "broken" && by !== "target" && by !== "match").map(({ key }) => key));
   const byN = new Map(plan.steps.map((step) => [step.n, step]));
   const publish = plan.steps.find(({ kind, included }) => kind === "publish" && included);
   const pending: { file: string; sha256: string; needs: Set<number> }[] = [];
@@ -1421,6 +1712,9 @@ function doneBatchWatch(plan: ImportPlan, manifest: Manifest, records: readonly 
       return step ? [step] : [];
     });
     if (own.some(({ included }) => !included)) continue;
+    // Slice 12 Task 9, review R1: no later run could build the rating files of a done batch again. A batch with ratings
+    // is never done. Slice 12 Task 10: the map records each posted rating, so a run again does not post it twice.
+    if (own.some(({ kind }) => kind === "ratings")) continue;
     if (publish && own.some(({ kind }) => kind === "question-set")) own.push(publish);
     const needs = new Set<number>();
     const add = (n: number) => {

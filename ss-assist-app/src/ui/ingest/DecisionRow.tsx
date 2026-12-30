@@ -6,7 +6,8 @@ import { UNPROVEN_NOTE } from "../../domain/ingest/check-mapping";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import type { VisionMark } from "../../domain/ingest/page-vision";
-import { lineText } from "../../domain/ingest/review";
+import { lineText, NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
+import { NOT_TICKED, TICKED } from "../../domain/ingest/tick-box";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -141,6 +142,7 @@ export const DECISION_TEXT = {
   requiredPart: "Required part",
   optionalPart: "Optional",
   tick: "Tick for yes",
+  ticked: "Ticked",
   misfit: "Misfit",
   gate: "Gate",
   conflict: "Conflict",
@@ -176,8 +178,21 @@ export const DECISION_TEXT = {
   clefHad: (option: string) => `Clef had chosen ${option}.`,
   accept: "Accept",
   acceptClef: (option: string) => `Accept Clef's choice ${option}`,
-  // A long list gets no Clef call (Nic, 2026-11-27). MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
+  // A long list gets no Clef call (Nic, 2026-11-27). The row says this when no call with the full list goes out. MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
   longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
+  // Slice 13 Task 49: with "Use real data", the model gets the full list and the value.
+  listMark: "Model",
+  listChose: "The model suggests this option of the list. Not accepted yet.",
+  acceptList: (value: string) => `Accept the suggestion of the model, ${value}`,
+  listReason: (reason: string) => (reason === "" ? "The model gave no reason." : `Reason of the model: ${reason}`),
+  listHad: (value: string) => `The model had suggested ${value}.`,
+  listAsking: "The model reads the full list for an option that fits. You can choose the option now.",
+  listNone: (reason: string) => `The model found no option in the list that fits.${reason === "" ? "" : ` Reason of the model: ${reason}`} Choose the option.`,
+  listRefused: "The model gave a text that is not an option of the list, so Assist shows no suggestion. Choose the option.",
+  listFailed: "The model call for the list failed, so this decision has no suggestion. Choose the option.",
+  listTooLarge: "One option of the list, or the value, is too large for a model call, so this decision has no suggestion. Choose the option.",
+  listParts: (parts: number) => `The list does not fit in one model call, so it went in ${parts} parts.`,
+  listMissed: (missed: number) => `The model gave no answer for ${missed} of the parts, so the list can have a better option.`,
   // Task 9t: a value of tick marks only gets no Clef call.
   tickMarks: "The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.",
   // Task 9s: the line that says which answers put the question in play.
@@ -338,6 +353,7 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
 
 // The status text of a row. The model's value that code cannot prove has its own text (Task 9v, Task 9l).
 export function statusText(row: Pick<DecisionView, "status" | "kind" | "derived">): string {
+  if (row.status === "derived-chose" && row.derived?.by === "list") return DECISION_TEXT.listChose;
   if (row.status !== "derived-chose" || row.derived?.by !== "model") return STATUS_TEXT[row.status];
   return row.kind === "conversion" ? DECISION_TEXT.unprovenChose : DECISION_TEXT.modelChose;
 }
@@ -377,6 +393,7 @@ type Proposal = { option: string; preselected: boolean; mark: string; accept: (s
 function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
   if (row.derived?.by === "model" && row.kind === "conversion") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
   if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
+  if (row.derived?.by === "list") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.listMark, accept: DECISION_TEXT.acceptList };
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
   if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
   // A convention shows like a preselected Clef option (Task 9u). It is not an answer until the person accepts it.
@@ -393,11 +410,8 @@ function partProposal(row: DecisionView, part: RowPart): Proposal | null {
 
 // True when the control of the part shows a proposal itself: an option list, or the read options of a data lookup.
 function showsProposal(part: RowPart, lookup: LookupState | undefined): boolean {
-  return part.control.kind === "options" || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
+  return part.control.kind === "options" || (part.control.kind === "tick" && !part.required) || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
 }
-
-// The value that Core stores for a ticked CheckBox (set-behaviour.ts, defaultOf).
-const TICKED = "checked";
 
 // More options than this show as a drop-down, not as buttons.
 const MAX_BUTTONS = 6;
@@ -516,9 +530,33 @@ function TickControl({ label, name, value, onAnswer }: { label: string; name: st
   return (
     <label className="decision-row__tick">
       {/* The title shows the question text. The box has it as its accessible name only. */}
-      <input type="checkbox" aria-label={label} checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : "")} />
+      <input type="checkbox" aria-label={label} checked={value === TICKED} onChange={(event) => onAnswer(name, event.target.checked ? TICKED : NOT_TICKED)} />
       <span aria-hidden="true">{DECISION_TEXT.tick}</span>
     </label>
+  );
+}
+
+// A tick box of the facts review: one button for each state. An open decision has no state yet, so an empty box cannot
+// show that the person chose no tick. value is null while the person has not answered.
+function TickChoice({ label, name, value, onAnswer, proposal }: { label: string; name: string; value: string | null; onAnswer: (name: string, value: string) => void; proposal: Proposal | null }) {
+  const shown = (state: string) => (state === TICKED ? DECISION_TEXT.ticked : NOT_TICKED_TEXT);
+  return (
+    <div role="group" aria-label={label} className="decision-row__options">
+      {[TICKED, NOT_TICKED].map((state) => {
+        const proposed = proposal !== null && proposal.option === state;
+        let className = "decision-option";
+        if (state === value) className += " decision-option--chosen";
+        else if (proposed && proposal.preselected && value === null) className += " decision-option--clef";
+        return (
+          <span key={state} className="decision-option__item">
+            <button type="button" className={className} aria-pressed={state === value} onClick={() => onAnswer(name, state)}>
+              {shown(state)}
+            </button>
+            {proposed && <span className="clef-mark">{proposal.mark}</span>}
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
@@ -537,11 +575,15 @@ type PartProps = {
   derivedInBox?: boolean;
   // True when the value in the box is the model's value that code cannot prove (Task 9l). It shows in a box of any kind.
   anyBox?: boolean;
+  // Present in the facts review: true when the person or a proposal answered the row. A tick box that is not required
+  // then shows its two states. The platform refuses a required box with no tick, so that box shows the tick only.
+  answered?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false }: PartProps) {
+function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
+  if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
     return <OptionControl label={label} name={part.name} value={value} options={control.options} onAnswer={onAnswer} clef={clef} labels={labels} onAcceptClef={onAcceptClef} />;
@@ -612,7 +654,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
               {pick.state === "choose" && pick.done === null && (
                 <div className="decision-row__controls">
                   {pick.parts.map((part) => (
-                    <PartControl key={part.name} part={part} label={part.label === null ? label : `${label}, ${part.label}`} value={values[part.name] ?? ""} onAnswer={onAnswer} />
+                    <PartControl key={part.name} part={part} label={part.label === null ? label : `${label}, ${part.label}`} value={values[part.name] ?? ""} onAnswer={onAnswer} answered={false} />
                   ))}
                 </div>
               )}
@@ -718,6 +760,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
+                answered={review ? !open : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);
@@ -762,7 +805,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </div>
       )}
       {row.status === "changed" && row.derived && row.derived.value !== chosen && (
-        <p className="decision-row__note">{DECISION_TEXT.derivedHad(row.labels?.get(row.derived.value) ?? row.derived.value)}</p>
+        <p className="decision-row__note">{(row.derived.by === "list" ? DECISION_TEXT.listHad : DECISION_TEXT.derivedHad)(row.labels?.get(row.derived.value) ?? tickText(row.derived.value))}</p>
       )}
       {row.status === "changed" && !row.derived && row.clef !== null && row.clef.option !== chosen && (
         <p className="decision-row__note">

@@ -359,6 +359,15 @@
   gap: 4px 10px;
 }
 
+/* The state stays beside a long text, at its first line. */
+.mapping-row__head--beside {
+  flex-wrap: nowrap;
+}
+
+.mapping-row__head--beside .mapping-pill {
+  flex: none;
+}
+
 .mapping-row__name {
   font-weight: 700;
   color: var(--text-strong);
@@ -431,4 +440,338 @@
 
 .mapping-row__hint {
   color: var(--muted);
+}
+
+/* The wording of a row of the endorsement load, slice 11 Task 3. The view holds the allowed tags only. The HTML that
+   the write saves shows as text and wraps. */
+.endorsement-wording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.endorsement-wording__html pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+/* Slice 2a Task 18: the section list of the import page, its sections, and the question of Close. */
+.import-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.import-section {
+  min-width: 0;
+  scroll-margin-top: 12px;
+}
+
+.import-close {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-text);
+  border-radius: 6px;
+}
+
+/* Slice 10 Task 17: the pick list of the lookups of the account scrolls. */
+.export-pick {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* The choices of an Acturis build, slice 11 Task 25. The rows use the classes of the mapping review. The status line stays
+   in view while the person scrolls through the choices. */
+.build-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.build-steps .compare__note {
+  margin: 0;
+}
+
+.build-steps th.export-table__number {
+  text-align: right;
+}
+
+.build-steps .export-table td:last-child {
+  min-width: 0;
+}
+
+.build-status {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.build-status .banner {
+  margin: 0;
+}
+
+.build-status__stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border-top: 1px solid var(--danger-text);
+}
+
+/* The status line covers the top of the scroll box. So an item that gets the focus, or that the page scrolls to, stops
+   below it. SpecBuild.tsx measures its status. Else, 80px holds the three lines of the status on a narrow panel. */
+.build-steps :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
+  scroll-margin-top: calc(var(--build-status-height, 80px) + 8px);
+}
+
+/* The status line also has the message and the button of a build that stopped. The list is the same as above. With a
+   shorter list, the rule above is stronger. */
+.build-steps--stopped :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
+  scroll-margin-top: 160px;
+}
+
+/* The form for the options of a list with no options. */
+.options-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.options-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+}
+
+.build-steps select {
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.build-limits {
+  margin: 0;
+  padding-left: 18px;
+  /* A text of the specification has more than one line. */
+  white-space: pre-line;
+}
+
+.build-limits__lead {
+  margin: 0 0 4px;
+}
+
+.build-open {
+  min-width: 0;
+}
+
+/* The values from the reference scheme: one group for each effect. */
+.build-from {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.build-from > * {
+  margin: 0;
+}
+
+/* One row can have more than 1,000 triggers. */
+.build-triggers {
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.build-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The question and its control are on one line when the width permits. All else takes a line of its own. */
+.build-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.build-item > p,
+.build-item > form,
+.build-item > .build-open {
+  flex: 1 0 100%;
+}
+
+.build-item > .export-row,
+.build-item .mapping-row__picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.build-item__name {
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.build-terms {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.build-terms dt {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.build-terms dd {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.import-facts dd.build-mark {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--info-surface);
+  color: var(--info-text);
+  font-size: 11px;
+}
+
+.import-facts dd.build-mark--person {
+  background: var(--success-surface);
+  color: var(--success-text);
+}
+
+.build-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.build-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.build-field .field__label {
+  flex: 0 0 9rem;
+}
+
+.build-field select {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.build-input {
+  flex: 0 1 320px;
+  min-width: 0;
+  height: 30px;
+  font-size: 13px;
+}
+
+.build-input--number {
+  flex: 0 0 80px;
+}
+
+/* Slice 11 Task 15: the last steps of the build. */
+.build-back {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.build-id {
+  min-width: 180px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* The build of a specification, slice 11 Task 22. */
+.spec-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.spec-status > [role="status"] {
+  align-self: stretch;
+}
+
+.spec-status--working {
+  background: var(--info-surface);
+  color: var(--info-text);
+}
+
+.spec-status .export-row:empty {
+  display: none;
+}
+
+.spec-text {
+  max-height: 320px;
+  margin: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The words of the specification for a question or a reason, slice 11 Task 35. The same mark as in the submission text. */
+.spec-text mark {
+  background: var(--warning-surface);
+  color: var(--text);
+  outline: 1px solid var(--warning-text);
+}
+
+/* The rows of the compare view, slice 11 Task 17. A question text can be long, so it wraps. */
+.build-compare td:first-child {
+  min-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.build-steps .build-compare td:last-child {
+  min-width: 220px;
+}
+
+.build-compare .mapping-pill {
+  display: inline-block;
+  margin-left: 0;
 }

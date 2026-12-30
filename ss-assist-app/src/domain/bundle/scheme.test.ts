@@ -3,8 +3,9 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { DEFAULT_BATCH_LIMITS } from "./batch";
 import { DEFAULT_HISTORIC_CUT, HISTORIC_TEXT } from "./historic";
 import { checkBundle } from "./check";
+import { buildMappings, bundleRecords, type MappingTarget } from "./mapping";
 import { QUESTION_SET_BATCH } from "./question-set";
-import { bundleSummary } from "./summary";
+import { bundleSummary, SUMMARY_TEXT } from "./summary";
 import {
   buildSchemeBundle,
   ENDORSEMENTS_BATCH,
@@ -13,6 +14,7 @@ import {
   LOOKUP_UNMOVED_TEXT,
   type UnreadLookup,
   LOOKUPS_BATCH,
+  RATING_UNMOVED_TEXT,
   REASON_TEXT,
   reasonCodeOf,
   REFERENCE_REASON,
@@ -286,6 +288,16 @@ describe("buildSchemeBundle", () => {
     // 99 is not a risk group of the source set, so Commission_99 only looks like a commission name.
     expect(reference(manifest, "risk-group", 99)).toBeUndefined();
     expect(manifest.batches.find((item) => item.file === RULES_BATCH)?.dependsOn).toContain(QUESTION_SET_BATCH);
+  });
+
+  it("finds a template whose name has a space at the end, and prefers the exact name", async () => {
+    const spaced = { documentTemplateId: 8402, name: "Schedule ", insurerId: 5 };
+    const { manifest } = await build({ templates: [spaced] });
+    expect(manifest.references.filter(({ kind, sourceId }) => kind === "template" && sourceId === null)).toEqual([]);
+    expect(reference(manifest, "template", 8402)).toMatchObject({ sourceId: 8402, name: "Schedule" });
+    const both = await build({ templates: [spaced, { documentTemplateId: 8403, name: "Schedule", insurerId: 5 }] });
+    expect(reference(both.manifest, "template", 8403)).toBeDefined();
+    expect(reference(both.manifest, "template", 8402)).toBeUndefined();
   });
 
   it("lists a document name with no template, and says when Assist could not read the template list", async () => {
@@ -858,6 +870,40 @@ describe("buildSchemeBundle and templates", () => {
     for (const item of templateBatches.filter((entry) => entry.file !== "templates-2.json")) expect(item.bytes).toBeLessThanOrEqual(3500);
   });
 
+  // Slice 10 Task 12 (follow-up 1 of the slice 7 plan): the record of each insurer of a held template that is not on
+  // the source scheme, so that the mapping review can create it.
+  describe("the insurers of held templates (slice 10 Task 12)", () => {
+    const OTHER = input().scheme.insurers[1];
+    const SPARE = { sourceId: 9, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null };
+
+    it("holds the record of each insurer of a held template that is not on the scheme, and lists that insurer as held", async () => {
+      const { manifest, files } = await build(withTemplates({ ...ONE_INSURER, templateInsurers: [SPARE, OTHER] }));
+      expect(unitIds(manifest, "template")).toContain(8403);
+      // Insurer 9 has no held template, so the bundle does not hold it.
+      expect(manifest.scheme.templateInsurers).toEqual([OTHER]);
+      expect(manifest.scheme.insurers.map(({ sourceId }) => sourceId)).toEqual([5]);
+      expect(reference(manifest, "insurer", 6)).toEqual({ kind: "insurer", sourceId: 6, name: "Other Insurer", held: true });
+      expect((await checkBundle(files)).problems).toEqual([]);
+    });
+
+    it("holds no such insurer when the template is left out", async () => {
+      const { manifest } = await build(withTemplates({ ...ONE_INSURER, historic: DEFAULT_HISTORIC_CUT, templateInsurers: [OTHER] }));
+      expect(unitIds(manifest, "template")).not.toContain(8403);
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+    });
+
+    it("holds no copy of an insurer of the scheme", async () => {
+      const { manifest } = await build(withTemplates({ templateInsurers: [OTHER] }));
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+    });
+
+    it("lists the insurer as not held, with no name, when the export has no record of it, as before", async () => {
+      const { manifest } = await build(withTemplates(ONE_INSURER));
+      expect(manifest.scheme).not.toHaveProperty("templateInsurers");
+      expect(reference(manifest, "insurer", 6)).toEqual({ kind: "insurer", sourceId: 6, name: "", held: false });
+    });
+  });
+
   it("gives summary.md a line for an unmoved template", async () => {
     const { manifest } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
     expect(bundleSummary(manifest)).toContain(TEMPLATE_UNMOVED_TEXT.fileUnreadable);
@@ -887,5 +933,258 @@ describe("reason codes", () => {
     for (const code of REASON_CODES) expect(reasonCodeOf(REASON_TEXT[code])).toBe(code);
     expect(reasonCodeOf(REFERENCE_REASON.otherInsurer)).toBe("endorsement:other-insurer");
     expect(reasonCodeOf("Some other text.")).toBeUndefined();
+  });
+
+  // The import blocks a reference by the first five codes (BROKEN_CODES in mapping.ts). A swap with a code that does not block
+  // would let a broken reference pass.
+  it.each([
+    [REFERENCE_REASON.otherInsurer, "endorsement:other-insurer"],
+    [REFERENCE_REASON.noEndorsement, "endorsement:no-endorsement"],
+    [REFERENCE_REASON.noTemplate, "template:no-template"],
+    [LOOKUP_UNMOVED_TEXT.forbidden, "lookup:forbidden"],
+    [LOOKUP_UNMOVED_TEXT.notFound, "lookup:not-found"],
+    [REFERENCE_REASON.outsideCut, "endorsement:outside-cut"],
+    [REFERENCE_REASON.templatesUnread, "template:templates-unread"],
+    [REFERENCE_REASON.noTemplateId, "template:no-template-id"],
+    [RULE_UNMOVED_TEXT.notFound, "rule:not-found"],
+    [RULE_UNMOVED_TEXT.unreadable, "rule:unreadable"],
+  ])("gives the code of the reason %j", (text, code) => {
+    expect(reasonCodeOf(text)).toBe(code);
+  });
+});
+
+// Slice 10 Task 17: the lookups that a rating names, or that the person picked. No unit of the bundle names them.
+describe("lookups from ratings and picks", () => {
+  const ratingInput = (fields: Partial<SchemeBundleInput> = {}) =>
+    input({
+      kinds: ["lookups"],
+      rules: [],
+      lookups: new Map<number, LookupRead | null | UnreadLookup>([
+        [3310, lookup(3310, "Synth Commission Rates")],
+        [3311, lookup(3311, "Synth Picked")],
+      ]),
+      lookupNames: new Map([
+        [3310, "Synth Commission Rates"],
+        [3311, "Synth Picked"],
+      ]),
+      lookupSources: {
+        ratings: "read",
+        lookups: new Map([
+          [3310, ["rating", "rating-file"]],
+          [3311, ["picked"]],
+        ]),
+        unresolved: [
+          { name: "Synth Absent", why: "missing" },
+          { name: "Synth Twin", why: "ambiguous" },
+        ],
+      },
+      ...fields,
+    });
+
+  it("holds each such lookup as a lookup unit, lists it as a held reference, and records where it came from", async () => {
+    const { manifest, files } = await build(ratingInput());
+    expect(unitIds(manifest, "lookup")).toEqual([3310, 3311]);
+    expect(reference(manifest, "lookup", 3310)).toEqual({ kind: "lookup", sourceId: 3310, name: "Synth Commission Rates", held: true });
+    expect(manifest.lookupSources).toEqual({
+      ratings: "read",
+      lookups: [
+        { sourceId: 3310, from: ["rating", "rating-file"] },
+        { sourceId: 3311, from: ["picked"] },
+      ],
+    });
+    expect(manifest.unmoved.filter((item) => item.reason === LOOKUP_UNMOVED_TEXT.notNamed)).toEqual([]);
+    expect((await checkBundle(files)).problems).toEqual([]);
+  });
+
+  it("holds a lookup that the set and a rating both name once", async () => {
+    const { manifest } = await build({
+      lookupSources: { ratings: "read", lookups: new Map([[3301, ["rating"]]]), unresolved: [] },
+    });
+    expect(unitIds(manifest, "lookup")).toEqual([3301, 3302]);
+    expect(manifest.lookupSources?.lookups).toEqual([{ sourceId: 3301, from: ["rating"] }]);
+  });
+
+  it("lists a name that the account does not have, or has more than once, in unmoved with the reason", async () => {
+    const { manifest } = await build(ratingInput());
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: "Synth Absent", reason: LOOKUP_UNMOVED_TEXT.ratingMissing, code: "lookup:rating-missing" });
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: "Synth Twin", reason: LOOKUP_UNMOVED_TEXT.ratingAmbiguous, code: "lookup:rating-ambiguous" });
+  });
+
+  it("makes a cleared rating lookup a reference only, with its columns", async () => {
+    const { manifest } = await build(ratingInput({ excluded: [{ kind: "lookup", sourceId: 3310 }] }));
+    expect(unitIds(manifest, "lookup")).toEqual([3311]);
+    expect(reference(manifest, "lookup", 3310)).toMatchObject({ held: false, code: "lookup:reference-only", lookup: { rowCount: 1 } });
+  });
+
+  it("lists a rating lookup that SchemeServe did not find in unmoved", async () => {
+    const { manifest } = await build(ratingInput({ lookups: new Map<number, LookupRead | null | UnreadLookup>([[3310, null], [3311, lookup(3311, "Synth Picked")]]) }));
+    expect(unitIds(manifest, "lookup")).toEqual([3311]);
+    expect(manifest.unmoved).toContainEqual({ kind: "lookup", sourceId: 3310, reason: LOOKUP_UNMOVED_TEXT.notFound, code: "lookup:not-found" });
+  });
+
+  it("records a failed read of the ratings, and summary.md warns that the bundle can miss rating lookups", async () => {
+    const { manifest } = await build(ratingInput({ lookupSources: { ratings: "unread", lookups: new Map(), unresolved: [] } }));
+    expect(manifest.lookupSources).toEqual({ ratings: "unread", lookups: [] });
+    expect(bundleSummary(manifest)).toContain(SUMMARY_TEXT.ratingsUnread);
+  });
+
+  it("says in summary.md which lookups came from a rating, a rating file, or a pick", async () => {
+    const summary = bundleSummary((await build(ratingInput())).manifest);
+    expect(summary).toContain("- Lookup 3310 (Synth Commission Rates): a rating of the scheme names it, and a rating file names it.");
+    expect(summary).toContain("- Lookup 3311 (Synth Picked): the person picked it.");
+    expect(summary).toContain(`- Lookup Synth Absent: ${LOOKUP_UNMOVED_TEXT.ratingMissing}`);
+  });
+
+  it("gives no lookup sources without the Lookups kind", async () => {
+    const { manifest } = await build(ratingInput({ kinds: ["question-set"] }));
+    expect(manifest.lookupSources).toBeUndefined();
+    expect(unitIds(manifest, "lookup")).toEqual([]);
+  });
+});
+
+// Slice 10 Task 17: import matches or creates a lookup that only a rating names, by its exact name.
+describe("import of a lookup that only a rating names", () => {
+  async function ratingBundle() {
+    const result = await buildSchemeBundle(
+      input({
+        kinds: ["lookups"],
+        rules: [],
+        lookups: new Map<number, LookupRead | null | UnreadLookup>([[3310, lookup(3310, "Synth Commission Rates")]]),
+        lookupNames: new Map([[3310, "Synth Commission Rates"]]),
+        lookupSources: { ratings: "read", lookups: new Map([[3310, ["rating"]]]), unresolved: [] },
+      }),
+    );
+    if (!result.ok) throw new Error("expected a bundle");
+    return { manifest: result.manifest, records: bundleRecords(result.files, result.manifest) };
+  }
+
+  const target = (lookups: { id: number; name: string }[]): MappingTarget => ({
+    environment: "dev",
+    insurers: [],
+    lookups,
+    lookupColumns: new Map(lookups.map(({ id }) => [id, [{ position: 0, name: "Code", dataType: "NVarChar" }]])),
+    types: undefined,
+  });
+
+  it("creates the lookup when the target has no lookup with its name", async () => {
+    const { manifest, records } = await ratingBundle();
+    const mapping = buildMappings(manifest, records, target([])).find((item) => item.idKind === "lookup" && item.sourceId === 3310);
+    expect(mapping).toMatchObject({ state: "create", held: true, name: "Synth Commission Rates" });
+  });
+
+  it("uses the target lookup with the exact name and the same columns", async () => {
+    const { manifest, records } = await ratingBundle();
+    const mapping = buildMappings(manifest, records, target([{ id: 9310, name: "Synth Commission Rates" }])).find((item) => item.idKind === "lookup" && item.sourceId === 3310);
+    expect(mapping).toMatchObject({ state: "matched", target: { id: 9310, name: "Synth Commission Rates" } });
+  });
+});
+
+// Slice 12 Task 2: the ratings that the export read. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 2.
+// Synthetic ratings 6101+, in the shape of GET /ratings/{id}.
+describe("buildSchemeBundle and the ratings", () => {
+  function ratingRaw(ratingId: number, riskGroupId: number, fields: Json = {}): Json {
+    return {
+      ratingId,
+      isMainRiskGroup: riskGroupId === 0,
+      schemeId: 101,
+      insurerId: 5,
+      riskGroupId,
+      recordType: "First Premium",
+      effectiveFromDate: "2026-01-01T00:00:00",
+      tables: [{ runIndex: 0, rows: [{ conditions: [], actions: [{ name: "SetRate", parameter: `Basic_${riskGroupId}`, value: "1.5", columnIndex: 0 }] }] }],
+      ...fields,
+    };
+  }
+
+  const ratings = [
+    { ratingId: 6101, raw: ratingRaw(6101, 0) },
+    { ratingId: 6102, raw: ratingRaw(6102, 12) },
+    { ratingId: 6103, unread: "read-failed" as const },
+    { ratingId: 6104, raw: { ratingId: 6104, tables: "synthetic" } },
+  ];
+
+  it("holds each rating record in a ratings batch after the question set, with its manifest entry", async () => {
+    const { manifest, files } = await build({ kinds: ["question-set", "ratings"], ratings });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102]);
+    expect(manifest.ratings?.map(({ sourceId }) => sourceId)).toEqual([6101, 6102]);
+    expect(batch(files, "ratings-1.json").map(({ unit }) => unit.sourceId)).toEqual([6101, 6102]);
+    expect(manifest.batches.find((item) => item.file === "ratings-1.json")?.dependsOn).toEqual([QUESTION_SET_BATCH]);
+    expect(reference(manifest, "risk-group", 12)).toMatchObject({ name: "Contents", held: true });
+  });
+
+  it("puts a failed read and a rating in another form in unmoved with the reason", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], ratings });
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([
+      { kind: "rating", sourceId: 6103, reason: RATING_UNMOVED_TEXT.readFailed, code: "rating:read-failed" },
+      { kind: "rating", sourceId: 6104, reason: RATING_UNMOVED_TEXT.unreadable, code: "rating:unreadable" },
+    ]);
+  });
+
+  // The rating record and the lookups of the ratings come from one read, but each has its own check. A read that
+  // ratingItemsOf cannot read sets lookupSources to "unread". The rating still goes when ratingRecord can read it.
+  it("holds a rating while lookupSources says that a rating was not read for its lookups", async () => {
+    const { manifest } = await build({
+      kinds: ["question-set", "lookups", "ratings"],
+      ratings: [{ ratingId: 6101, raw: ratingRaw(6101, 0) }],
+      lookupSources: { ratings: "unread", lookups: new Map(), unresolved: [] },
+    });
+    expect(unitIds(manifest, "rating")).toEqual([6101]);
+    expect(manifest.lookupSources?.ratings).toBe("unread");
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
+  });
+
+  // Slice 12 Task 3: the cut of the ratings. A set with a second risk group, Buildings (13), and ratings of each
+  // risk group and of each insurer.
+  function setWithBuildings(): Json {
+    const set = rawSet();
+    (set.riskGroups as Json[]).push({ ...(set.riskGroups as Json[])[1], id: 13, name: "Buildings", position: 2, defaultInsurer: 0 });
+    return set;
+  }
+  const cutRatings = [
+    { ratingId: 6101, raw: ratingRaw(6101, 0) },
+    { ratingId: 6102, raw: ratingRaw(6102, 12) },
+    { ratingId: 6105, raw: ratingRaw(6105, 13) },
+    { ratingId: 6106, raw: ratingRaw(6106, 0, { insurerId: 6 }) },
+    { ratingId: 6107, raw: ratingRaw(6107, 13, { insurerId: 6 }) },
+    { ratingId: 6103, unread: "read-failed" as const },
+  ];
+
+  it("keeps the main ratings and the ratings of a chosen risk group in a cut by risk group", async () => {
+    const { manifest, files } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Contents"] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102, 6106]);
+    expect(manifest.ratings?.map(({ sourceId }) => sourceId)).toEqual([6101, 6102, 6106]);
+    expect(batch(files, "ratings-1.json").map(({ unit }) => unit.sourceId)).toEqual([6101, 6102, 6106]);
+  });
+
+  it("keeps the ratings of the chosen insurers in a cut by insurer", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, insurers: [6] });
+    expect(unitIds(manifest, "rating")).toEqual([6106, 6107]);
+  });
+
+  it("applies the cut by risk group and the cut by insurer together", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Buildings"], insurers: [5] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6105]);
+  });
+
+  // As for a rule of an insurer that the cut leaves out, a rating that the cut leaves out gets no unmoved entry. A
+  // failed read gives no insurer or risk group, so the cut cannot place it, and it stays in unmoved.
+  it("gives no unmoved entry for a rating that the cut leaves out, and keeps a failed read in unmoved", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings, riskGroups: ["Contents"], insurers: [5] });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102]);
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([
+      { kind: "rating", sourceId: 6103, reason: RATING_UNMOVED_TEXT.readFailed, code: "rating:read-failed" },
+    ]);
+  });
+
+  it("holds every rating with no cut", async () => {
+    const { manifest } = await build({ kinds: ["question-set", "ratings"], set: setWithBuildings(), ratings: cutRatings });
+    expect(unitIds(manifest, "rating")).toEqual([6101, 6102, 6105, 6106, 6107]);
+  });
+
+  it("holds no rating without the Ratings kind", async () => {
+    const { manifest } = await build({ kinds: ["question-set"], ratings });
+    expect(unitIds(manifest, "rating")).toEqual([]);
+    expect(manifest.ratings).toBeUndefined();
+    expect(manifest.unmoved.filter((item) => item.kind === "rating")).toEqual([]);
   });
 });

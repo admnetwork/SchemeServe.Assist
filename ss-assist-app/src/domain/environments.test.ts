@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENTS, environmentFromHostname, isKnownBase } from "./environments";
+import { ENVIRONMENTS, environmentFromHostname, isKnownBase, REAL_EMAIL_ENVIRONMENTS } from "./environments";
 
 describe("ENVIRONMENTS", () => {
   it("holds exactly the four API bases", () => {
@@ -9,6 +9,12 @@ describe("ENVIRONMENTS", () => {
       beta: { name: "beta", base: "https://api.beta.schemeserve.com" },
       live: { name: "live", base: "https://api.schemeserve.com" },
     });
+  });
+});
+
+describe("REAL_EMAIL_ENVIRONMENTS", () => {
+  it("holds each environment except dev", () => {
+    expect([...REAL_EMAIL_ENVIRONMENTS].sort()).toEqual(["beta", "labs", "live"]);
   });
 });
 

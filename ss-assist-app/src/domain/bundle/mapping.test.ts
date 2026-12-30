@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { syntheticBundle } from "../../../test/bundle";
+import { MAPPINGS, TARGET } from "../../../test/import-plan";
 import { checkBundle } from "./check";
 import {
   buildMappings,
   bundleRecords,
   columnReadsNeeded,
+  existingTargetReview,
   heldCreateText,
   insurerFieldProblems,
+  NOTES_LOOKUP_TEXT,
   pendingColumnReads,
   reviewMappings,
   SAME_ID_KINDS,
@@ -16,7 +19,7 @@ import {
 } from "./mapping";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "./scheme";
 import { DEV_TYPE_TABLE, typeTableOf } from "./type-table";
-import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
+import { ID_KINDS, type BundleRecord, type ExportedManifest, type Manifest } from "./types";
 
 // Slice 7 Task 7: the mapping review. Synthetic data only. No value comes from inputs/, apart from the dev type table,
 // which is committed configuration.
@@ -26,7 +29,7 @@ import { ID_KINDS, type BundleRecord, type Manifest } from "./types";
 
 const OFFSET = 1000;
 
-function manifestOf(overrides: Partial<Manifest> = {}): Manifest {
+function manifestOf(overrides: Partial<ExportedManifest> = {}): ExportedManifest {
   return {
     format: { name: "schemeserve-assist-bundle", version: 1 },
     bundleId: "b-map-1",
@@ -252,6 +255,23 @@ describe("buildMappings", () => {
     expect(created.reason).toBe("No lookup with this name on dev. The import creates it with its 5 rows.");
   });
 
+  // Slice 13 Task 28. A bundle of an older Assist can hold the notes of its source scheme.
+  it.each([true, false])("does not create or match the notes lookup of a scheme, held: %s", (held) => {
+    const name = "Assist notes - scheme 501";
+    const columns = [{ position: 1, name: "Item", dataType: "VarChar" }];
+    const manifest = manifestOf({ references: [{ kind: "lookup", sourceId: 40, name, held, ...(held ? {} : { lookup: { columns, rowCount: 1 } }) }] });
+    const records: BundleRecord[] = held ? [{ unit: { kind: "lookup", sourceId: 40 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 40 }], body: { displayName: name, columns, rows: [["rule:1"]] } }] : [];
+    const target = targetOf({ lookups: [{ id: 900, name }, { id: 901, name: "Synth Other" }], lookupColumns: new Map([[900, columns], [901, []]]) });
+    const mappings = buildMappings(manifest, records, target);
+    const notes = find(mappings, "lookup", 40);
+    expect(notes).toMatchObject({ state: "unresolved", candidates: [], reason: NOTES_LOOKUP_TEXT });
+    const review = (choice: MappingChoice) => reviewMappings(mappings, new Map([[notes.key, choice]]), target).mappings.find(({ key }) => key === notes.key);
+    expect(review({ kind: "create" })?.state).toBe("unresolved");
+    expect(review({ kind: "create", empty: true })?.state).toBe("unresolved");
+    // A page that names it can use an ordinary lookup.
+    expect(review({ kind: "use", target: { id: 901, name: "Synth Other" } })).toMatchObject({ state: "matched", target: { id: 901 } });
+  });
+
   it("says how the import creates a held lookup, by its row count", () => {
     expect(heldCreateText(undefined)).toBe("The import creates it with its rows.");
     expect(heldCreateText(1)).toBe("The import creates it with its 1 row.");
@@ -310,6 +330,20 @@ describe("buildMappings", () => {
     const large = find(buildMappings(manifestOf(), RECORDS, target), "lookup", 13);
     expect(large.state).toBe("unresolved");
     expect(large.reason).toMatch(/could not read/);
+  });
+
+  it("maps a type that SchemeServe renamed from Group to Tag with no confirmation, in both directions, and says so", () => {
+    const typed = (idKind: "condition-type" | "action-type", id: number, name: string, onTarget: string) => {
+      const manifest = { ...manifestOf(), references: [{ kind: idKind, sourceId: id, name, held: false }] };
+      return find(buildMappings(manifest, [], targetOf({ types: [{ id, name: onTarget, kind: idKind }] })), idKind, id);
+    };
+    const policy = typed("action-type", 68, "Add Policy Group", "Add Policy Tag");
+    expect(policy).toMatchObject({ state: "matched", target: { id: 68, name: "Add Policy Tag" } });
+    expect(policy.reason).toMatch(/renamed this type/);
+    expect(typed("condition-type", 64, "Has Group", "Has Tag").state).toBe("matched");
+    expect(typed("condition-type", 64, "Has Tag", "Has Group").state).toBe("matched");
+    // Another name of the same id still needs the person.
+    expect(typed("action-type", 68, "Add Something", "Add Policy Tag").state).toBe("choice");
   });
 
   it("maps a condition or action type to the same id, and checks the name against the dev table", () => {
@@ -406,6 +440,47 @@ describe("bundleRecords", () => {
       "page p-1",
       "rule 42",
     ]);
+  });
+
+  // Slice 12 Task 10h: a rating record of an earlier build has no slot for the forms RiskGroup_<id>,
+  // SetRiskGroupMinNet:<id>, and Basic_<id> inside a longer name. The load adds them, with the risk group ids of the
+  // references and of the slots of the bundle.
+  it("adds the risk group slots of the Task 10h forms to a rating record of an earlier build", () => {
+    const item = (name: string, parameter: string | null, value: string | null, columnIndex: number) => ({ name, parameter, value, columnIndex });
+    const earlier: BundleRecord = {
+      unit: { kind: "rating", sourceId: 6101 },
+      sourceIds: [
+        { path: "schemeId", idKind: "scheme", sourceId: 501 },
+        { path: "insurerId", idKind: "insurer", sourceId: 7 },
+      ],
+      body: {
+        schemeId: 501,
+        insurerId: 7,
+        riskGroupId: 0,
+        isMainRiskGroup: true,
+        recordType: "First Premium",
+        tables: [
+          {
+            runIndex: 0,
+            rows: [
+              {
+                conditions: [item("Formula", "[RiskGroup_11].Insurer.Name", "= 'Synth'", 0)],
+                actions: [item("SetRiskGroupMinNet", "11|OVERWRITE", "100", 1), item("SetCover", "Insurer", "[PreviousAnswer_Basic_11_Object.InsurerId]", 2), item("SetRiskGroupMinNet", "77", "1", 3)],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const manifest = manifestOf({ batches: [{ file: "ratings-1.json", kinds: ["ratings"], unitCount: 1, bytes: 1, sha256: "0", dependsOn: [] }] });
+    const bytes = new TextEncoder().encode(JSON.stringify({ bundleId: manifest.bundleId, file: "ratings-1.json", records: [earlier] }));
+    const [record] = bundleRecords({ get: (name) => (name === "ratings-1.json" ? bytes : undefined) }, manifest);
+    expect(record.sourceIds.filter((slot) => slot.idKind === "risk-group")).toEqual([
+      { path: "tables.0.rows.0.conditions.0.parameter", idKind: "risk-group", sourceId: 11, match: "RiskGroup_11", at: 1 },
+      { path: "tables.0.rows.0.actions.0.parameter", idKind: "risk-group", sourceId: 11, match: "11", at: 0 },
+      { path: "tables.0.rows.0.actions.1.value", idKind: "risk-group", sourceId: 11, match: "Basic_11", at: 16 },
+    ]);
+    expect(record.sourceIds.slice(0, 2)).toEqual(earlier.sourceIds);
   });
 });
 
@@ -587,6 +662,40 @@ describe("reviewMappings", () => {
   });
 });
 
+// Slice 10 Task 12: the bundle holds the record of an insurer of a held template that is not on the source scheme, so
+// the review can create it. Insurer 12 is such an insurer here.
+describe("the insurers of held templates", () => {
+  const SPARE = { sourceId: 12, name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null };
+  const manifest = manifestOf({ scheme: { ...manifestOf().scheme, templateInsurers: [SPARE] } });
+  const target = targetOf();
+  const mappings = buildMappings(manifest, RECORDS, target);
+
+  it("offers create from the source record for such an insurer", () => {
+    const item = find(mappings, "insurer", 12);
+    expect(item.insurer).toEqual(SPARE);
+    expect(item.name).toBe("Spare Insurer");
+    expect(item.state).toBe("unresolved");
+    expect(item.reason).toBe("No insurer with this name on dev. Create it from the source record, or pick an insurer of dev.");
+    const created = find(reviewMappings(mappings, new Map([[item.key, { kind: "create" }]]), target).mappings, "insurer", 12);
+    expect(created.state).toBe("create");
+    expect(created.create).toEqual({ kind: "insurer", fields: { name: "Spare Insurer", prefix: "SPA", policyRefPrefix: "SPAP", fullname: "Spare Insurer Limited", regulator: "Synth regulator", tradeDeclaration: null } });
+  });
+
+  it("lets the person pick a target insurer instead, never the source id", () => {
+    const item = find(mappings, "insurer", 12);
+    const picked = find(reviewMappings(mappings, new Map([[item.key, { kind: "use", target: { id: 50 + OFFSET, name: "Other Re" } }]]), target).mappings, "insurer", 12);
+    expect(picked.state).toBe("matched");
+    expect(picked.target?.id).toBe(50 + OFFSET);
+    const leaked = find(reviewMappings(mappings, new Map([[item.key, { kind: "use", target: { id: 12, name: "Spare Insurer" } }]]), target).mappings, "insurer", 12);
+    expect(leaked.state).toBe("unresolved");
+  });
+
+  it("matches such an insurer by name, as an insurer of the scheme", () => {
+    const named = buildMappings(manifestOf({ scheme: { ...manifestOf().scheme, templateInsurers: [{ ...SPARE, name: "Other Re" }] } }), RECORDS, target);
+    expect(find(named, "insurer", 12)).toMatchObject({ state: "matched", target: { id: 50 + OFFSET, name: "Other Re" } });
+  });
+});
+
 describe("SAME_ID_KINDS", () => {
   it("holds the primary and secondary categories and the condition and action types only (Nic, 2026-11-30)", () => {
     expect([...SAME_ID_KINDS].sort()).toEqual(["action-type", "condition-type", "primary-category", "secondary-category"]);
@@ -682,5 +791,31 @@ describe("broken on the source too, by reason code", () => {
 
   it("matches the text for a bundle with no codes", () => {
     expect(state({ kind: "template", sourceId: null, byName: true, name: "Doc", held: false, reason: REFERENCE_REASON.noTemplate })).toBe("broken");
+  });
+});
+
+// Slice 12 Task 10b: the mapping review of an import into an existing scheme. The import adds to the target scheme and
+// does not change its question set, so the review shows the scheme as matched and gives no create row for the question
+// set, page, and question ids.
+describe("existingTargetReview", () => {
+  it("shows the target scheme as matched, and leaves out the create rows of the question set, page, and question ids", () => {
+    const review = reviewMappings(MAPPINGS, new Map(), TARGET);
+    expect(review.mappings.some(({ idKind }) => idKind === "question-set" || idKind === "page")).toBe(true);
+    const shown = existingTargetReview(review, { schemeId: 1501, name: "Synth Home Dev" }, "dev");
+    const scheme = shown.mappings.find(({ idKind }) => idKind === "scheme");
+    expect(scheme?.state).toBe("matched");
+    expect(scheme?.target).toEqual({ id: 1501, name: "Synth Home Dev" });
+    expect(scheme?.reason).not.toMatch(/creates a new scheme/);
+    expect(shown.mappings.some(({ idKind }) => idKind === "question-set" || idKind === "page" || idKind === "question")).toBe(false);
+    expect(shown.mappings.some(({ idKind }) => idKind === "rule")).toBe(true);
+    expect(shown.counts.create).toBe(shown.mappings.filter(({ state }) => state === "create").length);
+    expect(shown.counts.matched).toBe(shown.mappings.filter(({ state }) => state === "matched").length);
+  });
+
+  it("asks for the target scheme in the scheme row while Assist has not read it", () => {
+    const shown = existingTargetReview(reviewMappings(MAPPINGS, new Map(), TARGET), undefined, "dev");
+    const scheme = shown.mappings.find(({ idKind }) => idKind === "scheme");
+    expect(scheme?.state).not.toBe("create");
+    expect(scheme?.reason).not.toMatch(/creates a new scheme/);
   });
 });

@@ -6,7 +6,7 @@ import type { RefusedWithMessage } from "./quote";
 import { isId } from "./schemes";
 
 // The attach calls of slice 5 Task 15. Both are writes, in WRITE_ROUTES in allowlist.ts, so canWrite refuses them on
-// live, on a read-only session, and on an unknown base. The browser sends them with the user's own token.
+// a read-only session and on an unknown base. The browser sends them with the user's own token.
 //
 // 1. uploadFile: POST /fileuploads/upload with the raw file and its name in the file-name header
 //    (FileUploadsApi/Controllers/FileUploadsController.cs:37-66). Core stores the file and a status row, and answers 202
@@ -48,7 +48,8 @@ export function uploadFileName(name: string): string {
   return trimmed === "" ? PASTED_FILE_NAME : trimmed;
 }
 
-export type UploadFile = { name: string; content: Blob };
+// timeoutMs replaces the time limit of a write for this upload (RawFile in api.ts).
+export type UploadFile = { name: string; content: Blob; timeoutMs?: number };
 
 // The two ids of an upload. The attach names the file by them.
 export type UploadIds = { correlationId: string; messageId: string };
@@ -59,7 +60,7 @@ function isGuid(value: unknown): value is string {
 
 // Sends the file once. It never sends it again after a failure. A 2xx reply without two Guids is bad-json.
 export async function uploadFile(api: ApiClient, file: UploadFile): Promise<ApiResult<UploadIds>> {
-  const result = await api.post("/fileuploads/upload", new RawFile(file.name, file.content));
+  const result = await api.post("/fileuploads/upload", new RawFile(file.name, file.content, file.timeoutMs));
   if (!result.ok) return result;
   const data = result.data;
   if (typeof data !== "object" || data === null || Array.isArray(data)) return { ok: false, kind: "bad-json", status: result.status };

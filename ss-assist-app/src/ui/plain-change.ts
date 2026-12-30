@@ -1,10 +1,10 @@
-import type { DiffEntry } from "../domain/change/diff";
+import { COLUMN_ORDER, type DiffEntry } from "../domain/change/diff";
 import type { InsurerList } from "../domain/change/insurers";
 import type { DataLookup } from "../domain/change/lookups";
 import { QUOTE_TYPE_FLAGS, type QuoteTypeFlag } from "../domain/change/one-change";
 import { removeEffects, type RemoveEffect } from "../domain/change/remove-effects";
 import { hasText } from "../domain/question-set/blank";
-import type { Question, QuestionOption, QuestionPage, QuestionSet } from "../domain/question-set/types";
+import type { Question, QuestionOption, QuestionPage, QuestionSet, TableColumn } from "../domain/question-set/types";
 import { controlTypeLabel } from "./control-type-labels";
 import {
   DEBUG_HINT,
@@ -182,6 +182,50 @@ function fieldRow(entry: DiffEntry, sets: Sets): PlainRow | null {
   return valueRow(label, entry.before, entry.after);
 }
 
+// The plain label of each column field that update-column changes. The column text is its own label, because a
+// column has no question text.
+const COLUMN_FIELD_LABELS: Readonly<Record<string, string>> = { ...FIELD_LABELS, text: "Text" };
+
+// The column before or after, as diffSets pairs them: the nth column with the form name. Undefined when the set does
+// not have it.
+function columnOf(set: QuestionSet, entry: DiffEntry): TableColumn | undefined {
+  const question = findQuestion(set, entry.path.page, entry.path.formName);
+  return question?.columns.filter((column) => column.formName === entry.path.column)[entry.path.columnOccurrence ?? 0];
+}
+
+// "Column Description: " or "Column with no form name: ".
+function columnPrefix(name: string | null | undefined): string {
+  return `Column ${name ?? "with no form name"}: `;
+}
+
+// The options of a column as one line: their texts, or "none".
+function optionList(options: QuestionOption[] | undefined): string {
+  return (options ?? []).length === 0 ? "none" : (options ?? []).map(optionText).join(", ");
+}
+
+// One row of a column entry, with the values from the record. Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md,
+// Tasks 3 and 4. A changed field gives "Column <form name>: <label>". An added or a removed column gives one row with
+// its form name and its text.
+function columnRow(entry: DiffEntry, sets: Sets): PlainRow {
+  const name = entry.path.column;
+  const shown = (column: unknown) => {
+    const text = plainOf((column as TableColumn | undefined)?.text ?? null);
+    return text === "" ? (name ?? "with no form name") : `${text} (${name ?? "with no form name"})`;
+  };
+  if (entry.kind === "added") return { label: "Column", before: "does not exist yet", after: shown(entry.after) };
+  if (entry.kind === "removed") return { label: "Column", before: shown(entry.before), after: "removed" };
+  const prefix = columnPrefix(name);
+  const field = entry.path.field ?? "";
+  if (field === "options") return { label: `${prefix}Options`, before: optionList(entry.before as QuestionOption[] | undefined), after: optionList(entry.after as QuestionOption[] | undefined) };
+  if (field === "controlType") {
+    const type = (value: unknown, column: TableColumn | undefined) => (typeof value === "string" ? controlTypeLabel(value, column?.options) : NOT_SET);
+    return { label: `${prefix}${COLUMN_FIELD_LABELS.controlType}`, before: type(entry.before, columnOf(sets.before, entry)), after: type(entry.after, columnOf(sets.after, entry)) };
+  }
+  const label = COLUMN_FIELD_LABELS[field];
+  if (label === undefined) return { ...unnamedRow(field, entry.before, entry.after), label: `${prefix}${field}` };
+  return { ...valueRow(label, entry.before, entry.after), label: `${prefix}${label}` };
+}
+
 function optionRow(entry: DiffEntry): PlainRow {
   if (entry.kind === "added") return { label: "Option", before: "does not exist yet", after: optionText(entry.after) };
   if (entry.kind === "removed") return { label: "Option", before: optionText(entry.before), after: "removed" };
@@ -323,6 +367,14 @@ export function describeChange({ entries, before, after, lookups, insurers, remo
     });
     if (level === "option") {
       item.rows.push(optionRow(entry));
+      continue;
+    }
+    if (level === "column") {
+      item.rows.push(columnRow(entry, sets));
+      continue;
+    }
+    if (entry.path.field === COLUMN_ORDER) {
+      item.details.push("The order of the columns changes.");
       continue;
     }
     const row = fieldRow(entry, sets);

@@ -9,19 +9,21 @@ import {
   type IsCurrent,
   type PagedResult,
 } from "../../client/library";
-import { getInsurer, getRules, insurerName, rulesPath } from "../../client/rules";
+import { getInsurer, getRule, getRules, insurerName, rulesPath } from "../../client/rules";
 import { getQuestionSet } from "../../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../../client/session";
-import type { RuleCheckInput } from "../../domain/checks/rules/types";
+import { rulesToConfirm } from "../../domain/checks/rules/two-document-rules";
+import { HIDDEN_RECORDS, type RuleCheckInput } from "../../domain/checks/rules/types";
 import type { Issue, Source } from "../../domain/proposal";
 import { buildNameIndex, type NameIndex } from "../../domain/question-set/names";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { DocumentTemplateItem, LibraryEndorsement } from "../../domain/rules/library";
+import { liveRule } from "../../domain/rules/live-rule";
 import { parseRules, type RuleProblem } from "../../domain/rules/parse";
-import { questionTextIndex } from "../../domain/rules/question-text";
+import { choiceQuestionNames, questionTextIndex } from "../../domain/rules/question-text";
 import type { QuestionTexts } from "../../domain/rules/words";
-import { columnsOf, type RuleTestInputs } from "../../domain/rule-test/run";
+import { columnsOf, keyColumnsOf, type RuleTestInputs } from "../../domain/rule-test/run";
 import { plainText } from "../plain-text";
 import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
@@ -60,6 +62,7 @@ export const INSURERS_SOURCE_ID = "insurers";
 export const PUBLISHED_SET_SOURCE_ID = "published-set";
 export const ENDORSEMENT_LIBRARY_SOURCE_ID = "endorsement-library";
 export const DOCUMENT_TEMPLATES_SOURCE_ID = "document-templates";
+export const RULES_BY_ID_SOURCE_ID = "rules-by-id";
 
 // The sources of the rule checks. A source that Assist did not read, or did not read in full, is null.
 export type RuleCheckSources = Omit<RuleCheckInput, "rules">;
@@ -76,17 +79,23 @@ export type RulesData = {
   // The plain question text of each form name of the Published set, for the rule words.
   // Empty when Assist did not read the set. The words then use the form names.
   questionTexts: QuestionTexts;
+  // The names of the questions and columns with a fixed list of answers, for the chat tools. Absent when Assist did not
+  // read the set.
+  choiceQuestions?: ReadonlySet<string>;
   checkSources: RuleCheckSources;
   // The child form names of each table or multi-page question of the Published set, for the rule test.
   // Undefined when Assist did not read the set. Scheme configuration only, in React state.
   columns?: RuleTestInputs["columns"];
+  // If each of these questions has a key column.
+  hasKeyColumn?: RuleTestInputs["hasKeyColumn"];
   sources: Source[];
   notRead: string[];
 };
 
 type Outcome =
   | { kind: "loaded"; data: RulesData }
-  | { kind: "failed"; issue: Issue; sources: Source[] }
+  // failure is the kind and the status of the read, for the chat tools. The view shows the issue.
+  | { kind: "failed"; issue: Issue; sources: Source[]; failure?: { kind: ApiFailureKind; status?: number } }
   | { kind: "session-ended" }
   | { kind: "dropped" };
 
@@ -126,9 +135,9 @@ export function rulesNotReadText(count: number): string {
 }
 
 // The reply in the conversation after the rules are read.
-export function rulesReply(data: RulesData, live: boolean): string {
+export function rulesReply(data: RulesData, readOnly: boolean): string {
   const text = `I read ${plural(data.total, "rule", "rules")} of ${data.scheme.name}. The rules view is open, grouped by status in run order. Nothing here changes the scheme.`;
-  return live ? `${text} Live is read only, and this view only reads.` : text;
+  return readOnly ? `${text} Live is read only, and this view only reads.` : text;
 }
 
 // The scheme record's insurer ids first, then the other named insurer ids of the rules, from low to high.
@@ -140,17 +149,47 @@ export function insurerIdsToRead(schemeIds: readonly number[] | null, rules: rea
   return [...new Set(fromScheme), ...fromRules];
 }
 
+// The most reads by id at one time. A burst of reads can get 429 from SchemeServe (client/retry.ts:3-11).
+export const RULE_READS_AT_ONCE = 4;
+
+// GET /rules/{id} for each id, at most RULE_READS_AT_ONCE at one time. No new read starts after isCurrent gives false,
+// or after a read ends the session.
+// The answers keep the order of the ids. An id with no read is left out, and the caller then drops the load.
+async function readRulesById(api: ApiClient, ids: readonly number[], isCurrent: () => boolean) {
+  const answers: { id: number; result: Awaited<ReturnType<typeof getRule>> }[] = [];
+  let next = 0;
+  // A read that ends the session stops every worker.
+  let ended = false;
+  const worker = async () => {
+    while (next < ids.length && !ended && isCurrent()) {
+      const index = next++;
+      const result = await getRule(api, ids[index]);
+      if (!result.ok && (result.kind === "session-ended" || result.kind === "signed-out")) ended = true;
+      answers[index] = { id: ids[index], result };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(RULE_READS_AT_ONCE, ids.length) }, worker));
+  return answers.filter((answer) => answer !== undefined);
+}
+
+function ruleByIdNotRead(id: number, kind: ApiFailureKind | "not-rule", status: number | undefined): string {
+  const keeps = "The two document rules check keeps its warning for this rule.";
+  if (kind === "not-rule") return `Rule ${id} not read by id. SchemeServe sent a body that is not this rule. ${keeps}`;
+  return `${failureReason(`Rule ${id} not read by id.`, kind, status)} ${keeps}`;
+}
+
 function publishedNotRead(reason: string): string {
   return `${TEXT.publishedNotRead} ${reason} ${TEXT.publishedFallback}`.replace(/\s+/g, " ");
 }
 
 type PublishedRead =
-  | { kind: "read"; source: Source; texts: QuestionTexts; nameIndex: NameIndex; columns: RuleTestInputs["columns"] }
+  | { kind: "read"; source: Source; texts: QuestionTexts; choices: ReadonlySet<string>; nameIndex: NameIndex; columns: RuleTestInputs["columns"]; hasKeyColumn: RuleTestInputs["hasKeyColumn"] }
   | { kind: "not-read"; text: string }
   | { kind: "session-ended" };
 
 // The Published question set, for the question text of the rule words. Cases run on the published set.
-// The set stays in this function. Only the question texts and the column names by form name leave it, in React state.
+// The set stays in this function. Only the question texts, the names of the choice questions, and the column names by form
+// name leave it, in React state.
 async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schemeId: number): Promise<PublishedRead> {
   const result = await getQuestionSet(api, schemeId, "published");
   if (!result.ok) {
@@ -164,8 +203,10 @@ async function readPublishedSet(api: ApiClient, identity: SessionIdentity, schem
   return {
     kind: "read",
     texts: questionTextIndex(parsed.set, plainText),
+    choices: choiceQuestionNames(parsed.set),
     nameIndex: buildNameIndex(parsed.set),
     columns: columnsOf(parsed.set),
+    hasKeyColumn: keyColumnsOf(parsed.set),
     source: {
       id: PUBLISHED_SET_SOURCE_ID,
       name: "Question set, published",
@@ -251,9 +292,9 @@ export async function loadRules(
   // A session that ended has no current identity, so check the end before the identity.
   if (!read.ok && ended(read.kind)) return { kind: "session-ended" };
   if (!isCurrent()) return { kind: "dropped" };
-  if (!read.ok) return { kind: "failed", issue: rulesIssue(read.kind, read.status), sources: [] };
+  if (!read.ok) return { kind: "failed", issue: rulesIssue(read.kind, read.status), sources: [], failure: { kind: read.kind, status: read.status } };
   if (!Array.isArray(read.data)) {
-    return { kind: "failed", issue: loopIssue("Load", `${TEXT.rulesUnreadable} ${TEXT.rulesNotList}`), sources: [] };
+    return { kind: "failed", issue: loopIssue("Load", `${TEXT.rulesUnreadable} ${TEXT.rulesNotList}`), sources: [], failure: { kind: "bad-json" } };
   }
   const list: unknown[] = read.data;
   const rulesSource: Source = {
@@ -273,6 +314,8 @@ export async function loadRules(
   const notRead: string[] = [];
   if (parsed.problems.length > 0) notRead.push(rulesNotReadText(parsed.problems.length));
   if (scheme.insurerIds === null) notRead.push(TEXT.insurersNotRead);
+  // The checks say so only when they have no other finding, so the list of sources says it each time.
+  if (scheme.otherAccount) notRead.push(HIDDEN_RECORDS);
 
   // The names of the insurers of the scheme record and of every named insurer on a rule, so that each
   // "Insurer <id>" on a row has a "Not read" entry. Insurer 0 is any insurer and has no record.
@@ -287,6 +330,11 @@ export async function loadRules(
   const templatesRead = readList(api, identity, scheme.schemeId, TEMPLATES_SOURCE, documentTemplatesPath(scheme.schemeId), isCurrent);
   libraryRead.catch(() => undefined);
   templatesRead.catch(() => undefined);
+  // The rules of each candidate pair of the two document rules check, read by id to confirm their live conditions
+  // (reading EXCLUSIVE_EQUAL_TESTS). Each id once.
+  const confirmIds = rulesToConfirm(parsed.rules, parsed.problems.length);
+  const byIdRead = readRulesById(api, confirmIds, isCurrent);
+  byIdRead.catch(() => undefined);
   if (scheme.insurerIds !== null || ids.length > 0) {
     const reads = await Promise.all(ids.map(async (id) => ({ id, result: await getInsurer(api, id) })));
     if (reads.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
@@ -321,8 +369,10 @@ export async function loadRules(
   let questionTexts: QuestionTexts = new Map();
   let nameIndex: NameIndex | null = null;
   let columns: RuleTestInputs["columns"];
+  let hasKeyColumn: RuleTestInputs["hasKeyColumn"];
   if (published.kind === "read") {
     columns = published.columns;
+    hasKeyColumn = published.hasKeyColumn;
     sources.push(published.source);
     questionTexts = published.texts;
     nameIndex = published.nameIndex;
@@ -343,16 +393,40 @@ export async function loadRules(
     if (read.notRead !== null) notRead.push(read.notRead);
     return read.items;
   };
+  const byId = await byIdRead;
+  if (byId.some(({ result }) => !result.ok && ended(result.kind))) return { kind: "session-ended" };
+  if (!isCurrent()) return { kind: "dropped" };
+  let liveRules: Map<number, Rule> | null = null;
+  if (confirmIds.length > 0) {
+    liveRules = new Map();
+    for (const { id, result } of byId) {
+      const rule = result.ok ? liveRule(result.data, id) : null;
+      if (rule !== null) liveRules.set(id, rule);
+      else notRead.push(ruleByIdNotRead(id, result.ok ? "not-rule" : result.kind, result.ok ? undefined : result.status));
+    }
+    sources.push({
+      id: RULES_BY_ID_SOURCE_ID,
+      name: "Rules read by id",
+      environment: identity.environment,
+      path: "/rules/{id}",
+      readAt: new Date().toISOString(),
+      size: { rules: liveRules.size },
+      note: "Read to confirm the live conditions for the two document rules check.",
+    });
+  }
   const checkSources: RuleCheckSources = {
     library: listItems(libraryList),
     templates: listItems(templatesList),
     insurerIds: scheme.insurerIds,
     nameIndex,
+    liveRules,
+    rulesNotRead: parsed.problems.length,
+    otherAccount: scheme.otherAccount === true,
   };
 
   return {
     kind: "loaded",
-    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, checkSources, columns, sources, notRead },
+    data: { scheme, total: list.length, rules: parsed.rules, problems: parsed.problems, insurerNames, questionTexts, choiceQuestions: published.kind === "read" ? published.choices : undefined, checkSources, columns, hasKeyColumn, sources, notRead },
   };
 }
 
@@ -383,9 +457,10 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
 
   // Opens the rules view of the scheme. When the rules of this open of the scheme are already read, the view comes back
   // with no new read. Otherwise it reads them. A failed read is not tried again until the person asks.
-  // It gives true when the rules view of this scheme shows.
+  // It gives true when the rules view of this scheme shows. A tool of the chat gives the client of its usage job, and quiet,
+  // because its own line says what it did.
   const open = useCallback(
-    async (scheme: OpenSchemeRef): Promise<boolean> => {
+    async (scheme: OpenSchemeRef, { client = api, quiet = false }: { client?: ApiClient; quiet?: boolean } = {}): Promise<boolean> => {
       // The rules in memory belong to one open of the scheme. A new open of the same scheme reads them again.
       if (data && data.scheme.openId === scheme.openId) return showRules();
       const request = ++latest.current;
@@ -394,7 +469,7 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
 
       let outcome: Outcome;
       try {
-        outcome = await loadRules(api, session.identity, scheme, current);
+        outcome = await loadRules(client, session.identity, scheme, current);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome =
@@ -412,8 +487,7 @@ export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions)
         stop("Load", outcome.issue, outcome.sources, token);
         return false;
       }
-      const live = session.identity.readOnly || session.identity.environment === "live";
-      if (!showRules(rulesReply(outcome.data, live), token)) return false;
+      if (!showRules(quiet ? undefined : rulesReply(outcome.data, session.identity.readOnly), token)) return false;
       setData(outcome.data);
       return true;
     },

@@ -1,0 +1,253 @@
+---
+type: Guide
+title: "Plan: Slice 19, V1 matches its designs, with the logic split from the view"
+description: Ordered tasks for slice 19 in six phases. First the pictures, the shared parts, and the limits of the modules. Then one phase for each group of panels, with a list of differences, a split, and a match.
+tags: [plan, slice-19, design, ui, refactor]
+timestamp: 2026-12-30T00:00:00Z
+cardLabel: S19
+---
+
+# Plan: Slice 19, V1 matches its designs, with the logic split from the view
+
+Status: draft for Nic, 2026-12-30. Spec: [Slice 19](slice-19-v1-design-match.md).
+
+Each phase has the same order: the list of differences, the split, then the match. Nic marks the list before the match starts. A split does not wait for the marks.
+
+- [Phase 1: Shared base](#phase-1-shared-base)
+- [Phase 2: Export and import](#phase-2-export-and-import)
+- [Phase 3: Submission and quote](#phase-3-submission-and-quote)
+- [Phase 4: Build from a specification](#phase-4-build-from-a-specification)
+- [Phase 5: Rules, cases, and scheme edit](#phase-5-rules-cases-and-scheme-edit)
+- [Phase 6: Panels with no design, and the end check](#phase-6-panels-with-no-design-and-the-end-check)
+
+## Phase 1: Shared base
+
+#### Task 1: Pictures of a design beside our panel
+
+Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state in a headless browser, and saves one picture with both.
+
+- [ ] `pnpm designs E03` gives one picture with the artboard on the left and our panel on the right.
+- [ ] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
+- [ ] Git ignores the pictures, and the build does not contain the script or the states.
+
+**Dependencies:** none. **Size:** M.
+
+#### Task 2: List the differences of the frame, the export, and the import
+
+Compare the two recordings of 2026-12-30, the pictures of Task 1, and the artboards. Make `design/DIFFERENCES.md`, and move the older list of `design/README.md` to it.
+
+- [ ] Each difference names the panel, the artboard, and what differs.
+- [ ] The list includes the problems of the recordings that no artboard solves.
+- [ ] Nic marks each row: fix, keep, or V2.
+
+**Dependencies:** Task 1. **Size:** S.
+
+#### Task 3: Match the frame and the shared parts
+
+Match the cards, buttons, badges, source rows, spacing, colors, and icons to `Main` and `B02`. Every panel uses these parts.
+
+- [ ] The pictures of `Main` and `B02` agree with the marked list, in light and dark.
+- [ ] A panel has no own copy of a shared part that this task changed.
+- [ ] Nic looks at three panels in the UI.
+
+**Dependencies:** Task 1, Task 2. **Size:** M.
+
+#### Task 4: Set the limits of the modules
+
+Add `src/jobs/`, the test for its imports, and `src/jobs/off.ts`. Move the rules for "off" from `LoopWorkspace.tsx` to that module, with no change of behavior.
+
+- [ ] The test fails when a job file imports from `src/ui/`.
+- [ ] The test has the list of panels that are not split yet.
+- [ ] Each reason for "off" is the same as before, with a test for each one.
+
+**Dependencies:** none. **Size:** M.
+
+## Phase 2: Export and import
+
+#### Task 5: Split the export
+
+Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the version, the kinds, the cut, the picks, the limits, and the shape.
+
+- [ ] A test reads, cuts, and downloads a bundle with the hook only.
+- [ ] The existing export tests pass with the same checks.
+- [ ] The export is no longer on the list of panels that are not split.
+
+**Dependencies:** Task 4. **Size:** M.
+
+#### Task 6: Match the export
+
+Match the export panel to `E01` to `E06`, with the marks of Task 2.
+
+- [ ] The pictures of `E01` to `E06`, `E18a`, and `E19a` agree with the marked list.
+- [ ] A tick in a cut with 600 items takes less than 50 ms of script.
+- [ ] Nic exports one scheme on labs.
+
+**Dependencies:** Task 3, Task 5. **Size:** M.
+
+#### Task 7: Split the import
+
+Move the load, the target, the mappings, the choices, the edits, and the run of `ImportPanel.tsx` to `src/jobs/import/`.
+
+- [ ] A test takes a bundle from load to result with the hook only.
+- [ ] The choices and the edits stay as before when the person closes and opens the panel.
+- [ ] The existing import tests pass with the same checks.
+
+**Dependencies:** Task 4. **Size:** L.
+
+#### Task 8: Match the import entry and the mapping review
+
+Match the drop, the summary, and the mapping review to `E07` to `E11`.
+
+- [ ] The pictures of `E07` to `E11` and `E18b` agree with the marked list.
+- [ ] The count of open choices goes to each open choice, when Nic marks that row "fix".
+
+**Dependencies:** Task 3, Task 7. **Size:** M.
+
+#### Task 9: Match the import proposal, run, and result
+
+Match the proposal, the progress, and the result to `E12` to `E16`.
+
+- [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
+- [ ] The run shows each step and what is complete.
+- [ ] Nic imports one bundle on dev.
+
+**Dependencies:** Task 8. **Size:** M.
+
+**Checkpoint:** Nic compares the export and the import with the artboards. We adjust the loop before the next phase.
+
+## Phase 3: Submission and quote
+
+#### Task 10: List the differences of the submission and the quote
+
+Nic records parts 2 and 14 of the checklist. Add the rows to `design/DIFFERENCES.md`.
+
+- [ ] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
+- [ ] Nic marks each row.
+
+**Dependencies:** Task 1. **Size:** S.
+
+#### Task 11: Split the submission and the quote
+
+Move `useIngest`, the mapping run, the facts review, and `useQuoteWrite` to `src/jobs/submission/`.
+
+- [ ] A test takes a text from the drop to a quote proposal with the hooks only.
+- [ ] The existing tests pass with the same checks.
+
+**Dependencies:** Task 4. **Size:** L.
+
+#### Task 12: Match the drop, the mapping, and the facts review
+
+Match these views to `S01` to `S05` and `S12`.
+
+- [ ] The pictures of these artboards, `S13a` to `S14a`, and `S15a` agree with the marked list.
+
+**Dependencies:** Task 3, Task 10, Task 11. **Size:** M.
+
+#### Task 13: Match the quote, adjustment, and renewal
+
+Match these views to `S06` to `S11`, `A06`, and `A07`.
+
+- [ ] The pictures of these artboards, `S14b`, and `S15b` agree with the marked list.
+- [ ] Nic gets one quote on dev.
+
+**Dependencies:** Task 12. **Size:** M.
+
+## Phase 4: Build from a specification
+
+#### Task 14: List the differences of the build
+
+Nic records parts 1, 11, and 13 of the checklist. Mark each row for V1 or for V2.
+
+- [ ] The list says which parts of the build have no artboard.
+- [ ] Nic marks each row.
+
+**Dependencies:** Task 1. **Size:** S.
+
+#### Task 15: Split the build
+
+Move the read, the page plan, the build calls, the choices, and the corrections of the build to `src/jobs/build/`.
+
+- [ ] A test takes a specification from the drop to a built bundle with the hooks and a fake model only.
+- [ ] The existing build tests pass with the same checks.
+- [ ] A note in the spec lists what the hooks give, as the input for the V2 spec.
+
+**Dependencies:** Task 4. **Size:** L.
+
+#### Task 16: Make the marked fixes of the build
+
+Make only the fixes that Nic marks for V1.
+
+- [ ] Each row with the mark "fix" is complete.
+- [ ] Nic builds from one specification.
+
+**Dependencies:** Task 3, Task 14, Task 15. **Size:** S.
+
+**Checkpoint:** the logic of the build is ready for V2. Nic decides if the V2 spec starts now.
+
+## Phase 5: Rules, cases, and scheme edit
+
+#### Task 17: Add the checklist parts for rules, cases, and scheme edit
+
+The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic records them, and the rows go in `design/DIFFERENCES.md`.
+
+- [ ] Each part uses a dev test scheme or a dev test case for its writes.
+- [ ] Nic marks each row.
+
+**Dependencies:** Task 1. **Size:** S.
+
+#### Task 18: Split and match the rules view and the rule test
+
+Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to `R01` to `R10b` and `A05`.
+
+- [ ] The split and the match are separate commits.
+- [ ] The pictures agree with the marked list.
+
+**Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
+
+#### Task 19: Split and match the cases
+
+Move the case search, the open case, and the status change to `src/jobs/case/`. Then match the views to `C01` to `C11b`.
+
+- [ ] The split and the match are separate commits.
+- [ ] The pictures agree with the marked list.
+
+**Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
+
+#### Task 20: Split and match the scheme edit
+
+Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. Then match the views to `A02`, `A09` to `A12a`, and `A13a`.
+
+- [ ] The split and the match are separate commits.
+- [ ] The pictures agree with the marked list.
+- [ ] Nic saves one change on dev.
+
+**Dependencies:** Task 3, Task 4, Task 17. **Size:** L.
+
+## Phase 6: Panels with no design, and the end check
+
+#### Task 21: Bring the panels with no design in line
+
+Nic records parts 3, 5 to 10, 12, and 15. Use the shared parts in the chat, notes, product specification, tables, made-up submissions, and personal data. Make no new layout.
+
+- [ ] Each panel uses the shared cards, buttons, and spacing.
+- [ ] Each problem of the recordings has a row, with a mark from Nic.
+
+**Dependencies:** Task 3. **Size:** L.
+
+#### Task 22: Leave only layout in the workspace
+
+Move the remaining connections of the jobs out of `LoopWorkspace.tsx`.
+
+- [ ] The file has no API call, no model call, and no rule for "off".
+- [ ] The list of panels that are not split has only panels that Nic chose to leave.
+
+**Dependencies:** Task 9, Task 13, Task 16, Task 18, Task 19, Task 20. **Size:** M.
+
+#### Task 23: Run the recorded loop again
+
+Nic records the main parts again on the finished panels.
+
+- [ ] No row with the mark "fix" is open.
+- [ ] The spec says what V2 can use, and what V2 must not change.
+
+**Dependencies:** Task 21, Task 22. **Size:** S.

@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openAct } from "../../test/act-stream";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { FakeAi, choicesReply } from "../../test/fake-ai";
-import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
 import { secret } from "../../test/jwt";
 import { SEARCH_SIZE } from "../client/schemes";
 import { modifierInsurerValues } from "../domain/checks/fail/modifier-insurer-values";
 import type { OneChange } from "../domain/change/one-change";
 import worker, { type Env } from "../worker/index";
+import { actPhaseLine } from "../domain/act-stream";
+import { PHASE_TEXT } from "./parts/model-progress";
 import { App } from "./App";
+import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
+import { PREVIOUS_LIMITS } from "../domain/change/context";
+import { previousSubject } from "./useSchemeEdit";
 
 // The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
@@ -19,7 +25,6 @@ import { pickProposal } from "../../test/history";
 const SESSION_URL = "/apps/assist/api/session";
 const ACT_URL = "/apps/assist/api/act";
 const DEV = "https://api.dev.schemeserve.com";
-const LIVE = "https://api.schemeserve.com";
 const MODEL = "@cf/zai-org/glm-5.3";
 const SCHEME_ID = 55;
 const SCHEME_NAME = "Synthetic cargo";
@@ -41,10 +46,6 @@ const PUBLISH_TEXT =
   "Publish creates a template row, writes the pages, and deletes each risk group, except Main, that the set does not hold. " +
   "Assist did not read the published set, so it shows no risk groups before.";
 
-type Site = { environment: "dev" | "live"; base: string; hostname: string };
-const DEV_SITE: Site = { environment: "dev", base: DEV, hostname: "acme.dev.schemeserve.com" };
-const LIVE_SITE: Site = { environment: "live", base: LIVE, hostname: "acme.schemeserve.com" };
-
 function validSet(): Record<string, unknown> {
   return JSON.parse(validRaw) as Record<string, unknown>;
 }
@@ -62,10 +63,10 @@ function editReply(change: OneChange | null, issues: unknown[] = []) {
 }
 
 // The table key is the route without the query.
-function routes(extra: Record<string, FetchHandler> = {}, site: Site = DEV_SITE) {
-  const base = site.base;
+function routes(extra: Record<string, FetchHandler> = {}) {
+  const base = DEV;
   const table: Record<string, FetchHandler> = {
-    [SESSION_URL]: () => json(200, { environment: site.environment, accessGroup: "Administrators", userId: 42 }),
+    [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
     [`${base}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
     [`${base}/schemes/`]: () => json(200, page([scheme()])),
     [`${base}/schemes/${SCHEME_ID}`]: () => json(200, scheme()),
@@ -88,7 +89,6 @@ function routes(extra: Record<string, FetchHandler> = {}, site: Site = DEV_SITE)
 function workerAct(steps: ConstructorParameters<typeof FakeAi>[0]): { handler: FetchHandler; ai: FakeAi } {
   const ai = new FakeAi(steps);
   const env: Env = {
-    ASSETS: { fetch: async () => new Response("asset") },
     DEPLOYMENT_ENV: "dev",
     AI_MODEL: MODEL,
     AI: ai,
@@ -105,8 +105,8 @@ function workerAct(steps: ConstructorParameters<typeof FakeAi>[0]): { handler: F
   return { handler, ai };
 }
 
-async function start(api = routes(), site: Site = DEV_SITE) {
-  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: site.hostname }} />);
+async function start(api = routes(), accessGroup = "Administrators") {
+  render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   return api;
 }
@@ -187,12 +187,15 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+// The reads of the lookup list of the account. The search for the notes of the scheme has the same route (slice 13 Task 28).
+const lookupListCalls = (api: { calls: FetchCall[] }) => api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`) && !new URL(call.url).searchParams.has("search"));
+
 describe("the scheme-edit proposal", () => {
   it("runs the whole path: open a Saved set, load lookups, send a request, get a change, see parts 1 to 3", async () => {
     const act = workerAct([{ reply: choicesReply(JSON.stringify({ changes: [UPDATE_REQUIRED] })) }]);
     const api = await start(routes({ ...SUPER_USER, [ACT_URL]: act.handler }));
     await openScheme();
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
+    expect(lookupListCalls(api)).toHaveLength(1);
 
     await request();
     expect(await proposal2()).toBeTruthy();
@@ -296,8 +299,8 @@ describe("the scheme-edit proposal", () => {
     await proposal2();
     await request("Make the shop name required.");
     await proposalPanel().findByRole("heading", { name: "Proposal 3: Make the shop name required." });
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toHaveLength(1);
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(lookupListCalls(api)).toHaveLength(1);
+    expect(lookupListCalls(api).every((call) => call.init.method === "GET")).toBe(true);
   });
 
   it("gives a not read line in part 1 and no lookups when the lookups cannot be read", async () => {
@@ -320,7 +323,7 @@ describe("the scheme-edit proposal", () => {
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement);
     expect(actCalls(api)).toEqual([]);
-    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/datalookups/`))).toEqual([]);
+    expect(lookupListCalls(api)).toEqual([]);
   });
 
   it("blocks step 1 when the risk groups were not read", async () => {
@@ -490,8 +493,20 @@ describe("the scheme-edit proposal", () => {
     expect(actCalls(api)).toHaveLength(1);
   });
 
-  it("on live shows the proposal with no steps, and Confirm says Live is read-only", async () => {
-    const api = await start(routes({}, LIVE_SITE), LIVE_SITE);
+  // Slice 13 Task 2: a failed load or act does not call a session on live read-only when the session can write.
+  it.each(["cookie", "own"] as const)("after a failed act on live, says read-only for the own session only: %s session", async (mode) => {
+    const api = routes({ [ACT_URL]: () => json(502, { error: "model_failed", message: "x" }) });
+    await startOnLive(mode, api);
+    await openScheme();
+    await request();
+    await proposalPanel().findByRole("heading", { name: "The loop stopped" });
+    expect(proposalPanel().queryAllByText(/read[- ]only|does not write to live/i).length > 0).toBe(mode === "own");
+    expect(part("Change").queryByText("Nothing to confirm") !== null).toBe(mode === "cookie");
+  });
+
+  it("with an own session on live, shows the proposal with no steps, and Confirm says Live is read-only", async () => {
+    const api = routes();
+    await startOnLive("own", api);
     await openScheme();
     await request();
     await proposal2();
@@ -502,16 +517,64 @@ describe("the scheme-edit proposal", () => {
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(part("Action").getByText(MODEL)).toBeTruthy();
     // Each SchemeServe call on live is a GET.
-    expect(api.calls.filter((call) => call.url.startsWith(`${LIVE}/`)).every((call) => call.init.method === "GET")).toBe(true);
+    expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 
-  it("does not send a request with no scheme open as a scheme edit", async () => {
-    const api = await start(routes({ [ACT_URL]: (_url, init) => json(200, { body: String(init.body) }) }));
+  it("sends nothing with no scheme open, and says why", async () => {
+    const api = await start();
     await request("Say hello");
+    expect(await screen.findByText("Open a scheme or a case first.")).toBeTruthy();
+    expect(actCalls(api)).toHaveLength(0);
+  });
+
+  // Slice 11 Task 38: the workspace gives the progress of the edit to the panel.
+  it("shows what the model does while a scheme edit runs", async () => {
+    const held = openAct(actPhaseLine("waiting"));
+    await start(routes({ [ACT_URL]: () => held.response }));
+    await openScheme();
+    await request();
+    const heading = (phase: string) => proposalPanel().findByRole("heading", { name: new RegExp(`${phase}$`) });
+    expect(await heading(PHASE_TEXT.waiting)).toBeTruthy();
+    held.send(actPhaseLine("writing"));
+    expect(await heading(PHASE_TEXT.writing)).toBeTruthy();
+    held.end(editReply(UPDATE_REQUIRED));
+    expect(await proposal2()).toBeTruthy();
+  });
+
+  // The call of the edit stays open, and it does not belong to the next run.
+  it("shows nothing of the edit while Assist opens another version or reads the rules", async () => {
+    const held = openAct(actPhaseLine("thinking"));
+    const read = deferred<Response>();
+    await start(routes({ [ACT_URL]: () => held.response, [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => read.promise, [`${DEV}/rules/`]: () => new Promise<Response>(() => undefined) }));
+    await openScheme();
+    await request();
+    expect(await proposalPanel().findByRole("heading", { name: new RegExp(`${PHASE_TEXT.thinking}$`) })).toBeTruthy();
+    const isPlain = async (name: string) => {
+      const heading = await proposalPanel().findByRole("heading", { level: 1, name });
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 150))));
+      expect(heading.querySelector(".working-line__text")?.textContent).toBe(name);
+      expect(heading.querySelector("[aria-live]")).toBeNull();
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Published" }));
+    await isPlain(`Opening ${SCHEME_NAME}`);
+    read.resolve(json(200, validSet()));
+    fireEvent.click(await within(screen.getByRole("region", { name: "Context" })).findByRole("button", { name: "Rules" }));
+    await isPlain(`Reading the rules of ${SCHEME_NAME}`);
+  });
+
+  // Slice 14 Task 16. The usage page must not take the place of a run.
+  it("keeps Usage off while a scheme edit runs", async () => {
+    const held = deferred<Response>();
+    const api = await start(routes({ ...SUPER_USER, [ACT_URL]: () => held.promise }), "AdmSuperUsers");
+    await openScheme();
+    const usage = screen.getByRole<HTMLButtonElement>("button", { name: "Usage" });
+    expect(usage.disabled).toBe(false);
+    await request();
     await waitFor(() => expect(actCalls(api)).toHaveLength(1));
-    const body = JSON.parse(String(actCalls(api)[0].init.body)) as Record<string, unknown>;
-    expect(body.task).toBeUndefined();
-    expect(body.message).toBe("Say hello");
+    expect(usage.disabled).toBe(true);
+    expect(usage.title).toMatch(/busy/);
+    held.resolve(json(500, {}));
+    await waitFor(() => expect(usage.disabled).toBe(false));
   });
   // Review findings of Task 8.
 
@@ -626,13 +689,209 @@ describe("the scheme-edit proposal", () => {
     expect(region.querySelector("pre")?.getAttribute("tabindex")).toBe("0");
   });
 
-  it("keeps the composer status element in the page with no note", async () => {
+  it("keeps the composer status element in the page when its note changes", async () => {
     await start();
     const form = screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement;
     const status = within(form).getByRole("status");
-    expect(status.textContent).toBe("");
+    expect(status.textContent).toBe("Open a scheme or a case first.");
     await openScheme("Published");
     expect(within(form).getByRole("status")).toBe(status);
     expect(status.textContent).toBe("Open the Saved version to make a change.");
+  });
+});
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Task 1. Code finds the matches of the request kind in
+// the set. The proposal lists the matches that the planned changes cover and each match that they do not cover.
+describe("the coverage of a request kind", () => {
+  const YES_NO_REQUEST = "Change all Yes/No to Text";
+  const YES_NO = [
+    { key: "Yes", value: "Yes" },
+    { key: "No", value: "No" },
+  ];
+
+  // The fixture with two Yes/No questions on page 1, a Yes/No column in the TableControl StockItems, and a MultiPage
+  // Premises with a Yes/No column Sprinklers.
+  function yesNoSet(): Record<string, unknown> {
+    const raw = validSet() as { questionPages: { questions: Record<string, unknown>[] }[] };
+    const questions = raw.questionPages[0].questions;
+    const shopName = questions[0];
+    questions.splice(1, 0, { ...shopName, formName: "HasAlarm", text: "Has alarm", controlType: "Radio", options: YES_NO });
+    questions.splice(2, 0, { ...shopName, formName: "HasSafe", text: "Has safe", controlType: "Radio", options: YES_NO });
+    const stock = questions.find((item) => item.formName === "StockItems") as { columns: Record<string, unknown>[] };
+    stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: YES_NO };
+    questions.push({
+      ...stock,
+      formName: "Premises",
+      text: "Premises",
+      controlType: "MultiPage",
+      columns: [{ ...stock.columns[0], formName: "Sprinklers", text: "Sprinklers", controlType: "YesNo", options: [] }],
+    });
+    return raw;
+  }
+
+  function toText(formName: string): OneChange {
+    return { op: "update-question", formName, field: "controlType", value: "Text" };
+  }
+
+  function coverageRoutes(changes: OneChange[]) {
+    return routes({
+      [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+      [ACT_URL]: () => json(200, { changes, model: MODEL, durationMs: 1500, issues: [] }),
+    });
+  }
+
+  it("lists the covered questions and the columns that are not covered, by page, with the reason", async () => {
+    await start(coverageRoutes([toText("HasAlarm"), toText("HasSafe")]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    expect(coverage.getByText("Yes/No: 2 questions and 2 columns match. The planned changes cover 2 of 4.")).toBeTruthy();
+    const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
+    expect(notCovered.getByText("Shop details")).toBeTruthy();
+    expect(notCovered.getByText(/StockItems_Description/).textContent).toContain("The planned changes do not change this column.");
+    // A column of a MultiPage is a match too.
+    expect(notCovered.getByText(/Premises_Sprinklers/).textContent).toBe("Column Sprinklers of Premises (Premises_Sprinklers): The planned changes do not change this column.");
+    const covered = within(coverage.getByRole("list", { name: "Covered" }));
+    expect(covered.getByText(/HasAlarm/)).toBeTruthy();
+    expect(covered.getByText(/HasSafe/)).toBeTruthy();
+    expect(covered.queryByText(/StockItems_Description/)).toBeNull();
+  });
+
+  it("lists every match as not covered when the plan changes none of them", async () => {
+    await start(coverageRoutes([{ op: "update-question", formName: "ShopName", field: "required", value: false }]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+
+    const coverage = within(part("Action").getByRole("region", { name: "Coverage" }));
+    expect(coverage.getByText("Yes/No: 2 questions and 2 columns match. The planned changes cover 0 of 4.")).toBeTruthy();
+    const notCovered = within(coverage.getByRole("list", { name: "Not covered" }));
+    expect(notCovered.getByText(/HasAlarm/).textContent).toContain("The planned changes do not change this question.");
+    expect(coverage.queryByRole("list", { name: "Covered" })).toBeNull();
+  });
+
+  // Slice 2a Task 9: the next request on the same scheme carries the record of the previous proposal, names only. It
+  // stays in memory: nothing goes to browser storage.
+  it("sends the record of the previous proposal with the next request on the same scheme, names only", async () => {
+    const api = await start(coverageRoutes([toText("HasAlarm"), toText("HasSafe")]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    const followUp = "You missed the ones on page Page1.";
+    await request(followUp);
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+
+    const [one, two] = actCalls(api).map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(Object.keys(one!).sort()).toEqual(["context", "request", "task"]);
+    expect(Object.keys(two!).sort()).toEqual(["context", "previous", "request", "task"]);
+    expect(two!.request).toBe(followUp);
+    expect(two!.previous).toEqual({
+      request: YES_NO_REQUEST,
+      changed: ["HasAlarm", "HasSafe"],
+      coverage: [
+        { level: "question", question: "HasAlarm", column: null, pageId: "Page1", covered: true },
+        { level: "question", question: "HasSafe", column: null, pageId: "Page1", covered: true },
+        { level: "column", question: "StockItems", column: "Description", pageId: "Page1", covered: false },
+        { level: "column", question: "Premises", column: "Sprinklers", pageId: "Page1", covered: false },
+      ],
+    });
+    expect(storedValues().join("\n")).not.toContain("HasAlarm");
+    expect(setItem.mock.calls.flat().join("\n")).not.toContain(YES_NO_REQUEST);
+  });
+
+  // Review R1 of Task 9: the browser reads the record with the reader of the Worker, and keeps it only when it reads.
+  // A record that the Worker would refuse must not block the later requests on the scheme. Nothing is cut.
+  it("keeps no record when a changed name is longer than the limit, so the next request sends no previous", async () => {
+    const long = `Q${"x".repeat(PREVIOUS_LIMITS.nameChars)}`;
+    const api = await start(coverageRoutes([{ op: "update-question", formName: long, field: "required", value: false }]));
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    await request("Make the shop name optional.");
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    const second = JSON.parse(String(actCalls(api)[1]!.init.body)) as Record<string, unknown>;
+    expect(second).not.toHaveProperty("previous");
+  });
+
+  it("drops the record after a 400 from the act route", async () => {
+    let n = 0;
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+        [ACT_URL]: () => {
+          n += 1;
+          if (n === 2) return json(400, { error: "bad_request", message: "previous could not be read." });
+          return json(200, { changes: [toText("HasAlarm")], model: MODEL, durationMs: 1500, issues: [] });
+        },
+      }),
+    );
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    await request("Do the same for HasSafe.");
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    type("Make the shop name optional.");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(actCalls(api)).toHaveLength(3));
+    const [, second, third] = actCalls(api).map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    expect(second).toHaveProperty("previous");
+    expect(third).not.toHaveProperty("previous");
+  });
+
+  // Review R2 of Task 9: the record belongs to one scheme of one session.
+  it("sends no previous proposal after the person opens another scheme", async () => {
+    const OTHER_ID = 56;
+    const OTHER_NAME = "Synthetic marine";
+    const other = { ...scheme(), schemeId: OTHER_ID, name: OTHER_NAME };
+    const api = await start(
+      routes({
+        [`${DEV}/schemes/`]: () => json(200, page([scheme(), other])),
+        [`${DEV}/schemes/${OTHER_ID}`]: () => json(200, other),
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, yesNoSet()),
+        [`${DEV}/questionsets/scheme/${OTHER_ID}/saved`]: () => json(200, { ...yesNoSet(), schemeId: OTHER_ID }),
+        [ACT_URL]: () => json(200, { changes: [toText("HasAlarm")], model: MODEL, durationMs: 1500, issues: [] }),
+      }),
+    );
+    await openScheme();
+    await request(YES_NO_REQUEST);
+    await proposal2(YES_NO_REQUEST);
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
+    if (changeScheme) fireEvent.click(changeScheme);
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${OTHER_NAME}, id ${OTHER_ID}` }));
+    await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${OTHER_NAME}` });
+    await request(YES_NO_REQUEST);
+    await waitFor(() => expect(actCalls(api)).toHaveLength(2));
+    const second = JSON.parse(String(actCalls(api)[1]!.init.body)) as Record<string, unknown>;
+    expect(second).not.toHaveProperty("previous");
+  });
+
+  it("keys the record by the environment, the session revision, and the scheme", () => {
+    const key = previousSubject({ environment: "dev", revision: 1 }, 55);
+    expect(previousSubject({ environment: "dev", revision: 1 }, 55)).toBe(key);
+    expect(previousSubject({ environment: "dev", revision: 2 }, 55)).not.toBe(key);
+    expect(previousSubject({ environment: "labs", revision: 1 }, 55)).not.toBe(key);
+    expect(previousSubject({ environment: "dev", revision: 1 }, 56)).not.toBe(key);
+  });
+
+  it("sends no previous proposal with the first request on a scheme", async () => {
+    const api = await start(coverageRoutes([toText("HasAlarm")]));
+    await openScheme();
+    await request();
+    await proposal2();
+    expect(Object.keys(JSON.parse(String(actCalls(api)[0]!.init.body)) as object).sort()).toEqual(["context", "request", "task"]);
+  });
+
+  it("gives no coverage section for a request with no kind", async () => {
+    await start(coverageRoutes([toText("HasAlarm")]));
+    await openScheme();
+    await request();
+    await proposal2();
+    expect(part("Action").queryByRole("region", { name: "Coverage" })).toBeNull();
   });
 });

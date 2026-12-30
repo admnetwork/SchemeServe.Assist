@@ -1,0 +1,229 @@
+/* The product specification (slice 13 Task 32). It uses the cards of the export panel. Colours come from the tokens only.
+   Each mark has its words, so colour is never the only sign of who wrote a statement. */
+
+/* The lines above the document stand close together, so that the download buttons are in view after a read. */
+.export-panel.spec {
+  gap: 10px;
+}
+
+.spec > .compare__lead,
+.spec > .compare__note,
+.spec > .compare__status {
+  margin: 0;
+}
+
+.spec__gap-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--warning-text);
+}
+
+.spec__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--selected);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.spec__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spec__toggle::before {
+  content: "+";
+  display: inline-block;
+  width: 1.2em;
+}
+
+.spec__toggle[aria-expanded="true"]::before {
+  content: "-";
+}
+
+.spec__layer {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.spec__mark {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.spec__mark--note {
+  border-style: dashed;
+}
+
+.spec__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A column is as wide as its longest word at least. A table that is too wide scrolls in its box. */
+.spec__body th,
+.spec__body td {
+  overflow-wrap: normal;
+}
+
+.spec__body td {
+  white-space: pre-line;
+}
+
+/* The form of SchemeServe, beside the words. */
+.spec__raw {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.spec__note {
+  margin: 8px 0 16px;
+  padding: 10px 14px;
+  border-left: 4px solid var(--selected);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface-page);
+}
+
+.spec__note figcaption {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.spec__note blockquote {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+
+/* The summary (slice 13 Task 33). The items stand below their sentence. */
+.spec__sentences {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spec__sentences p,
+.spec__rests {
+  margin: 0 0 6px;
+}
+
+.spec__rests {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.spec__warning {
+  color: var(--warning-text);
+}
+
+.spec__left,
+.spec__left strong {
+  color: var(--muted);
+}
+
+.spec__edit {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.spec__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  color: var(--warning-text);
+}
+
+.spec__ask p {
+  margin: 0;
+}
+
+/* The version for one insurer (slice 13 Task 34). */
+.spec__open {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.spec__control {
+  margin: 0 0 10px;
+}
+
+.spec__send {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spec__send .compare__note,
+.spec__send .spec__warning,
+.spec__send .compare__status {
+  margin: 0;
+}
+
+.spec__waits ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+/* The downloads and the reasons stay at the lower edge until their place comes into view. On a small screen they would hide too much. */
+@media (min-width: 900px) and (min-height: 700px) {
+  .spec__send--stays {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    background: var(--surface-page);
+  }
+
+  /* An item with the focus does not stand behind them. */
+  .spec :is(button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 180px;
+  }
+}
+.spec__choices {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.spec__choices legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.spec__choice {
+  display: block;
+  margin: 4px 0;
+}
+
+.spec__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The sheet About of the export tables: whole sentences stand in the column Value. */
+.spec__about td:nth-child(3) {
+  min-width: 220px;
+}

@@ -1,15 +1,19 @@
-import { loadOrDiscountType, parseControlType } from "../question-set/control-types";
+import { loadOrDiscountType, parseControlType, usesOptions } from "../question-set/control-types";
 import { buildNameIndex } from "../question-set/names";
-import type { Question, QuestionPage, QuestionSet } from "../question-set/types";
+import type { Question, QuestionPage, QuestionSet, TableColumn } from "../question-set/types";
 import { resolveInsurer, type InsurerList } from "./insurers";
 import { isLookupType } from "./lookups";
 import {
   checkOneChange,
+  findColumn,
   checkRiskGroupEdit,
   type SetInsurer,
+  type AddColumns,
   type AddOption,
   type AddPage,
   type AddQuestion,
+  type AddTable,
+  type BuildOnlyChange,
   type ChangeProblem,
   type LoadedLookups,
   type NewPage,
@@ -17,15 +21,18 @@ import {
   type OneChange,
   type RemoveQuestion,
   type UpdateOption,
+  type UpdateColumn,
   type UpdateQuestion,
 } from "./one-change";
+import { applySystemIdChange, applySystemIdItems, type SystemIdReferenceProblem } from "./system-id-apply";
 
 // Apply one change to a copy of a question set. Spec: docs/specs/done/slice-2-scheme-edit.md, "domain/change".
 // Source: ../SchemeServe.Core at 247c7db46. QSA is SchemeServe.QuestionSetsApi.
 // SER is QSA/BLL/QuestionSetSerializerService.cs.
 
 // A problem of the change, or "apply-failed" when the apply stops on an error. "apply-failed" holds no text.
-export type ApplyProblem = ChangeProblem | { kind: "apply-failed" };
+// "system-id-reference-ambiguous": see applySystemIdChange.
+export type ApplyProblem = ChangeProblem | SystemIdReferenceProblem | { kind: "apply-failed" };
 
 export type ApplyResult = { ok: true; set: QuestionSet } | { ok: false; problems: ApplyProblem[] };
 
@@ -49,9 +56,23 @@ function readGroup(controlType: string): string {
   return loadOrDiscountType(controlType) !== null || parseControlType(controlType) === "Total" ? "Calculation" : "Standard";
 }
 
+// True for a type that does not use options (usesOptions in control-types.ts). Nic decided on 2026-12-04: a change to
+// such a type clears the options, for questions and columns, and a change between option types keeps them. Core writes
+// the options of a column for any type (SER:1206-1218), and the options of a question with no lookup (SER:1061-1086),
+// so the options of a Text question or column would stay in the saved set.
+function clearsOptions(controlType: string): boolean {
+  return !usesOptions(controlType);
+}
+
+// Set one field of a question or a column. The field and the value come from one variant of the change.
+function setField<T, K extends keyof T>(target: T, field: K, value: T[K]): void {
+  target[field] = value;
+}
+
 // A new question with Core's defaults. The change gives formName, controlType, text, required, and options.
+// The Acturis build uses it too (src/domain/build/acturis-build.ts).
 // QSA/Models/QuestionSets/Question.cs is Q.
-function newQuestion(fields: NewQuestion): Question {
+export function newQuestion(fields: NewQuestion): Question {
   const group = readGroup(fields.controlType);
   return {
     // Q:73.
@@ -97,7 +118,72 @@ function newQuestion(fields: NewQuestion): Question {
   };
 }
 
+// A new TableControl or MultiPage question. The row limit is MaxPageLimit (Q:144), and the read gives it back (SER:652).
+// The Mono editor requires the row limit and the link text of a MultiPage
+// (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/validations/question/index.ts:715-732).
+export function newTable(fields: Omit<NewQuestion, "options" | "fileLookup"> & { linkText: string; rowLimit: number; columns: TableColumn[] }): Question {
+  const { linkText, rowLimit, columns, ...question } = fields;
+  return { ...newQuestion(question), linkText, maxPageLimit: rowLimit, columns };
+}
+
+// A column that code builds always has a form name and a text. TableColumn allows null for a column that Core gives.
+export type BuiltColumn = TableColumn & { formName: string; text: string };
+
+// A new column in Core's read form, so that the read-back after the save matches it.
+// - The read sets most of the fields (SER:760-818). It joins the upload types to "", and a column with no default time
+//   gets the time 0.
+// - The read does not set the calculation or reOrdered. They keep the defaults of the class: ProRata and false
+//   (QSA/Models/QuestionSets/TableColumn.cs:137, :145).
+// - The save ignores the group of a column (SER:68-105), so the column has no group.
+// - excludeValueFromMatrixPageRow is true for a column that shows on a quote, as in the reference scheme. The Mono editor
+//   also sets it for a new question (../SchemeServe.Frontend.Mono/apps/questionseteditor/src/data/index.js:523). The
+//   hidden columns of the reference scheme do not have it. Core leaves out a false value (TableColumn.cs:41-42).
+// - The column has no key. The caller gives the key to one column of the table.
+// - fileLookup is only for the Acturis build, which holds a long list as a lookup. add-table and add-columns give none.
+export function newColumn(fields: NewQuestion): BuiltColumn {
+  const { showOnFirstPremiumQuote = true, showOnMtaQuote = true, showOnRenewalQuote = true } = fields;
+  return {
+    formName: fields.formName,
+    required: fields.required,
+    resetIfHidden: false,
+    sum: false,
+    ...(showOnFirstPremiumQuote || showOnMtaQuote || showOnRenewalQuote ? { excludeValueFromMatrixPageRow: true } : {}),
+    controlType: controlTypeName(fields.controlType),
+    defaultTime: "00:00:00",
+    options: (fields.options ?? []).map(({ key, value }) => ({ key, value })),
+    ...(fields.fileLookup === undefined ? {} : { fileLookup: fields.fileLookup }),
+    text: fields.text,
+    showOnFirstPremiumQuote,
+    showOnMtaQuote,
+    showOnRenewalQuote,
+    cancellationCalculation: "ProRata",
+    uploadTypes: "",
+    reOrdered: false,
+  };
+}
+
+// The new table goes in as one question, with the key on the named column. checkOneChange makes sure that one column has
+// the name.
+function addTable(set: QuestionSet, change: AddTable): QuestionSet {
+  const { keyColumn, columns, ...fields } = change.question;
+  const built = columns.map((column) => ({ ...(column.formName === keyColumn ? { key: true } : {}), ...newColumn(column) }));
+  return insertQuestion(set, change, newTable({ ...fields, columns: built }));
+}
+
+// The new columns of a table that exists have no key, because the table has its key question.
+function addColumns(set: QuestionSet, change: AddColumns): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  // checkOneChange returns a problem when after is not a column, so -1 means null here: the start of the table.
+  const index = question.columns.findIndex((item) => item.formName === change.after) + 1;
+  question.columns.splice(index, 0, ...change.columns.map(newColumn));
+  return set;
+}
+
 function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
+  return insertQuestion(set, change, newQuestion(change.question));
+}
+
+function insertQuestion(set: QuestionSet, change: AddQuestion | AddTable, question: Question): QuestionSet {
   const page = set.questionPages.find((item) => item.questionPageId === change.page);
   if (page === undefined) throw new Error("The page is not in the set.");
   let index = 0;
@@ -107,7 +193,7 @@ function addQuestion(set: QuestionSet, change: AddQuestion): QuestionSet {
     if (afterIndex === -1) throw new Error("The question for after is not on the page.");
     index = afterIndex + 1;
   }
-  page.questions.splice(index, 0, newQuestion(change.question));
+  page.questions.splice(index, 0, question);
   return set;
 }
 
@@ -116,6 +202,7 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
   switch (change.field) {
     case "controlType":
       question.controlType = controlTypeName(change.value);
+      if (clearsOptions(question.controlType)) question.options = [];
       if (!isLookupType(question.controlType)) {
         // Core clears the lookup of a type that is not a lookup type at save and at read (SER:1043-1046, :676-679).
         // The read then has no fileLookup field, so the apply removes the field.
@@ -132,14 +219,31 @@ function updateQuestion(set: QuestionSet, change: UpdateQuestion): QuestionSet {
       question.fileLookup = change.value;
       question.options = [];
       break;
-    case "required":
-    case "showOnFirstPremiumQuote":
-    case "showOnMtaQuote":
-    case "showOnRenewalQuote":
-      question[change.field] = change.value;
+    default:
+      setField(question, change.field, change.value);
+  }
+  return set;
+}
+
+// Change one field of one column. checkOneChange finds the question and the column first. The column keeps its form
+// name for each field, so a text change never renames it. The save writes the form name as the FormName attribute
+// (SER:1108-1146, FormName is not in IGNORED_TABLECOLUMN_PROPERTIES at SER:68-105), and the text as the Name
+// (SER:1149-1153). The read takes the FormName attribute before the Name
+// (QSA/Models/SchemeServeObjects/TemplateParser.cs:392-399, :464-467).
+function updateColumn(set: QuestionSet, change: UpdateColumn): QuestionSet {
+  const { question } = findQuestion(set, change.formName);
+  const column = findColumn(question, change.column);
+  // checkOneChange returns a problem for a column that is not found, so the apply does not get here.
+  if (column === undefined) throw new Error("The column is not in the question.");
+  switch (change.field) {
+    case "controlType":
+      column.controlType = controlTypeName(change.value);
+      if (clearsOptions(column.controlType)) column.options = [];
+      // checkOneChange refuses a change to a lookup type. A column that leaves a lookup type keeps no lookup id.
+      if (!isLookupType(column.controlType)) delete column.fileLookup;
       break;
     default:
-      question[change.field] = change.value;
+      setField(column, change.field, change.value);
   }
   return set;
 }
@@ -167,7 +271,8 @@ function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
   return set;
 }
 
-// A new page in Core's read form, so that the read-back after the save matches it. QP is
+// A new page in Core's read form, so that the read-back after the save matches it. The Acturis build uses it too
+// (src/domain/build/acturis-build.ts). QP is
 // QSA/Models/QuestionSets/QuestionPage.cs. TP is QSA/Models/SchemeServeObjects/TemplateParser.cs.
 // - The save writes the title, the id, the short title, and the three flags as attributes (SER:943-950). The read
 //   gives them back as they are (TP:116-124), and copies them to the JSON model with no change (SER:259-269).
@@ -179,7 +284,7 @@ function updateOption(set: QuestionSet, change: UpdateOption): QuestionSet {
 //   both are false.
 // - pageType is absent: the save does not write it (SER:943-950), the read does not set it (TP:116-124), and the JSON
 //   leaves out a null page type (QP:36-37).
-function newPage(fields: NewPage): QuestionPage {
+export function newPage(fields: NewPage): QuestionPage {
   return {
     questions: [],
     showOnFirstPremiumQuote: fields.showOnFirstPremiumQuote ?? true,
@@ -220,10 +325,14 @@ function setInsurer(set: QuestionSet, change: SetInsurer, insurerId: number): Qu
   return set;
 }
 
-function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
+function applyTo(set: QuestionSet, change: OneChange | BuildOnlyChange): QuestionSet {
   switch (change.op) {
     case "add-question":
       return addQuestion(set, change);
+    case "add-table":
+      return addTable(set, change);
+    case "add-columns":
+      return addColumns(set, change);
     case "update-question":
       return updateQuestion(set, change);
     case "remove-question":
@@ -232,6 +341,8 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
       return addOption(set, change);
     case "update-option":
       return updateOption(set, change);
+    case "update-column":
+      return updateColumn(set, change);
     case "duplicate":
     case "not-scheme-edit":
       return set;
@@ -246,6 +357,10 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
     case "scheme.add-insurer":
       // The add writes the scheme, not the question set. The set stays the same.
       return set;
+    case "change-system-id":
+    case "change-system-ids":
+      // applyChange applies this change, because the apply can give a problem.
+      throw new Error("A change of a system id needs applyChange.");
   }
 }
 
@@ -254,10 +369,18 @@ function applyTo(set: QuestionSet, change: OneChange): QuestionSet {
 // account's insurer list, as checkOneChange takes them. A risk group insurer change gets its id from the list, and
 // checkRiskGroupEdit checks the result. An add of an insurer to the scheme gives a copy of the set with no change.
 // It never changes the input and never throws.
-export function applyChange(set: QuestionSet, change: OneChange, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
+export function applyChange(set: QuestionSet, change: OneChange | BuildOnlyChange, lookups?: LoadedLookups, insurers?: InsurerList, accountInsurers?: InsurerList): ApplyResult {
   try {
     const problems = checkOneChange(change, set, buildNameIndex(set), lookups, insurers, accountInsurers);
     if (problems.length > 0) return { ok: false, problems };
+    if (change.op === "change-system-id") {
+      const result = applySystemIdChange(structuredClone(set), change);
+      return result.problems.length > 0 ? { ok: false, problems: result.problems } : { ok: true, set: result.set };
+    }
+    if (change.op === "change-system-ids") {
+      const result = applySystemIdItems(structuredClone(set), change.items);
+      return result.problems.length > 0 ? { ok: false, problems: result.problems } : { ok: true, set: result.set };
+    }
     if (change.op === "risk-group.set-insurer") {
       const match = resolveInsurer(change.insurerName, insurers);
       // checkOneChange returns a problem for a name that does not match, so the apply does not get here.

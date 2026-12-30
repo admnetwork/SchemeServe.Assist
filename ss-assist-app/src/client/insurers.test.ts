@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient, type ApiClient } from "./api";
-import { INSURER_PAGE_SIZE, listAccountInsurers, listSchemeInsurerRecords, listSchemeInsurers } from "./insurers";
+import { INSURER_PAGE_SIZE, listAccountInsurers, listSchemeInsurerRecords, listSchemeInsurers, readInsurerRecord } from "./insurers";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -268,5 +268,42 @@ describe("listSchemeInsurerRecords", () => {
   it("refuses a list with an insurer whose prefix is not text", async () => {
     const { api } = client(() => json(200, page(0, [{ ...item(5), prefix: 3 }], 1)));
     expect((await listSchemeInsurerRecords(api, SCHEME_ID)).ok).toBe(false);
+  });
+});
+
+// Slice 10 Task 12: the record of one insurer that is not on the scheme, for a template of that insurer.
+describe("readInsurerRecord", () => {
+  it("keeps the InsurerBase fields of one insurer, with GET /insurers/{id}", async () => {
+    const { api, fake } = client(() => json(200, { ...item(9), createdById: 4, logoPath: "logo.png" }));
+    expect(await readInsurerRecord(api, 9)).toEqual({
+      ok: true,
+      status: 200,
+      data: {
+        insurerId: 9,
+        name: "Synthetic insurer 9",
+        prefix: "SYN",
+        policyRefPrefix: "SYN",
+        fullname: "Synthetic insurer 9 Limited",
+        regulator: "Test regulator",
+        tradeDeclaration: "Test only",
+      },
+    });
+    expect(new URL(fake.calls[0].url).pathname).toBe("/insurers/9");
+    expect(fake.calls[0].init.method).toBe("GET");
+  });
+
+  it("refuses an answer that is not the insurer of the id, or whose prefix is not text", async () => {
+    expect(await readInsurerRecord(client(() => json(200, item(10))).api, 9)).toMatchObject({ ok: false, kind: "bad-json" });
+    expect(await readInsurerRecord(client(() => json(200, { ...item(9), prefix: 3 })).api, 9)).toMatchObject({ ok: false, kind: "bad-json" });
+  });
+
+  it("gives the failure of the read, such as 404", async () => {
+    expect(await readInsurerRecord(client(() => json(404, {})).api, 9)).toMatchObject({ ok: false, kind: "http", status: 404 });
+  });
+
+  it("sends no request for an id that is not an id", async () => {
+    const { api, fake } = client(() => json(200, item(9)));
+    expect(await readInsurerRecord(api, 0)).toEqual({ ok: false, kind: "bad-path" });
+    expect(fake.calls).toHaveLength(0);
   });
 });

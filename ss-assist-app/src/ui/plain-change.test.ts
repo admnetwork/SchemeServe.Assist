@@ -432,3 +432,49 @@ describe("describeChange", () => {
     }
   });
 });
+
+// Plan: docs/specs/doing/slice-2a-feedback-from-user-plan.md, Tasks 3 and 4. The diff gives one entry for each changed
+// field of a column. The plain words show one row for each entry, with the values from the record.
+describe("describeChange: update-column", () => {
+  function yesNoTable(): QuestionSet {
+    const set = validSet();
+    const stock = set.questionPages[0].questions.find((question) => question.formName === "StockItems") as Question;
+    stock.columns[0] = { ...stock.columns[0], controlType: "Radio", options: [{ key: "Yes", value: "Yes" }, { key: "No", value: "No" }] };
+    return set;
+  }
+
+  function describeColumn(change: OneChange, before = validSet()): PlainItem {
+    const applied = applyChange(before, change);
+    if (!applied.ok) throw new Error("The change does not apply.");
+    return onlyItem(describeChange({ entries: diffSets(before, applied.set), before, after: applied.set }));
+  }
+
+  it("shows the type and the options of a Yes/No column that changes to Text", () => {
+    const item = describeColumn({ op: "update-column", formName: "StockItems", column: "Description", field: "controlType", value: "Text" }, yesNoTable());
+    expect(item.text).toBe("Change question Stock items (StockItems) on Shop details.");
+    expect(lines(item)).toEqual(["Column Description: Type: Yes/No → Text", "Column Description: Options: Yes, No → none"]);
+  });
+
+  it("shows the text of a column", () => {
+    const item = describeColumn({ op: "update-column", formName: "StockItems", column: "Value", field: "text", value: "Item value" });
+    expect(lines(item)).toEqual(["Column Value: Text: Value → Item value"]);
+  });
+
+  it("shows an added and a removed column, and a move of the columns", () => {
+    const before = validSet();
+    const after = structuredClone(before);
+    const stock = (set: QuestionSet) => set.questionPages[0].questions.find((question) => question.formName === "StockItems") as Question;
+    const [description, value] = stock(before).columns;
+    stock(after).columns = [{ ...value }, { ...description, formName: "Notes", text: "Notes" }];
+    const item = onlyItem(describeChange({ entries: diffSets(before, after), before, after }));
+    expect(lines(item)).toEqual(["Column: Description (Description) → removed", "Column: does not exist yet → Notes (Notes)"]);
+    stock(after).columns = [{ ...value }, { ...description }];
+    const moved = onlyItem(describeChange({ entries: diffSets(before, after), before, after }));
+    expect(moved.details).toEqual(["The order of the columns changes."]);
+  });
+
+  it("shows a quote-type flag of a column", () => {
+    const item = describeColumn({ op: "update-column", formName: "StockItems", column: "Value", field: "showOnMtaQuote", value: false });
+    expect(lines(item)).toEqual(["Column Value: Shown on adjustments: yes → no"]);
+  });
+});

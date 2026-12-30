@@ -61,7 +61,7 @@ Read from developers.cloudflare.com on 2026-11-25.
 Limits that apply to all three:
 
 - 20 requests per minute for each paid model on the account. 50 with prepaid AI Gateway credits. All Workers on the account share it.
-- About 230 seconds for one call. Cloudflare does not document this. The experiment saw a provider error after 235 seconds (`ss-intent-assistant/docs/specs/doing/property-owners-build-plan.md:492`).
+- No time limit is known for a call that streams. A call that did not stream stopped at about 235 seconds, so every GLM call streams. See [Model Results](../../model-results.md#streaming-removes-the-time-limit-2026-12-24).
 - Clef cuts a `state` that is too long to fit its window, and it does not report the cut.
 
 ## Where each role is used
@@ -97,7 +97,7 @@ Dropped from the experiment's stub, for the reasons it gives: plan config steps 
 
 ## Rules for GLM 5.3 calls
 
-1. Send no `max_completion_tokens`. Leave `reasoning_effort` at its default `max`, unless the evaluation shows that `max` exceeds the time limit for a unit. Then slice the unit smaller. Do not lower the effort first. The exception is `extract-facts` and `map-submission`: they run at `high` (Nic, 2026-11-27, T9d). In E3 at `max`, 7 of 24 units already sliced small timed out at about 235 s. At `high`, E3 found 301 of 322 destinations with no timeout, with p95 114 s (`docs/model-results.md`).
+1. Send no `max_completion_tokens`. Leave `reasoning_effort` at its default `max`, unless the evaluation shows that another effort gives the same quality in less time or at a lower cost. A call that streams has no known time limit, so time alone does not make a unit too large. The exception is `extract-facts` and `map-submission`: they run at `high` (Nic, 2026-12-26). In E3, `high` gives the same quality as `max`, with about 5 times less waiting time and about 4 times less cost.
 2. Validate every reply with code. A reply that fails validation never shows as ready.
 3. Measure three output methods on each task: `tools` with `tool_choice: required`, `response_format`, and plain JSON that code parses. Keep the method with the highest valid rate.
 4. Use cached input for the fixed part of a prompt. Put that part first.

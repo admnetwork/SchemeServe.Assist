@@ -16,6 +16,11 @@ const OPERATIONS: ReadonlySet<string> = new Set<Operation>([
   "quote.adjust",
   "quote.renew",
   "case.attach-file",
+  "rules.update",
+  "ratings.replace",
+  "endorsements.update",
+  "email-templates.update",
+  "notes.move",
 ]);
 
 // "create, update, ..., or case.attach-file", for the reason of an unknown operation.
@@ -29,8 +34,22 @@ export const DUPLICATE_ISSUE_ID = "scheme-edit:duplicate";
 // These operations change an existing record, so the step must hold the record's values before the change.
 // A create makes a new record, so it has no before values. scheme.add-insurer changes the scheme's insurer list.
 // case.set-status changes the status of a case record. quote.adjust and quote.renew change answers of a case, so each
-// step holds the record's values of the answers that change.
-const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>(["update", "delete", "scheme.add-insurer", "case.set-status", "quote.adjust", "quote.renew"]);
+// step holds the record's values of the answers that change. rules.update changes the test values of existing rules.
+// ratings.replace replaces existing ratings. endorsements.update and email-templates.update change the tokens of existing
+// records. notes.move changes the keys of existing notes.
+const CHANGES_EXISTING: ReadonlySet<string> = new Set<Operation>([
+  "update",
+  "delete",
+  "scheme.add-insurer",
+  "case.set-status",
+  "quote.adjust",
+  "quote.renew",
+  "rules.update",
+  "ratings.replace",
+  "endorsements.update",
+  "email-templates.update",
+  "notes.move",
+]);
 
 function blocking(id: string, title: string, reason: string): Issue {
   return { id, title, reason, blocking: true };
@@ -207,7 +226,8 @@ function repeated<T>(values: T[]): T[] {
 
 // Check a proposal before the UI shows it as ready. An empty list means the proposal is ready.
 // The function never throws. A value outside the contract gives a blocking issue.
-export function validateProposal(p: Proposal): Issue[] {
+// A read-only session gets no steps. Each caller gives readOnly of its session.
+export function validateProposal(p: Proposal, session: { readOnly: boolean }): Issue[] {
   if (!hasShape(p)) {
     return [blocking("validate:shape", "The proposal is malformed", "A part, a list, or a step destination is missing or has the wrong type.")];
   }
@@ -232,8 +252,8 @@ export function validateProposal(p: Proposal): Issue[] {
   }
   const expectedBase = knownEnvironment ? ENVIRONMENTS[p.environment].base : undefined;
 
-  if (p.environment === "live" && steps.length > 0) {
-    add(blocking("validate:live-steps", "Live is read only", "A proposal on live must have no steps."));
+  if (session.readOnly && steps.length > 0) {
+    add(blocking("validate:live-steps", "This session is read-only", "A proposal in a read-only session must have no steps."));
   }
 
   for (const step of steps) {

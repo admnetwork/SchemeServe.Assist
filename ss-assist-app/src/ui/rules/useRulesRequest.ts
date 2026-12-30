@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient } from "../../client/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getRules } from "../../client/rules";
 import { StaleSessionError, type Session } from "../../client/session";
+import type { RulesActionRequest } from "../../domain/chat/tool";
 import type { RulesViewState } from "../../domain/rules/filter";
 import { parseRules } from "../../domain/rules/parse";
 import type { RulesRequestContext } from "../../domain/rules/request-context";
 import { applyFilter, checkViewRequest, parseViewRequest, type TestRequest, type ViewRequest } from "../../domain/rules/view-request";
+import type { JobOutcome } from "../../domain/usage/event";
+import type { JobContext } from "../../domain/usage/job-context";
 import { failureReason } from "../text";
+import { useJobs } from "../usage/useJobs";
 import { ACT_ROUTE, type Loop } from "../useLoop";
 import {
   filterReply,
@@ -98,6 +102,13 @@ async function runAct(send: FetchLike, request: string, context: RulesRequestCon
   return reply ? { kind: "reply", reply } : { kind: "failed", reason: REQUEST_TEXT.unreadableReply };
 }
 
+// What apply did. view is there for a search and a filter. dropped: the rules view went away. ended: the session is over.
+export type Applied =
+  | { kind: "applied"; reply: string; view?: { state: RulesViewState; count: number }; comparison?: RulesComparison }
+  | { kind: "failed"; reply: string }
+  | { kind: "dropped" }
+  | { kind: "ended" };
+
 // Distributes Omit over each member of the action union.
 type ActionInput = RulesAction extends infer A ? (A extends RulesAction ? Omit<A, "seq"> : never) : never;
 
@@ -108,8 +119,9 @@ type RulesRequestOptions = {
   loop: Pick<Loop, "say" | "setDraft">;
   // The rules of the rules view that shows now, or undefined when the rules view does not show.
   data: RulesData | undefined;
-  // Fills the test inputs, reads the case, then runs the test. LoopWorkspace owns the rule test.
-  onTest: (request: TestRequest) => void;
+  // Fills the test inputs, reads the case with the client of the usage job, then runs the test. LoopWorkspace owns the
+  // rule test. It gives true when a read failed.
+  onTest: (request: TestRequest, client: ApiClient) => Promise<boolean>;
 };
 
 export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, onTest }: RulesRequestOptions) {
@@ -119,7 +131,9 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
   const running = useRef(false);
   const mounted = useRef(false);
   const nextSeq = useRef(1);
-  const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
+  // One usage job for each request in words (slice 14 Task 13). A request writes nothing, so its job ends after its last
+  // read.
+  const jobs = useJobs("rules", session, fetch);
   // The open id of the rules view that shows now. A reply checks it, because it arrives after a later render.
   const shownOpenId = useRef<string | undefined>(data?.scheme.openId);
   shownOpenId.current = data?.scheme.openId;
@@ -129,10 +143,18 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
   testRef.current = onTest;
   const { say, setDraft } = loop;
 
+  // Ends the wait for a view action that RulesColumn did not apply. The rules view can go away first.
+  const leaveView = useRef<() => void>(() => undefined);
+  const isShown = data !== undefined;
+  useEffect(() => {
+    if (!isShown) leaveView.current();
+  }, [isShown]);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      leaveView.current();
     };
   }, []);
 
@@ -150,7 +172,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
 
   // Read the rules of the other scheme with GET, then compare. A failed read gives a fixed text and shows nothing.
   const compareSchemes = useCallback(
-    async (used: RulesData, otherSchemeId: number, current: () => boolean): Promise<RulesComparison | string | "dropped" | "ended"> => {
+    async (api: ApiClient, used: RulesData, otherSchemeId: number, current: () => boolean): Promise<RulesComparison | string | "dropped" | "ended"> => {
       const read = await getRules(api, otherSchemeId);
       if (!read.ok && (read.kind === "session-ended" || read.kind === "signed-out")) return "ended";
       if (!current()) return "dropped";
@@ -160,61 +182,77 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       const parsed = parseRules(read.data);
       return schemeComparison(used.scheme.name, used.rules, otherSchemeId, parsed.rules, parsed.problems.length, used.questionTexts);
     },
-    [api],
+    [],
   );
 
-  // Run a checked request with code. Each reply comes from a template of request-text.ts.
-  const run = useCallback(
-    async (used: RulesData, request: ViewRequest, current: () => boolean, sameSession: () => boolean) => {
+  // Apply a checked request with code, and give what the view shows then. A request in words says the reply. A tool of the
+  // chat gives the outcome to the model. current is true while the rules view of used shows.
+  const apply = useCallback(
+    async (used: RulesData, request: RulesActionRequest, current: () => boolean, client: () => ApiClient, keepFocus = false): Promise<Applied> => {
+      const show = (change: (state: RulesViewState) => RulesViewState, reply: (count: number) => string) =>
+        new Promise<Applied>((resolve) => {
+          leaveView.current();
+          leaveView.current = () => resolve({ kind: "dropped" });
+          const done = (state: RulesViewState) => {
+            const count = shownRuleCount(used, state);
+            resolve({ kind: "applied", reply: reply(count), view: { state, count } });
+          };
+          dispatch({ kind: "view", apply: change, done });
+        });
+      const compared = (comparison: RulesComparison): Applied => {
+        dispatch({ kind: "comparison", comparison });
+        return { kind: "applied", reply: comparison.reply, comparison };
+      };
       switch (request.kind) {
         case "search":
-          return dispatch({
-            kind: "view",
-            apply: (state: RulesViewState) => ({ ...state, text: request.text }),
-            done: (state: RulesViewState) => say("assist", searchReply(request.text, shownRuleCount(used, state))),
-          });
+          return show((state) => ({ ...state, text: request.text }), (count) => searchReply(request.text, count));
         case "filter":
-          return dispatch({
-            kind: "view",
-            apply: (state: RulesViewState) => applyFilter(state, request),
-            done: (state: RulesViewState) => say("assist", filterReply(request, shownRuleCount(used, state), used.insurerNames)),
-          });
+          return show((state) => applyFilter(state, request), (count) => filterReply(request, count, used.insurerNames));
         case "open-rule":
-          dispatch({ kind: "open-rule", ruleId: request.ruleId });
-          return say("assist", openRuleReply(request.ruleId));
-        case "compare-insurers": {
-          const comparison = insurerComparison(used.rules, request.left, request.right, used.insurerNames, used.questionTexts);
-          dispatch({ kind: "comparison", comparison });
-          return say("assist", comparison.reply);
-        }
-        case "insurer-change": {
+          dispatch({ kind: "open-rule", ruleId: request.ruleId, keepFocus });
+          return { kind: "applied", reply: openRuleReply(request.ruleId) };
+        case "compare-insurers":
+          return compared(insurerComparison(used.rules, request.left, request.right, used.insurerNames, used.questionTexts));
+        case "insurer-change":
           // The request has the fields of an InsurerChange. insurerChange reads only mode, from, and to.
-          const comparison = insurerChangeComparison(used.rules, request, used.insurerNames, used.questionTexts);
-          dispatch({ kind: "comparison", comparison });
-          return say("assist", comparison.reply);
-        }
+          return compared(insurerChangeComparison(used.rules, request, used.insurerNames, used.questionTexts));
         case "compare-schemes": {
-          const result = await compareSchemes(used, request.otherSchemeId, current);
-          if (result === "ended") return endedRef.current();
-          if (!mounted.current) return;
-          // The view or the open changed during the read. A change of session says nothing.
-          if (result === "dropped" || !current()) return sameSession() ? say("assist", REQUEST_TEXT.otherOpen) : undefined;
-          if (typeof result === "string") return say("assist", result);
-          dispatch({ kind: "comparison", comparison: result });
-          return say("assist", result.reply);
+          const result = await compareSchemes(client(), used, request.otherSchemeId, current);
+          if (result === "ended" || result === "dropped") return { kind: result };
+          if (!mounted.current || !current()) return { kind: "dropped" };
+          return typeof result === "string" ? { kind: "failed", reply: result } : compared(result);
         }
-        case "test":
-          dispatch({ kind: "test" });
-          say("assist", testReplyStart(request));
-          return testRef.current(request);
         case "open-warnings":
           dispatch(request.checkId === undefined ? { kind: "warnings" } : { kind: "warnings", checkId: request.checkId });
-          return say("assist", warningsReply(request.checkId));
-        case "not-understood":
-          return say("assist", notUnderstoodReply(request.reason, "model"));
+          return { kind: "applied", reply: warningsReply(request.checkId) };
       }
     },
-    [dispatch, say, compareSchemes],
+    [dispatch, compareSchemes],
+  );
+
+  // Run a checked request in words, and say its reply. A kind with a read ends the job.
+  const run = useCallback(
+    async (used: RulesData, request: ViewRequest, current: () => boolean, sameSession: () => boolean, job: JobContext) => {
+      if (request.kind === "not-understood") return say("assist", notUnderstoodReply(request.reason, "model"));
+      if (request.kind === "test") {
+        dispatch({ kind: "test" });
+        say("assist", testReplyStart(request));
+        // The composer does not wait for the case.
+        void testRef.current(request, jobs.clientOf(job)).then(
+          (failed) => jobs.end(job, failed ? "failed" : "not-confirmed"),
+          () => jobs.end(job, "failed"),
+        );
+        return;
+      }
+      const applied = await apply(used, request, current, () => jobs.clientOf(job));
+      if (request.kind === "compare-schemes") jobs.end(job, applied.kind === "failed" ? "failed" : "not-confirmed");
+      if (applied.kind === "ended") return endedRef.current();
+      if (!mounted.current) return;
+      // The view or the open changed during a read. A change of session says nothing.
+      if (applied.kind === "dropped") return request.kind === "compare-schemes" && sameSession() ? say("assist", REQUEST_TEXT.otherOpen) : undefined;
+      say("assist", applied.reply);
+    },
+    [dispatch, jobs, say, apply],
   );
 
   const send = useCallback(
@@ -230,7 +268,9 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       const sameSession = () => mounted.current && session.current() === identity;
       // The rules view of this request still shows, for the same open of the scheme.
       const current = () => sameSession() && shownOpenId.current === openId;
-      const done = () => {
+      const job = jobs.open();
+      const done = (outcome: JobOutcome = "not-confirmed") => {
+        jobs.end(job, outcome);
         running.current = false;
         if (mounted.current) setBusy(false);
       };
@@ -239,7 +279,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       const context = rulesRequestContext(used);
       let outcome: Outcome;
       try {
-        outcome = await runAct(fetch, text, context);
+        outcome = await runAct(jobs.send(job), text, context);
       } catch {
         outcome = { kind: "failed", reason: REQUEST_TEXT.unexpected };
       }
@@ -250,7 +290,7 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       }
       if (outcome.kind === "failed") {
         say("assist", outcome.reason);
-        return done();
+        return done("failed");
       }
       const { request } = outcome.reply;
       if (request === null) {
@@ -264,14 +304,18 @@ export function useRulesRequest({ session, fetch, onSessionEnded, loop, data, on
       }
       try {
         // The composer stays busy while a comparison reads the rules of the other scheme.
-        await run(used, checked.request, current, sameSession);
+        await run(used, checked.request, current, sameSession, job);
       } catch (error) {
         if (!(error instanceof StaleSessionError) && current()) say("assist", REQUEST_TEXT.unexpected);
+        return done("failed");
       }
-      done();
+      // A test request ends its job after the read of the case.
+      if (checked.request.kind !== "test") return done();
+      running.current = false;
+      if (mounted.current) setBusy(false);
     },
-    [data, session, fetch, say, setDraft, run],
+    [data, session, jobs, say, setDraft, run],
   );
 
-  return { busy, send, action, actionDone, showTest };
+  return { busy, progress: jobs.progress, send, apply, action, actionDone, showTest };
 }

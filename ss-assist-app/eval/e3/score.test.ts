@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import * as compare from "../../src/domain/synthetic/compare-answers";
 import casesRaw from "./cases.json?raw";
 import {
   clefItems,
+  destinationKey,
   expectedClefReplies,
   expectedExtraction,
   expectedMapping,
@@ -77,6 +79,10 @@ function fact(id: string, reply: E3Reply, label: string) {
 }
 
 describe("scoreCase", () => {
+  it("uses the comparison of the domain (slice 13 Task 39)", () => {
+    expect(destinationKey).toBe(compare.destinationKey);
+  });
+
   it("gives 100% to the expected answers of each case", () => {
     for (const c of cases.cases) {
       const result = scoreCase(cases, c, value(expectedMapping(c)), submissionOf(c));
