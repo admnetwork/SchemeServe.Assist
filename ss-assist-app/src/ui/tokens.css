@@ -93,6 +93,19 @@
      The --muted text #696969 on #eeeeee is 4.7:1. */
   --blocked-surface: #eeeeee;
   --blocked-border: #8a8a8a;
+
+  /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
+     its border, and its text, a check box on and off, and the colour of each message and pill. */
+  --panel: #ffffff;
+  --subtle: #fbfbfb;
+  --accent-soft: #f6f3fc;
+  --accent-soft-border: #e4daf6;
+  --accent-ink: #5427aa;
+  --check: #6a35d0;
+  --check-off: #8a8a8a;
+  --state-danger: #b81c1c;
+  --state-warning: #8a5500;
+  --state-success: #267d32;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -127,6 +140,19 @@
      The --muted text #cbcbcb on #282729 is 9.2:1. */
     --blocked-surface: #282729;
     --blocked-border: #7a7a7a;
+
+    /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
+       its border, and its text, a check box on and off, and the colour of each message and pill. */
+    --panel: #1c1b1d;
+    --subtle: #282729;
+    --accent-soft: #140a29;
+    --accent-soft-border: #3f1e80;
+    --accent-ink: #c2acec;
+    --check: #885ed9;
+    --check-off: #7a7a7a;
+    --state-danger: #f3a3a3;
+    --state-warning: #fbd69d;
+    --state-success: #addcb3;
   }
 }
 
@@ -161,6 +187,19 @@
    The --muted text #cbcbcb on #282729 is 9.2:1. */
   --blocked-surface: #282729;
   --blocked-border: #7a7a7a;
+
+  /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
+     its border, and its text, a check box on and off, and the colour of each message and pill. */
+  --panel: #1c1b1d;
+  --subtle: #282729;
+  --accent-soft: #140a29;
+  --accent-soft-border: #3f1e80;
+  --accent-ink: #c2acec;
+  --check: #885ed9;
+  --check-off: #7a7a7a;
+  --state-danger: #f3a3a3;
+  --state-warning: #fbd69d;
+  --state-success: #addcb3;
 }
 
 /* The one highlight of the app, in place of the bright yellow of the browser. */

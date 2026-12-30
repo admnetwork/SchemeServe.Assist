@@ -1127,7 +1127,7 @@ describe("the case on live", () => {
     const strip = within(proposalPanel().getByRole("list", { name: "The loop" }));
     expect(strip.getByText("not available on live")).toBeTruthy();
     expect(strip.queryByText("nothing to apply")).toBeNull();
-    expect(proposalPanel().getByText("Live is read only. The case can be read here. Its status cannot be changed from Assist.")).toBeTruthy();
+    expect(proposalPanel().getByText("Live is read only.").parentElement?.textContent).toBe("Live is read only. The case can be read here. Its status cannot be changed from Assist.");
     expect(proposalPanel().getByText("No status control on live. Open this case on an environment that can be written to.")).toBeTruthy();
     expect(proposalPanel().getByRole("button", { name: "Test the rules on this case" })).toBeTruthy();
     const log = within(screen.getByRole("log"));

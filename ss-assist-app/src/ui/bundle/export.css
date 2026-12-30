@@ -14,6 +14,12 @@
   color: var(--text-strong);
 }
 
+/* The lead and its lines stand together. */
+.compare__lead + .export-panel__flag,
+.export-panel__flag + .export-panel__flag {
+  margin-top: -14px;
+}
+
 .export-panel__flag--warning {
   color: var(--warning-text);
 }
@@ -30,17 +36,17 @@
 .export-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface);
 }
 
 .export-card__title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-strong);
 }
@@ -65,7 +71,7 @@
 .export-card__label {
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
 }
@@ -85,7 +91,7 @@
 .export-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 6px 18px;
+  gap: 0 14px;
   min-width: 0;
 }
 
@@ -101,11 +107,13 @@
   color: var(--text);
   cursor: pointer;
   overflow-wrap: anywhere;
+  padding: 3px 4px;
+  font-size: 12px;
 }
 
 .export-grid__item input {
   flex: none;
-  margin: 2px 0 0;
+  margin: 0;
 }
 
 .export-list {
@@ -126,7 +134,7 @@
 
 .export-list__details > summary {
   margin-bottom: 6px;
-  color: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
 }
 
@@ -140,12 +148,13 @@
 
 .export-limit input {
   width: 120px;
-  padding: 5px 8px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface-input);
   color: var(--text);
   font-family: var(--font-mono);
+  height: 30px;
 }
 
 .export-progress {
@@ -387,9 +396,6 @@
 
 .mapping-pill {
   margin-left: auto;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 12px;
 }
 
 .mapping-pill--matched {
@@ -397,7 +403,11 @@
   color: var(--success-text);
 }
 
-.mapping-pill--choice,
+.mapping-pill--choice {
+  background: var(--warning-surface);
+  color: var(--warning-text);
+}
+
 .mapping-pill--create {
   background: var(--info-surface);
   color: var(--info-text);
@@ -772,6 +782,5 @@
 }
 
 .build-compare .mapping-pill {
-  display: inline-block;
   margin-left: 0;
 }

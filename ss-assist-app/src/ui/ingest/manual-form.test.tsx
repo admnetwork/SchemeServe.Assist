@@ -550,7 +550,7 @@ describe("the manual form, its scheme, and live", () => {
     await start(routes({}, LIVE, "live"), "acme.schemeserve.com");
     await openScheme();
     await openDrop();
-    expect(proposalPanel().queryByText("On live, Assist sends the check only. SchemeServe saves a copy of each check.")).toBeNull();
+    expect(proposalPanel().queryByText("On live, Assist sends the check only.")).toBeNull();
   });
 
   it("shows the live banner, and sends the check and no other POST in an own session on live", async () => {
@@ -558,7 +558,7 @@ describe("the manual form, its scheme, and live", () => {
     render(<LoopWorkspace session={await ownLiveSession()} fetch={api.fetch} onSessionEnded={() => {}} width={1440} />);
     await openScheme();
     await openDrop();
-    expect(proposalPanel().getByText("On live, Assist sends the check only. SchemeServe saves a copy of each check.")).toBeTruthy();
+    expect(proposalPanel().getByText("On live, Assist sends the check only.").parentElement?.textContent).toBe("On live, Assist sends the check only. SchemeServe saves a copy of each check.");
     chooseFile(submissionFile());
     await (await checkStatus()).findByText("Invalid: 3 questions");
     expect(callsTo(api, CHECK_PATH, LIVE)).toHaveLength(1);
