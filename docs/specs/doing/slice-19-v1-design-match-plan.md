@@ -217,7 +217,7 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 
 #### Task 10: List the differences of the submission and the quote
 
-Nic records parts 2 and 14 of the checklist. Add the rows to `design/DIFFERENCES.md`.
+Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
 - [ ] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
 - [ ] Nic marks each row.
@@ -254,7 +254,7 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 
 #### Task 14: List the differences of the build
 
-Nic records parts 1, 11, and 13 of the checklist. Mark each row for V1 or for V2.
+Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
 - [ ] The list says which parts of the build have no artboard.
 - [ ] Nic marks each row.
@@ -287,7 +287,7 @@ Make only the fixes that Nic marks for V1.
 
 #### Task 17: Add the checklist parts for rules, cases, and scheme edit
 
-The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic records them, and the rows go in `design/DIFFERENCES.md`.
+The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
 - [ ] Each part uses a dev test scheme or a dev test case for its writes.
 - [ ] Nic marks each row.
