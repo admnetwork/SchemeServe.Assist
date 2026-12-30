@@ -77,6 +77,10 @@ export const DATE_QUESTION_TYPES: readonly ControlType[] = ["DatePicker", "Expir
 // Each type whose answer is a date. Core has no date check for Client.DOB.
 export const DATE_TYPES: readonly ControlType[] = [...DATE_QUESTION_TYPES, "Client.DOB"];
 
+// The number types that a quote body sends as a plain number: IsNumeric, except Total, which Core computes
+// (QuestionControlTypes.cs:297-311). VD:310-311 adds a number check.
+export const NUMBER_QUESTION_TYPES: readonly ControlType[] = ["Kilometre", "Metre", "Mile", "Money", "Number", "Percentage", "PercentageOfCover"];
+
 // The CompositeQuestionNames of each composite type, in Core's order. QCT:163-290.
 // Core generates the name "<form name>_<suffix>" for each suffix. QuestionSetsService.cs:403-413, :446-456.
 export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly string[]>>> = {
