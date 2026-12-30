@@ -176,13 +176,14 @@ Notes from Task 6:
 - [ ] The import proposal shows each rule in words before `Confirm`.
 - [ ] An open decision blocks the hand over and says which one.
 - [ ] A bundle with no rules stays the same as today.
+- [ ] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
 
 Notes from Task 6:
 
 - Give `ruleItems` one source for each accepted result. Two sources can then have the same `unitId`, so do not use it as the key of an item.
 - Block the hand over also while a unit is `waiting` or `failed`, because its rules are not known.
 
-**Dependencies:** Tasks 5 and 8. **Size:** M.
+**Dependencies:** Tasks 5, 8, and 10. **Size:** M.
 
 ### Checkpoint 2: Nic tests
 
@@ -206,14 +207,16 @@ How it works:
 
 - `specEndorsements` in `rules/endorsement-record.ts` gives `built`, `refused`, and `unread`. It reads tables with a header, and calls no model.
 - A text has the mark unless the heading of its column says that it is complete, such as "Full wording". An unfinished text, such as "TBC", keeps the mark.
-- Each record is for any insurer. Its type is `Conditions` when the row gives no type, because SchemeServe needs one.
-- Two rows with the same identifier are both refused, because code cannot choose.
+- Each record is for any insurer. Its type is `Memorandum` when the row gives no type, because the Endorsements tab of the admin screen shows only that type.
+- Code refuses two rows with the same identifier, because it cannot choose. It also refuses a row with more cells than its header.
+- A trigger table can repeat the identifier of an endorsement in another table. Its rows go to `unread`.
+- A row with text and no title can go on from the row above it. Code refuses it, and gives the row above a warning and the mark.
 
 Notes for Task 8:
 
 - Show `needsWording` and `warnings` of each record, and `reasons` of each refused row. The mark is beside the record and not in it.
-- `unread` has the other texts of the endorsement sections, such as the triggers. The match call can find an endorsement there, for example in the text of a PDF. Such an endorsement has no record, so the review must say so.
-- The type is a choice of Assist. Let the person change it.
+- `unread` has the other texts of the sections about endorsements, and the other rows of a table whose header names an endorsement.
+- A match result of the kind `endorsement` can come from any unit, also from one that is not in `unread`. Such an endorsement can have no record, so the review must say so.
 
 Notes for Task 9:
 
