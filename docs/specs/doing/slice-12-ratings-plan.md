@@ -2,7 +2,7 @@
 cardLabel: S12
 type: Guide
 title: "Plan: Slice 12, ratings and rates in the bundle"
-description: Ordered tasks with acceptance criteria and checkpoints for slice 12 Part A. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel.
+description: Ordered tasks with acceptance criteria and checkpoints for slice 12. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel. Part B then builds the ratings of a specification, with buildings and contents first.
 tags: [plan, slice-12, rating, bundle]
 timestamp: 2026-12-18T00:00:00Z
 ---
@@ -15,7 +15,7 @@ Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-rating
 All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
 The spec holds the design. A task cites the spec and does not restate it. Read the cited section before you start a task.
 
-This plan covers Part A only. Part B, the generator, gets its tasks in a later change to this plan, after Part A is in use.
+Tasks 1 to 14 are Part A. Tasks 15 to 27 are Part B, the generator, added on 2026-12-30.
 
 ## Overview
 
@@ -26,6 +26,13 @@ Part A builds in five phases. Phases 1, 3, 4, and 5 each end with a feature that
 3. **Phase 3, the rating files.** Tasks 8 and 9. The import gives a ZIP of mapped rating files. This phase gives the client move.
 4. **Phase 4, the First Premium post.** Task 10. The import posts each First Premium rating that the rule of the spec allows. The other ratings stay in the files.
 5. **Phase 5, the rates.** Tasks 11 to 14. The bundle holds the rates of the Rates & Fees panel. An AdmSuperUser import writes them. An Administrator import gives a list of values.
+
+Part B builds in four phases. Each one ends with a price that Nic can check on dev.
+
+6. **Phase 6, buildings and contents.** Tasks 15 to 21. The First Premium rating, with the policy fee and the policy minimum.
+7. **Phase 7, loadings.** Tasks 22 and 23. The loadings, the discounts, and the evaluation.
+8. **Phase 8, optional covers.** Tasks 24 and 25.
+9. **Phase 9, adjustment and renewal.** Tasks 26 and 27. The files that the person uploads.
 
 Nic changed the plan on 2026-12-18: the First Premium post comes before R21, and the rates are part of slice 12. R20 became R21, because R20 was taken.
 
@@ -414,9 +421,221 @@ Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads 
 
 Status: the ratings part is done (2026-12-18). The spec section "What the build found" records Tasks 1 to 10, and the slice 7 spec links to the slice 12 spec. Nic deferred no check, so `docs/deferred-checks.md` does not change. The rates part waits for Tasks 11 to 13.
 
-### Checkpoint: Complete
+### Checkpoint: Part A complete
 - [ ] Each success criterion of Part A in the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
+
+## Part B: the rating generator
+
+Read the spec section "Part B: the rating generator" before each task. Each task runs `pnpm test:changed`, and `pnpm typecheck` in the queue.
+Tasks 15 to 18 need no model call and no write. They can start while slice 18 is in work. Task 21 changes `built-bundle.ts`, so it waits for slice 18 Task 9.
+
+### Phase 6: Buildings and contents
+
+#### Task 15: Rating items and their checks
+
+**Description:** Define the rating item of the spec: target, basis, factors, cells, and source. Add the pure checks of step 3. Make synthetic fixtures, and one fixture by hand from sections 6.2, 6.3, and 6.8 of the E4 specification.
+
+**Acceptance criteria:**
+- [ ] Each cell has one state: built, refer, needs a decision, or not built with a reason.
+- [ ] The checks refuse an unknown question or answer, and a number that is not in the source text.
+- [ ] The checks refuse two bands that overlap, and an option with no cell.
+- [ ] A gap between two bands is an open decision, not a silent zero.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/rating/items.ts`, `src/domain/rating/check-items.ts` (new), tests.
+**Estimated scope:** M.
+
+#### Task 16: Risk groups and charges in the built set
+
+**Description:** From the rating items, add one risk group for each cover to the built set. Also add a charge for each property cover, and the loading that a minimum needs. First prove that a built set can hold source risk group ids that the import maps after Publish, as an exported set does. If it cannot, stop and report.
+
+**Acceptance criteria:**
+- [ ] The set for buildings and contents has the groups `Main`, `Buildings`, and `Contents`, two charges, and `AutoLoad_Total_Main`.
+- [ ] No name that the set already has is used again.
+- [ ] A build with no rating items gives the same set as today.
+- [ ] The import plan accepts the set, and it maps each `Basic_<id>` name.
+
+**Dependencies:** Task 15.
+**Files likely touched:** `src/domain/rating/prepare-set.ts` (new), `src/domain/build/spec-assemble.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 17: Build the First Premium rating
+
+**Description:** Code builds a `RatingBody` from the checked items: resets, cover and rate for each property, policy minimum, policy fee, IPT, and insurer commission. When the person gives no IPT rate, the rating does not set IPT, and the scheme rate stays.
+
+**Acceptance criteria:**
+- [ ] The table order is the order of the spec, and each table that can have no match has a reset before it.
+- [ ] A rate for each 1,000 is converted one time, with no loss of a decimal place.
+- [ ] Each row names the cell that it came from. A cell that is not built has no row.
+- [ ] The body passes the rating checks of Part A against the set of Task 16, and it has no empty value.
+
+**Dependencies:** Tasks 15 and 16.
+**Files likely touched:** `src/domain/rating/build-rating.ts` (new), tests.
+**Estimated scope:** M.
+
+#### Task 18: The price calculator
+
+**Description:** Write the calculator for the rating body, and the direct calculation from the rating items. Compare them.
+
+**Acceptance criteria:**
+- [ ] The two prices agree for each cell, at each end of each band, and below and above the minimum.
+- [ ] The buildings example of the spec gives 340.00, 40.80, and 430.80.
+- [ ] A case with two properties gives the price of each property and the total.
+- [ ] The calculator refuses an action, a condition, or a formula that it does not know.
+- [ ] A fault put in the builder on purpose makes the comparison fail.
+
+**Dependencies:** Task 17.
+**Files likely touched:** `src/domain/rating/price.ts`, `src/domain/rating/expected-price.ts` (new), tests.
+**Estimated scope:** M.
+
+#### Task 19: Read the rating items with the model
+
+**Description:** Find the units that can hold a rate, and read them with one streamed call for each group of units, through the adapter. Send only the faults back, one time. Measure effort `high` and `max`. Nic decides the effort, because the agreed list of steps does not have this one.
+
+**Acceptance criteria:**
+- [ ] Each unit of section 6 has an item, or is in the closed list "no rate".
+- [ ] The answer has no id, no action name, and no converted rate.
+- [ ] A failed call names its units, and the person can run it again.
+- [ ] The tests use a fake AI binding.
+
+**Dependencies:** Task 15.
+**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/rating/units.ts` (new), the build route, `src/ui/build/spec-calls.ts`, tests.
+**Estimated scope:** L.
+
+#### Task 20: The review of the ratings
+
+**Description:** Show each rating item as its table, beside its source text. Show the state of each cell, the open decisions, and the price of a made-up case that the person can change. Put the state in a job, so that both designs of the UI can use it.
+
+**Acceptance criteria:**
+- [ ] The person can answer each open decision, change a value, or leave out an item. The price changes with it.
+- [ ] A changed value shows the value of the specification beside it.
+- [ ] A "Refer" cell shows the rule of slice 18 that covers it, or says that no rule does.
+- [ ] The price has the label "calculated by Assist".
+- [ ] A click that drops work asks first.
+
+**Dependencies:** Tasks 18 and 19. The link to a rule needs slice 18 Task 15.
+**Files likely touched:** `src/ui/build/RatingReview.tsx` (new), `src/ui/build/SpecBuild.tsx`, a job module, tests.
+**Estimated scope:** L.
+
+#### Task 21: Hand over and post
+
+**Description:** Put the ratings in the built bundle as Part A records. The person chooses the insurer in the import proposal. The import sets it as the default insurer of each group, and then uses the post of Part A.
+
+**Acceptance criteria:**
+- [ ] The proposal shows the new groups, the charges, and the rating before `Confirm`.
+- [ ] An open decision or an item with a fault blocks the hand over and says which one.
+- [ ] With no insurer, the proposal blocks the rating with the reason.
+- [ ] With two insurers, the person chooses which ones get the rating.
+- [ ] The import posts after Publish with target ids, and reads the rating back.
+- [ ] A bundle with no ratings stays the same as today.
+
+**Dependencies:** Tasks 16, 17, and 20, and slice 18 Task 9.
+**Files likely touched:** `src/domain/build/built-bundle.ts`, `src/domain/build/hand-over.ts`, `src/domain/bundle/import-plan.ts`, `src/domain/bundle/rating-plan.ts`, tests.
+**Estimated scope:** L.
+
+### Checkpoint: The first price
+- [ ] Nic builds the test specification and imports it on dev with one insurer.
+- [ ] A case with one property and a case with two properties have the same price in SchemeServe and in Assist. These cases have no loading.
+- [ ] A small case gives the policy minimum of 250 before IPT and the fee.
+- [ ] If a price differs, change the calculator before Phase 7.
+
+### Phase 7: Loadings
+
+#### Task 22: Loadings and discounts
+
+**Description:** Build the loadings of 6.7. A factor of a property gives a loading on that property. A factor of the policy, such as claims, gives a loading on the risk group. A discount is a loading with a negative number.
+
+**Acceptance criteria:**
+- [ ] "Two claims or a total of 10,000 to 25,000" gives the loading one time, also when both are true.
+- [ ] A loading of 25% and a loading of 10% follow the answer to question 8 of the spec.
+- [ ] A case with no answer for the factor gets no loading.
+- [ ] The person chooses the covers of each loading. There is no silent default.
+- [ ] The two calculations agree for each loading and for two loadings together.
+
+**Dependencies:** Checkpoint "The first price".
+**Files likely touched:** `src/domain/rating/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 23: The rating part of E4
+
+**Description:** Write the key of section 6. It has each cell with its state. It also has the cases for T1, T2, T4, and T8, each with a price that a person calculated. Add the score. An expert approves the key and the marks before the first scored run.
+
+**Acceptance criteria:**
+- [ ] The score gives right, wrong, invented, and lost cells, each on its own.
+- [ ] The score also compares the four prices.
+- [ ] A test fails when a cell of the key does not exist in the specification.
+- [ ] Three runs are in `docs/model-results.md`, and the worst one passes the marks.
+
+**Dependencies:** Tasks 19 and 22, and the answers to questions 7 to 11 of the spec.
+**Files likely touched:** `eval/e4/rating-key.ts`, `eval/e4/rating-score.ts` (new), `eval/e4/README.md`, tests.
+**Estimated scope:** M.
+
+### Checkpoint: Loadings
+- [ ] T1, T2, T4, and T8 have the same price on dev as in the key. T4 and T8 also refer.
+
+### Phase 8: Optional covers
+
+#### Task 24: Optional covers and liability
+
+**Description:** Build the fixed amounts of 6.4, 6.5, and legal expenses. Build the 10% of loss of rent with its minimum, and the 15% of accidental damage. A cover that is an add-on gets its own rating with its own risk group.
+
+**Acceptance criteria:**
+- [ ] A cover that the case does not select costs zero, also after a change of the answer.
+- [ ] Loss of rent reads the buildings premium after the table that calculates it. Its minimum applies only when the case selects the cover.
+- [ ] An add-on group has its own rating, and the import posts one rating for each group.
+- [ ] A missing question, such as the liability limit, is an open decision with a suggested question.
+- [ ] The two calculations agree with and without each cover.
+
+**Dependencies:** Task 22.
+**Files likely touched:** `src/domain/rating/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Estimated scope:** L.
+
+#### Task 25: The minimum for each property
+
+**Description:** SchemeServe has no action for a minimum of 75 for each property. Add one charge for each property that holds the difference up to the minimum, from a fixed formula. Try it on dev before the review offers it.
+
+**Acceptance criteria:**
+- [ ] A property below the minimum gets the difference. A property above it gets zero.
+- [ ] The policy minimum applies after the property minimum.
+- [ ] If the formula does not work on dev, the item is "not built" with the reason.
+
+**Dependencies:** Task 24.
+**Files likely touched:** as Task 24.
+**Estimated scope:** S.
+
+### Checkpoint: Optional covers
+- [ ] A case with each optional cover has the same price on dev as in the key.
+
+### Phase 9: Adjustment and renewal
+
+#### Task 26: The Adjustment and Renewal files
+
+**Description:** Build the two ratings from the same rating items, with their own policy fee and, for renewal, the 5% loading of question 10. They go in the bundle, and the import gives them as rating files.
+
+**Acceptance criteria:**
+- [ ] The Adjustment rating has the same tables as First Premium, with a fee of 25.
+- [ ] The Renewal rating has a fee of 50 and the uplift that Nic chose.
+- [ ] The import does not post them while R21 is open. The result tells the person to upload them after the First Premium post.
+- [ ] Each file reads back to the same rating with the CSV reader of Part A.
+
+**Dependencies:** Task 21 for the files. Task 24 for all covers.
+**Files likely touched:** `src/domain/rating/build-rating.ts`, `src/domain/build/built-bundle.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 27: The docs of Part B
+
+**Acceptance criteria:**
+- [ ] The spec, `docs/index.md`, `docs/rewrite-brief.md`, and `docs/model-results.md` match the build.
+- [ ] A new page in `docs/` records the facts of the rating engine that the cases on dev proved.
+- [ ] Each changed doc has 0 hard violations from the linter.
+
+**Dependencies:** all.
+**Estimated scope:** S.
+
+### Checkpoint: Part B complete
+- [ ] Nic uploads the two files on dev. T10 and T11 give the price of the key.
+- [ ] Nic runs one specification from start to end, and says what is wrong with each part.
 
 ## Risks and mitigations
 
@@ -426,8 +645,11 @@ Status: the ratings part is done (2026-12-18). The spec section "What the build 
 | `import-steps.ts` and `import-plan.ts` grow further. | Medium | New logic in `rating-plan.ts`, `rating-files-step.ts`, and `rating-post-step.ts`. The review checks the size of each change to the two files. |
 | A large scheme has many ratings, so the export and the bundle get larger. | Medium | Each rating is one unit. Task 1 finds how `planBatches` treats a unit over the size limit, and adds a test for a large rating. |
 | The engine selects among ratings in a way that Assist does not know (Core fact 12). | Medium | Query R5 shows the groups of the client scheme. Nic checks a quote of each record type after the move. |
+| The engine calculates in a way that the decompiled copy does not show. | High for Task 18 | The first checkpoint compares two real cases before more work starts. |
+| Slice 18 and Part B change the same files of the build. | Medium | Tasks 15 to 18 use new files only, except for `spec-assemble.ts`. Task 21 waits for slice 18 Task 9. |
 
 ## Open questions
 
 - Query R5 is answered for the first target scheme on labs. The spec records the counts.
 - Does the admin upload delete a rating of another record type? Nic checks the first upload after the First Premium post.
+- Part B: questions 7 to 11 of the spec. Phase 6 waits for none of them.
