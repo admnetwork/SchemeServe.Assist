@@ -94,7 +94,7 @@ it("shows the decisions first and open, and each kind of the other items closed 
   expect(rows(RULES_TEXT.groups.decisions).map((one) => one.getAttribute("aria-label"))).toEqual([expect.stringContaining("The Dogs"), expect.stringContaining("The Roof")]);
   expect(status()).toContain("2 decisions are open");
   const headings = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
-  expect(headings).toEqual([`${RULES_TEXT.groups.decisions} (2)`, `${RULES_TEXT.groups.decline} (3)`]);
+  expect(headings).toEqual([`${RULES_TEXT.groups.decisions} (2)`, `${RULES_TEXT.groups.decline} (3)`, `${RULES_TEXT.noRule} (2)`]);
   expect(screen.queryByRole("group", { name: /The Region/ })).toBeNull();
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(rows(RULES_TEXT.groups.decline)).toHaveLength(3);
@@ -196,7 +196,7 @@ it("says that the limits of two rules are different", async () => {
 
 it("divides an item with two texts and joins it again, and the focus stays in the list", async () => {
   await open(listSpec("Refer no vet", "Refer a missing vet"), { "- Refer no vet": [refer("Refer no vet", "VetYN", { authorityLevel: 3 })], "- Refer a": [refer("Refer a missing vet", "VetYN", { authorityLevel: 5 })] });
-  expect(row(NO_VET).getByText(RULES_TEXT.levels([3, 5]))).toBeTruthy();
+  expect(row(NO_VET).getByText(`${RULES_TEXT.levels([3, 5])} ${RULES_TEXT.why.levels}`)).toBeTruthy();
   pressIn(NO_VET, RULES_TEXT.divide);
   expect(screen.getAllByRole("group", { name: NO_VET })).toHaveLength(2);
   const join = within(screen.getAllByRole("group", { name: NO_VET })[1]!).getByRole("button", { name: new RegExp(`^${RULES_TEXT.join}`) });

@@ -718,6 +718,41 @@
   scroll-margin-top: 160px;
 }
 
+/* Two rules of a specification that can disagree, side by side when the width permits (slice 18 Task 8b). */
+.rule-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--subtle);
+}
+
+.rule-pair__sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+
+.rule-pair__choice > p {
+  margin: 0 0 4px;
+}
+
+.rule-pair__keep {
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+}
+
+.small-button[aria-pressed="true"] {
+  border-color: var(--selected);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
 /* The form for the options of a list with no options. */
 .options-form {
   display: flex;
