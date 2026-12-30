@@ -9,7 +9,7 @@ import type { MappingChoice } from "../../domain/bundle/mapping";
 import { existingTargetEntry, TARGET_TEXT, type TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText } from "../../domain/bundle/types";
 import { IMPORT_TEXT, ImportPanel, mappingReply } from "./ImportPanel";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 10 Task 6: in existing mode the mapping review maps each risk group of the bundle to a risk group of the target
 // scheme that Assist read. The bundle is the synthetic fixture of test/import-plan.ts: risk group 11, Buildings.

@@ -3,7 +3,7 @@ import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import type { TargetRead, TargetSearch } from "./useTargetScheme";
+import type { TargetRead, TargetSearch } from "../../jobs/import/useTargetScheme";
 
 // The choice of the target of an import, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
 // "The target". "A new scheme" is the import of slice 7. "An existing scheme" finds a scheme of the target by name or

@@ -9,7 +9,7 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { sizeText } from "../../jobs/export/words";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import type { ImportChecked, ImportState } from "./useImport";
+import type { ImportChecked, ImportState } from "../../jobs/import/useImport";
 import { and, buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { laterScheme } from "../../domain/bundle/later-batch";
 import { SETTINGS_ACCESS_TEXT, settingsChoiceNeeded } from "../../domain/bundle/settings-access";
@@ -22,18 +22,18 @@ import { withPageRename } from "../../domain/bundle/add-pages";
 import { AddedPagesReview } from "./AddedPagesReview";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import { TargetChoice, type TargetMode } from "./TargetChoice";
-import type { TargetChooser } from "./useTargetScheme";
+import type { TargetChooser } from "../../jobs/import/useTargetScheme";
 import { bundleRecords, existingTargetReview, reviewMappings, type MappingChoice, type MappingReview as Review } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { validateProposal } from "../../domain/validate-proposal";
 import { EarlierLeftOut, existingSetText, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal, writeKindsText, type EarlierLeftOutProps } from "./ImportProposal";
 import { blockedText, buildOffReason, MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
-import type { MappingRead } from "./useMapping";
+import type { MappingRead } from "../../jobs/import/useMapping";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ImportMap } from "../../domain/bundle/import-map";
-import type { ImportRunner } from "./useImportRun";
+import type { ImportRunner } from "../../jobs/import/useImportRun";
 
 // The import panel, slice 7 Task 6. Artboards E07 (entry and drop), E08 (bundle refused), and E09 (bundle summary).
 // The person drops a zip or the JSON files of a bundle. Assist checks the whole bundle against its manifest. A whole

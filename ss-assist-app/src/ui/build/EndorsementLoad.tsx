@@ -5,8 +5,8 @@ import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
-import { STATE_TEXT } from "../bundle/import-result";
-import { WRITE_PAUSE_MS } from "../bundle/useImportRun";
+import { STATE_TEXT } from "../../jobs/import/import-result";
+import { WRITE_PAUSE_MS } from "../../jobs/import/useImportRun";
 import { liveNote } from "../parts/ConfirmBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";

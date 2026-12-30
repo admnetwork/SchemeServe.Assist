@@ -13,7 +13,7 @@ import type { MappingChoice } from "../../domain/bundle/mapping";
 import { App } from "../App";
 import { existingTargetEntry } from "../../domain/bundle/target-scheme";
 import { TARGET_SCHEME_ID } from "../../../test/target-scheme";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 import { ImportPanel } from "./ImportPanel";
 
 // Slice 2a Task 18: the import page. A section list with a link to each part, a fixed place for the import map, and

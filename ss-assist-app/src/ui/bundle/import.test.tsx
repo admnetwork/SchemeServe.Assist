@@ -17,7 +17,7 @@ import { existingTargetEntry } from "../../domain/bundle/target-scheme";
 import { unitKeyText } from "../../domain/bundle/types";
 import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 7 Task 6: load a bundle and check it. The import entry shows with no scheme open, when the session can write.
 // A whole bundle shows its summary. A missing file, a changed hash, an unknown version, or a split lookup that is not

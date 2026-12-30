@@ -99,7 +99,7 @@ describe("viewerOf finds each kind from the path of each loop", () => {
     ["export", endorsementLibraryPath(12), undefined, { kind: "endorsements", schemeId: 12 }],
     ["export", "/datalookups/{id}", LOOKUPS, { kind: "lookups", lookups: LOOKUPS }],
     ["export", "/documenttemplates/{id}", TEMPLATES, { kind: "templates-by-id", templates: TEMPLATES }],
-    // The mapping review: src/ui/bundle/useMapping.ts.
+    // The mapping review: src/jobs/import/useMapping.ts.
     ["mapping review", "/insurers/", undefined, { kind: "insurers", schemeId: null }],
     ["mapping review", "/datalookups/", undefined, { kind: "lookup-list" }],
     ["mapping review", "/datalookups/{id}?Size=1", LOOKUPS, { kind: "lookups", lookups: LOOKUPS }],

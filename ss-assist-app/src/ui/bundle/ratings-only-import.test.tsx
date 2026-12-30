@@ -12,7 +12,7 @@ import { IMPORT_PROPOSAL_TEXT } from "./ImportProposal";
 import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 12 Task 10b: an import of only ratings into an existing scheme (spec, "What the build found", "Review of a
 // ratings-only import"). The bundle holds two ratings of insurer 7: a First Premium rating of risk group 11, and a main

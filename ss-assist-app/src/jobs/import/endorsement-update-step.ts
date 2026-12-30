@@ -5,8 +5,8 @@ import { saveIssuesOf } from "../../client/write-issues";
 import { endorsementLabel } from "../../domain/bundle/endorsement-label";
 import { emptyAfterFields, ENDORSEMENT_UPDATE_FIELDS, ENDORSEMENT_UPDATE_TEXT, endorsementPatch, type EndorsementMatch } from "../../domain/bundle/endorsement-update";
 import type { ReadBackRow } from "../../domain/proposal";
-import type { StepOutcome } from "../../jobs/useConfirm";
-import { failureText, notSent } from "../../jobs/step-failure";
+import type { StepOutcome } from "../useConfirm";
+import { failureText, notSent } from "../step-failure";
 
 // The step that updates the matched endorsements that the person chose, slice 10 Task 9. Plan: docs/specs/doing/
 // slice-10-copy-gaps-plan.md, Task 9. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A, "Endorsement update".

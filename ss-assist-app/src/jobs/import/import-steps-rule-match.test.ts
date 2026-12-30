@@ -9,7 +9,7 @@ import { addDoneBatch, addEntry, emptyImportMap, entryOf, type ImportMap } from 
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { existingTargetEntry, type TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns, STEP_TEXT } from "./import-steps";
 
 // Slice 10 Task 7: the rules step of an import into an existing scheme, with the rule match and the priority. A fake

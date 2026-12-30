@@ -9,14 +9,14 @@ import { CheckList } from "../CheckList";
 import { liveNote } from "../parts/ConfirmBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import type { MissingItem } from "./import-steps";
-import { publishWarning } from "./publish-warning";
-import { STATE_TEXT } from "./import-result";
+import type { MissingItem } from "../../jobs/import/import-steps";
+import { publishWarning } from "../../jobs/import/publish-warning";
+import { STATE_TEXT } from "../../jobs/import/import-result";
 import { candidateText } from "./MappingReview";
 import { EndorsementMatches } from "./EndorsementMatches";
 import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import { RatingsReview } from "./RatingsReview";
-import type { ImportRunState } from "./useImportRun";
+import type { ImportRunState } from "../../jobs/import/useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
 // Code builds the proposal from the bundle and the reviewed mappings (buildImportPlan). The person renames the scheme,

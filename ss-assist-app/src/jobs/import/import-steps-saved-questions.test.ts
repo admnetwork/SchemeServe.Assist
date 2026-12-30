@@ -8,7 +8,7 @@ import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits } from "../
 import { emptyImportMap, type ImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 16: a run saves the question-name choices in the import map, and a later batch into the same target

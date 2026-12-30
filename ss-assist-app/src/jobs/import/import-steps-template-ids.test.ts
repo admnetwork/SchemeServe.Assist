@@ -10,7 +10,7 @@ import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/m
 import { TEMPLATE_IDS_TEXT } from "../../domain/bundle/template-ids";
 import { bytesToBase64 } from "../../domain/bundle/templates";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 14: the template step uploads the changed file only when it mapped a token. A later batch of a new

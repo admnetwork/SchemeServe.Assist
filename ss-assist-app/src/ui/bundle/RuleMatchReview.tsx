@@ -3,7 +3,7 @@ import type { ImportEdits, ImportPlan } from "../../domain/bundle/import-plan";
 import { RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "../../domain/bundle/rule-match";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import type { TargetRuleReads } from "./useTargetScheme";
+import type { TargetRuleReads } from "../../jobs/import/useTargetScheme";
 
 // The rule match of an import into an existing scheme, slice 10 Task 7. Spec: docs/specs/doing/slice-10-copy-gaps.md,
 // Part A, "Rule match" and "Priority". The panel shows each rule of the bundle with its match on the target scheme, the

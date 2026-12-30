@@ -9,7 +9,7 @@ import { addDoneBatch, addEntry, emptyImportMap, saveImportMap, withTotal, type 
 import { mappingKey } from "../../domain/bundle/mapping";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { App } from "../App";
-import { MAP_FILE_TEXT } from "../bundle/useImportRun";
+import { MAP_FILE_TEXT } from "../../jobs/import/useImportRun";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LEAVE_TEXT } from "./LeaveBuild";

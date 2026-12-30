@@ -10,7 +10,7 @@ import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/imp
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 9: the endorsements of a bundle into an existing scheme. A held endorsement with the identifier and

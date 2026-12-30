@@ -11,7 +11,7 @@ import { REFERENCE_REASON } from "../../domain/bundle/scheme";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import { withTemplatePicks, type TemplatePickMode } from "../../domain/bundle/template-pick";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns, STEP_TEXT } from "./import-steps";
 
 // Slice 10 Task 11: the rules step remaps a template id that the bundle does not hold to the template that the person

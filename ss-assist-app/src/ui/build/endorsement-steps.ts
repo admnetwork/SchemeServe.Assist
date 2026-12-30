@@ -14,7 +14,7 @@ import { plural } from "../text";
 // slice-11-build-from-specification.md, "Load", step 5. Plan: Task 4.
 // The proposal has one step: create each endorsement of the review (LoadReview.toCreate). Only the person's Confirm runs
 // it, through the step runner of the workspace (useConfirm.ts). The step uses the rules of the endorsement step of the
-// slice 7 import (src/ui/bundle/import-steps.ts, endorsementsStep):
+// slice 7 import (src/jobs/import/import-steps.ts, endorsementsStep):
 // 1. Read the library of the scheme once, at the start. The review data can be stale (Task 3 review), so an endorsement
 //    of the same identifier and insurer on the scheme now stops the step before any write.
 // 2. Check each body before any write: the scheme id is the open scheme, and the insurer is 0 or an insurer of the

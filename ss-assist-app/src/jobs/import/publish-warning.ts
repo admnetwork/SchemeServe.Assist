@@ -1,7 +1,7 @@
 import { postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
 import { and, type ImportPlan } from "../../domain/bundle/import-plan";
 import type { SourceId } from "../../domain/bundle/types";
-import type { ConfirmRun } from "../../jobs/useConfirm";
+import type { ConfirmRun } from "../useConfirm";
 import { plural } from "../text";
 import { STEP_TEXT } from "./import-steps";
 

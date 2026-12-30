@@ -9,7 +9,7 @@ import { addEntry, emptyImportMap, entryOf, importMapFile, parseImportMap, type 
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import { existingTargetEntry, TARGET_TEXT } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
-import { runSteps } from "../../jobs/useConfirm";
+import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
 
 // Slice 10 Task 4: a rules-only bundle into an existing scheme of the target. The rules step of slice 7 adds the rules
