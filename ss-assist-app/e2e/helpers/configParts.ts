@@ -94,7 +94,9 @@ export function webServerOf(env: ProcessEnv, options: WebServerOptions): { comma
   serverEnv.WRANGLER_HIDE_BANNER = "true";
   const live = isLiveMode(env);
   const config = live ? "--config wrangler.live.toml" : "--config wrangler.toml --local";
-  const command = `../node_modules/.bin/wrangler dev ${config} --ip 127.0.0.1 --port ${options.port} --infer-origin-from-routes=false${workerVarFlags(env)}`;
+  // Two runs that start together both choose the default debugger port 9229, and one of them fails. So the port follows
+  // the port of the run. The recorder has the port between them by default.
+  const command = `../node_modules/.bin/wrangler dev ${config} --ip 127.0.0.1 --port ${options.port} --inspector-port ${options.port + 2} --infer-origin-from-routes=false${workerVarFlags(env)}`;
   if (live && !options.worker) {
     if (options.token === undefined) throw new Error("The live tier needs the keychain token. Run it with pnpm e2e:live <entry-id>, which looks the token up.");
     const account = env.ASSIST_E2E_LIVE_ACCOUNT;
