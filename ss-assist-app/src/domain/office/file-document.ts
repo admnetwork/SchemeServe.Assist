@@ -14,7 +14,8 @@ export type FilePlace =
   | "submission"
   | "build-specification"
   | "endorsement-load"
-  | "personal-document";
+  | "personal-document"
+  | "import-result";
 
 const LOADED: ReadonlySet<FilePlace> = new Set(["submission", "build-specification", "endorsement-load", "personal-document"]);
 

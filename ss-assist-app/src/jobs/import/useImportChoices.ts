@@ -13,7 +13,7 @@ import { countEdits, withUnitsBack } from "./edits";
 import type { MissingItem } from "./import-steps";
 import type { ImportState } from "./useImport";
 import { useImportReview, type ImportTarget } from "./useImportReview";
-import type { ImportRunner, ImportRunState } from "./useImportRun";
+import type { ImportRunner, ImportRunState, ResultFile } from "./useImportRun";
 import type { MappingRead } from "./useMapping";
 import { buildOffReason } from "./words";
 
@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "ratingFiles" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "resultFile" | "ratingFiles" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -69,6 +69,8 @@ export type ImportRunView = {
   onRecreate: (key: string) => void;
   // The result as a markdown file.
   onDownloadResult?: () => void;
+  // The same file for the viewer.
+  resultFile?: () => ResultFile | undefined;
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
@@ -230,6 +232,7 @@ export function useImportChoices({
           onDownload: runner.download,
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
+          ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
           ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           onForget: runner.forget,
         }
@@ -268,12 +271,18 @@ export function useImportChoices({
   ];
   const endedRun = runner?.state.status === "finished" ? runner.state.run : undefined;
   const waitingFiles = runner?.ratingFiles && !running && !runner.areRatingFilesDownloaded ? runner.ratingFiles.files : 0;
+  // The rating files that a load can drop. After one Yes, the load names them again only when they show, or when a run gave
+  // other files.
+  const [agreedFiles, setAgreedFiles] = useState<unknown>(undefined);
+  const notAskedFiles = runner?.ratingFiles === agreedFiles ? 0 : waitingFiles;
   const work: ImportWork = {
     choices: choices.size + countEdits(edits) + notKept.length,
     notKept,
     ...(runShown ? { run: endedRun && importComplete(endedRun, runner.map) ? "complete" : "open" } : {}),
     // The files do not show during a run.
     ...(waitingFiles > 0 ? { ratingFiles: waitingFiles } : {}),
+    ...(notAskedFiles > 0 ? { notAskedFiles } : {}),
+    ...(runner?.state.status === "refused" ? { isRefused: true } : {}),
     ...(run && runShown && !running ? { shown: { result: endedRun !== undefined && !runner.isResultDownloaded, ratingFiles: waitingFiles } } : {}),
   };
   const runGoing = closeOff || running;
@@ -313,6 +322,8 @@ export function useImportChoices({
     // Close. The page asks first when the person has work in the import (src/jobs/leave.ts).
     canClose: onClose !== undefined && (state.status === "checked" || state.status === "refused"),
     work,
+    // The person agreed to a load that can drop the rating files.
+    agreeToLoad: () => setAgreedFiles(runner?.ratingFiles),
     runGoing,
     close: () => {
       if (!runGoing) onClose?.();

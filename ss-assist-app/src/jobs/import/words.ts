@@ -1,10 +1,11 @@
 import { countUnits, KIND_TEXT, UNIT_TEXT } from "../../domain/bundle/summary";
 import type { ImportMap } from "../../domain/bundle/import-map";
-import { and, type ImportPlan, type ImportStep, type NeededId } from "../../domain/bundle/import-plan";
+import { and, type BlockedUnit, type BrokenReference, type ImportPlan, type ImportStep, type LeftOutBy, type LeftOutUnit, type NeededId } from "../../domain/bundle/import-plan";
 import type { BrokenCause, MappingReview, MappingState, ReviewedMapping } from "../../domain/bundle/mapping";
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
 import { RISK_GROUP_TEXT } from "../../domain/bundle/risk-group-map";
-import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
+import type { RatingRouteCounts } from "../../domain/bundle/rating-plan";
+import type { CheckResult } from "../../domain/checks/types";
 import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText, type CutItem, type IdKind, type Manifest, type UnitKind } from "../../domain/bundle/types";
@@ -15,6 +16,9 @@ import { plural } from "../text";
 import type { ConfirmRun } from "../useConfirm";
 import type { ImportProgress, MissingItem } from "./import-steps";
 import { lookupText } from "./problem-words";
+import { expectedRouteCounts } from "./ratings-words";
+import type { RunStepState } from "./run-progress";
+import { STEP_STATE_TEXT } from "../step-state";
 import type { ImportChecked } from "./useImport";
 
 // The words of the results, the warnings, and the reasons of an import (slice 19 Task 7). Each UI shows the same words. The
@@ -331,10 +335,95 @@ export const TARGET_RESULT_TEXT = {
 } as const;
 
 // What the folded line of the proposal says.
-export function proposalLine({ steps, leftOut }: { steps: readonly Pick<ImportStep, "included">[]; leftOut: readonly unknown[] }, isReady: boolean): string {
+type LineInput = { steps: readonly (Pick<ImportStep, "included"> & Partial<Pick<ImportStep, "kind">>)[]; leftOut: readonly unknown[]; checks?: readonly Pick<CheckResult, "level" | "state">[] };
+
+export function proposalLine({ steps, leftOut, checks = [] }: LineInput, isReady: boolean): string {
   const included = steps.filter((step) => step.included).length;
-  return `${plural(steps.length, "step", "steps")}, ${included} included.${leftOut.length > 0 ? ` ${plural(leftOut.length, "unit", "units")} left out.` : ""}${isReady ? " Ready." : ""}`;
+  const texts = [
+    `${plural(steps.length, "step", "steps")}, ${included} included.`,
+    ...(leftOut.length > 0 ? [`${plural(leftOut.length, "unit", "units")} left out.`] : []),
+    ...(steps.some((step) => step.kind === "publish" && !step.included) ? ["Publish is off."] : []),
+    ...(notesText(checks) ?? []),
+    ...(isReady ? ["Ready."] : []),
+  ];
+  return texts.join(" ");
 }
+
+// The checks that have a note to read. A note does not block Confirm.
+function notesText(checks: readonly Pick<CheckResult, "level" | "state">[]): [string] | undefined {
+  const count = checks.filter(({ level, state }) => level !== "fail" && state !== "passed").length;
+  return count > 0 ? [`${plural(count, "check has a note", "checks have a note")}.`] : undefined;
+}
+
+// The count of units by kind, from their plan keys (planUnitKey), such as "88 endorsements and 118 rules". The key of the
+// scheme itself is "scheme".
+export function unitKindsText(keys: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const key of keys) {
+    const kind = /^\["([a-z-]+)",/.exec(key)?.[1] ?? key;
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return and([...counts].map(([kind, count]) => (kind in UNIT_TEXT ? plural(count, ...UNIT_TEXT[kind as UnitKind]) : kind === "scheme" ? "the new scheme" : plural(count, "other unit", "other units"))));
+}
+
+const LEFT_OUT_TEXT: Readonly<Record<LeftOutBy, string>> = {
+  you: "by your choice",
+  dependency: "because of an item that is left out",
+  insurer: "of an insurer that you removed",
+  broken: "for a reference broken on the source",
+  target: "that the target scheme has already",
+  match: "equal to a rule of the target scheme",
+};
+
+// What the folded list of the units left out says: the count, and the reasons.
+export function leftOutLine(units: readonly Pick<LeftOutUnit, "by">[]): string {
+  const counts = new Map<LeftOutBy, number>();
+  for (const { by } of units) counts.set(by, (counts.get(by) ?? 0) + 1);
+  return `${plural(units.length, "unit", "units")}: ${[...counts].map(([by, count]) => `${count} ${LEFT_OUT_TEXT[by]}`).join(", ")}.`;
+}
+
+// What the folded list of the references broken on the source says.
+export function brokenLine(items: readonly Pick<BrokenReference, "idKind">[]): string {
+  const lookups = items.filter(({ idKind }) => idKind === "lookup").length;
+  return `${plural(items.length, "reference", "references")}.${lookups > 0 ? ` The import leaves out each unit that needs one of the ${plural(lookups, "lookup", "lookups")}.` : ""}`;
+}
+
+// Why Confirm is off, in a few words: the items with no mapping, by kind. Undefined when only another problem blocks it.
+export function openNeedsText(blocked: readonly Pick<BlockedUnit, "open">[]): string | undefined {
+  const kinds = new Map<IdKind, Set<string>>();
+  for (const need of blocked.flatMap(({ open }) => open)) kinds.set(need.idKind, (kinds.get(need.idKind) ?? new Set()).add(need.key));
+  return kinds.size === 0 ? undefined : `${and([...kinds].map(([kind, keys]) => plural(keys.size, ...ID_KIND_TEXT[kind])))} not resolved.`;
+}
+
+const RUN_STATE_TEXT: Readonly<Record<RunStepState, string>> = { ...STEP_STATE_TEXT, running: "Running", waits: "Waits", "left out": "Left out" };
+
+export const runStateText = (state: RunStepState): string => RUN_STATE_TEXT[state];
+
+// The list of the created items at the start of a message of a done step, and the rest of the message. The rest can say that
+// an item did not move, so only the list can fold. No list for a short one.
+export function createdList(message: string): { title: string; list: string; rest: string } | undefined {
+  const end = /\(id \d+\)\.(?= |$)/.exec(message);
+  if (!message.startsWith("Created: ") || !end) return undefined;
+  const list = message.slice(0, end.index + end[0].length);
+  const count = list.match(/\(id \d+\)/g)?.length ?? 0;
+  return count > 5 ? { title: `Created ${count} items`, list, rest: message.slice(list.length).trim() } : undefined;
+}
+
+// True when the plan has the steps that the run had. A later batch, or an edit of the steps, gives other steps.
+export function isPlanOfRun(plan: Pick<ImportPlan, "steps">, ran: Pick<ImportPlan, "steps"> | undefined): boolean {
+  const text = ({ steps }: Pick<ImportPlan, "steps">) => JSON.stringify(steps.map(({ key, title, included }) => [key, title, included]));
+  return ran === undefined || ran === plan || text(ran) === text(plan);
+}
+
+// What the person must still do after a run that gave rating files.
+export const NOT_FINISHED_TEXT = {
+  title: (files: number) => `Not finished: upload ${plural(files, "rating file", "rating files")} in the admin site`,
+  steps: (environment: string): readonly string[] => [
+    "Download the rating files. The zip has the files and a list of the files.",
+    `Open the ratings screen of the insurer in the admin site of ${environment}. The list names the insurer of each file.`,
+    "Upload each file at its record type and its risk group. Do this only after the last batch of the import.",
+  ],
+} as const;
 
 // What the folded line of the target says (slice 19 Task 8).
 export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined): string {
@@ -402,6 +491,8 @@ export function existingSetText(steps: readonly ImportStep[]): string {
 export const PROPOSAL_RESULT_TEXT = {
   ratingFilesNote: (files: number, environment: string) =>
     `The zip holds ${plural(files, "rating file", "rating files")} and the list of files. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The browser built the zip, and Assist did not store it.`,
+  nothingWritten: "This proposal has written nothing.",
+  otherPlan: "This is the result of the last run. The proposal above changed after it.",
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
   // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
@@ -445,8 +536,10 @@ export const PROPOSAL_RESULT_TEXT = {
 
 // The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).
 export function readyText(plan: ImportPlan): string {
-  if (!plan.ratings || plan.ratings.length === 0) return PROPOSAL_RESULT_TEXT.ready;
-  return `${PROPOSAL_RESULT_TEXT.readyWithRatings} ${PROPOSAL_RESULT_TEXT.ratingsReady(ratingRouteCounts(plan.ratings))}`;
+  const [note] = notesText(plan.checks) ?? [];
+  const ratings = plan.ratings && plan.ratings.length > 0 ? PROPOSAL_RESULT_TEXT.ratingsReady(expectedRouteCounts(plan.ratings)) : undefined;
+  if (!note && !ratings) return PROPOSAL_RESULT_TEXT.ready;
+  return [PROPOSAL_RESULT_TEXT.readyWithRatings, note, ratings].filter(Boolean).join(" ");
 }
 
 // The line in the conversation after "Build the proposal". It holds counts and environment names only.
