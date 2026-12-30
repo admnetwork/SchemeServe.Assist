@@ -96,9 +96,19 @@ it("accepts the suggested question, and then calls only the unit that needs it",
   expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["- A kennel in the East"]);
   expect(JSON.stringify(bodies[1]!.pages)).toContain('"Region"');
   expect(item("A kennel")).toMatchObject({ kind: "rule", state: "built" });
-  // A second unit can use the question that is already in the build.
-  act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+});
+
+it("calls the unit again with a question that is already in the build, and accepts it one time only", async () => {
+  const { now, start, item, idle, bodies, accepts } = open({ replies: (call) => (call < 3 ? noRegion : { "- A kennel": [EAST] }) });
+  await start();
+  for (const calls of [2, 3]) {
+    expect(item("A kennel").open).toEqual(["untested"]);
+    act(() => now().addQuestion(item("A kennel").id, SUGGESTION.id));
+    await waitFor(() => expect(bodies).toHaveLength(calls));
+    await idle();
+  }
   expect(accepts).toHaveBeenCalledTimes(1);
+  expect(item("A kennel").state).toBe("built");
 });
 
 it("blocks the hand over from the accept to the end of the new call", async () => {
