@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { bytesOf, fileDocument, firstPart, isLoaded, isMarkdownName, kindOf, markdownDocument, TEXT_LIMIT } from "./file-document";
+
+// The value that the file viewer takes (slice 19 Task 25). All texts are made up.
+
+describe("a file document", () => {
+  it.each([
+    ["summary.md", "", "markdown"],
+    ["NOTES.MARKDOWN", "", "markdown"],
+    ["notes", "text/markdown;charset=utf-8", "markdown"],
+    ["notes.txt", "text/plain", "other"],
+    ["md", "", "other"],
+    ["set.zip", "application/zip", "other"],
+  ])("gives %s with the type %j the kind %s", (name, type, kind) => {
+    expect(kindOf(name, type)).toBe(kind);
+  });
+
+  it("knows the name of a Markdown file", () => {
+    expect(["a.md", "a.Markdown", "a.docx", "a.md.pdf"].map(isMarkdownName)).toEqual([true, true, false, false]);
+  });
+
+  it("gives the exact bytes of the text and of the file", () => {
+    const text = "\ufeffA £1 line\r\n\n end  \n";
+    expect(bytesOf(markdownDocument("a.md", text, "export-summary"))).toEqual(new TextEncoder().encode(text));
+    const bytes = new Uint8Array([1, 2, 3]);
+    const file = fileDocument({ name: "a.bin", type: "application/octet-stream", content: bytes, place: "submission" });
+    expect(file.kind).toBe("other");
+    expect(bytesOf(file)).toBe(bytes);
+  });
+
+  it("does not show bytes as Markdown", () => {
+    expect(fileDocument({ name: "a.md", type: "text/markdown", content: new Uint8Array([35]), place: "submission" }).kind).toBe("other");
+  });
+
+  it("knows a file that the person loaded from a file that Assist made", () => {
+    expect([isLoaded("submission"), isLoaded("export-summary")]).toEqual([true, false]);
+  });
+});
+
+describe("the first part of a text", () => {
+  it("is the whole text up to the limit", () => {
+    const text = "a".repeat(TEXT_LIMIT);
+    expect(firstPart(text)).toBe(text);
+  });
+
+  it("ends at the end of a line", () => {
+    const line = `${"a".repeat(99)}\n`;
+    const part = firstPart(line.repeat(TEXT_LIMIT / 100 + 5).slice(1));
+    expect(part.length).toBeLessThanOrEqual(TEXT_LIMIT);
+    expect(part.length).toBeGreaterThan(TEXT_LIMIT - 101);
+    expect(part.endsWith("a\n")).toBe(true);
+  });
+
+  it("does not cut a character of a very long line in two", () => {
+    const part = firstPart(`a${"😀".repeat(TEXT_LIMIT)}`);
+    expect(part.length).toBe(TEXT_LIMIT - 1);
+    expect(part.endsWith("😀")).toBe(true);
+  });
+});
