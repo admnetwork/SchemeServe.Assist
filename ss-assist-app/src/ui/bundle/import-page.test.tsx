@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import type { ImportRunState } from "../../jobs/import/useImportRun";
 import { importChoicesStorageKey, saveImportChoices } from "../../domain/bundle/import-choices";
 import { addEntry, emptyImportMap, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -42,7 +43,7 @@ function files(): Map<string, Uint8Array> {
   return map;
 }
 
-type RunStatus = { status: "idle" } | { status: "running" } | { status: "refused"; reason: string };
+type RunStatus = ImportRunState;
 
 function runner(map: ImportMap | undefined, state: RunStatus = { status: "idle" }) {
   return {
