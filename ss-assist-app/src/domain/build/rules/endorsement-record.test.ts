@@ -189,6 +189,29 @@ describe("the columns and the rows of a table", () => {
     ] as const) expect(withTriggers(header, row)).toEqual([["01"], [], [row]]);
   });
 
+  it("never puts real wording or another endorsement in unread because of its identifier", () => {
+    const both = (first: string, title: string, second: string) => {
+      const { built, refused, unread } = read(`# Kennel scheme\n\n## 8. Endorsement list\n\n${first}\n### 8.1 ${title}\n\n${second}`);
+      return [built.map((one) => one.text), refused.map((one) => [one.text, one.reasons]), unread.length];
+    };
+    const twice = [ENDORSEMENT_ROW_TEXT.duplicate("01", 2)];
+    expect(both(table("| Endorsement ID | Title | Description |", "| 01 | Fence | About fences. |"), "Endorsement rules and wordings", table(TABLE, FIRST))).toEqual([[], [["About fences.", twice], ["Mend the fence.", twice]], 0]);
+    expect(both(table(TABLE, FIRST), "Endorsement rules", table("| Endorsement ID | Title | Description |", "| 01 | Gate | Shut the gate. |"))).toEqual([[], [["Mend the fence.", twice], ["Shut the gate.", twice]], 0]);
+    const { built, refused, unread } = read(`${spec(TABLE, FIRST)}\n${table("| Endorsement ID | Wording |", "| 01 | Mend it NOW. |")}`);
+    expect([textsOf(built), refused.map(({ text, reasons }) => [text, reasons]), unread]).toEqual([["Mend the fence."], [["Mend it NOW.", [ENDORSEMENT_ROW_TEXT.noColumn("title")]]], []]);
+  });
+
+  it("puts a trigger table with no identifier in unread", () => {
+    const row = "| Fence | The fence is not there. |";
+    expect(summary(`${spec(TABLE, FIRST)}\n### 8.1 Endorsement triggers\n\n${table("| Endorsement | Description |", row)}`)).toEqual([["01"], [], [row]]);
+  });
+
+  it("warns when it takes a tag out of a title or an identifier, and refuses unsafe HTML there", () => {
+    const { built, refused } = read(spec(TABLE, "| 01 | Plan <P> only | Mend it. |", "| 02 | <script>x</script> | Mend it. |", "| 03 | Lead | Mend it. |"));
+    expect(built.map(({ title, warnings }) => [title, warnings])).toEqual([["Plan only", [ENDORSEMENT_ROW_TEXT.tags(["<P>"])]], ["Lead", []]]);
+    expect(refused.map(({ reasons }) => reasons)).toEqual([[ENDORSEMENT_ROW_TEXT.unsafe(["the element script"])]]);
+  });
+
   it("accepts the usual headings", () => {
     for (const heading of ["Details", "Endorsement description", "Endorsement summary", "Short wording", "Full wording (draft)"]) {
       expect(read(spec(`| Endorsement ID | Title | ${heading} |`, FIRST)).built.map(({ needsWording }) => needsWording)).toEqual([true]);
