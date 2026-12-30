@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
+import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { SPEC, specAct } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { BuildPanel, type BuildActivity } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { REFERENCE_TEXT } from "./ReferenceStep";
 import { RULES_TEXT } from "./rules-review-text";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
@@ -15,12 +17,24 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 configure({ asyncUtilTimeout: 4000 });
 afterEach(cleanup);
 
-async function build() {
-  const api = specAct();
+const chooseReference = async () => {
+  const bytes = await zipOf(await referenceBundle());
+  fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File([bytes as BlobPart], "reference.zip")] } });
+};
+const LOADED = REFERENCE_TEXT.loaded("Synth Reference", "labs");
+const answer = (name: RegExp) => fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
+
+async function build({ hasReference = false, answers = {} }: { hasReference?: boolean; answers?: Parameters<typeof specAct>[0] } = {}) {
+  const api = specAct(answers);
   const [onImport, onActivity] = [vi.fn<(bundle: BuiltBundle) => void>(), vi.fn<(activity: BuildActivity) => void>()];
   render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport, download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} onActivity={onActivity} />);
   const drop = () => fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
   drop();
+  await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
+  if (hasReference) {
+    await chooseReference();
+    await screen.findByText(LOADED);
+  }
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
   await waitFor(() => expect(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done));
@@ -51,4 +65,34 @@ it("puts no rule in the bundle, and asks before a new file drops the review", as
   await waitFor(() => expect(onActivity.mock.lastCall![0].results).toBeUndefined());
   drop();
   expect(screen.getByRole("alertdialog").textContent).toContain("You have a review of the rules. Replace it?");
+});
+
+it("asks before another reference scheme drops the build and the review", async () => {
+  const { onActivity } = await build();
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(onActivity.mock.lastCall![0].rules).toMatchObject({ decisions: 0 }));
+  await chooseReference();
+  expect(screen.getByRole("alertdialog").textContent).toMatch(/You have a build with \d+ sections and a review of the rules\. Change the reference scheme\?/);
+  answer(/^Stay here/);
+  expect(screen.queryByText(LOADED)).toBeNull();
+  expect(screen.getByRole("heading", { name: STEP_TEXT.title })).toBeTruthy();
+  await chooseReference();
+  answer(/^Yes/);
+  await screen.findByText(LOADED);
+  await waitFor(() => expect(screen.queryByRole("heading", { name: RULES_TEXT.title })).toBeNull());
+});
+
+it("asks before the removal of the reference scheme drops the build, and keeps the focus in the step", async () => {
+  await build({ hasReference: true });
+  const remove = screen.getByRole("button", { name: REFERENCE_TEXT.remove });
+  remove.focus();
+  fireEvent.click(remove);
+  answer(/^Stay here/);
+  expect(screen.getByText(LOADED)).toBeTruthy();
+  expect(document.activeElement).toBe(remove);
+  fireEvent.click(remove);
+  answer(/^Yes, remove the reference scheme/);
+  expect(screen.queryByText(LOADED)).toBeNull();
+  expect(screen.queryByRole("heading", { name: STEP_TEXT.title })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: REFERENCE_TEXT.choose }));
 });
