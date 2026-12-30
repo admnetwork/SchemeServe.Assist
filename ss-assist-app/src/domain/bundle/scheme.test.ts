@@ -799,6 +799,26 @@ describe("buildSchemeBundle and templates", () => {
     expect(choices).toContainEqual({ kind: "template", sourceId: 8401, name: "Privacy", insurer: "every insurer", excluded: false, bytes: 4 });
   });
 
+  // The export panel says beside a cleared lookup or template that the manifest lists it as not held (words.ts).
+  it("lists each cleared lookup and template as not held in every cut, and an endorsement only when a held rule names it", async () => {
+    const listed = (manifest: Manifest, kind: string, id: unknown) =>
+      manifest.references.some((item) => item.kind === kind && item.sourceId === id && !item.held) || manifest.unmoved.some((item) => item.kind === kind && item.sourceId === id);
+    const extra = { ratings: "read" as const, lookups: new Map([[3310, ["picked" as const]]]), unresolved: [] };
+    const lookups = new Map([3301, 3302, 3310].map((id) => [id, lookup(id, `Synth ${id}`)] as const));
+    let unlisted = 0;
+    for (const cut of [{}, { insurers: [5] }, { kinds: ["lookups", "endorsements", "templates"] as BundleKind[] }]) {
+      const input = withTemplates({ lookups, lookupSources: extra, ...cut });
+      const { choices } = await build(input);
+      expect(new Set(choices.map(({ kind }) => kind))).toEqual(new Set(["lookup", "endorsement", "template"]));
+      const { manifest } = await build({ ...input, excluded: choices.map(({ kind, sourceId }) => ({ kind, sourceId })) });
+      for (const { kind, sourceId } of choices) {
+        if (kind !== "endorsement") expect([kind, sourceId, listed(manifest, kind, sourceId)]).toEqual([kind, sourceId, true]);
+        else if (!listed(manifest, kind, sourceId)) unlisted += 1;
+      }
+    }
+    expect(unlisted).toBeGreaterThan(0);
+  });
+
   it("does not offer a template whose read failed as a choice", async () => {
     const { choices } = await build(withTemplates({ templateReads: reads({ 8402: "file-unreadable" }) }));
     expect(choices.some((item) => item.kind === "template" && item.sourceId === 8402)).toBe(false);

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT } from "../../domain/bundle/historic";
 import type { ExportPlan, ExportState, PlanBatch } from "../../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../../jobs/export/words";
+import exportCss from "./export.css?raw";
 import { EXPORT_PANEL_TEXT, ExportPanel, type ExportPanelProps } from "./ExportPanel";
 
 // Slice 19 Task 6: the export panel as in artboards E01 to E06, rows X1 to X8, P6, and P7 of design/DIFFERENCES.md.
@@ -91,11 +92,51 @@ describe("X2: the plan table", () => {
     fireEvent.click(more);
     expect(screen.getAllByRole("row")).toHaveLength(11);
   });
+
+  it("names one other batch file with no count", () => {
+    show(ready({ batchList: Array.from({ length: 11 }, (_, index) => batch(`rules-${index + 1}.json`)) }));
+    expect(button("Show the other batch file")).toBeTruthy();
+  });
+
+  it("aligns each number to the right: in a cell, in a head, and in a table with no box", () => {
+    render(
+      <>
+        <style>{(exportCss.match(/^\.export-table[^{]*\{[^}]*\}/gm) ?? []).join("\n")}</style>
+        <table>
+          <tbody>
+            <tr>
+              <td className="export-table__number">1</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="export-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Synth name</th>
+                <th className="export-table__number">Synth count</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Synth</td>
+                <td className="export-table__number">2</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </>,
+    );
+    const aligned = (text: string) => getComputedStyle(screen.getByText(text)).textAlign;
+    expect(["1", "2", "Synth count", "Synth name"].map(aligned)).toEqual(["right", "right", "right", "left"]);
+  });
 });
 
 describe("X3: the Read card and the Cut card after a download", () => {
   const files = ready({ exclusions: [{ kind: "lookup", sourceId: 1, name: "Synth Rates", excluded: true }], ratingNotes: ["Synthetic note."] }) as Extract<ExportState, { status: "ready" }>;
   const downloaded = { ...files, done: DONE };
+  const withLookups = ready({ kinds: ["question-set", "lookups", "ratings"], accountLookups: [{ id: 3311, name: "Synth Picked" }] }) as Extract<ExportState, { status: "ready" }>;
+  const type = (name: string, value: string) => fireEvent.change(screen.getByRole("spinbutton", { name }), { target: { value } });
   const reading = () => screen.queryByRole("radio", { name: "Saved" }) !== null;
   const cutting = () => screen.queryByRole("spinbutton", { name: "Rules in a batch" }) !== null;
 
@@ -142,6 +183,48 @@ describe("X3: the Read card and the Cut card after a download", () => {
     expect([reading(), cutting()]).toEqual([false, true]);
   });
 
+  it.each([
+    ["a bad limit", () => (type("Rules in a batch", "0"), press("Apply limits"))],
+    ["a typed limit that is not applied", () => type("Megabytes in a batch", "5")],
+    ["a picked lookup that is not read", () => (press(/^Pick lookups/), fireEvent.click(box("Synth Picked")))],
+  ])("keep the Cut card open while it has %s", (_name, act) => {
+    const { next } = show(withLookups);
+    fireEvent.click(box("Lookups"));
+    act();
+    button("Download").focus();
+    next({ ...withLookups, done: DONE });
+    expect([reading(), cutting()]).toEqual([false, true]);
+    expect(screen.queryByRole("button", { name: "Hide Cut" })).toBeNull();
+    expect((button("Download") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("let the person fold the Cut card again when the typed limit goes back", () => {
+    const { next } = show(files);
+    type("Rules in a batch", "7");
+    button("Download").focus();
+    next(downloaded);
+    type("Rules in a batch", String(DEFAULT_BATCH_LIMITS.maxRules));
+    expect(cutting()).toBe(true);
+    press("Hide Cut");
+    expect(cutting()).toBe(false);
+  });
+
+  it("keep the Read card open while it has a rating file that is not read, and fold it after the read", async () => {
+    const { next } = show(withLookups);
+    fireEvent.click(box("Lookups"));
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["synth"], "synth.csv")] } });
+    await waitFor(() => expect(screen.getByText(/^1 rating file/)).toBeTruthy());
+    button("Download").focus();
+    next({ ...withLookups, done: DONE });
+    expect([reading(), cutting()]).toEqual([true, false]);
+    press("Read");
+    next({ status: "reading" });
+    next(withLookups);
+    button("Download").focus();
+    next({ ...withLookups, done: { ...DONE } });
+    expect([reading(), cutting()]).toEqual([false, false]);
+  });
+
   it("open for a new read, and start folded when the panel opens again with a download", () => {
     const { next } = show(downloaded);
     expect([reading(), cutting()]).toEqual([false, false]);
@@ -185,11 +268,20 @@ describe("X6: before the read", () => {
 });
 
 describe("X7: a cleared item", () => {
-  it("says beside its name that the manifest lists it as not held", () => {
-    show(ready({ exclusions: [{ kind: "lookup", sourceId: 1, name: "Synth Rates", excluded: true }, { kind: "lookup", sourceId: 2, name: "Synth Areas", excluded: false }] }));
+  it("says beside its name that the manifest lists it as not held, only when the manifest always does", () => {
+    const item = (kind: "lookup" | "template" | "endorsement", sourceId: number, name: string, excluded = true) => ({ kind, sourceId, name, excluded });
+    show(ready({ exclusions: [item("lookup", 1, "Synth Rates"), item("lookup", 2, "Synth Areas", false), item("template", 3, "Synth Letter"), item("endorsement", 4, "END1")] }));
+    press("1 endorsement, 1 cleared");
+    press("1 template, 1 cleared");
     const row = (name: RegExp) => box(name).closest("label")?.textContent;
-    expect(row(/Synth Rates/)).toBe(`Lookup Synth Rates ${EXPORT_RESULT_TEXT.cleared}`);
+    expect(row(/Synth Rates/)).toBe("Lookup Synth Rates cleared: the manifest lists it as not held");
     expect(row(/Synth Areas/)).toBe("Lookup Synth Areas");
+    expect(row(/Synth Letter/)).toBe("Template Synth Letter cleared: the manifest lists it as not held");
+    expect(row(/END1/)).toBe("Endorsement END1 cleared");
+  });
+
+  it("says that Import uses a lookup of the target or creates an empty one", () => {
+    expect(EXPORT_PANEL_TEXT.itemsMore).toMatch(/Import then uses a lookup with the same name and columns on the target, or creates it empty\.$/);
   });
 });
 
@@ -209,6 +301,23 @@ describe("X8: the messages", () => {
     expect(line.textContent).toBe(EXPORT_PANEL_TEXT.badLimits);
     expect(line.className).not.toContain("banner");
     expect(screen.getByRole("spinbutton", { name: "Rules in a batch" }).getAttribute("aria-describedby")).toBe(line.id);
+  });
+
+  it("marks only the field with the bad value, and says the message again on a second try", () => {
+    show(ready());
+    const field = (name: string) => screen.getByRole("spinbutton", { name });
+    const marks = () => ["Rules in a batch", "Megabytes in a batch"].map((name) => field(name).getAttribute("aria-invalid"));
+    fireEvent.change(field("Rules in a batch"), { target: { value: "0" } });
+    expect(marks()).toEqual([null, null]);
+    press("Apply limits");
+    expect(marks()).toEqual(["true", null]);
+    // A screen reader says an alert when the alert comes on the page, so the second try gives a new one.
+    const first = screen.getByRole("alert");
+    press("Apply limits");
+    expect(screen.getByRole("alert")).not.toBe(first);
+    expect(field("Rules in a batch").getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    fireEvent.change(field("Rules in a batch"), { target: { value: "9" } });
+    expect(marks()).toEqual([null, null]);
   });
 
   it("names the items that did not move in the message after a download", () => {
