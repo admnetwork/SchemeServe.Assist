@@ -90,8 +90,10 @@ Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
 Match the export panel to `E01` to `E06`, with the marks of Task 2.
 
 - [ ] The pictures of `E01` to `E06`, `E18a`, and `E19a` agree with the marked list.
-- [ ] A tick in a cut with 600 items takes less than 50 ms of script.
+- [x] A tick in a cut with 600 items takes less than 50 ms of script.
 - [ ] Nic exports one scheme on labs.
+
+**State, 2026-12-30:** built, reviewed, and on `feat/slice-19`. The median tick takes about 30 ms, the same as before. The other boxes stay open until Nic looks at the pictures and exports one scheme on labs.
 
 **Dependencies:** Task 3, Task 5. **Size:** M.
 
