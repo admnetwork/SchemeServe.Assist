@@ -206,10 +206,10 @@ Notes for Task 13:
 
 `RulesReview.tsx` shows what `useRulesReview` gives, with the decisions first.
 
-- [ ] The list shows each item with its rule in words, the quote, and the state.
-- [ ] The person can use each action of Task 8a in the view.
-- [ ] A missing question opens the suggestion of slice 11 Task 34.
-- [ ] The view shows the counts and each sign.
+- [x] The list shows each item with its rule in words, the quote, and the state.
+- [x] The person can use each action of Task 8a in the view.
+- [x] A missing question offers the suggestions of slice 11 Task 34, and an accept reads the text again.
+- [x] The view shows the counts and each sign.
 
 Notes from Task 6:
 
@@ -228,6 +228,22 @@ Notes from Task 8a:
 - Show `notBuilt - noRule` and `noRule` as two numbers.
 - For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
 - A unit with `missing` needs a decision. The person reads its text and accepts it, or runs the group again.
+
+Result of Task 8b:
+
+- `SpecRules.tsx` connects the review to the build, after the suggested questions. `RulesReviewItem.tsx`, `RulesReviewList.tsx`, and `RulesReviewCalls.tsx` are its parts. `rules-review-list.ts` has the groups and the filters, and `rules-review-text.ts` has the words.
+- The person starts the reading with "Read the rules". It does not start by itself, because each part of the specification is a model call.
+- The groups are: rules that Assist can no longer build, decisions, and then each kind. The first two groups start open. A list shows 20 places at first.
+- The view calls a unit a "text". It has one count for texts that are not built, one for texts with no rule, and one for texts that wait.
+- Items that pairs link show one time, side by side, with one choice for each pair.
+- A file or a click that drops the review asks first. `rules` in `leave.ts` holds the number of decisions. A download of the bundle does not remove this question, because the bundle does not have the rules.
+- A reference scheme that changes removes the build and the review with no question. The build had this behaviour before Task 8b.
+
+Notes for Task 9:
+
+- Change `RULES_TEXT.today` and `RULES_TEXT.enabled` when the import has the rules. The state "Ready to build" and the words "add the rule in SchemeServe after the import" are correct only until then.
+- The limits text of `HandOverStep.tsx` says that Assist built no rule and no endorsement. Change it too.
+- When the bundle has the rules, a download keeps them. Then change the condition for `rules` in `BuildPanel.tsx`.
 
 **Dependencies:** Task 8a. **Size:** M.
 
