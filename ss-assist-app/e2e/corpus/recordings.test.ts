@@ -44,10 +44,11 @@ function messagesOf(call: ModelCall): Message[] {
   return call.inputs.messages as Message[];
 }
 
-// The replay of the call of a recording gives the reply of the recording.
+// The replay of the call of a recording gives the reply of the recording. For a stream recording, the text of the stream
+// is the recorded text.
 async function expectReplay(recorder: Recorder, { request, reply }: RecordingFile): Promise<void> {
   const given = await replayingAi(new URL(recorder.url)).run(request.model, request.inputs);
-  expect(given).toEqual(reply);
+  expect(given instanceof ReadableStream ? { sse: await new Response(given).text() } : given).toEqual(reply);
 }
 
 const recorders: Recorder[] = [];
