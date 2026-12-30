@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replayPlanOf, transcriptMessage } from "./replayPlan";
+import { QUIET, replayPlanOf, RUN_END, snapshotRefusal, transcriptMessage } from "./replayPlan";
 import type { Signature } from "./signature";
 
 // What replay.spec.ts checks for one entry (slice 5 Task 30, review O2), and the message of its transcript assertion
@@ -58,5 +58,30 @@ describe("transcriptMessage", () => {
     const message = transcriptMessage("a", misses);
     expect(message).toMatch(/^stale recording: 2 model calls of a have no recording/);
     for (const miss of misses) expect(message).toContain(miss);
+  });
+});
+
+// The default time limit of a Playwright test is 30 s, and the config does not change it. A wait that ends later never
+// gives its own message. A run has about 5 s of other steps.
+describe("the limits of the replay waits", () => {
+  it("end before the time limit of the test", () => {
+    for (const limit of [RUN_END.timeoutMs, RUN_END.noCallMs, QUIET.timeoutMs]) expect(limit).toBeLessThanOrEqual(20_000);
+  });
+});
+
+// pnpm e2e:transcript writes the snapshot, and a missed read-page call puts "Not read" in the transcript.
+describe("snapshotRefusal", () => {
+  const kind = "stale recording: no recording of the call kind read-page. The recordings hold: extract-facts.";
+  const key = "stale recording: no recording has the key of this read-page call (hash 0123456789ab). Against the nearest recording, read-page-1.json in /r, the changed parts are: the page image.";
+  const again = "stale recording: the run asked for reply 2 of the key read-page||0123, but the recordings hold 1 replies for it.";
+  const extract = "stale recording: no recording has the key of this extract-facts call (hash 0123456789ab). Against the nearest recording, extract-facts-1.json in /r/read-page, the changed parts are: the transcript.";
+
+  it("refuses to write the transcript after a missed read-page call, and gives the stale report", () => {
+    for (const miss of [kind, key, again]) expect(snapshotRefusal("a", "all", [miss, extract])).toBe(`transcript.txt of a did not change. ${transcriptMessage("a", [miss])}`);
+  });
+
+  it("does not stop a changed transcript, whose extract-facts call always misses, or a run that writes nothing", () => {
+    expect(snapshotRefusal("a", "all", [extract])).toBeUndefined();
+    expect(snapshotRefusal("a", "none", [key])).toBeUndefined();
   });
 });

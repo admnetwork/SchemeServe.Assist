@@ -125,6 +125,27 @@ describe("liveReport", () => {
     });
     expect(report.text).toContain(`run-1 against the recordings of the entry: the first model call whose reply differs is ${EXTRACT} (reply 1).`);
   });
+
+  // The live runs of 2026-12-30: with stale recordings, the report compared each run only with them.
+  it("compares each later run with the first run, also when the entry has recordings", () => {
+    const reference = { name: "the recordings of the entry", recordings: recordings(SAME) };
+    const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", BASE, { ...SAME, [EXTRACT]: "new facts" })], reference });
+    expect(report.text.split("\n").slice(-3)).toEqual([
+      `run-2 against run-1: the first model call whose reply differs is ${EXTRACT} (reply 1).`,
+      "run-1 against the recordings of the entry: each model call gave the same reply.",
+      `run-2 against the recordings of the entry: the first model call whose reply differs is ${EXTRACT} (reply 1).`,
+    ]);
+  });
+
+  it("says that the recordings are stale when they hold no request of a run", () => {
+    const reference = { name: "the recordings of the entry", recordings: recordings({ "read-page||old": "page", "extract-facts||old": "facts" }) };
+    const report = liveReport({ entryId: "presentation", baseline: BASE, runs: [run("run-1", BASE), run("run-2", BASE), run("run-3", null, {})], reference });
+    expect(report.text).toContain("run-2 against run-1: each model call gave the same reply.");
+    expect(report.text).toContain("run-1 against the recordings of the entry: no request of run-1 is in the recordings, so they are stale.");
+    expect(report.text).toContain("run-2 against the recordings of the entry: no request of run-2 is in the recordings, so they are stale.");
+    expect(report.text).toContain("run-3 against the recordings of the entry: run-3 has no recorded model call.");
+    expect(report.text).not.toContain("which only run-1 made");
+  });
 });
 
 // The live runs 1 and 2 of 2026-12-30: each part of a stream has its own id, time, and padding, so two equal answers

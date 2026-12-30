@@ -163,6 +163,26 @@ describe("updateRecordings", () => {
     expect(readdirSync(join(corpusDir, "presentation")).sort()).toEqual(["baseline.json", "entry.json", "recordings"]);
   });
 
+  it("moves the old recordings back first when an earlier update stopped between its two moves", () => {
+    for (const matches of [false, true]) {
+      const corpusDir = corpus();
+      const entryDir = join(corpusDir, "presentation");
+      mkdirSync(join(entryDir, ".recordings-previous"));
+      writeFileSync(join(entryDir, ".recordings-previous", "kept.json"), "{}");
+      const runsDir = folder();
+      writeRun(runsDir, 1, matches ? {} : { signature: OTHER });
+      const fs = {
+        renameSync: (from: string, to: string) => {
+          if (from.endsWith("-next")) throw new Error("synthetic rename failure");
+          renameSync(from, to);
+        },
+      };
+      expect(() => updateRecordings({ entryId: "presentation", corpusDir, runsDir, fs })).toThrow(matches ? /synthetic rename failure/ : /No run matches/);
+      expect(readdirSync(join(entryDir, "recordings"))).toEqual(["kept.json"]);
+      expect(readdirSync(entryDir).sort()).toEqual(["baseline.json", "entry.json", "recordings"]);
+    }
+  });
+
   it("changes no file when no run matches, and names the reason of each run", () => {
     const corpusDir = corpus();
     const old = join(corpusDir, "presentation", "recordings");

@@ -459,6 +459,25 @@ describe("the recordings folder of each test in replay mode", () => {
     expect(stale).not.toContain(first);
   });
 
+  it("names each recording of the selected folder that no call used", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const other = await modelCallOf(mapSubmissionBody());
+    const dir = await recordedFolder([[call, REPLY], [call, OTHER_REPLY], [other, REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [dir], port: 0 });
+    const unused = async (): Promise<unknown> => (await fetch(`${recorder.url}/unused`)).json();
+    const [first, second, map] = files(dir);
+    expect(await unused()).toEqual({ unused: [first, second, map] });
+    await lookup(recorder, call);
+    expect(await unused()).toEqual({ unused: [second, map] });
+    await lookup(recorder, call);
+    await lookup(recorder, other);
+    expect(await unused()).toEqual({ unused: [] });
+    await post(recorder, "/reset", { recordings: null });
+    expect(await unused()).toEqual({ unused: [] });
+    await post(recorder, "/reset", { recordings: dir });
+    expect(await unused()).toEqual({ unused: [first, second, map] });
+  });
+
   it("selects no recording with null, so each call misses", async () => {
     const call = await modelCallOf(extractFactsBody());
     const recorder = await started({ mode: "replay", recordingsDirs: [await recordedFolder([[call, REPLY]])], port: 0 });

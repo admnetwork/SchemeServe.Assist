@@ -245,6 +245,32 @@ describe("recordingAi and a stream in progress", () => {
     expect(paths()).toEqual(["/attempt", "/record", "/failed"]);
   });
 
+  it("records nothing for a complete stream that the adapter refuses, and still gives each byte", async () => {
+    const synthetic: [string, RegExp][] = [
+      [sse(textPart('{"facts":[', "length")), /output limit/],
+      [sse(textPart('{"facts":[]}')), /no finish reason/],
+      [sse(textPart("", "stop")), /no usable answer/],
+      [sse({ error: { message: "synthetic" } }), /part that the reader refuses/],
+    ];
+    for (const [parts, reason] of synthetic) {
+      const { fetcher, posts, paths } = fakeRecorder();
+      const reader = await open(fakeStream([parts, SSE_DONE]).stream, fetcher);
+      let seen = "";
+      for (let next = await within(reader.read()); !next.done; next = await within(reader.read())) seen += new TextDecoder().decode(next.value);
+      expect(seen).toBe(parts + SSE_DONE);
+      expect(paths()).toEqual(["/attempt", "/failed"]);
+      expect(posts.at(-1)?.body.error).toMatch(reason);
+    }
+  });
+
+  it("gives the adapter its own error for a reply that stopped at the limit", async () => {
+    const { fetcher, paths } = fakeRecorder();
+    const stream = fakeStream([sse(textPart("cut", "length")), SSE_DONE]).stream;
+    const model = workersAiModel({ AI: recordingAi(new FakeAi([{ whole: stream }]), RECORDER, fetcher), AI_MODEL: "@cf/synthetic/model" });
+    await expect(model.run({ task: "synthetic", messages: [{ role: "user", content: "x" }] })).rejects.toMatchObject({ kind: "bad-reply" });
+    expect(paths()).toEqual(["/attempt", "/failed"]);
+  });
+
   it("gives the error of the stream unchanged, and counts one failed call", async () => {
     const failure = Object.assign(new Error("synthetic stream error"), { status: 503 });
     const { fetcher, posts, paths } = fakeRecorder();
@@ -274,7 +300,8 @@ describe("recordingAi and a stream in progress", () => {
     for (const refuse of ["", "/record"]) {
       const answer = gate();
       const { fetcher, paths } = fakeRecorder({ refuse, gate: { "/record": answer.wait } });
-      const reader = await open(fakeStream([SSE_DONE]).stream, fetcher);
+      const reader = await open(fakeStream([whole]).stream, fetcher);
+      await within(reader.read());
       const last = reader.read();
       await turns();
       await within(reader.cancel());
