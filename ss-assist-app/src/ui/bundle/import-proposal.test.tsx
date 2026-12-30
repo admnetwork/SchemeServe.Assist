@@ -8,7 +8,8 @@ import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type
 import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
-import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
+import { mappingReply, proposalReply } from "../../jobs/import/words";
+import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import { liveNote } from "../parts/ConfirmBox";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";

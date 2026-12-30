@@ -8,7 +8,8 @@ import { encodeBatchFile } from "../../domain/bundle/manifest";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { existingTargetEntry, TARGET_TEXT, type TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText } from "../../domain/bundle/types";
-import { IMPORT_TEXT, ImportPanel, mappingReply } from "./ImportPanel";
+import { mappingReply } from "../../jobs/import/words";
+import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 10 Task 6: in existing mode the mapping review maps each risk group of the bundle to a risk group of the target

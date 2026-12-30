@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
+import { savedNameText } from "../../jobs/import/words";
 import { fieldName } from "./field-name";
 
 // The question-name review of an import into an existing scheme, slice 10 Task 5. It lists each name that a kept rule
@@ -20,13 +21,6 @@ export type QuestionMapReviewProps = {
   onLeaveOut: (keys: string[]) => void;
 };
 
-// Slice 10 Task 16: the note of a choice that the import map saved in an earlier run.
-function earlierText(row: QuestionNameRow, schemeId: number): string | undefined {
-  if (!row.earlier) return undefined;
-  if (row.target === undefined) return row.earlier.usable ? QUESTION_MAP_TEXT.savedCleared(row.earlier.target) : QUESTION_MAP_TEXT.savedGone(row.earlier.target, schemeId);
-  return row.target === row.earlier.target ? QUESTION_MAP_TEXT.savedUsed(row.earlier.target) : QUESTION_MAP_TEXT.savedReplaced(row.earlier.target);
-}
-
 export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut }: QuestionMapReviewProps) {
   const titleId = useId();
   if (rows.length === 0) return null;
@@ -44,7 +38,7 @@ export function QuestionMapReview({ schemeId, rows, published, onMap, onLeaveOut
               {row.target !== undefined && <span className="mapping-row__target-name">{row.target}</span>}
             </div>
             <p className="compare__note">{row.target === undefined ? QUESTION_MAP_TEXT.notMapped : QUESTION_MAP_TEXT.mapped(row.target)}</p>
-            {row.earlier && <p className="compare__note">{earlierText(row, schemeId)}</p>}
+            {row.earlier && <p className="compare__note">{savedNameText(row, schemeId)}</p>}
             <p className="compare__note">{QUESTION_MAP_TEXT.testedBy(row.rules.map(({ label }) => label))}</p>
             <div className="export-row">
               <select

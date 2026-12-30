@@ -8,7 +8,7 @@ import { addEntry, emptyImportMap, type ImportMap } from "../../domain/bundle/im
 import { NO_EDITS, planUnitKey, type ImportPlan } from "../../domain/bundle/import-plan";
 import { mappingKey } from "../../domain/bundle/mapping";
 import type { StepResult, StepState } from "../../domain/proposal";
-import { proposalReply } from "./ImportPanel";
+import { proposalReply } from "../../jobs/import/words";
 import { ImportProposal } from "./ImportProposal";
 import { STEP_TEXT } from "../../jobs/import/import-steps";
 

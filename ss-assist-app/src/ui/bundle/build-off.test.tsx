@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildOffReason, MappingReview } from "./MappingReview";
+import { buildOffReason } from "../../jobs/import/words";
+import { MappingReview } from "./MappingReview";
 
 // Nic, 2026-12-04: "Build the proposal" was off because a batch file was not loaded, but the note under it talked only
 // about mappings. The note now names the reason that the button is off. Synthetic data only.

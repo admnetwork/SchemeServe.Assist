@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
 import { TARGET } from "../../../test/import-plan";
 import { buildMappings, reviewMappings, type ReviewedMapping } from "../../domain/bundle/mapping";
-import { MappingReview, reusedLookupText } from "./MappingReview";
+import { reusedLookupText } from "../../jobs/import/words";
+import { MappingReview } from "./MappingReview";
 
 // Slice 7 Task 7: the review names each rule and question that uses a lookup (Nic, 2026-11-29). A long list shows its
 // first items in the row and the rest in a closed list. Synthetic data only.

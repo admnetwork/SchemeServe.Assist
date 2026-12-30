@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
-import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import { WorkingLine } from "../parts/WorkingLine";
-import { plural } from "../text";
+import type { TargetMode } from "../../jobs/import/useImportReview";
+import { TARGET_RESULT_TEXT } from "../../jobs/import/words";
 import type { TargetRead, TargetSearch } from "../../jobs/import/useTargetScheme";
 
 // The choice of the target of an import, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -10,33 +10,16 @@ import type { TargetRead, TargetSearch } from "../../jobs/import/useTargetScheme
 // id, and Assist reads it. When the import map of the bundle names an existing target, the choice is fixed to it, so
 // that a later batch adds to the same scheme. The panel uses the existing parts of the import panel. No design brief.
 
-export type TargetMode = "new" | "existing";
-
 export const TARGET_CHOICE_TEXT = {
+  ...TARGET_RESULT_TEXT,
   title: "Import into",
   newScheme: "A new scheme",
   existingScheme: "An existing scheme",
-  existingNote:
-    "Import adds the rules, and the endorsements, lookups, and templates that they need. It changes no page or question that the scheme already has. It adds a page only when the proposal shows it and you confirm. It adds no insurer to the scheme.",
-  // Slice 12 Task 10b: for a bundle with no rules.
-  existingNoteNoRules: "Import adds the units of the bundle to the scheme. It changes no page or question that the scheme already has. It adds a page only when the proposal shows it and you confirm. It adds no insurer to the scheme.",
   field: "Scheme name or id",
   hint: "Type part of the name, or the scheme id.",
   find: "Find",
-  finding: "Finding schemes",
-  none: "No scheme matches.",
-  full: "Showing 100 of more. Type more of the name.",
   pick: (name: string, id: number) => `Import into ${name} (id ${id})`,
-  reading: (id: number) => `Assist is reading scheme ${id}: its insurers, question sets, risk groups, rules, endorsements, and templates.`,
   readAgain: "Read again",
-  summary: (target: TargetScheme) =>
-    `Scheme ${target.name} (id ${target.schemeId}): ${plural(target.insurers.length, "insurer", "insurers")}, ${
-      target.published === null ? "no published question set" : plural(target.published.length, "question name in the published set", "question names in the published set")
-    }, ${plural(target.riskGroups.length, "risk group", "risk groups")}, ${plural(target.rules.length, "rule", "rules")}, ${plural(target.endorsements.length, "endorsement", "endorsements")}, and ${plural(target.templates.length, "template", "templates")}.`,
-  noPublished: "The scheme has no published question set. Each rule that tests a question is blocked.",
-  noPublishedNoRules: "The scheme has no published question set.",
-  fixed: (id: number, environment: string) =>
-    `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
 } as const;
 
 export type TargetChoiceProps = {

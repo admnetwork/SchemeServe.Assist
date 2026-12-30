@@ -5,8 +5,8 @@ import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/
 import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source, StepState } from "../../domain/proposal";
-import { STATE_TEXT } from "../../jobs/import/import-result";
-import { WRITE_PAUSE_MS } from "../../jobs/import/useImportRun";
+import { STEP_STATE_TEXT } from "../../jobs/step-state";
+import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -335,7 +335,7 @@ function RunResult({ state, insurers }: { state: Extract<EndorsementLoadRunState
   return (
     <section className="export-card" aria-label="Result of the load">
       <h3 className="export-card__label">Result</h3>
-      <p className="compare__note">{`Step 1: ${STATE_TEXT[state.state]}.`}</p>
+      <p className="compare__note">{`Step 1: ${STEP_STATE_TEXT[state.state]}.`}</p>
       {state.message && <p className="compare__note">{state.message}</p>}
       {report.created.length > 0 && (
         <ul className="mapping-list" aria-label="Created">

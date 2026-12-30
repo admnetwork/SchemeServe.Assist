@@ -7,7 +7,7 @@ import type { MapStorage } from "../../domain/bundle/import-map";
 import type { LoadReview, TargetInsurer } from "../../domain/build/endorsements/load";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
-import { WRITE_PAUSE_MS } from "../../jobs/import/useImportRun";
+import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { browserLocks, withRunLock, type LockManagerLike } from "../../jobs/run-lock";
 import type { useConfirm } from "../../jobs/useConfirm";
 import type { EndorsementLoadRunState } from "./EndorsementLoad";

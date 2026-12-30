@@ -2,7 +2,8 @@ import { useId, useState } from "react";
 import type { ImportEdits, ImportPlan } from "../../domain/bundle/import-plan";
 import { RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "../../domain/bundle/rule-match";
 import { WorkingLine } from "../parts/WorkingLine";
-import { plural } from "../text";
+import { withRuleChoice, withRulePriority } from "../../jobs/import/edits";
+import { RULE_RESULT_TEXT } from "../../jobs/import/words";
 import type { TargetRuleReads } from "../../jobs/import/useTargetScheme";
 
 // The rule match of an import into an existing scheme, slice 10 Task 7. Spec: docs/specs/doing/slice-10-copy-gaps.md,
@@ -12,23 +13,14 @@ import type { TargetRuleReads } from "../../jobs/import/useTargetScheme";
 // (Task 8), so the panel does not offer it.
 
 export const RULE_REVIEW_TEXT = {
+  ...RULE_RESULT_TEXT,
   title: "Rules of the bundle and of the target scheme",
   lead: "A rule has no name, so Assist compares the content of each rule after the mapping. A rule equal to a rule of the target scheme is skipped by default.",
-  counts: (equal: number, similar: number, none: number) =>
-    `${plural(equal, "rule equals", "rules equal")} a rule of the target scheme. ${plural(similar, "rule is", "rules are")} similar to one. ${plural(none, "rule has", "rules have")} no match.`,
-  reading: (count: number) => `Assist is reading ${plural(count, "rule", "rules")} of the target scheme by id.`,
   readAgain: "Read the rules again",
-  equal: (id: number) => `Equal to rule ${id}`,
-  similar: (id: number, differs: readonly string[]) => `Similar to rule ${id}. Other values: ${differs.join(", ")}.`,
-  none: "No match",
   choice: (label: string) => `${label}: add or skip`,
   add: "Add",
   skip: "Skip",
   priority: (label: string) => `${label}: priority`,
-  near: (rules: readonly { id: number; priority: number }[]) =>
-    rules.length === 0 ? "No rule of this insurer is on the target scheme." : `Target rules of this insurer near it, with their priority: ${rules.map(({ id, priority }) => `rule ${id} (${priority})`).join(", ")}.`,
-  source: (priority: number) => `Source priority ${priority}.`,
-  skipped: "Skipped.",
 } as const;
 
 export type RuleMatchReviewProps = {
@@ -48,13 +40,12 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
   const failed = reads?.failed ?? [];
 
   function choose(row: RuleMatchRow, choice: RuleChoice) {
-    onEdit({ ...edits, ruleChoices: { ...edits.ruleChoices, [row.key]: choice } });
+    onEdit(withRuleChoice(edits, row.key, choice));
   }
 
   function setPriority(row: RuleMatchRow, text: string) {
     setDrafts({ ...drafts, [row.key]: text });
-    const value = text.trim() === "" ? Number.NaN : Number(text);
-    onEdit({ ...edits, rulePriorities: { ...edits.rulePriorities, [row.key]: value } });
+    onEdit(withRulePriority(edits, row.key, text));
   }
 
   return (

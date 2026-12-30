@@ -11,7 +11,7 @@ import { mappingKey } from "../../domain/bundle/mapping";
 import { acturisResult } from "../../domain/build/acturis-result";
 import { App } from "../App";
 import { TARGET_CHOICE_TEXT } from "../bundle/TargetChoice";
-import { reusedLookupText } from "../bundle/MappingReview";
+import { reusedLookupText } from "../../jobs/import/words";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { readSourceBytes } from "./read-view";

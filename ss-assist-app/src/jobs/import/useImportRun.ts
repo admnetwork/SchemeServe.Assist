@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../../client/api";
 import { isAdmSuperUser } from "../../client/claims";
 import type { FetchLike } from "../../client/auth";
-import { pacedReads, READ_PAUSE_MS } from "../../client/retry";
+import { pacedReads } from "../../client/retry";
 import type { Session } from "../../client/session";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import { emptyImportMap, importMapFile, loadImportMap, mergeImportMaps, parseImportMap, saveImportMap, type ImportMap, type MapStorage } from "../../domain/bundle/import-map";
@@ -13,6 +13,7 @@ import type { Proposal } from "../../domain/proposal";
 import { useJobs } from "../usage/useJobs";
 import type { ConfirmRun, useConfirm } from "../useConfirm";
 import { downloadFile } from "../download";
+import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import type { RatingFiles } from "./rating-files-step";
@@ -26,11 +27,6 @@ import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 // recreate creates one missing item again, behind its own Confirm in the panel (Nic, 2026-11-30).
 // Task 12: loadMapFile reads the downloaded import map of an earlier session, and adds it to the stored map of the
 // bundle and the environment. A later batch then continues from it.
-
-// The wait from the last create of the run before the next create (Nic, 2026-11-30: keep 1 second). The read queue
-// waits the same time after each read, the pace with which the experiment read 1,555 rules on dev with no 429
-// (retry.ts). A write is never sent again, so the wait is the only guard against a 429 on a long run.
-export const WRITE_PAUSE_MS = READ_PAUSE_MS;
 
 export type ImportRunState =
   | { status: "idle" }

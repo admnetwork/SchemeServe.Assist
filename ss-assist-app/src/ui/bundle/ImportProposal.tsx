@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { fieldName } from "./field-name";
-import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId, type PlanScheme } from "../../domain/bundle/import-plan";
+import { and, SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId, type PlanScheme } from "../../domain/bundle/import-plan";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
 import type { ImportMap } from "../../domain/bundle/import-map";
@@ -11,12 +11,13 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
-import { STATE_TEXT } from "../../jobs/import/import-result";
+import { stepChosen, withInsurerAdded, withInsurerBack, withoutInsurer, withStep, withTemplateType, withUnitsBack, withUnitsLeftOut } from "../../jobs/import/edits";
+import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportChoices";
+import { progressText, PROPOSAL_RESULT_TEXT, readBackText, readyText } from "../../jobs/import/words";
+import { STEP_STATE_TEXT } from "../../jobs/step-state";
 import { candidateText } from "./MappingReview";
 import { EndorsementMatches } from "./EndorsementMatches";
-import { ratingRouteCounts, type RatingRouteCounts } from "../../domain/bundle/rating-plan";
 import { RatingsReview } from "./RatingsReview";
-import type { ImportRunState } from "../../jobs/import/useImportRun";
 
 // The import proposal, slice 7 Task 8. Artboards E12 (blocked) and E13 (ready).
 // Code builds the proposal from the bundle and the reviewed mappings (buildImportPlan). The person renames the scheme,
@@ -26,78 +27,13 @@ import type { ImportRunState } from "../../jobs/import/useImportRun";
 // when the proposal is ready. Task 14 adds the templates. Task 11 adds the question set, Publish, and the rules. The panel shows the progress of each step, the result, and the import map, which the person can download.
 // Without a run, Confirm stays off and the text says that it writes nothing.
 
-// What an import into an existing scheme does to its question set, from the included steps (slice 10 Task 18).
-export function existingSetText(steps: readonly ImportStep[]): string {
-  const on = (kind: ImportStep["kind"]) => steps.some((step) => step.kind === kind && step.included);
-  if (on("question-set")) return on("publish") ? "It adds pages to its question set and publishes the set." : "It adds pages to its question set and does not publish them.";
-  return on("publish") ? "It publishes the pages that an earlier run saved in its question set." : "It does not change its question set.";
-}
-
 export const IMPORT_PROPOSAL_TEXT = {
+  ...PROPOSAL_RESULT_TEXT,
   // Slice 12 Task 9: the download of the rating files after a run.
   ratingFiles: "Download the rating files",
-  ratingFilesNote: (files: number, environment: string) =>
-    `The zip holds ${plural(files, "rating file", "rating files")} and the list of files. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The browser built the zip, and Assist did not store it.`,
-  noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
-  ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
-  // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
-  readyWithRatings: "Ready. Every id that a kept unit needs has a mapping.",
-  // The counts agree with the count line of the ratings review. A part for pending ratings shows only when one is pending.
-  ratingsReady: ({ post, files, notMoved, blocked, pending }: RatingRouteCounts) =>
-    `Ratings: ${post} to post, ${files} in the rating files, ${notMoved} not moved, ${blocked} blocked${pending > 0 ? `, ${pending} pending` : ""}.${
-      notMoved + blocked > 0 ? ' Confirm does not move the ratings that show "not moved" or "blocked".' : ""
-    }${pending > 0 ? " The run gives the route of each pending rating." : ""}`,
-  brokenByName: "It moves as the source text, with no id mapped for it. It does not block.",
-  brokenLookup:
-    "Assist never sends its source id, so each unit that needs it is left out. It does not block. Pick a lookup in the mapping review to keep those units.",
   stepsNote: "Every item to create shows “new” until the target gives it an id.",
-  // Slice 12 Task 10b: the kinds of the included steps only, and the time of the rules of the included steps only.
-  writes: (environment: string, steps: readonly ImportStep[]) => {
-    const included = steps.filter((step) => step.included);
-    const kinds = [...new Set(included.map(({ kind }) => WRITE_KIND_TEXT[kind]))];
-    const rules = included.filter(({ kind }) => kind === "rules").reduce((sum, step) => sum + step.count, 0);
-    const what = kinds.length === 0 ? `Confirm writes nothing to ${environment}, because no step is included.` : `Confirm writes to ${environment}: ${and(kinds)}, in the order of the steps.`;
-    const time =
-      rules === 0
-        ? "Each write waits 1 second after the one before."
-        : `Each write waits 1 second after the one before, so ${rules.toLocaleString("en-GB")} ${rules === 1 ? "rule takes" : "rules take"} about ${plural(Math.max(1, Math.round(rules / 60)), "minute", "minutes")}.`;
-    return `${what} ${time} A failure stops its step and each step that depends on it. Assist never sends a write again by itself.`;
-  },
-  later: (name: string, id: number, environment: string) =>
-    `This import adds to the scheme ${name} (id ${id}) on ${environment}, which an earlier run of this bundle created. The import map gives every id of the earlier batches.`,
-  existing: (name: string, id: number, environment: string, steps: readonly ImportStep[]) =>
-    `This import adds to the existing scheme ${name} (id ${id}) on ${environment}. ${existingSetText(steps)} It adds no insurer to the scheme.`,
-  continues: (count: number) => `An import map of an earlier run of this bundle is in this browser, with ${count === 1 ? "1 item" : `${count} items`}. Confirm continues from it and creates nothing again.`,
-  // The units left out in an earlier session, near the top of the proposal and in the import map section.
-  earlierLeftOut: (count: number) =>
-    count === 1
-      ? "1 unit is left out, from your choice in an earlier session. It stays out until you put it back, also with a new import map."
-      : `${count} units are left out, from your choices in an earlier session. They stay out until you put them back, also with a new import map.`,
   putBackEarlier: (count: number) => (count === 1 ? "Put back the unit" : `Put back the ${count} units`),
-  notSaved: "Browser storage refused the import map. Download it now, so that a later run can continue.",
-  forget:
-    "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
 } as const;
-
-// The run of the proposal: its state, the import map, and the two actions of the person.
-export type ImportRunView = {
-  state: ImportRunState;
-  map: ImportMap | undefined;
-  saved: boolean;
-  onConfirm: () => void;
-  onDownload: () => void;
-  // The items that the import map names and the target does not have. Each one can be created again behind its own
-  // Confirm (Nic, 2026-11-30).
-  missing: readonly MissingItem[];
-  onRecreate: (key: string) => void;
-  // The result as a markdown file.
-  onDownloadResult?: () => void;
-  // Start a new import map: the stored map becomes empty (re-review 2).
-  onForget?: () => void;
-  // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number };
-  onDownloadRatingFiles?: () => void;
-};
 
 export type ImportProposalProps = {
   plan: ImportPlan;
@@ -112,16 +48,14 @@ export type ImportProposalProps = {
   onChoose?: (key: string, choice: MappingChoice) => void;
   run?: ImportRunView;
   // The units that the person left out in an earlier session.
-  earlier?: EarlierLeftOutProps;
+  earlier?: EarlierUnits;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
 };
 
-export type EarlierLeftOutProps = { count: number; disabled: boolean; onPutBack: () => void };
-
 // The note about the units that the person left out in an earlier session, with one button that puts them all back. The
 // person keeps the choice by doing nothing.
-export function EarlierLeftOut({ count, disabled, onPutBack }: EarlierLeftOutProps) {
+export function EarlierLeftOut({ count, disabled, onPutBack }: EarlierUnits) {
   return (
     <>
       <p className="export-panel__flag export-panel__flag--warning">{IMPORT_PROPOSAL_TEXT.earlierLeftOut(count)}</p>
@@ -134,34 +68,9 @@ export function EarlierLeftOut({ count, disabled, onPutBack }: EarlierLeftOutPro
   );
 }
 
-// The words of each step kind in the Confirm text.
-const WRITE_KIND_TEXT: Readonly<Record<ImportStep["kind"], string>> = {
-  insurers: "insurers",
-  scheme: "the scheme",
-  "empty-lookups": "lookups",
-  lookups: "lookups",
-  endorsements: "endorsements",
-  "endorsement-updates": "endorsements",
-  templates: "templates",
-  "question-set": "the question set",
-  publish: "Publish",
-  rules: "the rules",
-  ratings: "the ratings",
-};
-
-// The text of the Confirm list of a plan, for the line in the conversation: the kinds of the included steps.
-export function writeKindsText(steps: readonly ImportStep[]): string {
-  return and([...new Set(steps.filter((step) => step.included).map(({ kind }) => WRITE_KIND_TEXT[kind]))]);
-}
-
 function needText(need: NeededId): string {
   const kind = need.idKind.replace("-", " ");
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${need.name !== "" ? need.name : String(need.sourceId)}`;
-}
-
-function and(items: readonly string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
 function dependsText(step: ImportStep): string | undefined {
@@ -198,10 +107,6 @@ function EndorsementNames({ step }: { step: ImportStep }) {
   );
 }
 
-function toggle(list: readonly string[], key: string, on: boolean): string[] {
-  return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
-}
-
 // Each field and setting that the scheme create sends, with its value, so that the person sees it before Confirm
 // (Task 10a, review R3). The values are scheme configuration from the bundle. They show in the browser only.
 function SchemeValues({ scheme }: { scheme: PlanScheme }) {
@@ -224,8 +129,7 @@ function SchemeValues({ scheme }: { scheme: PlanScheme }) {
 function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme }) {
   const id = useId();
   const detail = stepDetail(step);
-  // Publish is required when the bundle names a risk group by id (Task 11, Nic, 2026-11-30). The box then stays on.
-  const ownChoice = step.kind === "publish" ? edits.publish || step.required !== undefined : !edits.leftOutSteps.includes(step.key);
+  const ownChoice = stepChosen(edits, step);
   return (
     <li className={`mapping-row ${step.included ? (step.open.length > 0 ? "mapping-row--unresolved" : "mapping-row--matched") : "mapping-row--left-out"}`} aria-label={`Step ${step.n}`}>
       <div className="mapping-row__head">
@@ -260,9 +164,7 @@ function StepRow({ step, edits, onEdit, scheme }: { step: ImportStep; edits: Imp
           type="checkbox"
           checked={ownChoice}
           disabled={step.required !== undefined}
-          onChange={(event) =>
-            onEdit(step.kind === "publish" ? { ...edits, publish: event.target.checked } : { ...edits, leftOutSteps: toggle(edits.leftOutSteps, step.key, !event.target.checked) })
-          }
+          onChange={(event) => onEdit(withStep(edits, step, event.target.checked))}
         />
         <label htmlFor={id}>{step.kind === "publish" ? (step.required ? `Publish the saved question set (step ${step.n}). Required.` : `Publish the saved question set (step ${step.n}). Off by default.`) : `Include step ${step.n}`}</label>
       </div>
@@ -312,12 +214,12 @@ function BlockedGroups({ plan, environment, edits, onEdit, mappings, onChoose }:
               <button
                 type="button"
                 className="small-button"
-                onClick={() => onEdit({ ...edits, leftOutUnits: [...edits.leftOutUnits, ...units.map(({ key }) => key).filter((key) => !edits.leftOutUnits.includes(key))] })}
+                onClick={() => onEdit(withUnitsLeftOut(edits, units.map(({ key }) => key)))}
               >
                 {`Leave out the ${plural(units.length, "unit", "units")} that ${units.length === 1 ? "needs" : "need"} it`}
               </button>
               {offer && (
-                <button type="button" className="small-button" onClick={() => onEdit({ ...edits, templateTypes: toggle(edits.templateTypes ?? [], offer.key, true) })}>
+                <button type="button" className="small-button" onClick={() => onEdit(withTemplateType(edits, offer.key, true))}>
                   {`Set the type of ${offer.name} to ${offer.to}`}
                 </button>
               )}
@@ -344,7 +246,7 @@ function TemplateTypes({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
           <li key={offer.key} className="mapping-row mapping-row--matched">
             <span className="mapping-row__name">{`${offer.name}: ${offer.from} to ${offer.to}`}</span>
             <span className="compare__note"> The create sends the type of the file, so that SchemeServe takes the file.</span>
-            <button type="button" className="small-button" onClick={() => onEdit({ ...edits, templateTypes: toggle(edits.templateTypes ?? [], offer.key, false) })}>
+            <button type="button" className="small-button" onClick={() => onEdit(withTemplateType(edits, offer.key, false))}>
               {`Keep the type ${offer.from} for ${offer.name}`}
             </button>
           </li>
@@ -442,7 +344,7 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
     <>
       {state.status === "running" && (
         <WorkingLine
-          text={state.progress ? `Step ${state.progress.n}, ${state.progress.title}: ${state.progress.done} of ${state.progress.total}.${state.progress.detail ? ` ${state.progress.detail}.` : ""}` : "Assist is starting the import."}
+          text={progressText(state.progress)}
           className="compare__note"
         />
       )}
@@ -465,7 +367,7 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
                 <div className="mapping-row__head">
                   <span className="mono mapping-row__source">{step.n}</span>
                   <span className="mapping-row__name">{titleOf(step.n)}</span>
-                  <span className="compare__note">{STATE_TEXT[step.state]}</span>
+                  <span className="compare__note">{STEP_STATE_TEXT[step.state]}</span>
                 </div>
                 {/* Slice 12 Task 10d: each line of a message, such as one rating of the ratings step, shows apart. */}
                 {(step.message ? step.message.split("\n") : []).map((line, index) => (
@@ -477,7 +379,7 @@ function RunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run
             ))}
           </ol>
           <p className="compare__note">
-            {`Read-back: ${plural(state.run.result.readBack.length, "value", "values")} read back, ${state.run.result.readBack.filter(({ matches }) => !matches).length} differ from the bundle.`}
+            {readBackText(state.run)}
           </p>
           {state.run.result.readBack.some(({ matches }) => !matches) && (
             <ul className="mapping-list" aria-label="Read-back differences">
@@ -564,13 +466,7 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
               <button
                 type="button"
                 className="small-button"
-                onClick={() =>
-                  onEdit(
-                    insurer.added
-                      ? { ...edits, addedInsurers: edits.addedInsurers.filter(({ id }) => id !== insurer.target?.id) }
-                      : { ...edits, removedInsurers: [...edits.removedInsurers, insurer.key] },
-                  )
-                }
+                onClick={() => onEdit(withoutInsurer(edits, insurer))}
               >
                 {`Remove ${insurer.name}`}
               </button>
@@ -582,7 +478,7 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
             <div className="mapping-row__head">
               <span className="mapping-row__name">{insurer.name}</span>
               <span className="compare__note">removed by you. Its units are left out.</span>
-              <button type="button" className="small-button" onClick={() => onEdit({ ...edits, removedInsurers: edits.removedInsurers.filter((key) => key !== insurer.key) })}>
+              <button type="button" className="small-button" onClick={() => onEdit(withInsurerBack(edits, insurer.key))}>
                 {`Put back ${insurer.name}`}
               </button>
             </div>
@@ -599,7 +495,7 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
             value=""
             onChange={(event) => {
               const item = addable.find(({ id }) => id === Number(event.target.value));
-              if (item) onEdit({ ...edits, addedInsurers: [...edits.addedInsurers, item] });
+              if (item) onEdit(withInsurerAdded(edits, item));
             }}
           >
             <option value="">Pick an insurer</option>
@@ -613,12 +509,6 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
       )}
     </>
   );
-}
-
-// The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).
-function readyText(plan: ImportPlan): string {
-  if (!plan.ratings || plan.ratings.length === 0) return IMPORT_PROPOSAL_TEXT.ready;
-  return `${IMPORT_PROPOSAL_TEXT.readyWithRatings} ${IMPORT_PROPOSAL_TEXT.ratingsReady(ratingRouteCounts(plan.ratings))}`;
 }
 
 export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, earlier, mapApart = false }: ImportProposalProps) {
@@ -669,7 +559,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
                 <span className="mapping-row__name">{unit.label}</span>
                 <span className="compare__note">{` ${unit.reason}`}</span>
                 {edits.leftOutUnits.includes(unit.key) && (
-                  <button type="button" className="small-button" onClick={() => onEdit({ ...edits, leftOutUnits: edits.leftOutUnits.filter((key) => key !== unit.key) })}>
+                  <button type="button" className="small-button" onClick={() => onEdit(withUnitsBack(edits, [unit.key]))}>
                     {`Put back ${unit.label}`}
                   </button>
                 )}

@@ -8,27 +8,19 @@ import {
   type InsurerFields,
   type MappingChoice,
   type MappingReview as Review,
-  type MappingState,
   type ReviewedMapping,
   type TargetItem,
 } from "../../domain/bundle/mapping";
 import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { IdKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
+import { blockedText, MAPPING_STATE_TEXT, mappingCountsText, reusedLookupText } from "../../jobs/import/words";
 import { plural } from "../text";
 
 // The mapping review, slice 7 Task 7. Artboards E10 (the review) and E11 (the states of an insurer row).
 // Each row shows the source item, the target item, and its state. The person picks a target item, creates an insurer
 // from its source record, re-targets an insurer on purpose, creates a reference-only lookup empty, or gives the
 // category id. The choices stay in React state. Nothing is written. The import proposal of Task 8 is the next step.
-
-export const STATE_TEXT: Readonly<Record<MappingState, string>> = {
-  matched: "Matched",
-  choice: "Needs a choice",
-  create: "Create",
-  unresolved: "Not resolved",
-  broken: "Broken on the source too",
-};
 
 // The label of one row by id kind.
 const KIND_LABEL: Readonly<Record<IdKind, string>> = {
@@ -262,11 +254,6 @@ function CategoryInput({ mapping, environment, onChoose }: { mapping: ReviewedMa
   );
 }
 
-// Slice 11 Task 15: the import does not compare the rows of a target lookup that it uses again.
-export function reusedLookupText(environment: EnvironmentName): string {
-  return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
-}
-
 function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: MappingReviewProps }) {
   const { environment, sourceEnvironment, insurers, lookups, onChoose } = props;
   const label = rowLabel(mapping);
@@ -286,7 +273,7 @@ function MappingRow({ mapping, props }: { mapping: ReviewedMapping; props: Mappi
         {mapping.count !== undefined && <span className="mono mapping-row__source">{plural(mapping.count, "source id", "source ids")}</span>}
         {mapping.target && <span className="mono mapping-row__target">{`${environment} ${mapping.target.id}`}</span>}
         {mapping.target && targetName !== "" && targetName !== name && <span className="mapping-row__target-name">{targetName}</span>}
-        <span className={`mapping-pill mapping-pill--${mapping.state}`}>{STATE_TEXT[mapping.state]}</span>
+        <span className={`mapping-pill mapping-pill--${mapping.state}`}>{MAPPING_STATE_TEXT[mapping.state]}</span>
       </div>
       {mapping.chosen && mapping.state === "matched" && (
         <p className="compare__note">
@@ -406,7 +393,7 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
     <li className="mapping-row mapping-row--create" aria-label="Endorsements to create">
       <div className="mapping-row__head">
         <span className="mapping-row__name">{plural(mappings.length, "endorsement", "endorsements")}</span>
-        <span className="mapping-pill mapping-pill--create">{STATE_TEXT.create}</span>
+        <span className="mapping-pill mapping-pill--create">{MAPPING_STATE_TEXT.create}</span>
       </div>
       <ul className="compare__note" aria-label="Endorsements the import creates">
         {shown.map((text, index) => (
@@ -419,28 +406,6 @@ function CreatedEndorsements({ mappings }: { mappings: readonly ReviewedMapping[
   );
 }
 
-function summaryText({ mappings, counts }: Review): string {
-  return `${plural(mappings.length, "mapping", "mappings")}. ${counts.matched} matched. ${counts.choice} ${counts.choice === 1 ? "needs" : "need"} a choice. ${counts.create} to create. ${counts.unresolved} not resolved. ${counts.broken} broken on the source too.`;
-}
-
-// Nic, 2026-12-04: the note under "Build the proposal" named only the mappings, while the button was off because a batch
-// file was not loaded. This gives the real reason. Undefined when neither reason applies.
-export type BuildOffInput = { notLoaded: readonly string[]; onlyLoaded: boolean; existingMode: boolean; targetReady: boolean; targetReading: boolean };
-
-export function buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady, targetReading }: BuildOffInput): string | undefined {
-  const target = existingMode && !targetReady ? (targetReading ? "while Assist reads the target scheme." : "until you choose the target scheme above.") : undefined;
-  if (notLoaded.length === 0 || onlyLoaded) return target && `"Build the proposal" is off ${target}`;
-  const files = notLoaded.length === 1 ? notLoaded[0] : `${notLoaded.slice(0, -1).join(", ")} and ${notLoaded[notLoaded.length - 1]}`;
-  const head = `"Build the proposal" is off: ${plural(notLoaded.length, "batch file is", "batch files are")} not loaded: ${files}. Load ${notLoaded.length === 1 ? "it" : "them"}, or choose "Import only these batches" above.`;
-  return target ? `${head} It is also off ${target}` : head;
-}
-
-// The line under "Build the proposal".
-export function blockedText({ counts }: Review): string {
-  if (counts.unresolved === 0 && counts.choice === 0) return "Every mapping is resolved.";
-  return `${plural(counts.unresolved, "mapping", "mappings")} not resolved, and ${plural(counts.choice, "choice", "choices")} open.`;
-}
-
 export function MappingReview(props: MappingReviewProps) {
   const titleId = useId();
   const nextId = useId();
@@ -451,7 +416,7 @@ export function MappingReview(props: MappingReviewProps) {
         Mapping review: {schemeName} to {environment}
       </h2>
       <p className="compare__note">{`Assist mapped each reference by name. Every id from the bundle is a source id and means nothing on ${environment}.`}</p>
-      <p className="compare__note">{summaryText(review)}</p>
+      <p className="compare__note">{mappingCountsText(review)}</p>
       {GROUPS.map((group) => {
         const rows = review.mappings.filter((mapping) => group.kinds.includes(mapping.idKind) && (mapping.state === "broken") === (group.broken === true));
         if (rows.length === 0) return null;
