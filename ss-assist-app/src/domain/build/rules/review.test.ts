@@ -366,6 +366,15 @@ describe("choices that do not agree", () => {
     expect(review.item("Refer B")).toMatchObject({ state: "decision", open: ["changed"] });
   });
 
+  it("ask about a new result, also after a choice for another pair", () => {
+    const review = open(listSpec("Refer A", "Refer B", "Decline K"), { "- Refer A": [refer("Refer A", "VetYN", { untested: "An agreement" })], "- Refer B": [refer("Refer B", "VetYN")], "- Decline": [decline("Decline K", "VetYN")] });
+    keep(review, "Refer A");
+    review.again([review.unitId("- Refer A")], { "- Refer A": [refer("Refer A", "FenceYN")] });
+    expect(review.item("Refer A").open).toEqual(["changed"]);
+    keep(review, "Decline K");
+    expect(review.item("Refer A").open).toEqual(["changed"]);
+  });
+
   it("ask when the level of the person is not the level of the specification", () => {
     const review = open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", NO_LEVEL)], "- Refer B": [refer("Refer B", "FenceYN", { untested: "An agreement" })] });
     review.act({ do: "level", ids: [review.item("Refer A").id], level: 4 });
@@ -622,8 +631,8 @@ describe("the counts", () => {
       const id = item?.id ?? "";
       const pair = pairs.length === 0 ? undefined : pick(pairs);
       const again = (unitId: string) => {
-        // The results of this unit are new, so an earlier question about them can go away.
-        items.flatMap(({ sources }) => sources).filter((source) => source.unitId === unitId).forEach(({ key }) => asked.delete(key));
+        // The results of this unit are new, so an earlier question about an item with one of them can go away.
+        items.filter(({ unitIds }) => unitIds.includes(unitId)).flatMap(keysOf).forEach((key) => asked.delete(key));
         review.again([unitId], replies());
       };
       const run: Record<string, () => unknown> = {
@@ -650,7 +659,11 @@ describe("the counts", () => {
           // The parts can agree with their own choices.
           if (item?.can.divide) keysOf(item).forEach((key) => asked.delete(key));
         },
-        join: () => review.act({ do: "join", id }),
+        join: () => {
+          review.act({ do: "join", id });
+          // The whole item can have its earlier choice again. checkChoices adds the question when the parts do not agree.
+          if (item?.can.join) item.parts.forEach((key) => asked.delete(key));
+        },
         pair: () => {
           if (pair === undefined) return;
           const keep = pick([...pair.itemIds, "both"]);

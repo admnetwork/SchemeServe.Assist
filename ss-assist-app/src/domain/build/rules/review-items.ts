@@ -142,7 +142,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
 
   const unread = new Set(endorsements.unread.map(({ id }) => id));
   const used = new Set(drafts.flatMap(({ sources }) => sources.map(({ unitId }) => unitId)));
-  for (const { unit, state: matchState, wrong, problem, failure } of units) {
+  for (const { unit, state: matchState, wrong, problem, unread: notRead, failure } of units) {
     const state = asking?.has(unit.id) ? "waiting" : matchState;
     // Before the end of the calls, the next call can still correct a fault.
     const seen = new Map<string, number>();
@@ -154,10 +154,10 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
       return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: specQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
     });
     drafts.push(...faults);
-    const isMissing = state === "not-built" && faults.length === 0;
+    const isMissing = state === "not-built" && (faults.length === 0 || notRead > 0);
     const reason = state === "waiting" || state === "failed" ? state : state === "done" && !used.has(unit.id) && unread.has(unit.id) ? "unread" : null;
     const id = `${unit.id}:unit`;
-    if (isMissing || reason !== null) drafts.push(draft(id, "unit", reason, [sourceOf(unit, id, [isMissing ? "missing" : reason, problem, failure?.kind ?? null])], { isMissing }));
+    if (isMissing || reason !== null) drafts.push(draft(id, "unit", reason, [sourceOf(unit, id, [isMissing ? "missing" : reason, problem, failure?.kind ?? null, notRead])], { isMissing }));
   }
 
   const placeOf = ({ sources: [first] }: Draft) => [byId.get(first!.unitId)!.index, first!.quote?.start ?? -1] as const;

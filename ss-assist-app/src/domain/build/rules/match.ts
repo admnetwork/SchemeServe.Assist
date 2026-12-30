@@ -267,6 +267,8 @@ export type MatchedUnit = {
   results: MatchedResult[];
   wrong: WrongResult[];
   problem: string | null;
+  // The number of the results that code could not read. They are in neither list.
+  unread: number;
   failure: MatchFailure | null;
   openLines: string[];
 };
@@ -289,7 +291,7 @@ export function matchedUnits(match: RuleMatch, set: QuestionSet): MatchedUnit[] 
     const isGood = !isOpen(one, wrong);
     const problem = isGood ? null : (one.problem ?? (wrong.length > 0 ? MATCH_FAULT.wrong : one.unread > 0 ? MATCH_FAULT.unreadable : null));
     const state = isGood ? "done" : failure !== null ? "failed" : pass === "ended" ? "not-built" : "waiting";
-    return { unit: one.unit, groupId, state, results, wrong, problem, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
+    return { unit: one.unit, groupId, state, results, wrong, problem, unread: one.unread, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
   });
 }
 

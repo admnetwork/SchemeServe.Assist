@@ -24,7 +24,8 @@ export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./revi
 export type ItemState = "built" | "decision" | "left-out" | "not-built";
 
 // Why an item blocks the hand over. Only waiting and failed can be with the state not-built.
-// - changed: the result is not the one of the earlier choice, or the sources of the item have different choices.
+// - changed: the result is not the one of the earlier choice, the sources of the item have different choices, or the other side of a pair is
+//   not the one that the person chose. When choices do not agree, code asks and never builds.
 // - pair: a pair with the item has no choice, or the side that the person kept is not there now.
 // - untested: a text that no condition tests. level, levels: no authority level, or more than one.
 // - record: the endorsement of a trigger has no record in the hand over.
@@ -70,13 +71,23 @@ export type Review = {
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 const BUILDABLE = ["rule", "endorsement"];
 
-type Chosen = Draft & { choice: Choice; isMixed: boolean };
+// own has the choice of each deciding source. choice has only what they agree on.
+type Chosen = Draft & { own: { source: ReviewSource; choice: Choice }[]; choice: Choice; isMixed: boolean };
 
 function withChoice(draft: Draft, choices: ReviewChoices): Chosen {
-  const own = decidingKeys(draft).map((key): Choice => choices.items.get(key)?.choice ?? {});
-  const isMixed = unique(own.map(({ isAccepted, isLeftOut, level }) => JSON.stringify([isAccepted, isLeftOut, level]))).length > 1;
-  const { isAccepted: _accepted, isLeftOut: _leftOut, level: _level, ...rest } = own[0]!;
-  return { ...draft, isMixed, choice: isMixed ? rest : own[0]! };
+  const own = draft.sources.filter(({ decides }) => decides).map((source) => ({ source, choice: choices.items.get(source.key)?.choice ?? {} }));
+  const all = own.map(({ choice }) => choice);
+  const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1;
+  const { isAccepted, isLeftOut, level, insurerId } = all[0]!;
+  const agreed: Choice = {
+    ...(isMixed ? {} : { isAccepted, isLeftOut }),
+    ...(all.every((one) => one.level === level) ? { level } : {}),
+    // The compare joins only the sources with the same insurer.
+    insurerId,
+    isAlone: all.some((one) => one.isAlone) || undefined,
+    isInPair: all.some((one) => one.isInPair) || undefined,
+  };
+  return { ...draft, own, isMixed, choice: Object.fromEntries(Object.entries(agreed).filter(([, value]) => value !== undefined)) };
 }
 
 // The pairs with their choice, and what they do to each item.
@@ -84,9 +95,15 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
   const sides = new Map([...byId.values()].filter(({ kind }) => kind === "rule").map((item) => [item.id, [item.rule!.insurerId, ...decidingKeys(item).sort()]]));
   const all = pairs.map((pair) => {
     const id = JSON.stringify([pair.kind, ...pair.itemIds.map((itemId) => sides.get(itemId))]);
-    const keep = choices.pairs.get(id)?.keep;
-    return { ...pair, id, chosen: keep === undefined ? null : keep === "both" ? keep : pair.itemIds[keep] };
+    const entry = choices.pairs.get(id);
+    if (entry === undefined || entry.keep === "both") return { ...pair, id, chosen: entry === undefined ? null : "both" };
+    // A later decision about a part of the other side ends the choice.
+    const isWhole = decidingKeys(byId.get(pair.itemIds[1 - entry.keep]!)!).every((key) => entry.lost.includes(key));
+    return { ...pair, id, chosen: isWhole ? pair.itemIds[entry.keep] : null };
   });
+  // The sources that lost a pair whose choice does not apply now, for example because the other side changed.
+  const applied = new Set(all.filter(({ chosen }) => chosen !== null).map(({ id }) => id));
+  const lostBefore = new Set([...choices.pairs].flatMap(([id, { lost }]) => (applied.has(id) ? [] : lost)));
   const byItem = new Map<string, typeof all>();
   for (const pair of all) for (const id of pair.itemIds) {
     const own = byItem.get(id);
@@ -107,7 +124,7 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
   const list = all.map((pair): ReviewPair => ({ ...pair, isOpen: isOpen(pair) }));
   // For an open pair with a choice, only the side that the person did not keep has a question.
   const withQuestion = new Set(list.filter((pair) => pair.isOpen).flatMap(({ itemIds, chosen }) => itemIds.filter((id) => id !== chosen)));
-  return { list, isOut, isLost, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
+  return { list, isOut, lostBefore, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
 }
 
 export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
@@ -126,39 +143,42 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   // The match never takes away a result with no new one for it, so a lost choice always has a new result to ask about.
   const isNew = ({ key, unitId }: ReviewSource) => lost.some((entry) => entry.unitId === unitId && !entry.beside.includes(key));
 
-  function hasChanged({ id, sources, isMixed, choice }: Chosen): boolean {
-    if (isMixed) return true;
-    if (choice.isAccepted || choice.isLeftOut) return false;
-    if (choice.inPair === undefined) return sources.some((source) => source.decides && isNew(source));
-    return choice.inPair === "lost" && !pairs.isLost(id) && !pairs.hasOpen(id);
+  const needsLevel = ({ kind, rule }: Pick<Chosen, "kind" | "rule">) => kind === "rule" && rule!.result.rules.length > 0 && rule!.result.kind === "refer" && rule!.levels.length !== 1;
+  // True when the choices do not agree. It looks at each source, so the order of the sources has no effect.
+  function hasChanged(one: Chosen): boolean {
+    const { own, isMixed, rule } = one;
+    // The specification now gives one level, and the person chose another one.
+    const hasOtherLevel = !needsLevel(one) && own.some(({ choice: { level } }) => level !== undefined && level !== rule?.levels[0]);
+    return isMixed || hasOtherLevel || own.some(({ source, choice }) => !choice.isAccepted && !choice.isLeftOut && (pairs.lostBefore.has(source.key) || (!choice.isInPair && isNew(source))));
   }
 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
   const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
 
   const items = chosen.map((one): ReviewItem => {
-    const { isMissing, ...item } = one;
+    const { isMissing, own, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
     const isBuildable = BUILDABLE.includes(kind);
     const [isRule, hasRules] = [kind === "rule", (rule?.result.rules.length ?? 0) > 0];
     const record = rule?.result.kind === "endorsement-trigger" ? recordFor(rule.result.endorsement) : undefined;
-    const needsLevel = isRule && hasRules && rule!.result.kind === "refer" && rule!.levels.length !== 1;
+    const canLevel = needsLevel(one);
+    const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
-    const isDone = isOut(one) || (kind === "unit" && choice.isAccepted === true);
+    const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
       : ([
-          [hasChanged(one), "changed"],
+          [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
           [isBuildable && untested && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
-          [needsLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
+          [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
           [isMissing, "missing"],
           [reason === "waiting" || reason === "failed", reason],
         ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
     const state: ItemState = isDone ? "left-out" : open.some((why) => why !== "waiting" && why !== "failed") ? "decision" : isBuildable ? "built" : "not-built";
-    const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: needsLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
+    const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
     const hasRuleWords = isRule || kind === "warning";
     return {
       ...item,
@@ -170,10 +190,10 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       hidden: hasRuleWords ? hiddenIn(rule!.result) : [],
       formulas: hasRuleWords ? formulaOptions(rule!.result) : [],
       can: {
-        accept: (isRule ? hasRules : kind === "endorsement" || isMissing) && !(pairs.isOut(id) && !choice.isLeftOut),
+        accept: (isRule ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
-        setBack: Object.keys(choice).some((name) => name !== "isAlone") || item.isMixed || pairs.hasChoice(id),
-        level: needsLevel,
+        setBack: own.some(({ choice: one }) => Object.keys(one).some((name) => name !== "isAlone" && name !== "isInPair")) || pairs.hasChoice(id),
+        level: canLevel,
         insurer: isRule,
         divide: isRule && sources.length > 1,
         join: parts.length > 0,
