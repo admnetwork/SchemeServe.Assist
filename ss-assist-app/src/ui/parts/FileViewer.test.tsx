@@ -7,7 +7,8 @@ import { writeEndorsementFile } from "../../domain/build/endorsements/file";
 import { markdownLayout } from "../../domain/office/markdown";
 import { fileDocument, markdownDocument, TEXT_LIMIT, type FileDocument } from "../../domain/office/file-document";
 import { buildSyntheticManifest } from "../../../test/view-summary";
-import { ViewButton } from "./FileViewer";
+import { MAX_COLUMNS } from "../chat/markdown-blocks";
+import { FILE_VIEWER_TEXT, ViewButton } from "./FileViewer";
 
 // The shared viewer of a file (slice 19 Task 25). All texts are made up.
 
@@ -71,6 +72,14 @@ describe("the file viewer", () => {
     ["Escape on a tab", () => fireEvent.keyDown(tab("Formatted"), { key: "Escape" })],
     ["Escape with no focus in the viewer", () => fireEvent.keyDown(document.body, { key: "Escape" })],
     ["Close", () => fireEvent.click(button("Close"))],
+    [
+      "a close that the browser makes",
+      () => {
+        const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+        dialog.close();
+        fireEvent(dialog, new Event("close"));
+      },
+    ],
     ["the close request of the browser", () => fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }))],
   ])("closes with %s, and gives the focus back to its button", (_name, close) => {
     openText("# One");
@@ -116,6 +125,25 @@ describe("the file viewer", () => {
     fireEvent.click(tab("Source"));
     expect(panel().querySelectorAll("a, img, script, b, iframe, [src], [href], [style]")).toHaveLength(0);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("stays open when a close event comes late, after the viewer opened again", () => {
+    openText("# One");
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("goes with its panel, and gives Escape back to the page", () => {
+    const { unmount } = render(<ViewButton label="View the file" file={() => markdownDocument("notes.md", "a", "submission")} />);
+    fireEvent.click(button("View the file"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    unmount();
+    expect(document.querySelector("dialog")).toBeNull();
+    const under = vi.fn();
+    document.addEventListener("keydown", under);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    document.removeEventListener("keydown", under);
+    expect(under).toHaveBeenCalledTimes(1);
   });
 
   it("stores nothing", () => {
@@ -218,6 +246,33 @@ describe("the files that Assist makes", () => {
     openText("| Answer |\n|---|\n| Radio: A<br>B<br\\>C |\n\nNot<br>here");
     expect(panel().querySelector("td")?.textContent).toBe("Radio: A\nB<br>C");
     expect(panel().querySelector("p")?.textContent).toBe("Not<br>here");
+  });
+
+  it("keeps a break inside code in a cell, and breaks the line in a head cell", () => {
+    openText("| One<br/>two |\n|---|\n| `a<br>b` c<br>d |");
+    expect(panel().querySelector("th")?.textContent).toBe("One\ntwo");
+    expect(panel().querySelector("td code")?.textContent).toBe("a<br>b");
+    expect(panel().querySelector("td")?.textContent).toBe("a<br>b c\nd");
+  });
+
+  it.each([
+    ["a row with more cells than the head", "", `| a | b |\n|---|---|\n${"|x".repeat(20_000)}|`, 2, 2],
+    ["a head with very many cells", "", `${"|x".repeat(20_000)}|\n${"|-".repeat(20_000)}|\n${"|y".repeat(20_000)}|`, MAX_COLUMNS, MAX_COLUMNS],
+    ["a table in a quote", "> ", `| a |\n|---|\n| b | c |`, 1, 1],
+  ])("leaves out the cells of %s, and says so. Source keeps them", (_name, mark, table, heads, cells) => {
+    const text = table.replace(/^/gm, mark);
+    openText(text);
+    expect([panel().querySelectorAll("th").length, panel().querySelectorAll("td").length]).toEqual([heads, cells]);
+    expect(screen.getByText(FILE_VIEWER_TEXT.cells)).toBeTruthy();
+    fireEvent.click(tab("Source"));
+    expect(panel().querySelector("pre")?.textContent).toBe(text);
+    expect(screen.queryByText(FILE_VIEWER_TEXT.cells)).toBeNull();
+  });
+
+  it("does not say that it leaves cells out when it shows them all", () => {
+    openText("| a | b |\n|---|---|\n| c | d |\n| e |");
+    expect(panel().querySelectorAll("td")).toHaveLength(3);
+    expect(screen.queryByText(FILE_VIEWER_TEXT.cells)).toBeNull();
   });
 
   it("stops at a quote with very many levels", () => {

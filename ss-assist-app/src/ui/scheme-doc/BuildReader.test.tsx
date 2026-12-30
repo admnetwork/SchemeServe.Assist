@@ -97,6 +97,8 @@ describe("the reader Build", () => {
     expect(files[0]!.name).toMatch(/^product-specification-build-dev-40001-saved-\d{4}-\d\d-\d\d\.md$/);
     const text = await files[0]!.blob.text();
     expect(await viewFile("View Markdown")).toEqual({ name: files[0]!.name, text });
+    // The line about the download stays.
+    expect(screen.getByText(SPEC_TEXT.done(files[0]!.name))).toBeTruthy();
     expect(text).toContain("| Ref | Question | Answer type | Required | Condition | System ID | SchemeServe type |");
     expect(text).not.toContain(NOTE);
     await waitFor(() => expect(onUnsent).toHaveBeenLastCalledWith(false));

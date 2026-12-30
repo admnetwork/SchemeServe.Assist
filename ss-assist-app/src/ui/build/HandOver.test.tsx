@@ -124,6 +124,9 @@ describe("the import and the download", () => {
     // Slice 19 Task 25: the viewer shows the summary.md of the zip, and gives no file.
     expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(unzipSync(saved[0].bytes)["summary.md"]) });
     expect(saved).toHaveLength(1);
+    // The line about the download stays.
+    await waitFor(() => expect(screen.queryByText(STEP_TEXT.working)).toBeNull());
+    expect(screen.getByText(STEP_TEXT.downloaded(saved[0].name))).toBeTruthy();
     expect(localStorage).toHaveLength(0);
     expect(sessionStorage).toHaveLength(0);
   });
