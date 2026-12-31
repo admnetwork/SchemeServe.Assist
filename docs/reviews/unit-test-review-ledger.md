@@ -760,6 +760,6 @@ Provisional scan verdicts of the files that are not reviewed: keep 637, merge 3,
 
 | File | Tests | Cases | Verdict | Scan | Reason | Read |
 |---|---|---|---|---|---|---|
-| `scripts/copy-files.test.mjs` | 4 | 10 | not reviewed | keep | It checks the copy to the Workers repo: tracked files only, no eval or e2e folder, and each wrangler deploy has --dry-run. | scanned: list of test titles and matchers |
+| `../tools/copy-files.test.mjs` | 4 | 10 | not reviewed | keep | It checks the copy to the Workers repo: tracked files only, no eval or e2e folder, and each wrangler deploy has --dry-run. | scanned: list of test titles and matchers |
 | `scripts/dev-env.test.mjs` | 9 | 9 | not reviewed | keep | It checks that the dev token goes to wrangler only. | scanned: list of test titles and matchers |
 | `scripts/ports.test.mjs` | 3 | 15 | not reviewed | keep | It checks the port variables. | scanned: list of test titles and matchers |

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The file selection step of copy-to-workers.sh. scripts/copy-files.test.mjs runs it in a temporary git repository.
-# Usage: scripts/copy-files.sh <package-dir> <dest>
+# The file selection step of copy-to-workers.sh. tools/copy-files.test.mjs runs it in a temporary git repository.
+# Usage: tools/copy-files.sh <package-dir> <dest>
 # It copies only the files that git tracks in <package-dir> to <dest>, with rsync --delete inside <dest>.
 # The excludes are a second guard. eval/ holds the local E1 eval Worker and runner. e2e/ holds the local e2e Worker and
 # the Playwright tests. The Workers repo never gets either.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "copy-files: Usage: scripts/copy-files.sh <package-dir> <dest>" >&2
+  echo "copy-files: Usage: tools/copy-files.sh <package-dir> <dest>" >&2
   exit 1
 fi
 package_dir="$1"
@@ -40,6 +40,14 @@ for required in wrangler.toml wrangler.api.toml src/worker/ui.ts src/worker/inde
     exit 1
   fi
 done
+
+# The tools of this repo are not in the copy. Remove each script of package.json that starts one, such as "gate".
+node -e '
+  const fs = require("node:fs");
+  const pkg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  for (const [name, command] of Object.entries(pkg.scripts ?? {})) if (command.includes("../tools/")) delete pkg.scripts[name];
+  fs.writeFileSync(process.argv[1], `${JSON.stringify(pkg, null, 2)}\n`);
+' "$staging/package.json"
 
 mkdir -p "$dest"
 rsync -a --delete "${excludes[@]}" "$staging/" "$dest/"
