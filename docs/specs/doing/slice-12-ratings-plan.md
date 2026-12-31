@@ -768,6 +768,7 @@ A specification can give all its prices in one paragraph (`sentences.ts`).
 - The list has two parts and one answer. The sentences with a number, a multiplier, a period, or a price word come first. The others come under "Other sentences of this section".
 - A table with an amount or a percentage gives one entry when no item uses a row (`unused-tables.ts`). The entry has the section, the header, the count of rows, and the reason of the model.
 - That table gives no entry when each of its rows with an amount gave an accepted rule. Code compares the unit id only. Equal numbers or equal words are no proof, so a table of limits can keep its entry.
+- A row can be a rule and a price, such as "25% loading, referral". So a table keeps its entry when a price word is in a row with an amount, in the header, or in the section title.
 - When Assist built no item, the page and the hand over show the same lines (`no-rating.test.ts`). They show each table, each sentence with a price, each item that Assist cannot build, and the sections that were not sent. Each line has the reason.
 - Both say that SchemeServe gives no price for the scheme before it has a rating. When the specification has prices, the person accepts this one time before the import. The titles of the sections that were not sent do not block.
 - A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.

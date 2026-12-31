@@ -8,7 +8,7 @@ import { hasPriceWord } from "./units";
 // The tables with an amount or a percentage that no item uses (slice 12 Part B Task 24). The model can say that a table of prices is a summary or
 // a rule. Without a line here, the rating then has a price that is too low, and nobody sees it. Each table gives one line of the grouped list.
 //
-// A table of limits is not a price. Code knows this only when each row gave an accepted rule. With a doubt, the line stays.
+// A table of limits is not a price. Code knows this only when each row gave an accepted rule and no word of a price is there. With a doubt, the line stays.
 
 const AMOUNTS = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?[0-9][0-9,]*(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?\s?(?:%|per ?cent\b)/gi;
 const PLAIN = /^[0-9][0-9,]*(?:\.[0-9]+)?$/;
@@ -72,7 +72,7 @@ export function unusedTables(states: readonly RateUnitState[]): LeftText[] {
         text: `${name} has ${rows.length} ${rows.length === 1 ? "row" : "rows"} with ${some(words)}, and no price of the rating uses a row. ${saidText(reasons)}`,
         words,
         cells: [],
-        table: { unitIds: open.map(({ unit }) => unit.id) },
+        table: { unitIds: open.map(({ unit }) => unit.id), ...([sectionTitle, ...header, ...open.map(({ unit }) => unit.text)].some(hasPriceWord) ? { hasPriceWord: true as const } : {}) },
       },
     ];
   });
@@ -80,9 +80,10 @@ export function unusedTables(states: readonly RateUnitState[]): LeftText[] {
 
 // Takes away a table when each of its rows with an amount gave an accepted rule. Equal numbers and equal words are no proof: a rule "more than
 // 25%" can stand beside a loading of 25%. A line that is not necessary costs one answer, and a table with no line gives a wrong price.
+// A row can be a rule and a price, such as "25% loading, referral". So a table with a word of a price stays, also with its own rules.
 export function withoutTestedTables(texts: readonly LeftText[], accepted: readonly RuleSource[]): LeftText[] {
   const used = new Set(accepted.map(({ result }) => result.unitId));
-  return texts.filter(({ table }) => table === undefined || !table.unitIds.every((id) => used.has(id)));
+  return texts.filter(({ table }) => table === undefined || table.hasPriceWord || !table.unitIds.every((id) => used.has(id)));
 }
 
 // The titles of the sections that the model did not get and that have an amount.

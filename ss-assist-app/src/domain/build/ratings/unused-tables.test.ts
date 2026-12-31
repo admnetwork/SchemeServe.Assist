@@ -50,12 +50,24 @@ describe("A table with an amount that no item uses", () => {
     expect(tablesOf(review(""))).toEqual([]);
   });
 
-  const LIMITS = table("4. Questions about the stock premium", "| Question | Note |", "| Value of the stock (StockSI) | Refer over £80,000 |");
+  // The sentence has a price, so the model gets the section. The table has no word of a price.
+  const LIMITS = `${table("4. Questions about the stock", "| Question | Note |", "| Value of the stock (StockSI) | Refer over £80,000 |")}\nThe premium can be £1.\n`;
   const rowsOf = (own: ReturnType<typeof review>) => tablesOf(own).flatMap(({ table: one }) => one?.unitIds ?? []);
   it("leaves out a row only when an accepted rule comes from that row", () => {
     const [row] = rowsOf(review(LIMITS));
     expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "80000", row)] }))).toEqual([]);
     expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "80000")] }))).toHaveLength(1);
+  });
+
+  it.each([
+    ["its text", table("4. Closed sites", "| Days closed | Action |", "| 31 to 90 days | 25% loading, referral, and endorsement |", "| 91 days or more | 50% loading, referral, and endorsement |")],
+    ["its header", table("4. Closed sites", "| Days closed | Loading and referral |", "| 31 to 90 days | 25% |", "| 91 days or more | 50% |")],
+    ["the title of its section", table("4. Loadings for closed sites", "| Days closed | Action |", "| 31 to 90 days | Refer, 25% |", "| 91 days or more | Refer, 50% |")],
+  ])("stays when each row has its own accepted referral and a word of a price is in %s", (_, more) => {
+    const rows = rowsOf(review(more, { reason: "rule" }));
+    expect(rows).toHaveLength(2);
+    const accepted = rows.map((row) => rule("MP_StockSI", "more-than", "80000", row));
+    expect(tablesOf(review(more, { reason: "rule", accepted }))).toHaveLength(1);
   });
 
   it("stays when a rule of one of its two rows is accepted", () => {
