@@ -279,7 +279,10 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       const isOpen = item.cells.some(({ source, state }) => state === "decision" && source === unit.text);
       const cells = columnsOf(unit.text).filter((cell, at) => !isEmpty(cell) && !notes.includes(at) && !(isOpen && at > 0 && !/\d/.test(cell)));
       // The name of the row of a choice is the name that the person sees.
-      const rowText = cells.filter((cell, at) => !(at === 0 && item.choice !== undefined && own.includes(unit)) && !isSkipped(cell)).join(" | ");
+      // An answer chooses this row, so "Required" and "Not required" in its first cell say only what the answer says.
+      const isChosen = own.includes(unit) && item.cells.some(({ source, when }) => source === unit.text && when.some((match) => match.kind === "answers" && match.answers.length > 0));
+      const rowName = isChosen ? columnsOf(unit.text)[0] : undefined;
+      const rowText = cells.filter((cell, at) => !(at === 0 && item.choice !== undefined && own.includes(unit)) && !isSkipped(cell)).map((cell, at) => (at === 0 && cell === rowName ? cell.replace(/\b(?:not\s+)?required\b/gi, " ") : cell)).join(" | ");
       const parts = isRow ? [{ text: rowCells(unit.text).join(" | "), words: rowText }] : sentencesOf(unit.text).map((text) => ({ text, words: text }));
       for (const { text, words: raw } of parts) {
         const key = `${unit.id}\n${text}`;
