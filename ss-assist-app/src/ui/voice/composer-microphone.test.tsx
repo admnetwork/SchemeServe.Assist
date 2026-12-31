@@ -105,13 +105,13 @@ describe("the microphone of the composer", () => {
     const mic = giveMicrophone();
     const { routes } = await start();
     expect(microphone()?.disabled).toBe(true);
-    // Slice 19 Task 21: both reasons are in view, one time each.
+    // Slice 19 Task 21: one line in view gives the reason for Send and for the microphone.
     const reason = document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "");
     expect(reason?.textContent).toBe(OFF_TEXT.microphoneData);
-    expect(reason?.className).toBe("composer__note composer__note--strong");
+    expect(reason?.className).toBe("visually-hidden");
     expect(screen.getAllByText(OFF_TEXT.microphoneData)).toHaveLength(1);
-    expect(screen.getByText(OFF_TEXT.chatData).className).toBe("composer__note composer__note--strong");
-    expect(document.getElementById(box().getAttribute("aria-describedby") ?? "")?.textContent).toBe(OFF_TEXT.chatData);
+    expect(screen.getByText(OFF_TEXT.chatAndMicrophoneData).className).toBe("composer__note composer__note--strong");
+    expect(document.getElementById(box().getAttribute("aria-describedby") ?? "")?.textContent).toBe(OFF_TEXT.chatAndMicrophoneData);
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(mic.tracks).toHaveLength(0);

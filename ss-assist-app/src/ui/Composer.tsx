@@ -2,7 +2,7 @@ import { VERSION_TEXT } from "../domain/scheme-version";
 import { OpenSavedButton } from "./OpenSavedButton";
 import { useEffect, useId, useRef, type KeyboardEvent, type RefObject } from "react";
 import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
-import { isSendOff } from "../jobs/off";
+import { isSendOff, OFF_TEXT } from "../jobs/off";
 import { ChatSettings } from "./chat/ChatSettings";
 import { useFeedbackPanel } from "./chat/FeedbackPanel";
 import { useReportPanel } from "./chat/ReportPanel";
@@ -51,6 +51,9 @@ export function Composer({ box, draft, busy, onDraft, onSend, note, chat, voice 
   useEffect(() => {
     if (chatBusy && document.activeElement === sendButton.current) input.current?.focus();
   }, [chatBusy]);
+
+  // Before the data choice, Send and the microphone are off for the same reason. One line in view says it for both.
+  const isBothOff = note === OFF_TEXT.chatData && voice?.dictation.supported === true && voice.off === OFF_TEXT.microphoneData;
 
   const microphone = voice && <MicrophoneButton {...voice} input={input} />;
 
@@ -101,9 +104,9 @@ export function Composer({ box, draft, busy, onDraft, onSend, note, chat, voice 
       </div>
       {/* The status element stays in the page, so a screen reader announces each new note. */}
       <p id={noteId} className={note === undefined ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
-        {note ?? ""}
+        {isBothOff ? OFF_TEXT.chatAndMicrophoneData : (note ?? "")}
       </p>
-      {voice && <MicrophoneOff dictation={voice.dictation} off={voice.off} />}
+      {voice && <MicrophoneOff dictation={voice.dictation} off={voice.off} isHidden={isBothOff} />}
       {note === VERSION_TEXT.openSaved && <OpenSavedButton />}
       {feedback.panel}
       {report.panel}

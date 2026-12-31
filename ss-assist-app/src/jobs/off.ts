@@ -68,6 +68,7 @@ export const OFF_TEXT = {
   noteSaves: "Assist saves a note now. Wait for the result.",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
   chatData: "Send is off. First choose how the chat uses personal data.",
+  chatAndMicrophoneData: "Send and the microphone are off. First choose how the chat uses personal data.",
   // With "Hide personal data", nothing goes out while Assist does not know the personal data of a case that the page opened.
   chatNotHidden: "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.",
   chatCaseReading: (caseId: number) => `Assist sent nothing to the model, because it still reads case ${caseId}. Wait until the case is open. Then send the message again.`,
