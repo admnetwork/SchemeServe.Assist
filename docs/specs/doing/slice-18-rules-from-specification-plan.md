@@ -203,6 +203,49 @@ Notes for Task 13:
 
 **Dependencies:** Tasks 6, 7, and 10. **Size:** L.
 
+### Task 8c: The groups of the decisions
+
+One choice can answer many items. `rules/decision-groups.ts` makes the groups from the review. Nothing that asks today is built without a choice, except the default for an acceptance and a remark.
+
+- [x] A group counts as one choice in `toMake`.
+- [x] Each item keeps its own choice, and the person can change one item of a group.
+- [x] A choice for a group acts only on the results that the person saw.
+- [x] The random test of the review has group choices. A rule that the person left out last is never built.
+- [ ] A run of the model proves that `untestedKinds` is reliable.
+
+The reply has a new field, `untestedKinds`. Code cannot see from the structure if an `untested` text is an exception or a missing part, and code must not sort by words. So the model gives each kind from a closed list, and `untested-question.ts` turns the kinds into one question. A saved reply with no such field still reads. Each of its texts is then a single question.
+
+| Group | Its items | One choice for all |
+|---|---|---|
+| `missing-question` | Rules with no condition that need the same suggested question | Add the question, or leave out |
+| `exception` | Rules whose conditions do not test an exception | Build with no exception, or leave out |
+| `partly-tested` | Rules whose conditions test a part of the text | Build as they are |
+| `underwriter-decision` | Triggers and rules that depend on a decision of the underwriter | Leave out |
+| `process` | Texts about a step such as a renewal | Leave out |
+| `limits` | Pairs with a closed range inside a wider rule with the same action | Keep both rules of each pair |
+| `level` | Referrals with no authority level | Set one level |
+| `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
+
+- The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
+- A `doubt`, a text with no kind, and an item with `changed` or `missing` are single questions.
+- A `remark` makes no question. A wrong remark hides a decision, so the report of the rules run names each one.
+
+The interface for Task 8b, from `useRulesReview`:
+
+- `decisions.groups` has the open and the answered groups. Each has `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
+- A member has `itemIds`, `isOpen`, and `untested`. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
+- `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
+- `chooseGroup` acts on the open members. When no member is open, it acts on all of them. `actsOn(group)` gives these members.
+- "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
+- `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
+- An item can be in two groups, for example `exception` and `level`.
+- `isDefault` of an item marks a default. Show the `untested` text of a remark at its item.
+- Waiting and failed units are not in `toMake`. `open` still blocks the hand over for them.
+
+**Dependencies:** Task 8a. **Size:** M.
+
 ### Task 8b: The view of the review
 
 `RulesReview.tsx` shows what `useRulesReview` gives, with the decisions first.
