@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { isOutdatedShown, mapOfferShown, refusedLinks, submissionStages, submissionTitle } from "./submission-status";
+import { decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, refusedLinks, submissionStages, submissionTitle } from "./submission-status";
 
 // Slice 19 Task 11, review: the rules of the page of a submission, for each UI.
 
 type Input = Parameters<typeof submissionTitle>[0];
 type Quote = NonNullable<Parameters<typeof submissionStages>[1]>;
 
-const base = { review: null, reviewRows: [], notNeeded: new Map(), check: { kind: "valid" }, purpose: "new-business" };
+const base = { review: null, reviewRows: [], notNeeded: new Map(), check: { kind: "valid" }, purpose: "new-business", requestIssues: [], leftOut: new Set(), cleanReview: null, outdated: false };
 const ingest = (kind: string, change: object = {}, openRows = 0, sources = 1) =>
   ({ ...base, state: { kind }, sources: Array(sources).fill({}), rows: Array(openRows).fill({ open: true, message: null }), ...change }) as unknown as Input;
-const drafted = { change: { steps: [{}, {}] } };
-const quote = (change: object = {}) => ({ writable: true, proposal: null, outdated: false, progress: undefined, issues: [], ...change }) as unknown as Quote;
+const drafted = { change: { steps: [{}, { operation: "case.attach-file" }] } };
+const quote = (change: object = {}) => ({ writable: true, proposal: null, attachIncluded: true, outdated: false, progress: undefined, issues: [], ...change }) as unknown as Quote;
 const finished = (state: string) => ({ proposal: drafted, confirmed: true, progress: { kind: "finished", run: { result: { steps: [{ n: 1, state }] } } } });
 const words = (input: Input, write?: Quote) =>
   submissionStages(input, write)
@@ -35,6 +35,21 @@ describe("the stages of a submission", () => {
     expect(words(ingest("ready"), quote({ proposal: drafted, issues: [{ blocking: true }] }))[1]).toBe("blocked (blocked)");
   });
 
+  it("counts the attach step only while it is included, as the Confirm box does", () => {
+    expect(words(ingest("ready"), quote({ proposal: drafted, attachIncluded: false }))[0]).toBe("Valid, 1 change drafted (done)");
+  });
+
+  it("names other open work in Act, with no tick", () => {
+    const open = (change: object) => words(ingest("ready", change), quote({ proposal: drafted }));
+    const issues = { requestIssues: [{ key: "a" }, { key: "b" }], leftOut: new Set(["a"]) };
+    const madeUp = { cleanReview: { count: 0, open: 0, madeUp: [{}, {}] } };
+    expect(open(issues)).toEqual(["1 issue of the request open (blocked)", "blocked (blocked)"]);
+    expect(open(madeUp)).toEqual(["2 made-up values open (blocked)", "blocked (blocked)"]);
+    expect(open({ ...issues, ...madeUp })[0]).toBe("1 issue of the request open, 2 made-up values open (blocked)");
+    expect(open({ outdated: true })).toEqual(["scheme changed, read it again (blocked)", "blocked (blocked)"]);
+    expect(open({ requestIssues: [{ key: "a" }], leftOut: new Set(["a"]) })[0]).toBe("Valid, 2 changes drafted (done)");
+  });
+
   it("shows a held or a failed quote as stopped", () => {
     expect(["done", "held", "failed"].map((state) => words(ingest("ready"), quote(finished(state)))[1])).toEqual(["done (done)", "held (stopped)", "failed (stopped)"]);
   });
@@ -51,9 +66,17 @@ describe("the stages of a submission", () => {
   it("names the kind of the proposal and its state in the title", () => {
     expect(submissionTitle(ingest("ready", { purpose: "adjustment" }, 1), quote())).toBe("Adjustment from a submission: no proposal yet");
     expect(submissionTitle(ingest("ready"), quote({ proposal: drafted }))).toBe("New business from a submission: proposal ready");
+    expect(submissionTitle(ingest("ready"), quote({ proposal: drafted, issues: [{ blocking: true }] }))).toBe("New business from a submission: proposal blocked");
     expect(submissionTitle(ingest("ready"), quote(finished("held")))).toBe("New business from a submission: held");
     expect(submissionTitle(ingest("ready"), quote({ writable: false }))).toBe("New business from a submission: no proposal on live");
   });
+});
+
+it("links a question to its own decision, not to a fact with the same label", () => {
+  const answers = { number: 1, name: "Turnover", kind: "answers", parts: [], picks: [{ name: "UK_Turnover", done: "accepted", given: [] }] };
+  const own = { number: 2, name: "Turnover", kind: "invalid", parts: [{ name: "Turnover" }] };
+  const rows = decisionTargets({ review: {}, reviewRows: [answers, own].map((decision) => ({ decision })), rows: [] } as unknown as Parameters<typeof decisionTargets>[0]);
+  expect([decisionOf(rows, "Turnover"), decisionOf(rows, "UK_Turnover")]).toEqual([2, 1]);
 });
 
 it("goes from each refused row to the next one, and from the last to the first", () => {

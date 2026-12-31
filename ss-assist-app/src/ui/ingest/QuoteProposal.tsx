@@ -17,6 +17,7 @@ import {
   ADJUSTMENT_VIEW_TEXT,
   beforeText,
   caseValuesOf,
+  changeCount,
   confirmTextOf,
   dateNotes,
   messageLines,
@@ -399,7 +400,7 @@ export function QuoteChange({ write, postmanNote = false }: { write: QuoteWrite;
             {attach !== undefined && <AttachStepRow step={attach} state={stateOf(results.find((result) => result.n === attach.n), write.attachIncluded)} write={write} />}
           </ol>
           <ConfirmBox
-            count={attachRuns ? 2 : 1}
+            count={changeCount(write)}
             environment={proposal.environment}
             state={confirmState(write)}
             text={confirmTextOf(step, write.caseId, proposal.environment, attachRuns)}

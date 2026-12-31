@@ -1,6 +1,8 @@
 import { plural } from "../text";
 import type { IssueFact } from "../../domain/ingest/review";
 import { unmarkedIds } from "./facts-review";
+import { changeCount } from "./quote-words";
+import type { ReviewRow } from "./submission-state";
 import type { Ingest } from "./useIngest";
 import type { QuoteWrite } from "./useQuoteWrite";
 
@@ -10,17 +12,24 @@ import type { QuoteWrite } from "./useQuoteWrite";
 // The number of the decision row of an invalid question, by its name or a part name, with no regard to case.
 export function decisionOf(rows: readonly DecisionTarget[], name: string): number | null {
   const key = name.toLowerCase();
-  const row = rows.find((item) => item.name.toLowerCase() === key || item.parts.some((part) => part.name.toLowerCase() === key));
+  const row = rows.find((item) => item.name.toLowerCase() === key) ?? rows.find((item) => item.parts.some((part) => part.name.toLowerCase() === key));
   return row === undefined ? null : row.number;
 }
 
 // A decision row as the validation status links to it.
 export type DecisionTarget = { number: number; name: string; parts: readonly { name: string }[] };
 
+// The names that a decision fills. The name of an "answers" decision is the label of its fact, so its answers give the names.
+function targetOf(decision: ReviewRow["decision"]): DecisionTarget {
+  const { number, name, parts } = decision;
+  if (decision.kind !== "answers") return { number, name, parts };
+  return { number, name: "", parts: [...parts, ...decision.picks.flatMap((pick) => (pick.done === "declined" ? [] : [{ name: pick.name }, ...pick.given]))] };
+}
+
 // Each decision that the check can name. With a review, its decisions. Else the rows of the manual form.
 export function decisionTargets({ review, reviewRows, rows }: Pick<Ingest, "review" | "reviewRows" | "rows">): DecisionTarget[] {
   return review !== null
-    ? reviewRows.map(({ decision }) => ({ number: decision.number, name: decision.name, parts: decision.parts }))
+    ? reviewRows.map(({ decision }) => targetOf(decision))
     : rows.map((row, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
 }
 
@@ -65,10 +74,18 @@ export function openFactGroups({ review, notNeeded }: Pick<Ingest, "review" | "n
 
 export type StageView = { name: string; status: string; done: boolean; current: boolean; state?: "busy" | "blocked" | "stopped" | "none"; facts?: OpenFacts[] };
 
-type StageInput = Pick<Ingest, "state" | "sources" | "review" | "reviewRows" | "rows" | "check" | "notNeeded">;
+type StageInput = Pick<Ingest, "state" | "sources" | "review" | "reviewRows" | "rows" | "check" | "notNeeded" | "requestIssues" | "leftOut" | "cleanReview" | "outdated">;
+
+// The other open work of the person that blocks Confirm: the issues of a quote request, and the answers with a made-up value.
+function otherOpenWork({ requestIssues, leftOut, cleanReview }: StageInput): string[] {
+  const issues = requestIssues.filter((issue) => !leftOut.has(issue.key)).length;
+  const madeUp = cleanReview?.madeUp.length ?? 0;
+  return [...(issues === 0 ? [] : [`${plural(issues, "issue", "issues")} of the request open`]), ...(madeUp === 0 ? [] : [`${plural(madeUp, "made-up value", "made-up values")} open`])];
+}
 
 // The words and the mark of the Act stage (N5 of slice 19). The decisions that the person did not answer come first, then the
-// questions that the check refuses, then the open facts. It is done only when nothing of them is left and the check is Valid.
+// questions that the check refuses, then the open facts and the other open work. It is done only when nothing of them is left, the
+// check is Valid, and the scheme did not change since the read.
 function actStage(ingest: StageInput, quote: QuoteWrite | undefined): Omit<StageView, "name" | "current"> {
   const { state, check } = ingest;
   if (state.kind === "empty") return { status: "waiting for a submission", done: false };
@@ -80,7 +97,7 @@ function actStage(ingest: StageInput, quote: QuoteWrite | undefined): Omit<Stage
     if (progress.step === "extract") return { status: "the model reads the facts", done: false, state: "busy" };
     return { status: progress.step === "units" ? `${progress.done} of ${plural(progress.total, "unit", "units")} done` : "Clef chooses options", done: false, state: "busy" };
   }
-  const changes = quote?.proposal?.change.steps.length ?? 0;
+  const changes = quote === undefined ? 0 : changeCount(quote);
   const drafted = `${plural(changes, "change", "changes")} drafted`;
   // After Confirm, the answers are fixed, and the result is in the Apply stage.
   if (quote?.confirmed === true) return { status: drafted, done: true };
@@ -89,6 +106,7 @@ function actStage(ingest: StageInput, quote: QuoteWrite | undefined): Omit<Stage
   const open = openDecisions(ingest);
   const unanswered = open - refusedRows(ingest).length;
   if (unanswered > 0) return { status: `${plural(open, "decision", "decisions")} open`, done: false, state: "blocked", ...withFacts };
+  if (isOutdatedShown(ingest, quote)) return { status: "scheme changed, read it again", done: false, state: "blocked", ...withFacts };
   if (check.kind === "invalid") {
     const count = check.questions.length;
     return { status: count === 0 ? "check Invalid" : plural(count, "invalid question", "invalid questions"), done: false, state: "blocked", ...withFacts };
@@ -96,6 +114,8 @@ function actStage(ingest: StageInput, quote: QuoteWrite | undefined): Omit<Stage
   if (open > 0) return { status: `${plural(open, "decision", "decisions")} open`, done: false, state: "blocked", ...withFacts };
   if (check.kind === "checking") return { status: "checking", done: false, state: "busy", ...withFacts };
   if (check.kind !== "valid") return { status: "not checked", done: false, ...withFacts };
+  const other = otherOpenWork(ingest);
+  if (other.length > 0) return { status: other.join(", "), done: false, state: "blocked", ...withFacts };
   if (facts.length > 0) return { status: "Valid", done: false, state: "blocked", facts };
   return { status: changes === 0 ? "Valid" : `Valid, ${drafted}`, done: true };
 }
@@ -136,7 +156,7 @@ export function submissionTitle(ingest: StageInput & Pick<Ingest, "purpose">, qu
   let words = "no proposal yet";
   if (state === "none") words = "no proposal on live";
   else if (quote?.progress !== undefined) words = done ? "done" : status;
-  else if (status === "waiting for Confirm") words = "proposal ready";
+  else if (quote !== undefined && quote.proposal !== null) words = state === "blocked" ? "proposal blocked" : "proposal ready";
   return `${KIND_TITLE[ingest.purpose]} from a submission: ${words}`;
 }
 
