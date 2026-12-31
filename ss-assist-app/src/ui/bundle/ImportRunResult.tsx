@@ -1,20 +1,20 @@
 import { useId, useState } from "react";
-import type { ImportMap } from "../../domain/bundle/import-map";
+import { importMapFile, type ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import type { ManualLookup } from "../../domain/bundle/large-lookups";
 import type { EnvironmentName } from "../../domain/environments";
-import { markdownDocument } from "../../domain/office/file-document";
+import { fileDocument, markdownDocument } from "../../domain/office/file-document";
 import type { ReadBackRow, StepResult } from "../../domain/proposal";
 import type { MissingItem } from "../../jobs/import/import-steps";
 import { hasFile, LOOKUP_FILES_TEXT, lookupLine, uploadSteps } from "../../jobs/import/lookup-files";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
-import type { ImportRunView } from "../../jobs/import/useImportChoices";
+import type { ImportRunView, ViewedRatingFile } from "../../jobs/import/useImportChoices";
 import type { LookupFilesState } from "../../jobs/import/useLookupFiles";
 import { createdList, importMapOriginText, importMapText, missingText, newMapQuestion, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
 import { CopyButton } from "../parts/CopyButton";
-import { ViewButton } from "../parts/FileViewer";
+import { ViewButton, ViewFiles } from "../parts/FileViewer";
 import { ReadBackTable } from "../parts/ReadBackTable";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -74,6 +74,13 @@ export function ImportMapPart({ map, saved, running, waitingFiles, isProposalOpe
         <button type="button" className="small-button" onClick={onDownload}>
           Download the import map
         </button>
+        <ViewButton
+          label="View the import map"
+          file={() => {
+            const { name, bytes } = importMapFile(map);
+            return fileDocument({ name, type: "application/json", content: bytes, place: "import-map" });
+          }}
+        />
         {onForget &&
           (forgetting ? (
             <>
@@ -212,7 +219,7 @@ function NotMoved({ labels, environment }: { labels: readonly string[]; environm
 
 // What the person must still upload: the lookups that were too large to send, then the rating files. One place shows both.
 // bundle: the bundle of the files, when the proposal has another one.
-type RatingUpload = { files: number; bundle: { id: string; schemeName: string } | undefined; onDownload: () => void };
+type RatingUpload = { files: number; parts?: readonly ViewedRatingFile[]; bundle: { id: string; schemeName: string } | undefined; onDownload: () => void };
 // notLoaded: the bundle of the lookups, when it is no longer loaded. Assist then cannot make the files.
 type LookupUpload = { lookups: readonly ManualLookup[]; state?: LookupFilesState; notLoaded?: { id: string; schemeName: string }; onDownload?: () => void };
 
@@ -262,7 +269,7 @@ function LookupUploads({ id, upload, environment }: { id: string; upload: Lookup
   );
 }
 
-function RatingUploads({ id, upload: { files, bundle, onDownload }, environment }: { id: string; upload: RatingUpload; environment: EnvironmentName }) {
+function RatingUploads({ id, upload: { files, parts = [], bundle, onDownload }, environment }: { id: string; upload: RatingUpload; environment: EnvironmentName }) {
   return (
     <>
       <h4 id={id} className="not-finished__title">
@@ -277,6 +284,13 @@ function RatingUploads({ id, upload: { files, bundle, onDownload }, environment 
       <button type="button" className="primary-button primary-button--small" onClick={onDownload}>
         {RATING_FILES_LABEL}
       </button>
+      <ViewFiles
+        names={parts.map(({ name }) => name)}
+        open={(name) => {
+          const part = parts.find((one) => one.name === name);
+          return part && fileDocument({ name, type: "text/csv", content: part.bytes, place: "rating-files" });
+        }}
+      />
       <p className="compare__note">{PROPOSAL_RESULT_TEXT.ratingFilesNote(files, environment)}</p>
     </>
   );
@@ -371,7 +385,7 @@ export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }
       {notMoved.length > 0 && <NotMoved labels={notMoved} environment={environment} />}
       {state.status !== "running" && (
         <NotFinished
-          ratings={ratingFiles && run.onDownloadRatingFiles && { files: ratingFiles.files, bundle: ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle, onDownload: run.onDownloadRatingFiles }}
+          ratings={ratingFiles && run.onDownloadRatingFiles && { files: ratingFiles.files, parts: ratingFiles.parts, bundle: ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle, onDownload: run.onDownloadRatingFiles }}
           lookups={lookupUploadOf(run, ran, plan)}
           environment={environment}
         />

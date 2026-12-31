@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DOCX_MIME, type DocxBlock } from "../../domain/office/docx";
-import { bytesOf, markdownDocument } from "../../domain/office/file-document";
+import { bytesOf, fileDocument, markdownDocument } from "../../domain/office/file-document";
 import { plainOf } from "../../domain/office/markdown";
 import { documentBlocks, documentDocx, documentFileName, documentMarkdown, FAILED_TEXT, markOf, provePresentation, type Presentation as PresentationDocument } from "../../domain/synthetic/document";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
@@ -189,6 +189,7 @@ function Result({ document, test }: { document: PresentationDocument; test: Inge
         <button type="button" className="small-button" onClick={() => save("docx")}>
           Download DOCX
         </button>
+        <ViewButton label="View DOCX" file={() => fileDocument({ name: documentFileName(document, "docx"), type: DOCX_MIME, content: documentDocx(document), place: "presentation" })} />
         <button type="button" className="small-button" aria-expanded={isShown} onClick={() => setIsShown(!isShown)}>
           {isShown ? "Hide the text" : "Show the text"}
         </button>

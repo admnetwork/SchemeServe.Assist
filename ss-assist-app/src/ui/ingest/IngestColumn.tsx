@@ -529,7 +529,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={isSubmissionRemoveOff({ quoteRuns: quote?.progress?.kind === "running", addingValue: ingest.addingValue })} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
+            <button type="button" className="small-button" disabled={isSubmissionRemoveOff({ quoteRuns: quote?.progress?.kind === "running", addingValue: ingest.addingValue })} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers, isEdited: ingest.isEdited }), thenTitle(ingest.clear))}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>

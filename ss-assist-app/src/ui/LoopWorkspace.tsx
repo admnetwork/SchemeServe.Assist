@@ -61,7 +61,7 @@ import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
-import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { dropQuestion, leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
 import { useLeave } from "../jobs/useLeave";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
@@ -101,6 +101,7 @@ import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import type { UseEdits } from "./parts/FileViewer";
 import { LeaveBox } from "./parts/LeaveBox";
 import { focusTitle } from "./parts/PanelHeader";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
@@ -533,7 +534,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const importWork = useRef<ImportWork>();
   const reportImport = useCallback((work: ImportWork | undefined) => void (importWork.current = work), []);
   function workNow(): InProgress {
-    const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
+    const { submission, exports, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
     const isOpen = ({ has, count }: Unsent) => has && count !== 0;
     const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
     const { results, changes, rules, ratings, documents } = activity;
@@ -556,8 +557,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       answerSets: generated.status === "ready" ? (generated.run?.sets.length ?? 0) : 0,
       submissionInput: !isCleaning && isOpen(submission),
       cleanCopy: isCleaning && isOpen(submission),
-      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers },
+      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers, isEdited: ingest.isEdited },
       personal: isOpen(personal),
+      ratingFileEdits: exports.has ? (exports.count ?? 0) : 0,
       specification: isOpen(specification),
       tables: isOpen(tables),
       proposal: waits?.number,
@@ -1644,8 +1646,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     else {
       showContext(ingest.sources, ingest.notRead);
       const submission = "submission" in ingest.state ? ingest.state.submission : null;
+      const { takeEdits } = ingest;
+      const submissionEdits: UseEdits | undefined = takeEdits && {
+        use: ({ content }) => takeEdits(content as string),
+        question: () => (isQuoteWritten(quoteWrite) ? undefined : dropQuestion("replace", { cleanCopy: ingest.cleanToLose(), ...(ingest.ownAnswers > 0 ? { submission: { form: false, answers: ingest.ownAnswers } } : {}) })),
+      };
       // The submission stays open in its card, from the drop on. The review marks the selected quote (slice 5 Task 10).
-      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} /> };
+      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} edits={submissionEdits} /> };
       context = <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} inside={inside} />;
     }
     proposal = (
@@ -1660,7 +1667,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onOpenCase={(caseId) => void openCaseById(caseId, { focus: true })}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
-        clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
+        clean={ingest.state.kind === "cleaning" && <CleanSubmission key={ingest.state.startNumber} submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {

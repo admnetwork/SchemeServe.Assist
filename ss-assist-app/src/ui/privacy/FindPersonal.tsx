@@ -2,13 +2,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
-import { isMarkdownName, markdownDocument } from "../../domain/office/file-document";
+import { textDocument } from "../../domain/office/file-document";
 import { documentParts, findPersonal, imageCount, isListWhole, isShortList, lineRanges, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
 import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
-import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { FILE_VIEWER_TEXT, ViewButton, type UseEdits } from "../parts/FileViewer";
 import { dropQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
@@ -69,16 +69,29 @@ const listOf = (all: readonly string[]) => new Intl.ListFormat("en-GB").format(a
 type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; onUnsent?: ReportUnsent };
 
 export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
-  const { document, run, progress, isReading, refusal, usePasted, useFile, find, stop, remove } = useFindPersonal({ session, fetch, onSessionEnded });
+  const { document, run, progress, isReading, refusal, usePasted, useFile, find, stop, remove, takeEdits } = useFindPersonal({ session, fetch, onSessionEnded });
   const [pasted, setPasted] = useState("");
   // True after the download of the clean copy, until the person changes a decision.
   const [isDownloaded, setIsDownloaded] = useState(false);
   const leaving = useLeave();
   const hasList = run !== null && (run.status === "working" || run.parts.some(({ state }) => state === "answered"));
   // Before a search, a file is quick to add again. A text of the person is not.
-  const hasText = pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
+  // Edits of the file viewer count as a text that the person typed (slice 19 Task 26).
+  const isEdited = document?.isEdited === true;
+  const hasText = isEdited || pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
   useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent, (hasText || hasList) && !isDownloaded ? 1 : 0);
-  const askRemove = () => leaving.ask(dropQuestion("remove", { personal: hasList && !isDownloaded }), remove);
+  const askRemove = () => leaving.ask(dropQuestion("remove", { personal: (hasList || isEdited) && !isDownloaded }), remove);
+  // The unread pages of a PDF have places in its text, so an edit of that text stays in the viewer.
+  const edits: UseEdits | undefined =
+    document === null || document.unread.length > 0
+      ? undefined
+      : {
+          use: ({ content }) => {
+            const reason = takeEdits(content as string);
+            return reason && refusalText(reason);
+          },
+          question: () => dropQuestion("replace", { personal: hasList && !isDownloaded }),
+        };
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);
   return (
@@ -127,8 +140,9 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         </>
       ) : (
         <>
-          <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={askRemove} line={line} />
-          <Found document={document} run={run} line={line} onDownloaded={setIsDownloaded} />
+          <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={askRemove} edits={edits} line={line} />
+          {/* The decisions are about one text, so an edited text starts with none. */}
+          <Found key={document.text} document={document} run={run} line={line} onDownloaded={setIsDownloaded} />
         </>
       )}
       <LeaveBox leaving={leaving} />
@@ -136,9 +150,9 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   );
 }
 
-type SearchProps = { document: PersonalDocument; run: PersonalRun | null; progress?: ModelProgress; onFind: () => void; onStop: () => void; onRemove?: () => void; line: RefObject<HTMLParagraphElement> };
+type SearchProps = { document: PersonalDocument; run: PersonalRun | null; progress?: ModelProgress; onFind: () => void; onStop: () => void; onRemove?: () => void; edits?: UseEdits; line: RefObject<HTMLParagraphElement> };
 
-export function Search({ document, run, progress, onFind, onStop, onRemove, line }: SearchProps) {
+export function Search({ document, run, progress, onFind, onStop, onRemove, edits, line }: SearchProps) {
   const isWorking = run?.status === "working";
   const count = useMemo(() => run?.parts.length ?? documentParts(document.text).length, [run, document]);
   const answered = run?.parts.filter(({ state }) => state === "answered").length ?? 0;
@@ -183,7 +197,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
             Remove the document
           </button>
         )}
-        {isMarkdownName(document.name) && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${document.name}`} file={() => markdownDocument(document.name, document.text, "personal-document")} />}
+        <ViewButton label={`${FILE_VIEWER_TEXT.view} ${document.name}`} file={() => textDocument(document.name, document.text, "personal-document")} edits={edits} />
       </div>
       {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} stop="keeps" startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}

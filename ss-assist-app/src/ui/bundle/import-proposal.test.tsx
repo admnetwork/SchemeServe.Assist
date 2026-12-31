@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../../test/dialog";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openLines } from "../../../test/review-rows";
@@ -206,11 +207,14 @@ describe("The import proposal", () => {
     const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
     expect(screen.queryByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles })).toBeNull();
     rerender(
-      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2 }, onDownloadRatingFiles }} />,
+      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2, parts: [{ name: "synth-1.csv", bytes: new TextEncoder().encode("A,B\n1,2") }] }, onDownloadRatingFiles }} />,
     );
     expect(screen.getByText(IMPORT_PROPOSAL_TEXT.ratingFilesNote(2, "dev"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles }));
     expect(onDownloadRatingFiles).toHaveBeenCalledTimes(1);
+    // Slice 19 Task 26: each rating file opens in the viewer.
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(within(screen.getByRole("dialog", { name: "synth-1.csv" })).getByRole("table").textContent).toContain("12");
   });
 
   // Slice 12 Task 10d: the ratings step gives one line for each rating, so each line of a step message shows apart.

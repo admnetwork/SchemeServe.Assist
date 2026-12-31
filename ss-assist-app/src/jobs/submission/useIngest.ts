@@ -9,7 +9,7 @@ import { lookupOptions } from "../../domain/ingest/set-behaviour";
 import type { RowPart } from "../../domain/ingest/manual-rows";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
 import type { DecisionRegistry } from "../../domain/ingest/review";
-import { submissionSources, type Submission } from "../../domain/ingest/submission";
+import { canTakeEdits, editedSubmission, submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { choiceOptionsOf, localDate, quoteAnswers, ratingFigureNames, type DraftAnswer, type QuoteAnswer, type QuoteDraft } from "../../domain/quote/quote-answers";
@@ -30,6 +30,7 @@ import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEAN_TEXT, needsCleanCopy } from "./clean-rule";
 import type { DataChoice } from "../data-choice";
+import { EDITS_ARE_REQUEST, EDITS_WAIT, REFUSAL } from "./drop-words";
 import { isSubmissionRemoveOff } from "../off";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import { restorer } from "../../domain/privacy/restore";
@@ -176,6 +177,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   publishesNow.current = publishes;
   // The manual form on a failed model step keeps the purpose of that submission.
   const lastAdjust = useRef<AdjustTarget | null>(null);
+  // How the last submission started, for its edited text.
+  const lastStart = useRef<{ mode: "model" | "manual"; byChat: boolean }>({ mode: "model", byChat: false });
   const dataNowRef = useRef(dataNow);
   dataNowRef.current = dataNow;
   const mustClean = useCallback((byChat = false) => dataNowRef.current !== undefined && needsCleanCopy(dataNowRef.current(), byChat), []);
@@ -461,10 +464,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       const { jobId } = job.current;
       const api = clientOf(jobId);
       lastAdjust.current = adjust;
+      lastStart.current = { mode: mode === "manual" ? "manual" : "model", byChat };
       if (mode === "model" && submission !== null && submission.request === undefined && clean === undefined && mustClean(byChat)) {
         setSources(submissionSources(submission, environment, new Date().toISOString()));
         const hasNoText = noPageRead(submission);
-        setState(hasNoText ? { kind: "failed", submission, text: CLEAN_TEXT.noText, byHand: true } : { kind: "cleaning", submission, adjust, byChat });
+        setState(hasNoText ? { kind: "failed", submission, text: CLEAN_TEXT.noText, byHand: true } : { kind: "cleaning", submission, adjust, byChat, startNumber: token.current });
         if (hasNoText) setNotRead([CLEAN_TEXT.noText]);
         return;
       }
@@ -673,6 +677,21 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   const startByHand = useCallback(() => {
     if (state.kind === "failed") void start(state.submission, "manual", lastAdjust.current, job.current ?? undefined);
   }, [state, start]);
+
+  // The edited text of the file viewer (slice 19 Task 26). It takes the place of the submission, with the checks, the start, and
+  // the rule of the clean copy of a new one. It gives the reason of a refusal. Undefined when the page does not offer it.
+  const edited = "submission" in state && state.submission !== null && canTakeEdits(state.submission) ? state.submission : undefined;
+  const takeEdits =
+    edited === undefined
+      ? undefined
+      : (text: string): string | undefined => {
+          if (isSubmissionRemoveOff({ quoteRuns: writing.current !== null, addingValue })) return EDITS_WAIT;
+          const result = editedSubmission(edited, text);
+          if (!result.ok) return result.reason === "kind" ? EDITS_ARE_REQUEST : REFUSAL[result.reason];
+          const { mode, byChat } = lastStart.current;
+          void start(result.submission, mode, lastAdjust.current, undefined, byChat);
+          return undefined;
+        };
 
   // The mapping of a submission that has none: the person answers by hand, or the mapping failed (slice 13 Task 17). A start
   // removes the answers, so it is off after one. Undefined when the page does not offer it.
@@ -1003,6 +1022,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     startSample,
     startForm,
     startByHand,
+    takeEdits,
+    // True when the submission has used edits of the file viewer.
+    isEdited: "submission" in state && state.submission?.isEdited === true,
     mapOffer,
     mapOpen,
     needsClean,

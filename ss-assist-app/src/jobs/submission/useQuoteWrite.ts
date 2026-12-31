@@ -605,6 +605,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     attachIncluded: confirmed?.attachIncluded ?? attachIncluded,
     // The model mapped a clean copy, and the attached file is the original (slice 13 Task 44).
     isFromCleanCopy: quote?.fromCleanCopy === true,
+    // The person edited the text of the submission, and the attached file is the original (slice 19 Task 26).
+    isFromEdits: submission?.isEdited === true,
     setAttachIncluded,
     visible: confirmed?.input.input.attach?.visibleToAgentsAndClients ?? visible,
     setVisible,

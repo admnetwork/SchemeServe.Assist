@@ -5,6 +5,7 @@ import { sourceSchemeName } from "../../domain/bundle/origin";
 import { splitLookups, ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import { SETTINGS_ACCESS_TEXT } from "../../domain/bundle/settings-access";
 import type { BuiltFileKind, Manifest } from "../../domain/bundle/types";
+import { fileDocument } from "../../domain/office/file-document";
 import { sizeText } from "../../jobs/export/words";
 import { withQuestionMapped, withQuestionRenamed, withUnitsLeftOut } from "../../jobs/import/edits";
 import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
@@ -15,6 +16,7 @@ import { closeImportQuestion, loadImportQuestion, loadNamesFiles, type ImportWor
 import { useLeave } from "../../jobs/useLeave";
 import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
+import { ViewFiles } from "../parts/FileViewer";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { useDropZone } from "../parts/useDropZone";
@@ -716,6 +718,15 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             {earlier && <EarlierLeftOut {...earlier} />}
           </Card>
         </div>
+      )}
+      {checked && checked.files.size > 0 && (
+        <ViewFiles
+          names={[...checked.files.keys()]}
+          open={(name) => {
+            const content = checked.files.get(name);
+            return content && fileDocument({ name, type: "application/json", content, place: "import-bundle" });
+          }}
+        />
       )}
       <div
         id={sectionId("drop")}

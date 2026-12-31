@@ -12,6 +12,10 @@ export const REFUSAL: Record<SubmissionRefusal, string> = {
   "too-long": `The submission has more than ${LIMIT} characters.`,
 };
 
+// The edited text of a submission.
+export const EDITS_WAIT = "A run uses the submission now. Wait for its end, then press Use edits again.";
+export const EDITS_ARE_REQUEST = "The text is now the JSON body of a quote call. Remove the submission, then paste that text as a new one.";
+
 // The refusal of a whole quote request. It names the answer or the ids, never a value of the body.
 export function quoteRequestRefusalText(refusal: QuoteRequestRefusal): string {
   switch (refusal.kind) {

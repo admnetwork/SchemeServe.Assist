@@ -18,7 +18,7 @@ async function read() {
   await tick(/^Lookup Flood areas 2024/, proposal());
   await type("Rules in a batch", "25", proposal());
   await press("Apply limits", proposal());
-  await proposal().findByText("rules-6.json");
+  await proposal().findByRole("cell", { name: /^rules-6\.json/ });
 }
 
 async function download() {
@@ -44,7 +44,7 @@ async function readLarge() {
   await type("Rules in a batch", "50", proposal());
   await type("Megabytes in a batch", "0.03", proposal());
   await press("Apply limits", proposal());
-  await proposal().findByText("lookups-4.json");
+  await proposal().findByRole("cell", { name: /^lookups-4\.json/ });
 }
 
 // One rule in a batch gives more than 200 batch files. Then a limit that Assist refuses, as in the second panel of E05.

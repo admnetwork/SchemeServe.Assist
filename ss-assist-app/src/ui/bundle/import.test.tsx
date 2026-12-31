@@ -7,6 +7,8 @@ import { BUILT_FILE, BUILT_SCHEME, builtBundle } from "../../../test/built-bundl
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { addDoneBatch, addEntry, emptyImportMap, importMapFile, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import type { Manifest } from "../../domain/bundle/types";
+import { viewWords } from "../../../test/file-viewer";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { zipBundle } from "../../domain/bundle/zip";
 import type { EnvironmentName } from "../../domain/environments";
 import { startOnLive } from "../../../test/live-sessions";
@@ -123,6 +125,9 @@ describe("Load a bundle and check it", () => {
       ["rules-1.json", "1", expect.stringMatching(/bytes$/), "lookups-1.json, lookups-2.json, question-set-1.json"],
     ]);
     expect(panel.getByText("Lookup Synth Postcodes (source id 3) is in 2 parts: lookups-1.json, lookups-2.json. They must load in the same import.")).toBeTruthy();
+    // Slice 19 Task 26: each file of the bundle opens in the viewer.
+    fireEvent.change(panel.getByLabelText(FILE_VIEWER_TEXT.fileToView), { target: { value: "rules-1.json" } });
+    expect((await viewWords("View")).name).toBe("rules-1.json");
     const next = panel.getByRole("button", { name: "Map to dev" });
     expect(next.hasAttribute("disabled")).toBe(false);
     expect(await screen.findByText(/^The bundle is whole: 4 batch files, 5 units, from labs\./)).toBeTruthy();
