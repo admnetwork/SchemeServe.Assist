@@ -8,16 +8,29 @@ import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 import { checkRunsDir, childEnv, localDate, NO_TOKEN_TEXT } from "./live-tier.mjs";
 import { limitMinutesOf } from "./spec-live-limit.mjs";
 
-export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only]";
+export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only] [--replies <results folder>]";
 const OPTIONS = ["--no-ratings", "--first-answers", "--queue-build-only"];
+
+const REPLIES = "--replies";
+
+// The folder with the replies of an earlier run: the one in its results folder, or the folder itself.
+function repliesFolder(given) {
+  const own = join(given, "replies");
+  const folder = existsSync(own) ? own : given;
+  if (!existsSync(folder) || !statSync(folder).isDirectory() || !readdirSync(folder).some((name) => name.endsWith(".json"))) throw new Error(`No saved replies in ${given}. ${SPEC_LIVE_USAGE}`);
+  return folder;
+}
 
 // The files, or none for the default ones. --no-ratings leaves out the rating. --first-answers takes the first answer of each decision
 // (spec-live/policy.ts). --queue-build-only takes a place in the queue of heavy commands for the build of the page only. pnpm gives a "--"
-// before the arguments of some calls.
+// before the arguments of some calls. --replies gives the run the saved replies of an earlier run (spec-live/model-calls.ts).
 export function parseSpecArgs(args) {
-  const files = args.filter((one) => one !== "--" && !OPTIONS.includes(one));
+  const at = args.indexOf(REPLIES);
+  const replies = at < 0 ? undefined : args[at + 1];
+  if (at >= 0 && (replies === undefined || replies.startsWith("-") || args.lastIndexOf(REPLIES) !== at)) throw new Error(`${REPLIES} needs one folder. ${SPEC_LIVE_USAGE}`);
+  const files = args.filter((one, index) => one !== "--" && !OPTIONS.includes(one) && (at < 0 || (index !== at && index !== at + 1)));
   if (files.some((one) => one.startsWith("-"))) throw new Error(`Unknown option. ${SPEC_LIVE_USAGE}`);
-  return { files, hasRatings: !args.includes("--no-ratings"), policy: args.includes("--first-answers") ? "first" : "careful", isQueued: args.includes("--queue-build-only") };
+  return { files, hasRatings: !args.includes("--no-ratings"), policy: args.includes("--first-answers") ? "first" : "careful", isQueued: args.includes("--queue-build-only"), ...(replies === undefined ? {} : { replies }) };
 }
 
 // Two specifications of different kinds of insurance, so that no run looks at one text only. The second one has no headings and no tables.
@@ -42,6 +55,7 @@ export async function mainSpecLive(deps) {
   let files;
   let root;
   let given;
+  let replies = "";
   try {
     const common = gitCommonDir();
     if (!isAbsolute(common)) throw new Error("The common git folder must be an absolute path.");
@@ -52,6 +66,7 @@ export async function mainSpecLive(deps) {
     files = given.files.length === 0 ? defaultFiles(inputs, packageDir) : given.files.map((one) => resolve(cwd, one));
     // Each file is there before the first call of the model.
     for (const file of files) if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`No file at ${file}. ${SPEC_LIVE_USAGE}`);
+    if (given.replies !== undefined) replies = repliesFolder(resolve(cwd, given.replies));
     root = join(inputs, "eval-runs");
     checkRunsDir({ dir: root, workTreeRoots: workTreeRoots(), isIgnored });
     mkdirSync(root, { recursive: true });
@@ -79,6 +94,7 @@ export async function mainSpecLive(deps) {
       ASSIST_E2E_SPEC_DIR: folder,
       ASSIST_E2E_SPEC_RATINGS: given.hasRatings ? "1" : "0",
       ASSIST_E2E_SPEC_POLICY: given.policy,
+      ASSIST_E2E_SPEC_REPLIES: replies,
       ASSIST_E2E_LIVE_TOKEN: token,
       ASSIST_E2E_LIVE_ACCOUNT: SANDPIT_ACCOUNT_ID,
       ASSIST_E2E_LIVE_XDG: xdg,

@@ -5,7 +5,7 @@ import { recorderUrlOf } from "../global-setup";
 import { limitMinutesOf } from "../scripts/spec-live-limit.mjs";
 import { browserScreen, fullPicture, guardTraffic } from "./browser";
 import { CREDENTIALS, specCore } from "./core";
-import { collectModelCalls, NOT_COMPLETE_DIR } from "./model-calls";
+import { collectModelCalls, NOT_COMPLETE_DIR, readReplies } from "./model-calls";
 import { reportText, runSteps } from "./runner";
 import type { PolicyName } from "./policy";
 import { QUIET_MS, stepsOf } from "./steps";
@@ -25,7 +25,10 @@ test("builds and imports a scheme from a specification", async ({ page, context,
   const core = specCore();
   const save = (name: string, text: string) => writeFileSync(join(folder, name), text);
   mkdirSync(join(folder, NOT_COMPLETE_DIR), { recursive: true });
-  const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port), { save });
+  const earlier = process.env.ASSIST_E2E_SPEC_REPLIES ?? "";
+  const replies = earlier === "" ? [] : await readReplies(earlier);
+  if (earlier !== "") console.log(`${replies.length} saved replies from ${earlier}. The same request gets its saved reply, and any other request goes to the model.`);
+  const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port), { save, replies });
   try {
     const traffic = await guardTraffic(context, page, new URL(baseURL!).origin, core);
     const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS !== "0", policy }), {

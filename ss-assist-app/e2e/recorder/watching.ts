@@ -1,12 +1,13 @@
 import type { AiBinding } from "../../src/worker/model";
-import type { RecorderFetch } from "./bindings";
+import { replyOf, type RecorderFetch } from "./bindings";
 import { errorText } from "./errorText";
 
 // The binding of the watch mode, for the start-to-end run on the real model (e2e/spec-live). It gives the stream of the model to the
 // adapter at once, part by part, as in production. The record binding cannot do that: it reads a full reply first, and the adapter stops
 // a call with no sign for 2 minutes. It posts the start, a sign, and the end of each call to the collector on 127.0.0.1, with counts only.
 // Before the end it posts the request and the reply, so that the results folder has them for a replay. It never has a header or a token.
-// When the collector does not answer the start, no model call goes out.
+// When the collector does not answer the start, no model call goes out. A collector that has the replies of an earlier run says so in its
+// answer. The binding then asks it for the reply of the same request, and the model gets only a request that has none.
 //
 // The adapter cancels the stream at [DONE], and the page then closes its request. The platform stops each open fetch of a request that ended,
 // so an end that goes out after [DONE] is lost. So the end goes out before the part with [DONE], and hold keeps the request open for each other end.
@@ -15,6 +16,7 @@ const SIGN_MS = 10_000;
 
 type Hold = (task: Promise<unknown>) => void;
 type Post = (path: string, body: Record<string, unknown>) => Promise<boolean>;
+type Ask = (path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 function usageIn(reply: unknown): Record<string, unknown> | undefined {
@@ -96,21 +98,35 @@ function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, kee
 }
 
 export function watchingAi(real: AiBinding | undefined, collector: URL, fetcher: RecorderFetch = (url, init) => fetch(url, init), now: () => number = Date.now, hold: Hold = () => {}): AiBinding {
+  const send = (path: string, body: Record<string, unknown>) => fetcher(new URL(path, collector).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const post: Post = (path, body) =>
-    fetcher(new URL(path, collector).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(
+    send(path, body).then(
       ({ ok }) => ok,
       () => false,
     );
+  // Undefined: the collector did not answer.
+  const ask: Ask = async (path, body) => {
+    try {
+      const response = await send(path, body);
+      const answer = response.ok ? await response.json() : undefined;
+      return isObject(answer) ? answer : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   return {
     ...(real?.toMarkdown === undefined ? {} : { toMarkdown: real.toMarkdown.bind(real) }),
     run: async (model, inputs) => {
       if (real === undefined) throw new Error("watch mode needs the AI binding of the Worker.");
       const id = crypto.randomUUID();
-      if (!(await post("/start", { id, model, ...settingsOf(inputs) }))) throw new Error("The collector did not count the call. No model call was sent.");
+      const started = await ask("/start", { id, model, ...settingsOf(inputs) });
+      if (started === undefined) throw new Error("The collector did not count the call. No model call was sent.");
       // A reply that the collector did not save has no file in run.json. The call goes on.
       const keep: Keep = (reply, isComplete) => post("/reply", { id, request: { model, inputs }, reply, isComplete });
       try {
-        const reply = await real.run(model, inputs);
+        const saved = started.hasReplies === true ? await ask("/saved", { id, request: { model, inputs } }) : {};
+        if (saved === undefined) throw new Error("The collector did not say if it has a saved reply. No model call was sent.");
+        const reply = "reply" in saved ? replyOf(saved.reply) : await real.run(model, inputs);
         if (reply instanceof ReadableStream) return watched(reply as ReadableStream<Uint8Array>, id, post, keep, hold, now);
         await keep(reply, true);
         await post("/end", { id, usage: usageIn(reply) });

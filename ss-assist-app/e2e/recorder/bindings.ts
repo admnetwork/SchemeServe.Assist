@@ -27,7 +27,7 @@ async function streamText(stream: ReadableStream): Promise<string> {
 const isStreamRecord = (reply: unknown): reply is StreamRecord => typeof reply === "object" && reply !== null && typeof (reply as Partial<StreamRecord>).sse === "string";
 
 // The reply that the adapter gets: the stream of a stream record, or the raw reply.
-const replyOf = (recorded: unknown): unknown => (isStreamRecord(recorded) ? new Response(recorded.sse).body : recorded);
+export const replyOf = (recorded: unknown): unknown => (isStreamRecord(recorded) ? new Response(recorded.sse).body : recorded);
 
 const defaultFetch: RecorderFetch = (url, init) => fetch(url, init);
 

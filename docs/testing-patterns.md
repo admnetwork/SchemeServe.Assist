@@ -52,7 +52,7 @@ One full suite at a time can run on this machine. When each task ran the full su
 
 ## The start-to-end run of "Build from a specification"
 
-`pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
+`pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only] [--replies <results folder>]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
 
 - With no file, it runs `inputs/Property Owners Spec - fake.txt` of the primary checkout, and then `ss-assist-app/eval/e4/second/specification.txt`. The files that you give replace these two files. Use texts of different kinds of insurance, so that no change fits one text only.
 - The files run one after the other, with one build of the page. A run that fails does not stop the next one. The exit code is 0 when each run is complete.
@@ -62,6 +62,7 @@ One full suite at a time can run on this machine. When each task ran the full su
 - `--queue-build-only` holds the queue only for the build of the page. Start the run with no queue then. Chromium and the Worker run outside the queue, and `playwright test` is a heavy command in the harness config. So use the option only when Nic agreed to it.
 - Each step saves a picture and the text of the page. The preview of each document also has a picture, and its file is saved. `run.json` has the time, the errors, the tokens, the cost, and the counts. It also has one line for each model call, with its task, effort, start, and time. `posts.json` has the records that the import wrote. `rules.txt` has one line for each rule.
 - `replies/` has the request and the reply of each model call, and `run.json` names the file of each call. The files have the form of a recording, so the replay mode of the e2e Worker can read the folder with no new call. `replies/not-complete/` has the replies that broke, and a replay cannot use them. These files have the text of the specification, so keep them in `inputs/`.
+- `--replies <results folder>` starts a run with the saved replies of an earlier run. The same request gets its saved reply at no cost, and any other request goes to the model. Use it with the same file after a change of the script or of the page. The run prints how many calls came from the folder, and `run.json` marks each one with `isSaved`. After a change of a prompt, that request and the requests that use its reply go to the model. The new results folder has all the replies, so the next run can start from it.
 - The run opens each closed list before it saves the text, and closes it again. The details of one rule stay closed.
 - The page can reach only its own Worker and the fake SchemeServe in `e2e/spec-live/core.ts`. A request that the fake does not know stops the run. For a new route, add it to `test/fake-core.ts`.
 - The choices are a fixed policy in `e2e/spec-live/policy.ts`. The run writes each choice in `run.json`. The policy reads the buttons and the lists of the page. It takes the first endorsement of a list.

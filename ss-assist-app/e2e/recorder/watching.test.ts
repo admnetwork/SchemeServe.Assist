@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { FakeAi, choicesReply } from "../../test/fake-ai";
 import { chooseAi } from "../ai-mode";
 import { recorderOptionsOf, workerVarFlags } from "../global-setup";
 import { callsModel, isLiveMode } from "../helpers/configParts";
-import { callLines, collectModelCalls, totalsOf, type ModelCalls } from "../spec-live/model-calls";
+import { callLines, collectModelCalls, NOT_COMPLETE_DIR, readReplies, REPLIES_DIR, totalsOf, type ModelCalls } from "../spec-live/model-calls";
 import { replayingAi } from "./bindings";
 import { startRecorder } from "./server";
 import { watchingAi } from "./watching";
@@ -119,6 +119,49 @@ describe("watchingAi", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  it("takes the saved reply of an earlier run for the same request, and sends each other request to the model", async () => {
+    const root = mkdtempSync(join(tmpdir(), "assist-replies-"));
+    try {
+      mkdirSync(join(root, NOT_COMPLETE_DIR), { recursive: true });
+      const save = (name: string, text: string) => writeFileSync(join(root, name), text);
+      const reply = (response: string) => `data: ${JSON.stringify({ response, usage })}\n\ndata: [DONE]\n\n`;
+      const inputs = (content: string) => ({ messages: [{ role: "user", content }], stream: true });
+      const real = (...replies: string[]) => {
+        const asked: unknown[] = [];
+        return { asked, run: async (_model: string, own: Record<string, unknown>) => (asked.push(own), new Response(reply(replies.shift()!)).body) };
+      };
+      const ask = async (calls: ModelCalls, ai: AiBinding, content: string) => new Response((await watchingAi(ai, new URL(calls.url)).run(MODEL, inputs(content))) as ReadableStream).text();
+      const before = await collectModelCalls(0, { save });
+      open.push(before);
+      const first = real("one", "two £");
+      expect([await ask(before, first, "A"), await ask(before, first, "A")]).toEqual([reply("one"), reply("two £")]);
+
+      const saved = new Map<string, string>();
+      // The results folder and its folder of replies are both good.
+      expect(await readReplies(join(root, REPLIES_DIR))).toHaveLength(2);
+      const calls = await collectModelCalls(0, { save: (name, text) => void saved.set(name, text), replies: await readReplies(root) });
+      open.push(calls);
+      const model = real("new", "third");
+      // The two replies of one request come in their order. After them, the request is new.
+      expect([await ask(calls, model, "A"), await ask(calls, model, "B"), await ask(calls, model, "A"), await ask(calls, model, "A")]).toEqual([reply("one"), reply("new"), reply("two £"), reply("third")]);
+      expect(model.asked).toEqual([inputs("B"), inputs("A")]);
+      // A saved reply costs nothing, and the new folder has it too, so the next run can start from that folder.
+      expect(totalsOf(calls.calls)).toMatchObject({ calls: 4, saved: 2, open: 0, failed: 0, promptTokens: 2000, completionTokens: 400, withoutUsage: 0 });
+      expect(totalsOf(calls.calls).usd).toBeCloseTo(totalsOf(before.calls).usd);
+      expect(callLines(calls.calls, 0).map(({ isSaved }) => isSaved)).toEqual([true, undefined, true, undefined]);
+      expect(saved.size).toBe(4);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("sends no call to the model when the collector counts the call and then does not say if it has a reply", async () => {
+    const real = new FakeAi([{ whole: choicesReply("{}") }]);
+    const fetcher = async (url: string) => (url.endsWith("/start") ? { ok: true, status: 200, json: async () => ({ hasReplies: true }) } : { ok: false, status: 500, json: async () => ({}) });
+    await expect(watchingAi(real, new URL("http://127.0.0.1:1"), fetcher).run(MODEL, {})).rejects.toThrow(/No model call was sent/);
+    expect(real.calls).toEqual([]);
   });
 
   it("sends no call to the model when the collector does not answer", async () => {

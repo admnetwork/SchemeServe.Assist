@@ -103,7 +103,7 @@ const stopText = ({ failedStep, steps }: RunReport) => {
 export function reportText(report: RunReport): string {
   const { ok, seconds, model, steps, leftOut, stillOpen } = report;
   const notes = steps.at(-1)?.notes ?? {};
-  const cost = `${model.calls} model calls, ${model.promptTokens} tokens in, ${model.completionTokens} tokens out, USD ${model.usd.toFixed(2)}${model.withoutUsage === 0 ? "" : ` (${model.withoutUsage} calls gave no count)`}`;
+  const cost = `${model.calls} model calls, ${model.saved === 0 ? "" : `${model.saved} of them from the saved replies and ${model.calls - model.saved} from the model, `}${model.promptTokens} tokens in, ${model.completionTokens} tokens out, USD ${model.usd.toFixed(2)}${model.withoutUsage === 0 ? "" : ` (${model.withoutUsage} calls gave no count)`}`;
   const errors = steps.reduce((sum, { consoleErrors, failedRequests }) => sum + consoleErrors.length + failedRequests.length, 0);
   return [
     ok ? "The run is complete." : stopText(report),

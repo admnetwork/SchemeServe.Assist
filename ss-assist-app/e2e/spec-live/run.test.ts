@@ -770,6 +770,14 @@ it("knows each answer of the decisions of the rules", () => {
   expect(canAnswer(GROUP_TEXT.askFactsAgain, "group")).toBe(false);
 });
 
+it("prints how many calls came from the saved replies, and marks them in run.json", async () => {
+  const call = { id: "1", model: "@cf/zai-org/glm-5.3", startedAt: 0, endedAt: 1, usage: { promptTokens: 10, completionTokens: 5 } };
+  const { own, saved } = deps(specCore(), { read: async () => readPage() } as unknown as Screen);
+  const report = await runSteps([{ name: "read", run: async () => {} }], { ...own, calls: [{ ...call, isSaved: true }, { ...call, id: "2" }] });
+  expect(reportText(report)).toContain("2 model calls, 1 of them from the saved replies and 1 from the model, 10 tokens in, 5 tokens out");
+  expect(JSON.parse(saved.get("run.json")!).calls.map(({ isSaved }: { isSaved?: true }) => isSaved)).toEqual([true, undefined]);
+});
+
 it("takes a target that Assist found before the list of the environment", () => {
   const radio = (name: string, index: number, isOn = false) => ({ name, index, isOn });
   const list = { at: 4, name: "Insurer", values: ["1007", "1050"] };

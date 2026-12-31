@@ -92,6 +92,22 @@ describe("mainSpecLive", () => {
     }
   });
 
+  it("gives the run the folder with the replies of an earlier run, and starts no child with a folder that has none", async () => {
+    const { root, calls, said, deps } = setup({ args: ["other.md", "--replies", "earlier"] });
+    mkdirSync(join(root, "earlier", "replies"), { recursive: true });
+    expect(await mainSpecLive(deps)).toBe(1);
+    expect(said).toEqual([expect.stringContaining(`No saved replies in ${join(root, "earlier")}`)]);
+    writeFileSync(join(root, "earlier", "replies", "001-build_plan-0-1.json"), "{}");
+    expect(await mainSpecLive(deps)).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.env).toMatchObject({ ASSIST_E2E_SPEC_FILE: join(root, "other.md"), ASSIST_E2E_SPEC_REPLIES: join(root, "earlier", "replies") });
+    // An old value of the shell gives no replies.
+    const plain = setup({ args: ["other.md"], env: { ASSIST_E2E_SPEC_REPLIES: "/old" } });
+    expect(await mainSpecLive(plain.deps)).toBe(0);
+    expect(plain.calls[1]!.env.ASSIST_E2E_SPEC_REPLIES).toBe("");
+    for (const args of [["--replies"], ["--replies", "--no-ratings"], ["--replies", "a", "--replies", "b"]]) expect(() => parseSpecArgs(args)).toThrow(/--replies/);
+  });
+
   it("stops after a failed build of the page", async () => {
     const { calls, deps } = setup();
     expect(await mainSpecLive({ ...deps, run: async (...args) => (await deps.run(...args), 2) })).toBe(2);

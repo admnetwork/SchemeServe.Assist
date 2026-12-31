@@ -160,7 +160,7 @@ function isPartHashes(value: unknown): value is PartHashes {
 // The recordings of each folder. At load the recorder checks only that the request still gives the stored hash. It keeps
 // the stored kind, unit, and parts for the stale report, so a change to key.ts or to a schema name does not stop the
 // start. file names the recording by its path in its folder, and the folder.
-async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile & { file: string })[]> {
+export async function readRecordings(dirs: readonly string[]): Promise<(RecordingFile & { file: string })[]> {
   const recordings: (RecordingFile & { file: string })[] = [];
   for (const dir of dirs) {
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {
