@@ -151,6 +151,27 @@ describe("the limits", () => {
     expect(ofText(`${table("Standard limit £5m")}\n# 6. Property Owner's Liability\n\nDefault limit should be £5m.\n`)).toBe("Property owners liability: £5m");
   });
 
+  it("are for the class of liability, and a general limit is only a quote", () => {
+    const own = proposedLimits(specSections(`${table("Standard limit £5m")}\n# 6. Liability\n\nDefault limit should be £2m.\n`), ["liability"])!;
+    expect(own.text).toBe("Property owners liability: £5m");
+    expect(own.units.map(({ text }) => text)).toEqual([expect.stringContaining("£5m"), "Default limit should be £2m."]);
+    expect(ofText("# 6. Liability\n\nDefault limit should be £2m.\n")).toBe("Liability: £2m");
+  });
+
+  it("have a quote for each other limit of the same cover", () => {
+    const own = proposedLimits(specSections(`# 6. Property Owners Liability\n\nDefault limit should be £5m.\n\nThe maximum is £2,000 for new clients.\n\nThe premium is £50.\n`), ["liability"])!;
+    expect(own.text).toBe("Property Owners Liability: £5m");
+    expect(own.units.map(({ text }) => text)).toEqual(["Default limit should be £5m.", "The maximum is £2,000 for new clients."]);
+  });
+
+  it("come from a column of standard limits", () => {
+    const rows = (header: string, ...lines: string[]) => `# 5. Limits\n\n| ${header} |\n|${" --- |".repeat(header.split("|").length)}\n${lines.map((line) => `| ${line} |\n`).join("")}`;
+    expect(ofText(rows("Cover | Standard limit | Premium", "Public liability | £5m | £50", "Employers liability | GBP 10,000,000 | GBP 75", "Products liability | Not applicable | £5"))).toBe("Public liability: £5m\nEmployers liability: GBP 10,000,000");
+    expect(ofText(rows("Cover | Standard limit", "Public liability | £5m, £2m for glass"))).toBeNull();
+    expect(ofText(rows("Cover | Standard limit | Limit for glass", "Public liability | £5m | £2m"))).toBeNull();
+    expect(ofText(rows("Cover | Standard limit | Notes", "Public liability | £5m | Increases to £10m"))).toBeNull();
+  });
+
   it("have no proposal when two texts give different amounts", () => {
     expect(ofText(`${table("Standard limit GBP 5,000,000")}\n# 6. Property Owners Liability\n\nDefault limit should be GBP 2,000,000.\n`)).toBeNull();
   });

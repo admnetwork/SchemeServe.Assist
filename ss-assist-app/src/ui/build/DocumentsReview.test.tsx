@@ -344,3 +344,15 @@ it("says which table prints a question that asks the broker to check something, 
   show(withPrompt(true));
   expect(card("Statement of Fact").queryByText(NOTICE)).toBeNull();
 });
+
+it("names a question that makes a match unsure and that the document does not have", () => {
+  cleanup();
+  const own = rewordedBuild();
+  own.questionPages[0]!.questions.push({ ...own.questionPages[0]!.questions[2]!, formName: "Started", text: "Business start date" });
+  const other = specSections("# 11. Policy Schedule\n\n- Start date\n");
+  const Dates = () => <DocumentsReview review={useDocumentsReview({ set: own, sections: other })} />;
+  render(<Dates />);
+  expect(row("Start date").getByText(/The build also has: Business start date\./)).toBeTruthy();
+  click(/^Correct/, row("Start date"));
+  expect(row("Start date").queryByText(/The build also has/)).toBeNull();
+});

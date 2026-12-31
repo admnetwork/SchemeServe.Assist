@@ -80,6 +80,29 @@ describe("a disclosure with another question about the same thing", () => {
     expect(outcomes(field("Flood disclosures"), each(SURE, [label, type]))[0]![1]).toBe(false);
   });
 
+  it.each([
+    ["Claims declared", "Any claims in the last 5 years?", "Claims history", "Text"],
+    ["Subsidence disclosures", "Any history of subsidence?", "Subsidence cover required?", "YesNo"],
+    ["Flood disclosures", "Any history of flood?", "Flood excess", "Money"],
+  ])("shows both questions for %s, the found one first", (item, found, other, type) => {
+    // The other question is before the found one in the build.
+    expect(outcomes(field(item), each([other, type], [found, "YesNo"]))).toEqual([["built", false, [found, other]]]);
+    expect(outcomes(statement(item), text(other, type), text(found, "YesNo", "B"))).toEqual([["built", false, [found, other]]]);
+  });
+
+  it.each([
+    ["Claims declared", "Any claims?", "Date of claim"],
+    ["Claims declared", "Any claims?", "Total value of claims"],
+    ["Losses declared", "Any losses?", "Total value of losses"],
+    ["Claims declared", "Any claims?", "Cause of the claim"],
+  ])("does not ask for %s with %s and the detail %s", (item, found, detail) => {
+    expect(outcomes(field(item), each([found, "YesNo"], [detail, "Text"]))).toEqual(BUILT(found));
+  });
+
+  it.each(["Any claims in the last five years?", "Any claims in the last ten years?", "Any claims at this venue in the last one year?", "Any claims at the site?", "Any claims for this vehicle?"])("does not ask for %s", (label) => {
+    expect(outcomes(field("Claims declared"), each([label, "YesNo"]))).toEqual(BUILT(label));
+  });
+
   it.each(["Flood details", "Details of flood", "Description of flood"])("is certain beside %s, which asks for the details", (label) => {
     expect(outcomes(field("Flood disclosures"), each(SURE, [label, "TextArea"]))).toEqual(BUILT(SURE[0]));
   });
@@ -90,6 +113,13 @@ describe("the covers", () => {
     expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"))[0]![1]).toBe(false);
     // It does not hide behind a cover that code knows.
     expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"), text("Public liability required?", "YesNo", "B"))).toEqual([["built", false, [label, "Public liability required?"]]]);
+  });
+
+  it.each([
+    ["Stock", "Stock cover required?", "Deterioration of stock cover required?"],
+    ["Public liability", "Public liability required?", "Does a contract require public liability?"],
+  ])("show each question about %s, the known one first", (cover, known, other) => {
+    expect(outcomes(schedule(`Cover summary | ${cover}`), text(other, "YesNo"), text(known, "YesNo", "B"))).toEqual([["built", false, [known, other]]]);
   });
 
   it("are to check for an amount of the policy before", () => {
@@ -152,6 +182,26 @@ describe("the client and the policy", () => {
     expect(outcomes(statement("Start date"), text("Business start date", "DatePicker"))[0]![1]).toBe(false);
     expect(outcomes(statement("Policy start date"), text("Business start date", "DatePicker"))).toEqual(BUILT("Cover starts"));
     expect(outcomes(statement("Start date"), text("Required policy start date", "InceptionDate"))).toEqual(BUILT("Cover starts"));
+  });
+
+  it("reads each question of the build for the date, also one that the document does not have", () => {
+    const [item] = review(schedule("Client details | Start date"), text("Business start date", "DatePicker")).items;
+    expect(item).toMatchObject({ state: "built", isCertain: false, by: ["Cover starts"], also: ["Business start date"] });
+    const [own] = review(statement("Start date"), text("Business start date", "DatePicker")).items;
+    expect(own).toMatchObject({ isCertain: false, by: ["Cover starts", "Business start date"], also: [] });
+  });
+
+  it.each([["Accountant email", "Client.Email"], ["Broker telephone", "Client.Phone"], ["Surveyor", "Client.ContactName"]])("asks about %s, because the label names another person", (label, type) => {
+    const [found] = outcomes(schedule("Insured details | contact details"), text(label, type, "O"), ...CLIENT);
+    expect(found).toEqual(["built", false, ["Main contact", "Contact email", label]]);
+  });
+
+  it("knows the usual labels of the contact details", () => {
+    for (const label of ["Email address", "Mobile telephone number", "Main contact email", "Client's phone number"]) expect(outcomes(schedule("Insured details | contact details"), text(label, "Client.Email"))).toEqual(BUILT(label));
+  });
+
+  it("takes the policy term before a question with only the word", () => {
+    expect(outcomes(statement("Policy start date and term"), text("Term"), text("Policy term", "DropDown", "T"))).toEqual(BUILT("Cover starts", "Policy term"));
   });
 
   it("reads the first word of a list for its later parts", () => {
