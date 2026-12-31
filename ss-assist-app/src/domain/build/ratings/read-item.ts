@@ -13,6 +13,7 @@ import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { toCome } from "./to-come";
+import { isProse, sentencesFor } from "./sentences";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
@@ -95,14 +96,14 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
 }
 
 const QUOTE_TEXT = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
-// A line above the price that says what each price of the list is for.
+// A line above the price that says what each price of the list is for. A paragraph above it has its own prices.
 const PRICE_LINE = /\b(?:premiums?|prices?|costs?|charges?|amounts?|rates?)\b/i;
 
 function fixedReasons(given: GivenItem, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   if (given.basis !== "flat-premium" || cover === undefined) return [];
   const own = pricedCover(cover, context);
   if (own?.sumInsured !== undefined || own === undefined) return [`${cover.name} has a rate for its sum insured too. Assist can use one price for each cover.`];
-  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|"))]);
+  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [sentencesFor(text, given) ?? text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|") && !isProse(line))]);
   const each = texts.flatMap((text) => eachThing(text) ?? [])[0];
   if (each !== undefined) return [`The specification gives this premium for each ${each}, and Assist can build a fixed premium for the policy only.`];
   const asked = [...given.factors.map(({ question }) => question), own.selectedBy?.question ?? null];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kennel, kennelSet } from "../../../../test/rating-prose";
+import { KENNEL_FIRST, KENNEL_SECOND, kennel, kennelSet } from "../../../../test/rating-prose";
 import { exampleCases } from "./example-cases";
 import { reviewRating, withTax } from "./review";
 import { RATING_SETTINGS } from "./settings";
@@ -74,5 +74,65 @@ describe("A price that depends on an age", () => {
 
   it("names the table of an answer that the policy does not have", () => {
     expect(reasons(kennel())).toContain('It depends on an answer of each row of "Walkers"');
+  });
+});
+
+describe("The sentences of a paragraph with more than one price", () => {
+  const GROUP = "These words are not in the rating";
+  const SECTION = "1. Charges";
+  // No question of the scheme chooses the walkers, and that question of the review is not about words.
+  const blocking = (read: ReturnType<typeof kennel>) => review(read).open.filter(({ blocks, label }) => blocks && label !== "Walkers");
+  const entries = (read: ReturnType<typeof kennel>) => blocking(read).flatMap(({ label, reason, texts }) => (label === GROUP ? texts!.map((one) => [one.label, one.text]) : [[label, reason]]));
+  const RIVER = [SECTION, "We add 12% for a kennel near a river"];
+
+  it("belong to the item that uses them, and a number with no item has the name of the section", () => expect(entries(kennel())).toEqual([RIVER]));
+
+  it("have the price of a cover, also when another sentence is for each thing", () => {
+    const own = review(kennel());
+    expect(own.spec.items.find(({ label }) => label === "Grooming")!.cells).toMatchObject([{ state: "built", value: "60" }]);
+    expect(kennel().aside.map(({ given }) => given.label)).toEqual(["Charge for each walker", "Walker with a second job", "Feed"]);
+  });
+
+  it("still ask at the item for a word that changes its price", () => {
+    const first = KENNEL_FIRST.map((text) => (text.startsWith("Grooming") ? "Grooming cover is a flat £60 in Wales." : text.startsWith("A fence") ? "A fence takes 4% off and a camera takes off another 4%, doubled at night." : text));
+    const found = entries(kennel({ first }));
+    expect(found).toContainEqual(["Grooming", "Grooming cover is a flat £60 in Wales"]);
+    expect(found).toContainEqual(["Fence", expect.stringContaining('"doubled"')]);
+    expect(found).toHaveLength(3);
+  });
+
+  it.each([
+    ["a price with no item", "Collars are £8.", [SECTION, "Collars are £8"]],
+    ["a number in words", "A kennel by the sea costs a third more.", [SECTION, "A kennel by the sea costs a third more"]],
+    ["a multiplier", "At night everything is doubled.", [SECTION, "At night everything is doubled"]],
+    ["a cover with no price here", "Walkers get cover for the whole day.", undefined],
+    ["a limit of the prices", "These prices are for Wales only.", [SECTION, "These prices are for Wales only"]],
+    ["a price for each thing", "The premium is for each dog.", [SECTION, "The premium is for each dog"]],
+    ["no number and no cover", "Now you know how we think about it.", undefined],
+  ])("never lose %s", (_, text, entry) => {
+    const found = entries(kennel({ first: [...KENNEL_FIRST, text] }));
+    expect(found).toHaveLength(entry === undefined ? 1 : 2);
+    expect(found).toEqual(expect.arrayContaining(entry === undefined ? [RIVER] : [RIVER, entry]));
+  });
+
+  it("go on with the item of the sentence before, when they start with a word such as It", () => {
+    const first = KENNEL_FIRST.flatMap((text) => (text.startsWith("Grooming") ? [text, "It is for small dogs."] : [text]));
+    expect(entries(kennel({ first }))).toEqual(expect.arrayContaining([["Grooming", "It is for small dogs"]]));
+  });
+
+  it("have another number of a cover at that cover", () => {
+    const found = entries(kennel({ second: [...KENNEL_SECOND, "Transport in winter is £95."] }));
+    expect(found).toContainEqual(["Transport", expect.stringContaining('"£95"')]);
+  });
+
+  it("have an entry also when no item of the paragraph is in the rating", () => {
+    const read = kennel({ second: ["Feed cover is charged at £2.10 for every £100 of the feed.", "The premium for bowls is £3."], change: ({ covers, items }) => ({ covers, items: items.filter(({ label }) => !["Smallest premium", "Transport"].includes(label)) }) });
+    expect(entries(read)).toEqual([RIVER, [SECTION, "The premium for bowls is £3"]]);
+  });
+
+  it("need one answer for the whole list", () => {
+    const open = blocking(kennel())[0]!;
+    const edits: Edits = [{ kind: "agree", item: open.item, reason: open.reason, label: open.label }];
+    expect(review(kennel(), edits).open.filter(({ label }) => label === GROUP)).toEqual([]);
   });
 });

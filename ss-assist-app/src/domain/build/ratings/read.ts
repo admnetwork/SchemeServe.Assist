@@ -302,11 +302,12 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
-  const words = openWords({
+  const { found: words, noItem } = openWords({
     units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule" })),
     built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
     aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
     named: new Set([...repeats, ...found.wrong.map(({ given }) => given)].flatMap(unitsOf)),
+    absent: [...found.aside, ...found.wrong].map(({ given }) => ({ given, unitIds: unitsOf(given) })),
     told: new Set(empty.flatMap(({ given }) => unitsOf(given))),
     covers: allCovers(read).map(({ name }) => name),
     defaults,
@@ -316,6 +317,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const own = words.get(item.id);
     return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }), ...(own.around.length === 0 ? {} : { around: own.around }) };
   });
+  if (noItem.length > 0) found.spec.noItemTexts = noItem;
   found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

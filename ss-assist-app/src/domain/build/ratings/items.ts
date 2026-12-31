@@ -92,4 +92,5 @@ export type RatingItem = {
 export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[] };
+// noItemTexts: the sentences that can change a price and that no item uses (sentences.ts).
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[] };

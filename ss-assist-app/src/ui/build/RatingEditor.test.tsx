@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
+import { kennel, kennelSet as proseSet } from "../../../test/rating-prose";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
@@ -396,6 +397,15 @@ describe("The words that are not in the rating", () => {
     expect(document.activeElement?.closest("tr")?.textContent).toContain("Breakdown");
     fireEvent.click(decisions.getByRole("button", { name: "Use the prices without these words" }));
     expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
+  });
+
+  it("have no button for a sentence that is about no price of the rating", () => {
+    const { spec } = kennel();
+    const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet() })} />;
+    render(<Prose />);
+    const [river] = within(screen.getByRole("list", { name: "These words are not in the rating" })).getAllByRole("listitem");
+    expect(river!.textContent).toBe('1. Charges: "We add 12% for a kennel near a river". The rating does not use this sentence. ');
+    expect(within(river!).queryByRole("button")).toBeNull();
   });
 
   it("are bold, and each entry has the price of the rating", () => {

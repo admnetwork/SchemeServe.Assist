@@ -110,11 +110,13 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                   {texts.map((one) => (
                     <li key={`${one.item} ${one.text}`}>
                       <span>
-                        <strong>{one.label}</strong>: {one.notes === undefined ? <>"<Marked text={one.text} words={one.words} />"</> : "the notes of the table"}{one.section === "" ? "" : ` (${one.section})`}{one.notes === undefined && `. ${usesText(itemOf(one.item), one.cells)}`}{one.note !== undefined && ` ${one.note}`}
+                        <strong>{one.label}</strong>: {one.notes === undefined ? <>"<Marked text={one.text} words={one.words} />"</> : "the notes of the table"}{one.section === "" ? "" : ` (${one.section})`}{one.notes === undefined && `. ${itemOf(one.item) === undefined ? RATING_TEXT.noItemText : usesText(itemOf(one.item), one.cells)}`}{one.note !== undefined && ` ${one.note}`}
                       </span>{" "}
-                      <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
-                        Go to {one.label}
-                      </button>
+                      {itemOf(one.item) !== undefined && (
+                        <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
+                          Go to {one.label}
+                        </button>
+                      )}
                       {one.notes !== undefined && (
                         <ul className="rating-decisions__notes" aria-label={`Notes of ${one.label}`}>
                           {one.notes.map(({ row, note, cells }) => (
