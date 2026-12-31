@@ -9,8 +9,9 @@ import { contentWords, plainWords } from "./spec-texts";
 // policy. So the calls that build and correct the section get the row of its cover, as a sentence about more than one subject (spec-general.ts). Such a
 // row is about the cover and not about one question. So after the build it gives a doubt to the person and never a move (spec-place.ts).
 //
-// A table can also say where an excess, a charge, or a document goes. So code reads no table whose headings, section title, or words directly
-// before it speak of such a thing. The name of the cover is in the first column. A row whose place code cannot read gives nothing.
+// A table can also say where an excess, a charge, or a document goes. No list of such things is complete. So code reads a column only when its
+// heading clearly says that a cover is taken, chosen, or arranged for something, and when the first column has the covers by its heading. A heading
+// such as "Applies" or "Per" gives no place. A row whose place code cannot read gives nothing.
 //
 // Limit: a cover for the policy that the build puts in the table of the items gives no doubt.
 
@@ -18,7 +19,8 @@ import { contentWords, plainWords } from "./spec-texts";
 // null for the policy. row has the row with its header, and short has only its name and its place.
 export type CoverPlace = { cover: string; heading: string; words: string; noun: string | null; sectionId: string; row: string; short: string };
 
-const OTHER_THING = /\b(?:excess\w*|deductibles?|limits?|maximum|minimum|premiums?|pric\w+|costs?|charg\w+|fees?|rate[sd]?|rating|tax\w*|commissions?|discounts?|loadings?|pay\w*|paid|documents?|certificates?|wordings?|schedules?|claims?|claimed|sen[dt]|sends|issued?|survey\w*|inspect\w*|refer\w*|endorse\w*|authority)\b/;
+const COVERS = /^(?:(?:the|our|optional) )?(?:name of (?:the )?)?(?:covers?|insurances?)$/;
+const PLACE_OF_COVER = /^(?:(?:the )?(?:covers?|insurance|it) (?:(?:is|are) )?(?:(?:taken|chosen|selected|arranged|insured|bought|asked|given) )?|(?:taken|chosen|selected|arranged|insured|bought|asked|given) )for$/;
 const EACH_ITEM = /^(?:(?:for|in|at|on|to) )?(?:(?:each|every)(?: one)?(?: of(?: (?:the|our|your|their))?)?|per) (\w+)$/;
 const THE_POLICY = /^(?:(?:for|on|to|per) )?(?:(?:the|a|each|one) )?(?:whole |entire )?policy$/;
 const LINE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
@@ -43,11 +45,11 @@ function placesIn(text: string, sectionId: string): CoverPlace[] {
   if (at < 1) return [];
   const header = cellsOf(lines[at - 1]!);
   const rows = lines.slice(at + 1).map(cellsOf);
-  if (OTHER_THING.test(plainWords(header[0] ?? ""))) return [];
+  if (!COVERS.test(plainWords(header[0] ?? ""))) return [];
   return header.flatMap((heading, column): CoverPlace[] => {
     const nouns = rows.map((row) => itemOf(row[column] ?? ""));
     const read = nouns.filter((noun) => noun !== undefined);
-    if (column === 0 || OTHER_THING.test(plainWords(heading)) || read.length * 2 < rows.length || read.every((noun) => noun === null)) return [];
+    if (column === 0 || !PLACE_OF_COVER.test(plainWords(heading)) || read.length * 2 < rows.length || read.every((noun) => noun === null)) return [];
     const isShort = (_: string, index: number) => index === 0 || index === column;
     return rows.flatMap((row, index) => {
       const noun = nouns[index];
@@ -56,16 +58,9 @@ function placesIn(text: string, sectionId: string): CoverPlace[] {
   });
 }
 
-const lastSentence = (text: string) => text.trim().split(/(?<=[.!?])\s+|\n/).at(-1) ?? "";
-
 // The place of each cover in the tables of the specification. A cover with two different places has none, because code cannot know the right one.
 export function coverPlaces(checklist: Checklist): CoverPlace[] {
-  const all = checklist.sections.filter(({ title }) => !OTHER_THING.test(plainWords(title))).flatMap(({ sectionId, notRead }) =>
-    notRead.flatMap(({ kind, text }, index) => {
-      const before = notRead[index - 1];
-      return kind !== "table" || (before?.kind === "text" && OTHER_THING.test(plainWords(lastSentence(before.text)))) ? [] : placesIn(text, sectionId);
-    }),
-  );
+  const all = checklist.sections.flatMap(({ sectionId, notRead }) => notRead.flatMap(({ kind, text }) => (kind === "table" ? placesIn(text, sectionId) : [])));
   const same = ({ cover }: CoverPlace) => all.filter((one) => nameWords(one.cover) === nameWords(cover));
   return all.filter((one) => same(one)[0] === one && same(one).every(({ noun }) => noun === one.noun));
 }

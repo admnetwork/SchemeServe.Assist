@@ -485,14 +485,16 @@ function amountDoubt(name: string, sectionId: string, { build, checklist, ...fac
   return { sectionId, text, because: null, tableText, name, isGeneral: true, isAmount: true, why: tableText === null ? "which-table" : "not-clear" };
 }
 
-// The amount of something else than the cover, such as "Voluntary excess". A note in brackets only explains the amount.
+// The amount of something else than the cover, such as "Voluntary excess". A note in brackets, or words after "including", only explain the amount.
 const NO_COVER_AMOUNT = /\b(?:excess\w*|deductibles?|premiums?|fees?|turnover|wages?)\b/;
 
 // True when a question of the section of a cover chooses the cover or asks for its amount. "Name of the yard" and "Any hull claims?" do neither.
 function isOfCover(question: Question, cover: string): boolean {
   const text = question.text ?? "";
-  if ((isAmount(question) || isOtherMoney(question)) && !NO_COVER_AMOUNT.test(plainWords(withoutNote(text)))) return true;
   const type = parseControlType(question.controlType);
+  // A broker can also type a value in a text field.
+  const isValue = type === "Text" && /\b(?:sums? insured|values?)$/.test(plainWords(withoutNote(text)));
+  if ((isAmount(question) || isOtherMoney(question) || isValue) && !NO_COVER_AMOUNT.test(plainWords(withoutNote(text)).replace(/ (?:including|excluding|less) .*$/, ""))) return true;
   return type !== null && OPTION_TYPES.includes(type) && !/\bclaims?\b/.test(plainWords(text)) && (asksForCover([text], [`${cover} cover`]) || isSame(plainWords(text), plainWords(cover)));
 }
 
