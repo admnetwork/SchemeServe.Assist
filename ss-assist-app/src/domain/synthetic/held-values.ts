@@ -5,6 +5,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet, Rule as SetRule } from "../question-set/types";
 import type { Rule, RuleAction, RuleCondition } from "../rules/types";
 import { literalsOf } from "./literals";
+import { passwordNames } from "./passwords";
 
 // The parts of a rule that can hold a password or a key, by the function that the rules tool of the chat uses.
 export function heldParts(rule: Rule, choices?: ReadonlySet<string>): { conditions: RuleCondition[]; actions: RuleAction[] } {
@@ -68,7 +69,9 @@ export function answerGuard({ rules, set }: { rules: Pick<SchemeRules, "rules" |
   const isHeldText = holdsOne([...heldValues(rules.rules, set, rules.choiceQuestions)]);
   // A person never types the answer of a hidden question, so its default can be a value of the scheme only.
   const hidden = hiddenDefaults(set);
+  const isPassword = passwordNames(set);
   const shown = (questionName: string, value: string): string | null => {
+    if (isPassword(questionName)) return null;
     const name = questionName.replace(/_Row#\d+$/, "");
     const isChoice = rules.choiceQuestions?.has(name) ?? false;
     if ((value !== "" && hidden.has(upper(name))) || isHeldText(value) || safeTestValue(name, value, isChoice) !== value) return null;

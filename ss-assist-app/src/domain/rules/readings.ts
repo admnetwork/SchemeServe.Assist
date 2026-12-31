@@ -463,10 +463,10 @@ export const GET_ANSWER: Reading = {
   id: "get-answer",
   topic: "Get Answer",
   reading:
-    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has a value, the condition is not evaluated.",
+    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has the same text as the test value, it has no effect. When it has another text, the condition is not evaluated. The same applies to each other condition type.",
   basis: "assumption",
   source:
-    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. No source gives the purpose of TestValueHidden. In one saved bundle of a real scheme, read on 2026-12-31, the two texts are the same in 62 of 62 uses: 55 on Get Answer and 7 on Get Multipage Child (by name). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
 // Assumption. See rule-test/conditions.ts.
@@ -533,6 +533,28 @@ export const ROW_COUNT_MISSING: Reading = {
   basis: "assumption",
   source:
     "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: TableRowCount and TableIterator. No test on dev confirms it. docs/rule-engine.md. Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API also walks rows 0 to 99 when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). Core has no source for the rule engine (question 36 in docs/core-contract-questions.md).",
+};
+
+// See formula/parse.ts readReference and formula/evaluate.ts.
+export const ROW_COUNT_REFERENCE: Reading = {
+  id: "row-count-reference",
+  topic: "The count of rows in a formula",
+  reading:
+    "A formula reference with the suffix _RowCount, such as [SynthTable_RowCount], gives the answer <Name>_RowCount. It is the count of the rows that are not deleted. When the case has no such answer, the formula is not evaluated.",
+  basis: "source",
+  source:
+    "Core counts the rows that are not deleted and stores the count as the answer <Name>_RowCount (QuoteApi/BLL/CaseRecordCreationService.cs:1259-1275, :1521-1550, read on 2026-12-31). The grounding corpus uses the suffix in a formula to check if a table has rows (docs/schemeserve-rules/02-SchemeServe-Build-Configuration-Standards-v23.md:458, :468).",
+};
+
+// Assumption. See synthetic/case.ts.
+export const COLUMN_TOTAL_REFERENCE: Reading = {
+  id: "column-total-reference",
+  topic: "The total of a column in a formula",
+  reading:
+    "A formula reference such as [SynthTable_SynthSum_Total] gives the total of a numeric column over the rows that are not deleted. An empty cell counts as 0. When a cell of a made-up case is not a plain number, the total is not evaluated. A made-up case gets this total. A real case gives it only when its answers hold it.",
+  basis: "assumption",
+  source:
+    "Core adds the cells of each numeric column and stores the total as the cover of <Table>_<Column>_Total (QuoteApi/BLL/CaseRecordCreationService.cs:1475-1521, :1985-2031, :2128-2135, read on 2026-12-31). The assumption is that a reference with no suffix reads that amount (reading BARE_QUESTION_REFERENCE).",
 };
 
 // Assumption. See rule-test/conditions.ts, Formula.

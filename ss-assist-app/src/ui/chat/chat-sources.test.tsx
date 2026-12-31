@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase } from "../../../test/find";
 import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
@@ -108,10 +109,7 @@ function send(text: string) {
 }
 
 async function openCase(caseId = 620001, seenAfter = /^Can see: scheme/) {
-  press("Open or find");
-  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: String(caseId) } });
-  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await findCase(caseId);
   await panel().findByRole("heading", { name: `Case ${caseId}: no proposal open` });
   // The scheme of the case opens after the case.
   await waitFor(() => expect(canSee()).toMatch(seenAfter));
@@ -122,6 +120,7 @@ async function openScheme(name = "Synthetic cargo, id 40055") {
   const change = button("Change scheme");
   if (change) fireEvent.click(change);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: `Open ${name}` }));
   await panel().findByRole("heading", { name: new RegExp(`Open ${name.split(",")[0]}`) });
@@ -383,12 +382,7 @@ describe("a change while a read runs", () => {
     ["the person turns it off and on again", () => (turn("Open case"), turn("Open case"))],
     [
       "another case opens",
-      () => {
-        press("Open or find");
-        fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-        fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620011" } });
-        press("Open case");
-      },
+      () => findCase(620011),
     ],
   ])("sends no result when %s", async (_name, change) => {
     const wait = deferred<Response>();
@@ -401,7 +395,7 @@ describe("a change while a read runs", () => {
     const before = api.calls.length;
     send("Read the case");
     await waitFor(() => expect(api.calls.slice(before).some((call) => call.url.endsWith(SET_PATH))).toBe(true));
-    change();
+    await change();
     await act(async () => wait.resolve(json(200, SET)));
     await log().findByText("Made-up reply 2.");
     expect(texts(api)[1]).not.toMatch(OF_CASE);
@@ -454,7 +448,7 @@ describe("the arguments of a call after the case goes off", () => {
 
   it.each<[string, () => unknown]>([["off", () => turn("Open case")], ["off and on again", () => (turn("Open case"), turn("Open case"))]])("are not in the request when it goes %s during the read", async (_name, change) => {
     const { api, release } = await duringRead("read_case_answers", COPY);
-    change();
+    await change();
     await release();
     await waitFor(() => expect(texts(api)).toHaveLength(4));
     noValue(api, 3);
@@ -528,7 +522,7 @@ describe("an open of a scheme by the chat", () => {
   });
 
   it.each([["opens", () => json(200, SET)], ["does not open", () => json(500, {})]])("keeps the switch off when the scheme %s after it", async (_name, answer) => {
-    const { api, wait } = await opening("/questionsets/scheme/40066/saved");
+    const { api, wait } = await opening("/questionsets/scheme/40066/published");
     turn("Open scheme");
     await act(async () => wait.resolve(answer()));
     await log().findByText("Made-up reply 3.");

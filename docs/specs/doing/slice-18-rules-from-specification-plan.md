@@ -519,9 +519,9 @@ The first live run of the motor trade specification lost a decline. A date quest
 - Each rule on a date says what happens when the date is empty, and if the question is mandatory. Assist does not make the question mandatory.
 - On an adjustment, the start of the policy is the start of the current term. The page says so where it asks for the date.
 - The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
-- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below proves it.
+- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below must prove it.
 - **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
-- **Limit.** Assist does not build a rule on a future date, or on a given day of the calendar. It also builds no warning on an age.
+- **Limit.** Assist does not build a rule on a future date, or on a set day of the calendar. It also builds no warning on an age.
 - The rule test on a case gives no outcome for such a condition.
 
 **Test on dev.** Nic does this test. It is not done yet.

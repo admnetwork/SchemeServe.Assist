@@ -211,11 +211,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The "Case id" box sits below the scheme search in the find panel. */
-.find-scheme-layer > .find-scheme + .find-scheme {
-  margin-top: 10px;
-}
-
 /* The answers table under the answers source, artboard C03. */
 .case-answers {
   display: flex;

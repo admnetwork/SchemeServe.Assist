@@ -199,6 +199,7 @@ async function openDrop(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -346,7 +347,7 @@ describe("the AgentId of a quote request", () => {
     await (await checkStatus()).findByText("Valid");
     await who().findByText(`${AGENT_NAME}, agent ${AGENT_ID}`);
     fireEvent.click(who().getByRole("button", { name: "Remove the agent" }));
-    expect(who().getByText("None picked. The platform uses your account as the agent.")).toBeTruthy();
+    expect(who().getByText("The platform uses your account as the agent.")).toBeTruthy();
     const body = await confirmBody(api);
     expect("agentId" in body).toBe(false);
   });

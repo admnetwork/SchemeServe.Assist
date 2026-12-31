@@ -304,6 +304,23 @@ describe("checkMapping and resolveDecisions: review points of Task 9l", () => {
     expect(decisions[0]).toMatchObject({ kind: "conflict", name: "Contents_SI", factIds: ["c", "b"], values: ["40000", "12345"] });
   });
 
+  it("puts each fact of one question in its conflict decision, also a third fact", () => {
+    const again = fact("b", "£27,000 approx", "Contents again: £27,000 approx");
+    const later = fact("e", "£27,000 approx", "Contents again: £27,000 approx");
+    const result = check([contents, again, later], [mapped(contents, question("Contents_SI"), "40000", "x"), mapped(again, question("Contents_SI"), "12345", "x"), mapped(later, question("Contents_SI"), "54321", "x")]);
+    const decisions = resolveDecisions(result, testSet(), "FirstPremium", { draft: new Map() });
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({ kind: "conflict", factIds: ["c", "b", "e"], values: ["40000", "12345", "54321"] });
+  });
+
+  it("asks the person to accept one value when the facts of a question all give that value", () => {
+    const again = fact("b", "£27,000 approx", "Contents again: £27,000 approx");
+    const result = check([contents, again], [mapped(contents, question("Contents_SI"), "40000", "x"), mapped(again, question("Contents_SI"), "40000", "x")]);
+    const decisions = resolveDecisions(result, testSet(), "FirstPremium", { draft: new Map() });
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({ kind: "conversion", name: "Contents_SI", factIds: ["c", "b"], value: "40000", closed: null, derived: { value: "40000", preselected: true, by: "model" } });
+  });
+
   it("proves a date of birth as a date", () => {
     const born = fact("d", "13/10/1972", "Born: 13/10/1972");
     const result = check([born], [mapped(born, question("DOB"), "1972-10-13", "x")]);

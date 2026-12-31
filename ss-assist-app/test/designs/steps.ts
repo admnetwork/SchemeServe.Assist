@@ -31,6 +31,8 @@ export async function type(label: string, value: string, where: Where = screen):
 export async function openScheme(name: string, id: number): Promise<void> {
   await press("Open or find");
   await type("Scheme name or id", name);
+  // The boards show the Saved version, where a change starts.
+  fireEvent.click(await screen.findByRole("radio", { name: "Saved" }));
   await press("Find");
   await press(`Open ${name}, id ${id}`);
   await screen.findByRole("heading", { name: `Proposal 1: Open ${name}` });

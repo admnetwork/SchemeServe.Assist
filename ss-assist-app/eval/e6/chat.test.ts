@@ -27,7 +27,7 @@ const line = (id: string, ...calls: Call[]) => chatCaseLine(caseOf(id), "http://
 describe("E6 through the chat", () => {
   it("gives the request of each tool", async () => {
     expect((await line("e6-list-02", ["list_cases", { statuses: ["On Cover"] }])).value).toEqual({ kind: "list-scheme-cases", statuses: ["On Cover"] });
-    expect((await line("e6-search-01", ["search_clients", { text: "Pemberton" }])).value).toEqual({ kind: "search-clients", text: "Pemberton" });
+    expect((await line("e6-search-01", ["find_case", { text: "Pemberton" }])).value).toEqual({ kind: "search-clients", text: "Pemberton" });
     expect((await line("e6-open-03", ["open_case", { caseId: 915502 }])).value).toEqual({ kind: "open-case", caseId: 915502 });
     expect((await line("e6-status-02", ["propose_status_change", { status: "NTU" }])).value).toEqual({ kind: "propose-status", status: "NTU" });
   });

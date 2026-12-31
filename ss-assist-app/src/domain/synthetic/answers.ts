@@ -4,7 +4,7 @@ import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "../ingest/i
 import { controlOf, rowParts } from "../ingest/manual-rows";
 import { upper } from "../ingest/rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, storedParts, TEXT_COMPOSITES } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
 import { coreFaults, type CoreFault } from "./core-check";
@@ -236,6 +236,8 @@ class Generator {
     let options = control.kind === "options" ? control.options : null;
     if ((type === "DropDown" || type === "Radio") && options === null) options = [];
     if (part.part !== null) options = part.part === "Title" && options !== null && options.length > 0 ? options.filter((option) => !isPlaceholder(option)) : null;
+    // The options of a contact name are its titles.
+    else if (type !== null && TEXT_COMPOSITES.includes(type)) options = null;
     const isClient = question.controlType?.startsWith("Client.") ?? false;
     const main = isClient || (question.row === null && type !== "Standard.ContactName" && type !== "Address" && type !== "AddressNoPostCode");
     return {
@@ -272,10 +274,14 @@ class Generator {
       const name = `${question.formName}_${suffix}${question.row ?? ""}`;
       if (!listed.has(name)) names.push({ name, part: suffix, required: false, extra: true });
     }
+    // A rule can read the own name of a composite question. It goes out only when the caller gives its text.
+    if (!isColumn && type !== null && TEXT_COMPOSITES.includes(type) && this.fixed.has(upper(question.name))) names.push({ name: question.name, part: null, required: false, extra: true });
     const parts = names.flatMap((item): Part[] => {
       const request = this.request(question, item);
       const fixed = this.fixed.get(upper(item.name));
-      const base = { name: item.name, required: item.required, copies: item.copies ?? [], fixed: fixed !== undefined };
+      // Core compares the password with its confirmation (VD:499-527).
+      const copies = item.part === "Password" ? [`${question.formName}_ConfirmPassword${question.row ?? ""}`] : (item.copies ?? []);
+      const base = { name: item.name, required: item.required, copies, fixed: fixed !== undefined };
       const fail = (reason: UnfilledReason, detail: string | null): Part => ({ ...base, value: null, unfilled: { name: question.name, required: question.required, reason, detail } });
       if (fixed !== undefined) {
         if (this.fixedRefused.has(upper(item.name))) return [fail("fixed-answer", this.fixedRefused.get(upper(item.name))!)];
@@ -290,8 +296,8 @@ class Generator {
       // Nobody needs a second address line, unless a validator does. Core reads such a rule on a column with no row, so a
       // value in the row does not help.
       if (item.part === "AddressLine2" && (isColumn || !this.needsValue(item.name))) return [];
-      // Core refuses each email in a column (manual-rows.ts, rowParts). An empty email passes.
-      if (item.part === "Email" && isColumn) return [{ ...base, value: "", unfilled: null }];
+      // Core refuses each email and each password in a column (manual-rows.ts, rowParts, and VD:515-524). An empty one passes.
+      if ((item.part === "Email" || item.part === "Password") && isColumn) return [{ ...base, value: "", unfilled: null }];
       const made = makeValue(request, this.context, this.refused.get(upper(item.name)));
       return [made.ok ? { ...base, value: made.value, unfilled: null } : fail(made.reason, made.detail)];
     });
@@ -327,7 +333,7 @@ class Generator {
     const names = new Set(
       this.scope.questions
         .filter((scoped) => !isMultiRow(scoped.controlType))
-        .flatMap((scoped) => [scoped.name, ...compositeSuffixes(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map((name) => `${upper(name)}${scoped.parent === null ? "" : "_ROW"}`)),
+        .flatMap((scoped) => [scoped.name, ...storedParts(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map((name) => `${upper(name)}${scoped.parent === null ? "" : "_ROW"}`)),
     );
     const counts = this.unknownCounts.map((name): FixedIssue => ({ name, problem: "unknown-question", detail: "The count of rows names no table." }));
     const issues = [...this.fixed].flatMap(([key, { name }]): FixedIssue[] => {
@@ -413,8 +419,12 @@ function refusedAnswers(set: QuestionSet, scenario: Scenario, generator: Generat
     const own = questions.filter((question) => question.pageId === (page.questionPageId ?? ""));
     return Array.from({ length: Math.ceil(own.length / CHECK_SIZE) }, (_, index) => ({ page, own: own.slice(index * CHECK_SIZE, (index + 1) * CHECK_SIZE) }));
   });
+  // checkMapping needs a part for a composite question. The own text of one has no form to check.
+  // It knows no part of a Client.EmailAndPassword question, and its messages can quote a value, so no password goes there.
+  const isUnread = ({ questionName, question }: QuoteAnswer & { question: InPlayQuestion }) =>
+    parseControlType(question.controlType) === "Client.EmailAndPassword" || (questionName === question.name && compositeSuffixes(question.controlType).length > 0);
   return groups.flatMap(({ page, own }) => {
-    const sent = own.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => ({ ...answer, question }))).filter((answer) => answer.value.trim() !== "");
+    const sent = own.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => ({ ...answer, question }))).filter((answer) => answer.value.trim() !== "" && !isUnread(answer));
     if (sent.length === 0) return [];
     const facts = sent.map(({ questionName, value }, index): Fact => ({ id: `f${index}`, topic: "Synthetic", label: questionName, value, source: "submission", quote: value }));
     const dispositions = sent.map(({ question, questionName, value }, index): Disposition => ({ factId: `f${index}`, state: "mapped", destination: generator.destination(question, questionName), value }));

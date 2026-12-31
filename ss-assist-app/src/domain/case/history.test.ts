@@ -56,6 +56,7 @@ describe("parseCaseHistory", () => {
       caseId: 910001,
       clientId: 700001,
       schemeId: 800001,
+      agentId: 600001,
       referred: true,
       status: "Quotation",
       type: "Renewal",

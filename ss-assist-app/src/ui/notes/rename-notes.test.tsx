@@ -78,6 +78,7 @@ async function propose(api: ReturnType<typeof server>, request: string) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
   await proposal().findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });

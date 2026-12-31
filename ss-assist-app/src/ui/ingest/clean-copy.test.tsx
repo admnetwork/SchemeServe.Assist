@@ -110,6 +110,7 @@ async function open(api: FakeFetch) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });

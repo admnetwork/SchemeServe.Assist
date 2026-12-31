@@ -210,9 +210,12 @@ async function open(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  // The search over the page looks for clients too. Each test counts the calls after it.
+  api.calls.length = 0;
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
   await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
   fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));

@@ -390,6 +390,7 @@ describe("the other senders", () => {
   async function openScheme() {
     press("Open or find");
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     press("Find");
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
     await within(screen.getByRole("region", { name: "Proposal" })).findByRole("heading", { name: /Open Synthetic cargo/ });

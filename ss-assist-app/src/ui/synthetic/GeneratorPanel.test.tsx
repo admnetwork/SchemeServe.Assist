@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { listCases } from "../../../test/find";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
@@ -47,6 +48,7 @@ async function openScheme() {
 
 async function findScheme() {
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${NAME}, id ${SCHEME_ID}` }));
 }
@@ -99,7 +101,7 @@ describe("the generator panel", () => {
     const answers = within(set!).getByRole("table", { name: "Answers of answer set 1, made up" });
     expect(within(answers).getByText("BuildingSum")).toBeTruthy();
     expect(within(within(set!).getByRole("list", { name: "Rules that fire" })).getByText(/Rule 3/)).toBeTruthy();
-    expect(within(within(set!).getByRole("list", { name: "Rules that Assist could not evaluate" })).getByText(/Rule 8/)).toBeTruthy();
+    expect(within(within(set!).getByRole("region", { name: "Rules that Assist could not evaluate" })).getByText(/rule 8/i)).toBeTruthy();
   });
 
   it("reaches a clean set, and says why a search stopped", async () => {
@@ -110,7 +112,26 @@ describe("the generator panel", () => {
     const [set] = sets();
     expect(within(set!).getByText("Outcome not reached")).toBeTruthy();
     expect(within(set!).getByText(/^Assist stopped/)).toBeTruthy();
-    expect(within(within(set!).getByRole("list", { name: "What stopped it" })).getByText(/Rule 4 fires/)).toBeTruthy();
+    const stopped = within(set!).getByRole("region", { name: "What stopped it" });
+    expect(within(stopped).getByText(/\(rule 4\)/)).toBeTruthy();
+  });
+
+  it("groups what stopped it by reason, folded, with a count and the reason of the scheme", async () => {
+    const site = (ruleId: number) => rawRule(ruleId, [{ type: "Site Url", testValue: "made-up" }], [{ type: "Decline", values: { Reason: `Made-up reason ${ruleId}` } }]);
+    await openPanel(server({ rules: [site(4), site(5)] }));
+    choose("Outcome", "clean");
+    press("Make");
+    await done();
+    const [set] = sets();
+    expect(within(set!).getByText("Outcome not sure")).toBeTruthy();
+    const stopped = within(set!).getByRole("region", { name: "What stopped it" });
+    expect(within(stopped).getByText("Read these 2 rules yourself. Assist cannot tell if they fire with these answers.")).toBeTruthy();
+    const groups = [...stopped.querySelectorAll("details")];
+    expect(groups.map(({ open }) => open)).toEqual([false]);
+    expect(groups[0]!.querySelector("summary")!.textContent).toBe("Assist cannot evaluate the condition type Site Url 2 rules");
+    expect(within(stopped).getByText("Reason of the scheme: Made-up reason 5")).toBeTruthy();
+    // The rules are not in a second list.
+    expect(within(set!).queryByRole("region", { name: /could not evaluate/ })).toBeNull();
   });
 
   it("shows unknown apart from valid, with each reason one time", async () => {
@@ -125,6 +146,17 @@ describe("the generator panel", () => {
     expect(within(made!).queryByText("Valid")).toBeNull();
     expect(within(made!).queryByText("Not valid")).toBeNull();
     expect(within(within(made!).getByRole("list", { name: "Reasons" })).getAllByText("Roof")).toHaveLength(1);
+  });
+
+  it("does not show a password, and says that it is made up", async () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true })])]);
+    await openPanel(server({ set, rules: [] }));
+    press("Make");
+    await done();
+    const rows = within(within(sets()[0]!).getByRole("table")).getAllByRole("row").map((row) => row.textContent);
+    expect(rows).toContain("Contact_PasswordMade up, hidden");
+    expect(rows).toContain("Contact_ConfirmPasswordMade up, hidden");
+    expect(rows.find((row) => row!.startsWith("Contact_Email"))).toMatch(/@example\.com$/);
   });
 
   it("shows the note on a fixed phone number that can be real", async () => {
@@ -190,12 +222,12 @@ describe("the generator panel", () => {
   it("asks before a leave for a typed answer, and not for a changed choice", async () => {
     await openPanel();
     choose("Count", "2");
-    press("Open or find");
+    listCases();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     press("Make answer sets");
     await panel().findByLabelText("Outcome");
     choose("Answers to keep", "ContactPhone = 01632 960123");
-    press("Open or find");
+    listCases();
     expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have typed answers that you did not use. Leave them?");
     press("Stay here");
   });
@@ -225,12 +257,11 @@ describe("the generator panel", () => {
       await panel().findByLabelText("Outcome");
     };
     // The find panel takes the column. The sets are there when the panel comes back with the same open scheme.
-    press("Open or find");
+    listCases();
     expect(panel().queryAllByRole("article", { name: /^Answer set/ })).toHaveLength(0);
     await reopen();
     expect(sets()).toHaveLength(1);
     press("Open or find");
-    press("Change scheme");
     await findScheme();
     leaveWork();
     await reopen();

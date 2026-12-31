@@ -10,6 +10,7 @@
 //   Get Answer names its question in QuestionName, and Formula holds its formula in FormulaOne
 //   (docs/core-contract-questions.md:519, :521). How Equal_To compares is reading CONDITION_OPERATORS.
 import { parseFormula, type FormulaNode } from "../formula/parse";
+import { meaningParameters } from "./hidden-test-value";
 import type { Rule, RuleCondition } from "./types";
 
 // An Equal_To test of the answer of one question with a fixed value.
@@ -19,7 +20,7 @@ export type FixedEqualTest = { question: string; value: string };
 // not use has a value, or when one parameter has two values. Reading CONDITION_PARAMETERS.
 function parametersOf(condition: RuleCondition, used: string): string | null {
   let found: string | null = null;
-  for (const { name, value } of condition.parameters) {
+  for (const { name, value } of meaningParameters(condition)) {
     if (value === null || value.trim() === "") continue;
     if (name !== used) return null;
     if (found !== null && found !== value) return null;
@@ -59,7 +60,7 @@ function formulaTest(condition: RuleCondition): FixedEqualTest | null {
   return question === null || value === null ? null : { question, value };
 }
 
-// Reading GET_ANSWER. A TestValueHidden value is a parameter that this reading does not use, so it gives null.
+// Reading GET_ANSWER. A TestValueHidden value that is not the test value gives null.
 function getAnswerTest(condition: RuleCondition): FixedEqualTest | null {
   if (condition.testValue === null) return null;
   const question = parametersOf(condition, "QuestionName")?.trim();

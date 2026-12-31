@@ -416,6 +416,8 @@ it("refers a case with a cover that has no price, with the level of the other re
   // With no ratings, no cover has a price, so the rule is not in the bundle.
   expect(await textOfBundle()).not.toContain(REASON);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  // The text about the vet comes after the text of IPT, so the person looks at it one time.
+  fireEvent.click(panel().getByRole("button", { name: "Use the prices without these words" }));
   const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
   expect(covers.getByText(/A case with this cover refers .*authority level 4/)).toBeTruthy();
   // A rule of the specification refers the flat roof, so its cell needs no other rule.

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listCases } from "../../../test/find";
 import pageRaw from "../../../test/fixtures/case/record-page.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -118,6 +119,7 @@ function contextPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -128,7 +130,7 @@ const HEADING = `Find a case on ${SCHEME_NAME}: no proposal open`;
 
 // "Open or find" with a scheme open. The find panel takes the proposal column.
 function openFind() {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   return proposalPanel().getByRole("heading", { name: HEADING });
 }
 
@@ -214,7 +216,7 @@ describe("the find panel", () => {
     expect(within(header).getByRole("list", { name: "The loop" })).toBeTruthy();
   });
 
-  it("opens no scheme search over the find panel when a scheme is open, and Change scheme opens it", async () => {
+  it("shows the list with no search over it, and Change scheme opens the search", async () => {
     await start();
     await openScheme();
     openFind();
@@ -224,8 +226,6 @@ describe("the find panel", () => {
     expect(within(header).getByRole("button", { name: "Change scheme" })).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
     expect(screen.getByLabelText("Scheme name or id")).toBeTruthy();
-    // The scheme search has no case id field. The Case id tab is the one place for it.
-    expect(within(document.getElementById("find-scheme") as HTMLElement).queryByLabelText("Case id")).toBeNull();
   });
 
   it("keeps the open case while the find panel shows, and the case chip shows the case again", async () => {
@@ -263,6 +263,7 @@ describe("the find panel", () => {
     openFind();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await waitFor(() => expect(reads).toBe(2));
@@ -291,6 +292,7 @@ describe("the find panel", () => {
     // Open the same scheme again. Its question set read waits.
     fireEvent.click(proposalPanel().getByRole("button", { name: "Change scheme" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await waitFor(() => expect(reads).toBe(2));
@@ -305,11 +307,11 @@ describe("the find panel", () => {
     ).toBeTruthy();
   });
 
-  it("opens the scheme search when no scheme is open, asks for a scheme on the scheme tab, and sends no list call", async () => {
+  it("opens the search when no scheme is open, offers no list, and sends no list call", async () => {
     const api = await start();
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     expect(screen.getByLabelText("Scheme name or id")).toBeTruthy();
-    expect(await proposalPanel().findByText("Open a scheme to list its case records.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "List the cases of this scheme" })).toBeNull();
     expect(schemeListCalls(api)).toHaveLength(0);
   });
 
@@ -519,8 +521,7 @@ describe("the case records of the open scheme", () => {
         "Assist could not read the case records of this scheme. SchemeServe returned status 403: a record of the list may belong to another site.",
       ),
     ).toBeTruthy();
-    // Close the find panel and open it again. The 403 stays, and no call goes again.
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    // Open the list again. The 403 stays, and no call goes again.
     openFind();
     await act(async () => {
       await Promise.resolve();

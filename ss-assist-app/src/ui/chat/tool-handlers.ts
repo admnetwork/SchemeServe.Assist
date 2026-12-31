@@ -1,5 +1,5 @@
 import type { ApiClient } from "../../client/api";
-import type { ChatProposal, ChatViews, ComparedRule, ComparisonCounts, ListShown, PagePanel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
+import type { ChatProposal, ChatViews, ComparedRule, ComparisonCounts, FoundCounts, ListShown, PagePanel, QuoteShown, RulesActionRequest, RulesShown, Shown, StatusProposed, VersionRef } from "../../domain/chat/tool";
 import type { TargetStatus } from "../../domain/case/statuses";
 import { safeLines } from "../../domain/chat/withheld";
 import type { EnvironmentName } from "../../domain/environments";
@@ -9,7 +9,8 @@ import { insurerLabel } from "../../domain/rules/insurer-label";
 import { checkViewRequest, type ViewRequest } from "../../domain/rules/view-request";
 import type { FindTab } from "../case/FindCase";
 import { listFilters, type useCaseList } from "../case/useCaseList";
-import type { useClientSearch } from "../../jobs/case/useClientSearch";
+import type { FindOutcome } from "../../jobs/find/search";
+import type { Find } from "../../jobs/find/useFind";
 import type { OpenCase } from "../case/useOpenCase";
 import type { ChatPick } from "../case/useStatusChange";
 import type { RulesComparison } from "../rules/request-text";
@@ -46,8 +47,11 @@ export type ChatPage = Readonly<{
   ruleTest: Pick<ReturnType<typeof useRuleTest>, "view" | "run">;
   versions: Pick<ReturnType<typeof useCompareVersions>, "schemeId" | "start" | "compare">;
   caseList: Pick<ReturnType<typeof useCaseList>, "state" | "show" | "datesReversed">;
-  clientSearch: Pick<ReturnType<typeof useClientSearch>, "state" | "searchFor">;
-  // Each one shows its panel, and closes the scheme search. False when a run keeps the view.
+  // Opens the search over the page, and gives its results. Undefined when a later search replaced it.
+  findFor: (text: string, client: ApiClient) => ReturnType<Find["start"]>;
+  // Closes the search when the chat opened it, before the chat shows another view. A search of the person stays.
+  closeFind: () => void;
+  // Each one shows its panel, and closes the search. False when a run keeps the view.
   showFind: (tab: FindTab) => boolean;
   showCompare: () => void;
   openCaseById: (caseId: number, client: ApiClient, signal: AbortSignal) => Promise<OpenCase | { failed: string } | undefined>;
@@ -82,6 +86,7 @@ export const VIEW_TEXT = {
   recordStops: "The case, as it is now, does not let this person set this status. The page shows the reason to the person. An administrator can set the status.",
   left: "The view changed during the call, so the tool stopped. Ask the person before you call it again.",
   sharing: "The source changed during the call, so the tool stopped. If you still need it, ask the person.",
+  searchFailed: "Assist could not search. The page shows why, with a button to try again.",
   rulesFailed: "Assist could not read the rules. The page shows why.",
   otherCase: "The Test tab does not show the open case. Ask the person to read the case on that tab, then call the tool again.",
   noStatus: "The case has no status. Give the status of the test.",
@@ -348,25 +353,18 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return state.kind === "failed" ? notRead(state.text) : counts(state.rows.length, state.total, state.problems);
   };
 
-  const searchClients: ChatViews["searchClients"] = async (text) => {
+  // The same search as "Open or find" (slice 19 Task 30). A reply that the person or another search replaced gives no counts.
+  const findCases: ChatViews["findCases"] = async (text) => {
     const reason = page().blocked();
     if (reason !== undefined) return refused(reason);
-    if (!openFind("client")) return refused(VIEW_TEXT.left);
-    await page().clientSearch.searchFor(text, client);
-    const inTime = isCurrentFor(PANEL_WAIT_MS, isCurrent);
-    const search = await waitFor(
-      () => {
-        const now = page().clientSearch.state.search;
-        return (now.kind === "listed" || now.kind === "failed") && now.query === text.trim() ? now : undefined;
-      },
-      // The person can search for another text during the read.
-      () => {
-        const now = page().clientSearch.state.search;
-        return isCurrent() && page().view === "find" && ((now.kind === "reading" && now.query === text.trim()) || inTime());
-      },
-    );
-    if (!search) return refused(VIEW_TEXT.left);
-    return search.kind === "failed" ? notRead(search.text) : counts(search.clients.length, search.total, search.problems);
+    const results = await page().findFor(text, client);
+    if (!results || !isCurrent()) return refused(VIEW_TEXT.left);
+    const groups = Object.entries(results) as [keyof FoundCounts, FindOutcome][];
+    if (groups.every(([, { kind }]) => kind === "failed")) return notRead(VIEW_TEXT.searchFailed);
+    return {
+      ok: true,
+      data: Object.fromEntries(groups.map(([kind, group]) => [kind, group.kind === "listed" ? { found: group.schemes.length + group.cases.length, more: group.more } : "failed"])) as FoundCounts,
+    };
   };
 
   const openCase: ChatViews["openCase"] = async (caseId) => {
@@ -480,7 +478,29 @@ export function chatViews(page: () => ChatPage, client: ApiClient, signal: Abort
     return made ? { ok: true, data: made } : refused(VIEW_TEXT.left);
   };
 
-  return { showRules, testRules, compareVersions, listCases, searchClients, openCase, openPanel, proposeScheme, openReport, openFeedback, proposeStatus, mapSubmission, proposeQuote, openNote };
+  // A search that the chat opened covers the page, so it closes before the chat shows another thing.
+  const over =
+    <Args extends unknown[], T>(view: (...args: Args) => Promise<Shown<T>>) =>
+    (...args: Args): Promise<Shown<T>> => {
+      page().closeFind();
+      return view(...args);
+    };
+  return {
+    showRules: over(showRules),
+    testRules: over(testRules),
+    compareVersions: over(compareVersions),
+    listCases: over(listCases),
+    findCases,
+    openCase: over(openCase),
+    openPanel: over(openPanel),
+    proposeScheme: over(proposeScheme),
+    openReport: over(openReport),
+    openFeedback: over(openFeedback),
+    proposeStatus: over(proposeStatus),
+    mapSubmission: over(mapSubmission),
+    proposeQuote: over(proposeQuote),
+    openNote: over(openNote),
+  };
 }
 
 const VIEW_OF: Readonly<Record<PagePanel, Loop["view"]["kind"]>> = {
@@ -530,7 +550,7 @@ export function guardViews(views: ChatViews, isShared: () => boolean): ChatViews
     testRules: guard(views.testRules),
     compareVersions: guard(views.compareVersions),
     listCases: guard(views.listCases),
-    searchClients: guard(views.searchClients),
+    findCases: guard(views.findCases),
     openCase: guard(views.openCase),
     openPanel: guard(views.openPanel),
     proposeScheme: guard(views.proposeScheme),

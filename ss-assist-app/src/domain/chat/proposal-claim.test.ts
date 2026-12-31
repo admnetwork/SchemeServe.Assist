@@ -84,7 +84,8 @@ describe("a reply that says that the chat opened a form or a view", () => {
   it("is true after a call of any tool that opens something, in this turn or before", () => {
     for (const name of OPENERS) expect(claimsOpened("I've opened the quote form.", after(name)), name).toBe(false);
     expect(OPENERS).toEqual(expect.arrayContaining(["propose_quote", "show_rules", "show_rule", "show_warnings", "show_insurer_change", "compare_insurers", "compare_schemes", "compare_versions", "list_cases", "open_case", "open_scheme", "open_panel", "test_rules"]));
-    expect(OPENERS.filter((name) => /^(?:read|find|search_scheme)/.test(name))).toEqual([]);
+    // find_case opens the search over the page, and find_scheme only reads.
+    expect(OPENERS.filter((name) => /^(?:read|find|search_scheme)/.test(name))).toEqual(["find_case"]);
   });
 
   // "I opened" can mean "I read".

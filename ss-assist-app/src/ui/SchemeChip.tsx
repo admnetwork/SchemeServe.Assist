@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { QuestionSetVersion } from "../client/schemes";
 import { JobIcon } from "./icons";
-import { VERSIONS, type SchemeChoice } from "./FindScheme";
+import { VERSIONS, type SchemeChoice } from "../jobs/find/scheme-choice";
 
 type SchemeChipProps = {
   subject: SchemeChoice;
