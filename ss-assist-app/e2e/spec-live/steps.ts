@@ -94,6 +94,8 @@ async function finish(context: StepContext, { stop, goOn, isDone, canBePart = fa
 export const STILL_OPEN = "still open";
 // The note of the parts of the specification that the build does not have.
 export const LEFT_OUT = "left out";
+// The note of the options that a rate table does not name. Each one refers by default, and the run changes none.
+export const NO_RATE_OPTIONS = "options that the table does not name";
 const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
 
 const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
@@ -312,8 +314,9 @@ const makeRatings: Step = {
     await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
     const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
     state = await context.screen.read();
-    const { ratings, noPrice, notInRating, referCells } = state;
+    const { ratings, noPrice, notInRating, referCells, noRateOptions } = state;
     context.note("cells that refer", referCells);
+    context.note(NO_RATE_OPTIONS, noRateOptions);
     context.note("covers with no price", noPrice);
     context.note("decisions of the rating that stay open", ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
     const problems = await leaveOutRating(context, true);

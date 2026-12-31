@@ -203,6 +203,35 @@ it("stops at the rating when its only answer removes the table that gives the pr
   expect(core.posts.filter(({ path }) => path !== "/logs/sink")).toEqual([]);
 }, 90_000);
 
+it("agrees to the words that a price leaves over, and refers an option that the table does not name", async () => {
+  const core = specCore();
+  // The table has no row for a thatch roof, and the fee has a condition that no rating uses.
+  const text = RATED_SPEC.replace("| Thatch | £2.40 |\n", "").replace("a fee of £35", "a fee of £35, unless the client pays by the month");
+  const model: typeof pathModel = async (url, init) => {
+    const body = JSON.parse(String(init.body)) as ActBody & { units: { id: string; text: string }[] };
+    if (body.task !== "build-ratings") return pathModel(url, init);
+    // The fake reply looks for a row of each option.
+    const response = await pathModel(url, { ...init, body: JSON.stringify({ ...body, units: [...body.units, { id: "none", text: "| Thatch" }] }) });
+    const given = (await response.json()) as { reply: { items: { cells: { unitId: string; label: string }[] }[] } };
+    for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") Object.assign(cell, { unitId: cells[0]!.unitId, result: "not-decided", value: null, reason: "No row." });
+    return json(200, given);
+  };
+  const { own, saved } = deps(core, appScreen(core, model, text));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const notes = notesOf(report);
+  const making = report.steps.find((one) => one.step === "make the rating")!.notes;
+  expect((making.choices as { decision: string; choice: string }[]).filter(({ choice }) => choice === "Use the price without these words")).toEqual([
+    { kind: "item", decision: expect.stringContaining('The specification says: "A new policy has a fee of £35, unless the client pays by the month"'), choice: "Use the price without these words" },
+  ]);
+  const option = /^Buildings rate: The specification gives no rate for .*Thatch.*\. A case with it refers\.$/;
+  expect(making["options that the table does not name"]).toEqual([expect.stringMatching(option)]);
+  const overview = saved.get("overview.txt")!;
+  expect(overview).toMatch(/OPTIONS THAT NO RATE TABLE NAMES\n  Buildings rate: The specification gives no rate for .*Thatch.* A case with it refers\.\n/);
+  expect(overview).toMatch(/THE CHOICES OF THE RUN[^]+Use the price without these words <- .+unless the client pays by the month/);
+  expect(notes.records).toMatchObject({ ratings: 1 });
+}, 90_000);
+
 it("imports with no ratings when the run asks for it", async () => {
   const core = specCore();
   const report = await runSteps(stepsOf({ hasRatings: false }), deps(core, appScreen(core, pathModel, RATED_SPEC)).own);

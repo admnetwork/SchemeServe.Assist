@@ -4,7 +4,7 @@ import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } f
 import type { OpenPoint } from "./page-state";
 import { newMemory, type PolicyName } from "./policy";
 import { builtParts, type Post, type SentDocument } from "./records";
-import { LEFT_OUT, STILL_OPEN, type Step, type StepContext } from "./steps";
+import { LEFT_OUT, NO_RATE_OPTIONS, STILL_OPEN, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
@@ -131,6 +131,7 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
     ...(posts.length === 0 ? ["  The import wrote nothing. The text of the page of each step shows the build."] : built.flatMap(({ title, lines }) => part(title, lines))),
     ...part("WHAT WAS LEFT OUT", pointLines(leftOut)),
     ...part("WHAT IS OPEN", pointLines(stillOpen)),
+    ...part("OPTIONS THAT NO RATE TABLE NAMES", steps.flatMap(({ notes }) => (notes[NO_RATE_OPTIONS] as string[] | undefined) ?? [])),
     ...part("THE CHOICES OF THE RUN", choices.map(({ decision, choice }) => `${choice} <- ${decision}`)),
   ].join("\n")}\n`;
 }

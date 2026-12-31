@@ -10,6 +10,9 @@ import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./pa
 // - An item with a number is built when the page permits it. An item that the page cannot build is left out.
 // - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item. A table that
 //   gives the price of a cover is never left out, so the run then stops at the rating (steps.ts).
+// - Words of the specification that a price does not use get the answer to use the price without them. run.json and overview.txt have each
+//   quote, so a person can check them.
+// - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 //
 // careful, the default, acts as a careful person:

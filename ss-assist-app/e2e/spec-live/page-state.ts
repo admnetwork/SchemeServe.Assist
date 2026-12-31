@@ -36,6 +36,8 @@ export type PageState = {
   noPrice: string[];
   // Each cell of the rating that refers, with its switch when it has one.
   referCells: string[];
+  // Each option that a rate table does not name, with what a case with it does.
+  noRateOptions: string[];
   // The items of the rules that the bundle does not have, from the last look before the import.
   rulesLeftOut: OpenPoint[];
   // The parts of the specification that the rating does not have.
@@ -121,6 +123,13 @@ export function readPage(): PageState {
       .flatMap((box) => [...box.querySelectorAll(":scope > label, :scope > span")].map((one) => {
         const mark = one.querySelector<HTMLInputElement>("input");
         return `${clean(box.querySelector("legend")?.textContent)}: ${mark === null ? clean(one.textContent) : `${labelOf(mark)}, ${mark.checked ? "Assist adds a rule that refers it" : "no rule refers it"}`}`;
+      })),
+    noRateOptions: shown(".rating-editor fieldset")
+      .filter((one) => clean(one.querySelector("legend")?.textContent) === "Options that the table does not name")
+      .flatMap((box) => [...box.querySelectorAll("label")].map((one) => {
+        const rate = one.querySelector("select");
+        const does = rate?.value === "refer" ? "A case with it refers." : `The person gave it a rate: ${clean(rate?.selectedOptions[0]?.textContent)}.`;
+        return `${clean(box.closest("section")?.getAttribute("aria-label"))}: ${clean(one.querySelector("span")?.textContent)} ${does}`;
       })),
     rulesLeftOut: labelledLists.filter(({ place }) => LEFT_OUT_LIST.test(place)),
     noPrice: partsOfReferrals.filter((one) => one.tagName !== "FIELDSET").map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`),

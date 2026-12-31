@@ -69,6 +69,7 @@ One full suite at a time can run on this machine. When each task ran the full su
 - The import publishes the saved question set, because a rating needs it.
 - The documents keep the defaults of Assist, so their decisions stay open. `stillOpen` in `run.json` lists each open or missing point after the hand over and after the import.
 - The run reads the rates and makes the rating. It uses the button that the page gives for each decision. It gives the first level to the covers with no price and to the cells that refer, and keeps the default that refers them. It can leave out a table of loadings that has no other answer.
+- When the rating does not use some words of a price, the run agrees to use the price without them. `overview.txt` lists each quote in the choices. An option that a rate table does not name keeps its default, which refers the case. `overview.txt` lists each one.
 - The run never leaves out a table that gives the price of a cover. It stops at the step "make the rating" when a decision has no other answer.
 - When the rating still blocks the import, the run also stops there. A run with no rating looks complete, but it proves nothing about the price. To test the other parts, use `--no-ratings`. It leaves the rating out from the start.
 - For a text with no headings, Assist first makes the sections with a call of the model. The run waits for it in the step for the page plan, and `run.json` says how Assist made the sections.
