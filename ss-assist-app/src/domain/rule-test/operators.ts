@@ -7,6 +7,7 @@ import type { CompareOperator } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import type { ConditionOperator, RuleOperator } from "../rules/types";
 import { dateOrder } from "./dates";
+import { engineNumber, preparedTestValue, withHyphens } from "./test-value";
 
 export type Comparison = { kind: "true" } | { kind: "false" } | { kind: "not evaluated"; reason: string };
 
@@ -63,8 +64,9 @@ function contains(name: "Contains" | "Not_Contains", left: FormulaValue, right: 
   if (isNotEvaluated(value)) return value;
   const test = textOf(right, name);
   if (isNotEvaluated(test)) return test;
-  const exact = value.includes(test);
-  const ignored = value.toLowerCase().includes(test.toLowerCase());
+  const [whole, part] = [withHyphens(value), withHyphens(test)];
+  const exact = whole.includes(part);
+  const ignored = whole.toLowerCase().includes(part.toLowerCase());
   if (exact !== ignored) return caseDiffers(exact, ignored);
   return result(name === "Contains" ? exact : !exact);
 }
@@ -271,6 +273,25 @@ const FORMULA_REASON = "The test value is a formula. The rule engine works it ou
 
 const isSpaces = (value: string) => value !== "" && value.trim() === "";
 
+const TOO_LONG_REASON = "One of the two numbers has more than 15 digits or is very large. The rule engine can round it, and Assist does not know the result.";
+
+// A text that the engine reads as a number, as a number. Another text compares with each long dash as a hyphen. An empty text stays.
+function engineValue(value: FormulaValue): FormulaValue | "too long" {
+  if (value.kind !== "text") return value;
+  const number = engineNumber(value.value);
+  if (number === undefined) return { kind: "text", value: withHyphens(value.value) };
+  return number === "too long" ? number : { kind: "number", value: number };
+}
+
+// The six operators, with the test value as the engine prepares it: numbers first, then dates, then text.
+function compareInOrder(op: CompareOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide): Comparison {
+  const [a, b] = [engineValue(left), engineValue(right)];
+  const isNumber = (value: typeof a) => value === "too long" || value.kind === "number";
+  if (isNumber(a) && isNumber(b)) return a === "too long" || b === "too long" ? notEvaluated(TOO_LONG_REASON) : fromEvaluation(compareValues(op, a, b, emptySide));
+  const texts = left.kind === "text" && right.kind === "text" ? compareTexts(op, left.value, right.value) : null;
+  return texts ?? fromEvaluation(compareValues(op, a === "too long" ? left : a, b === "too long" ? right : b, emptySide));
+}
+
 // What the six operators need beside compareValues, for two texts: a date by time, and no order for spaces.
 // Null when compareValues decides. Readings CONDITION_DATES and CONDITION_EMPTY_ANSWER.
 function compareTexts(op: CompareOperator, left: string, right: string): Comparison | null {
@@ -293,13 +314,13 @@ export function compare(operator: ConditionOperator, left: FormulaValue, right: 
     const ordered = ORDERED[operator.name];
     // Reading EMPTY_TEST_VALUE: an empty test value, on the right, compares as text.
     if (ordered) {
-      if (right.kind === "text" && isFormulaText(right.value)) {
+      const test: FormulaValue = right.kind === "text" ? { kind: "text", value: preparedTestValue(right.value) } : right;
+      if (test.kind === "text" && isFormulaText(test.value)) {
         // A limit of an age is always a date, and an empty answer is less than each date.
-        const isEmptyWithDate = emptySide === "either" && left.kind === "text" && left.value === "" && readDateLimit(right.value) !== null;
+        const isEmptyWithDate = emptySide === "either" && left.kind === "text" && left.value === "" && right.kind === "text" && readDateLimit(right.value) !== null;
         if (!isEmptyWithDate) return notEvaluated(FORMULA_REASON);
       }
-      const texts = left.kind === "text" && right.kind === "text" ? compareTexts(ordered, left.value, right.value) : null;
-      return texts ?? fromEvaluation(compareValues(ordered, left, right, emptySide));
+      return compareInOrder(ordered, left, test, emptySide);
     }
     switch (operator.name) {
       case "Contains":

@@ -319,7 +319,7 @@ export const EMPTY_TEST_VALUE: Reading = {
     'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
-// Assumption. See formula/evaluate.ts textNumber and asText.
+// Assumption. For a formula only. See formula/evaluate.ts textNumber and asText. A condition uses reading CONDITION_NUMBERS.
 export const FORMULA_TEXT_AS_NUMBER: Reading = {
   id: "formula-text-as-number",
   topic: "A text as a number",
@@ -421,7 +421,7 @@ export const CONDITION_OPERATORS: Reading = {
   id: "condition-operators",
   topic: "Operators of a condition",
   reading:
-    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
+    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS, with the numbers of reading CONDITION_NUMBERS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
   basis: "assumption",
   source:
     "RA/Models/RuleCondition.cs:15-30 gives the names of the 13 operators only. The rule engine is in the legacy library, and Core has no source for it. Question 23 in docs/core-contract-questions.md, on case, is open.",
@@ -485,10 +485,21 @@ export const CONDITION_TEST_VALUE: Reading = {
   id: "condition-test-value",
   topic: "A test value that is a formula",
   reading:
-    "For =, <>, <, <=, >, and >=, a test value is a formula when it has a reference in [ ] with two or more characters. The rule engine works it out before it compares. Assist does not work it out, so the condition is not evaluated. The one exception is an empty answer with the limit of an age or a period: the limit is always a date, and the empty answer is less than it. A test value with no such reference is a plain text, also 50*2. The other operators read the test value as it is.",
+    "For =, <>, <, <=, >, and >=, a test value is a formula when it has a reference in [ ] with two or more characters. The rule engine works it out before it compares. Assist does not work it out, so the condition is not evaluated. The one exception is an empty answer with the limit of an age or a period: the limit is always a date, and the empty answer is less than it. A test value with no such reference is a plain text, also 50*2. The rule engine changes that text before it compares: a single quote becomes a double quote, a backslash with a single quote becomes a single quote, a long dash becomes a hyphen, the bold tags go, and five HTML codes become their characters. So the test value O'Brien does not match the answer O'Brien, and the trace says why. The other operators read the test value as it is. For each operator that compares texts, a long dash in the answer is a hyphen also.",
   basis: "source",
   source:
-    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.Evaluate and AdmScript.GetResultFromFormula, which gives the text back when it finds no reference. docs/rule-engine.md.",
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.Evaluate, RuleCondition.EvaluateString, the constructor of AdmScript, and AdmScript.GetResultFromFormula, which gives the text back when it finds no reference. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/test-value.ts engineNumber.
+export const CONDITION_NUMBERS: Reading = {
+  id: "condition-numbers",
+  topic: "A number in a condition",
+  reading:
+    "For =, <>, <, <=, >, and >=, a condition reads more forms of a number than a formula does. A comma after the first digit has no effect, so 1,000 is 1000 and 10,20 is 1020. An exponent, a sign after the number, and brackets for a number below 0 are also permitted. A currency sign and a percent sign give a text. Two numbers compare as numbers, before Assist looks for dates. When both values are numbers, and one has more than 15 digits or is very large, the condition is not evaluated: the rule engine can round the test value.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateRawValue uses decimal.TryParse with NumberStyles.Any and the invariant culture, and AdmScript.GetResultFromFormula reads the test value as a double first. The forms: a run of decimal.TryParse on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Source: the package of the rule engine. See rule-test/dates.ts.
@@ -734,6 +745,7 @@ export const READINGS: readonly Reading[] = [
   GET_ANSWER,
   CONDITION_EMPTY_ANSWER,
   CONDITION_TEST_VALUE,
+  CONDITION_NUMBERS,
   CONDITION_DATES,
   CONDITION_PARAMETERS,
   ROW_COLUMN_BY_NAME,

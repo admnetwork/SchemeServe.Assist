@@ -1,6 +1,7 @@
 import type { ConditionRead } from "../../domain/rule-test/conditions";
 import type { SetAnswer } from "../../domain/rule-test/run";
 import { valueText } from "../../domain/formula/evaluate";
+import { quoteStopsMatch } from "../../domain/rule-test/test-value";
 import { readDateLimit } from "../../domain/rules/date-limit";
 import { formulaWords } from "../../domain/rules/formula-words";
 import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
@@ -19,6 +20,8 @@ const caseValue = (value: string): WordPart => ({ kind: "case", text: value });
 
 // Reading CONDITION_EMPTY_ANSWER. The compare of an empty answer is not clear from its words, so the trace says the reason.
 const EMPTY_IS_LESS = " SchemeServe reads an empty answer as less than any value.";
+// Reading CONDITION_TEST_VALUE. The answer and the test value look the same, so the trace says why they do not match.
+const QUOTE_CHANGES = ` SchemeServe changes ' to " in a test value before it compares, so this test value does not match the same answer.`;
 const ORDERED: readonly string[] = ["Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] satisfies RuleOperator[];
 const isEmptyLess = (condition: RuleCondition) => condition.operator.known && ORDERED.includes(condition.operator.name) && (condition.testValue ?? "") !== "";
 
@@ -82,7 +85,7 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
     const empty = read.rows.filter(({ value }) => value === "").length;
     const emptyRows = read.rows.length > ROWS_LISTED && empty > 0 ? ` In ${empty} of these rows, the answer is empty.` : "";
     const end = text(
-      `.${emptyRows}${empty > 0 && isEmptyLess(condition) ? EMPTY_IS_LESS : ""}${leftOut === 0 ? "" : ` The condition does not read ${leftOut} ${leftOut === 1 ? "row" : "rows"}, ${why}.`}${deleted === 0 ? "" : ` The table also has ${deleted} deleted ${deleted === 1 ? "row, and Assist does not know its answers" : "rows, and Assist does not know their answers"}.`}`,
+      `.${emptyRows}${empty > 0 && isEmptyLess(condition) ? EMPTY_IS_LESS : ""}${read.rows.some(({ value }) => quoteStopsMatch(condition, value)) ? QUOTE_CHANGES : ""}${leftOut === 0 ? "" : ` The condition does not read ${leftOut} ${leftOut === 1 ? "row" : "rows"}, ${why}.`}${deleted === 0 ? "" : ` The table also has ${deleted} deleted ${deleted === 1 ? "row, and Assist does not know its answers" : "rows, and Assist does not know their answers"}.`}`,
     );
     const head = text(`In ${read.rows.length} of ${read.total} ${read.total === 1 ? "row" : "rows"}, the value`);
     const tail: Words = phrase ?? [text(` makes the condition ${outcome}`)];
@@ -94,7 +97,7 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
   // Reading CONDITION_EMPTY_ANSWER: a missing answer reads as an empty text. A fixed word names it.
   const shown = value === "" ? text("empty") : caseValue(value);
   const subject = conditionSubject(condition, names);
-  const end = text(value === "" && isEmptyLess(condition) ? `.${EMPTY_IS_LESS}` : ".");
+  const end = text(value === "" && isEmptyLess(condition) ? `.${EMPTY_IS_LESS}` : quoteStopsMatch(condition, value) ? `.${QUOTE_CHANGES}` : ".");
   // With no phrase for the comparison, the words give the outcome.
   const so = text(`, so the condition is ${outcome}`);
   if (subject === null) return [text("The value read is "), shown, so, end];

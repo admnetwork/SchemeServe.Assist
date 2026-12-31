@@ -7,10 +7,11 @@ import { evaluate, readValues, valueText, type AgentAnswers, type FormulaRead, t
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import { meaningParameters } from "../rules/hidden-test-value";
-import type { RuleCondition, RuleOperator } from "../rules/types";
+import type { RuleCondition } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, isFormulaText, operatorReason, type Comparison } from "./operators";
 import { anyRow, type HasKeyColumn, type ReadRows, type RowCell, type UnreadRows } from "./rows";
+import { COMPARE_OPERATORS } from "./test-value";
 
 export type ConditionOutcome = Comparison | { kind: "question"; fields: string[] };
 
@@ -86,13 +87,11 @@ function answerText(fact: Fact<string | null>, what: string): string | NotEvalua
 
 const testValue = (condition: RuleCondition): FormulaValue => text(condition.testValue ?? "");
 
-const COMPARED: readonly string[] = ["Equal_To", "Not_Equal_To", "Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] satisfies RuleOperator[];
-
 // The test of an age has its own reason. Reading CONDITION_TEST_VALUE covers each other formula. An empty answer needs no work:
 // it is less than each date. Reading CONDITION_EMPTY_ANSWER.
 function compareAnswer(condition: RuleCondition, value: string): Comparison {
   const { operator } = condition;
-  const isEmpty = value === "" && operator.known && COMPARED.includes(operator.name);
+  const isEmpty = value === "" && operator.known && COMPARE_OPERATORS.has(operator.name);
   if (readDateLimit(condition.testValue) !== null && !isEmpty) {
     return notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
   }
@@ -318,7 +317,7 @@ function formula(condition: RuleCondition, facts: Facts, parameters: Parameters,
   if (value.kind === "not evaluated" || value.kind === "question") return value;
   seen({ kind: "formula", value: valueText(value), reads: readValues(parsed.tree, facts, context.answers) });
   if (value.kind !== "boolean") return compare(condition.operator, value, testValue(condition));
-  const isCompared = condition.operator.known && COMPARED.includes(condition.operator.name);
+  const isCompared = condition.operator.known && COMPARE_OPERATORS.has(condition.operator.name);
   if (isCompared && isFormulaText(condition.testValue ?? "")) return compare(condition.operator, value, testValue(condition));
   const test = (condition.testValue ?? "").trim().toLowerCase();
   if (test !== "true" && test !== "false") {

@@ -80,7 +80,7 @@ describe("compare: ordered operators", () => {
 
   it("does not evaluate an order of a number and a text that is not a number", () => {
     expectNotEvaluated(compare(op("Greater_Than"), num(500), text("many")), /cannot order/);
-    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000")), /cannot order/);
+    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000 or more")), /cannot order/);
   });
 
   it("does not evaluate an order of two texts when one reads as a number and the other is a text that is not empty", () => {
