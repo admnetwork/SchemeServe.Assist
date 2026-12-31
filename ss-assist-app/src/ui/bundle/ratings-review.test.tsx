@@ -471,14 +471,16 @@ describe("The ratings step in the import proposal", () => {
     expect(back).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [] }));
   });
 
+  const OVER = postOverKey(key(6101), 77, "content");
+
   it("offers the post over a rating that somebody can have changed, and takes the choice back", () => {
     const target = { state: "read" as const, live: [{ id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" }], replaces: { id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" } };
-    const onEdit = renderWith([makeRating(6101, { otherContent: true, target, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } })]);
+    const onEdit = renderWith([makeRating(6101, { otherContent: true, postOver: OVER, target, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } })]);
     fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [postOverKey(key(6101), 77)] }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [OVER] }));
     cleanup();
-    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, postRatings: [postOverKey(key(6101), 77)] };
-    const back = renderWith([makeRating(6101, { otherContent: true, target, post: { post: true } })], vi.fn(), edits);
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, postRatings: [OVER] };
+    const back = renderWith([makeRating(6101, { otherContent: true, postOver: OVER, target, post: { post: true } })], vi.fn(), edits);
     fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
     expect(back).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [] }));
   });

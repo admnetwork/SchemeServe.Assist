@@ -11,7 +11,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { BLOCKS, RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
-import { RatingNoPrice } from "./RatingNoPrice";
+import { RatingReferrals } from "./RatingReferrals";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
 
@@ -86,10 +86,23 @@ function bandCell(job: RatingEdits, item: RatingItem, index: number, factor: num
   };
 }
 
-function referralCell(item: RatingItem, index: number, ruleOf: RuleOfCell | undefined): EditTableCell {
+// True when Assist adds a rule for the cell, or for its cover.
+function hasMadeRule({ noPrice, referCells }: RatingEdits["review"], { id, target }: RatingItem, index: number): boolean {
+  // A cell can have one view for each part of its answers.
+  const own = referCells.filter(({ item, cell }) => item === id && cell === index);
+  return (own.length > 0 ? own : noPrice.filter(({ cover }) => target.kind === "cover" && cover === target.cover)).some(({ state }) => state === "refers" || state === "needs-level");
+}
+
+function referralCell(job: RatingEdits, item: RatingItem, index: number, ruleOf: RuleOfCell | undefined): EditTableCell {
   const cell = item.cells[index];
+  // A price of the person in place of Refer. Only a rule of the specification can still refer the case.
+  const still = job.review.referCells.flatMap((view) => (view.isPriced && view.state === "refers-already" && view.item === item.id && view.cell === index ? [view] : []));
+  if (still.length > 0) {
+    const names = still.map(({ label, references }) => RATING_TEXT.stillRefers(references, label === cell.label ? "" : `: ${label}`));
+    return { text: RATING_TEXT.refers, note: names.join(" ") };
+  }
   if (cell.state !== "refer" && !(cell.state === "built" && cell.alsoRefers)) return { text: "" };
-  return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? RATING_TEXT.noRule) };
+  return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? (hasMadeRule(job.review, item, index) ? RATING_TEXT.madeRule : RATING_TEXT.noRule)) };
 }
 
 const sourceCell = (cell: Cell): EditTableCell => ({ text: sourceText(cell.source), isQuiet: true });
@@ -163,7 +176,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       valueCell(job, item, index),
       sourceCell(cell),
       ...(item.basis === "loading" ? [directionCell(job, item, index)] : []),
-      referralCell(item, index, ruleOf),
+      referralCell(job, item, index, ruleOf),
     ],
   }));
   return (
@@ -298,7 +311,7 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
         )}
       </div>
       <RatingDecisions job={job} goTo={goTo} />
-      <RatingNoPrice job={job} />
+      <RatingReferrals job={job} />
       <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} hasChanges={changes > 0} absent={review.notBuilt.filter(({ isOtherType }) => !isOtherType).length + review.noRow.length} say={job.say} />
       <RatingSwitches job={job} />
       <p className="compare__note">{EDIT_TABLE_TEXT.hint}</p>

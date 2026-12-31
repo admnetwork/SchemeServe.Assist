@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { publishWarning } from "../../jobs/import/publish-warning";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addPlan } from "../../../test/add-pages";
@@ -135,6 +136,18 @@ describe("the result of an import that published the scheme and did not complete
     expect(show(built, { map, states: { ratings: "failed" } })).toContain("Created: 1 of 2 ratings. Quotes can go through without the missing ratings.");
     cleanup();
     expect(show(built, { map })).toBeUndefined();
+  });
+
+  it("does not count a rating that Confirm never posts", () => {
+    const built = importPlan();
+    const n = built.steps.length + 1;
+    built.steps = [...built.steps, { ...built.steps[0], n, key: "ratings", kind: "ratings", title: "Ratings", count: 2, included: true }];
+    const [first, other] = [6101, 6102].map((sourceId) => planUnitKey({ kind: "rating", sourceId }));
+    for (const key of [first!, other!]) built.unitSteps[key] = [n];
+    built.ratings = [{ key: first, post: { post: true } }, { key: other, post: { post: false, reason: "file" } }] as never;
+    const steps = built.steps.map(({ n: step, kind }): StepResult => ({ n: step, state: kind === "ratings" ? "failed" : "done" }));
+    const text = publishWarning({ plan: built, run: { result: { steps, readBack: [], sideEffects: [] }, loadAgain: false }, map: complete(built), missing: [], hasRatingFiles: false });
+    expect(text).toContain("Created: 0 of 1 rating.");
   });
 });
 

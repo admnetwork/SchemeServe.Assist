@@ -15,16 +15,24 @@ export { ruleTexts } from "../../rules/question-text";
 // The words and the signs of the items of the review (slice 18 Task 8a). A sign tells the person what to look at. It never changes the
 // state of an item.
 
+// The conditions that read a column. A rule applies when one row matches.
+const ON_ROWS = ["Get Table Column (by name)", "Get Multipage Child (by name)"];
+
 // One text for each rule of the result, or null when words.ts has no words for it. A warning is no rule yet, so its conditions borrow
-// the words of a rule.
+// the words of a rule. A trigger can name no endorsement, and the person chooses one from its conditions.
 export function resultWords(source: RuleSource, set: QuestionSet, names: QuestionTexts): (Words | null)[] {
   const isWarning = source.result.kind === "warning";
-  const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : source.result;
+  const hasNoName = source.result.kind === "endorsement-trigger" && source.result.endorsement === null;
+  const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : hasNoName ? { ...source.result, endorsement: "?" } : source.result;
   // The words do not have the level.
   const rules = ruleItems([{ ...source, result }], { set, authorityLevel: 1 }).flatMap((item) => item.rules);
   return rules.map(({ rule }) => {
     const words = ruleSummary(rule, names);
-    return words !== null && isWarning ? [{ kind: "text", text: "Shows a warning" }, ...words.slice(1)] : words;
+    // The first three words are "Adds endorsement", the identifier, and "when".
+    const named: Words | null = words !== null && hasNoName ? [{ kind: "text", text: "Adds an endorsement when " }, ...words.slice(3)] : words;
+    // One matching row is sufficient (docs/rule-engine.md).
+    if (named !== null && !isWarning && rule.conditions.some(({ conditionTypeName }) => ON_ROWS.includes(conditionTypeName ?? ""))) return [...named, { kind: "text", text: ", in one or more rows" }];
+    return named !== null && isWarning ? [{ kind: "text", text: "Shows a warning" }, ...named.slice(1)] : named;
   });
 }
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
+import { checkResult } from "../../domain/build/rules/result";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
 import type { ReportUnsent } from "../useUnsent";
 import { RATING_TEXT } from "./rating-editor-words";
@@ -62,20 +63,20 @@ describe("The covers with no price", () => {
   const read: RatingSpec = { ...start, noPrice: [{ name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] }, { name: "Terrorism", chosenBy: [] }] };
   const ONE_LEVEL: SpecReferrals = { levels: [7] };
   const TWO_LEVELS: SpecReferrals = { levels: [4, 7] };
-  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.noPrice }));
+  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.referrals }));
   const level = () => covers().queryByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
 
   it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
     render(<Page read={read} rules={ONE_LEVEL} />);
-    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
     expect(level()).toBeNull();
     const group = within(covers().getByRole("group", { name: "Liability" }));
     expect(group.getByRole<HTMLInputElement>("radio", { name: RATING_TEXT.refer }).checked).toBe(true);
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.without }));
-    expect(covers().queryByText(/authority level 7/)).toBeNull();
+    expect(covers().queryByText(/^A case with this cover .*authority level 7/)).toBeNull();
     expect(screen.getByText("1 change")).toBeTruthy();
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.refer }));
-    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
     expect(screen.queryByText("1 change")).toBeNull();
   });
 
@@ -83,7 +84,7 @@ describe("The covers with no price", () => {
     render(<Page read={read} rules={rules} />);
     expect(level()!.closest("[data-rating-problem]")).toBeTruthy();
     fireEvent.change(level()!, { target: { value: "4" } });
-    expect(covers().getByText(/authority level 4/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 4/)).toBeTruthy();
     // The person can still change the level.
     expect(level()!.value).toBe("4");
     expect(level()!.closest("[data-rating-problem]")).toBeNull();
@@ -97,7 +98,44 @@ describe("The covers with no price", () => {
 
   it("are not there when each cover has a price", () => {
     open();
-    expect(screen.queryByRole("region", { name: "Covers with no price" })).toBeNull();
+    expect(screen.queryByText(RATING_TEXT.noPrice)).toBeNull();
+  });
+});
+
+describe("The cells that refer", () => {
+  const ONE_LEVEL: SpecReferrals = { levels: [7] };
+  const region = () => within(screen.getByRole("region", { name: RATING_TEXT.referrals }));
+  const group = (name: string) => within(region().getByRole("group", { name }));
+  const isOn = (name: string, cell: string) => group(name).getByRole<HTMLInputElement>("checkbox", { name: cell });
+
+  it("have a switch each, and the rule is on by default", () => {
+    render(<Page read={start} rules={ONE_LEVEL} ruleOf={() => undefined} />);
+    expect(isOn("Kennel buildings", "Other").checked).toBe(true);
+    expect(isOn("Number of dogs", "Over 100 dogs").checked).toBe(true);
+    expect(region().getByText(/authority level 7/)).toBeTruthy();
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.madeRule);
+    fireEvent.click(isOn("Kennel buildings", "Other"));
+    expect(isOn("Kennel buildings", "Other").checked).toBe(false);
+    expect(isOn("Number of dogs", "Over 100 dogs").checked).toBe(true);
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.noRule);
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.click(isOn("Kennel buildings", "Other"));
+    expect(screen.queryByText("1 change")).toBeNull();
+  });
+
+  it("ask for the level when the rules have none, as a problem of the rating", () => {
+    render(<Page read={start} />);
+    const level = region().getByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
+    expect(level.closest("[data-rating-problem]")).toBeTruthy();
+    fireEvent.change(level, { target: { value: "4" } });
+    expect(region().getByText(/authority level 4/)).toBeTruthy();
+    expect(level.closest("[data-rating-problem]")).toBeNull();
+  });
+
+  it("have no switch when no rule can refer them, and say why", () => {
+    render(<Page read={start} rules={{ withoutRules: true }} />);
+    expect(region().queryByRole("checkbox")).toBeNull();
+    expect(region().getAllByText(/You import with no rules/).length).toBeGreaterThan(0);
   });
 });
 
@@ -218,7 +256,7 @@ describe("The decisions", () => {
     view.rerender(<Page read={next} />);
     const decisions = screen.getByRole("region", { name: "Decisions" });
     expect(decisions.textContent).toContain("Kennel buildings, Brick: you have 1.30, and the specification now has 1.25.");
-    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
+    expect(decisions.textContent).toContain("Your change of Alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
     fireEvent.click(within(decisions).getByRole("button", { name: "Use 1.25" }));
     expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.25");
     fireEvent.click(within(decisions).getByRole("button", { name: "Remove the change" }));
@@ -244,15 +282,72 @@ describe("The switches", () => {
 });
 
 describe("The referrals", () => {
-  it("show the rule of a cell that refers, or say that no rule does", () => {
+  it("show the rule of a cell that refers, or say that Assist adds one", () => {
     open({ ruleOf: ({ label }) => (label === "Other" ? "Refer other kennels" : undefined) });
     expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain("Refer other kennels");
-    expect(cellOf("Number of dogs", "51 to 100 dogs", "referral").textContent).toContain("No rule refers this case.");
+    expect(cellOf("Number of dogs", "51 to 100 dogs", "referral").textContent).toContain(RATING_TEXT.madeRule);
   });
 
   it("make no statement when the rules are not known", () => {
     open();
     expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("Refers");
+  });
+});
+
+describe("A price in place of Refer", () => {
+  const rule = checkResult({ unitId: "u", kind: "refer", anyOf: [[{ question: "MP_KennelType", measure: "answer", test: "is", answers: ["Other"] }]], reason: "Other kennel", authorityLevel: 7, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+  if (!rule.ok) throw new Error("The rule has a fault.");
+  const accepted: SpecReferrals = { levels: [7], accepted: [{ result: rule.result, reference: "R7" }] };
+
+  it("does not refer, when no rule of the specification refers the case", () => {
+    open({ ruleOf: () => undefined });
+    type("Kennel buildings", "Other", "value", "2");
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("");
+  });
+
+  it("names the rule that still refers the case", () => {
+    render(<Page read={start} rules={accepted} />);
+    type("Kennel buildings", "Other", "value", "2");
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("RefersThe rule R7 still refers this case. Your price does not stop the referral.");
+  });
+
+  it("has no switch in the list of the referrals, because only the rule of the specification refers it", () => {
+    render(<Page read={start} rules={accepted} />);
+    type("Kennel buildings", "Other", "value", "2");
+    const own = within(within(screen.getByRole("region", { name: RATING_TEXT.referrals })).getByRole("group", { name: "Kennel buildings" }));
+    expect(own.queryByRole("checkbox")).toBeNull();
+    expect(own.getByText("Other: The rule R7 still refers this case. Your price does not stop the referral.")).toBeTruthy();
+  });
+
+  it("has a switch for each part of a cell, when a rule of the specification refers only some of its answers", () => {
+    const read = structuredClone(start);
+    const { cells } = read.items.find(({ id }) => id === "kennel-buildings")!;
+    const cell = cells.find(({ label }) => label === "Other")!;
+    cells.splice(cells.findIndex(({ label }) => label === "Brick"), 1);
+    cell.when[0] = { kind: "answers", answers: ["Brick", "Other"] };
+    render(<Page read={read} rules={accepted} ruleOf={() => undefined} />);
+    const own = within(within(screen.getByRole("region", { name: RATING_TEXT.referrals })).getByRole("group", { name: "Kennel buildings" }));
+    const [box, ...more] = own.getAllByRole<HTMLInputElement>("checkbox");
+    expect(more).toEqual([]);
+    expect(box!.getAttribute("aria-label")).toMatch(/Brick/);
+    expect(own.getByText(/R7.*already refers this case/)).toBeTruthy();
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.madeRule);
+    fireEvent.click(box!);
+    expect(box!.checked).toBe(false);
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.noRule);
+  });
+});
+
+describe("A new read that gives a row other answers", () => {
+  it("shows the answers before and now", () => {
+    const { rerender } = render(<Page read={start} />);
+    type("Kennel buildings", "Brick", "value", "1.30");
+    const next = structuredClone(start);
+    const cell = next.items.find(({ id }) => id === "kennel-buildings")!.cells.find(({ label }) => label === "Brick")!;
+    const [before] = cell.when;
+    cell.when[0] = { kind: "answers", answers: [...(before!.kind === "answers" ? before!.answers : []), "Other"] };
+    rerender(<Page read={next} />);
+    expect(screen.getByRole("region", { name: "Decisions" }).textContent).toContain("Kennel buildings, Brick: this row was for Brick, and the specification now has it for Brick or Other. You have 1.30, and the specification has 1.20.");
   });
 });
 

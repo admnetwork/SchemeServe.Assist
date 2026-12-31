@@ -38,6 +38,7 @@ import type { RulesCalls } from "./RulesReview";
 import { DocumentsReview } from "./DocumentsReview";
 import { SpecRules, useEditsActivity, useHandedOver, useRulesActivity, useSpecRules, type EditsActivity } from "./SpecRules";
 import { RATING_READ_TEXT } from "./rating-read-text";
+import { RulesLastLook } from "./LastLook";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecRatings } from "./SpecRatings";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
@@ -349,7 +350,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           <SpecRules rules={canRead(ratings.reading.work)} calls={handed.calls} progress={progress} />
           <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
           <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
-          <HandOverStep partOf={(reason) => {
+          <HandOverStep lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />} partOf={(reason) => {
               const place = placeOfReason(reason, partReasons);
               return place && { title: place.title, go: () => goTo(place.selector) };
             }} build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} withoutRatings={{ chosen: ratings.withoutRatings, onChange: ratings.chooseWithoutRatings }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />

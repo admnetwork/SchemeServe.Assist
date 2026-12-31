@@ -227,6 +227,7 @@ function markedText(text: string, parts: ReturnType<typeof partsOf>, quote: Plac
 // A longer text gives only a part of it.
 const MAX_ABOVE_CHARS = 600;
 
+const LIST_MARK = /^\s*(?:[-*+•‣◦▪–]|\(?(?:\d{1,3}|[a-z]|[ivx]{1,5})[.)])\s+/i;
 const NUMBER = /^(\d{1,3}(?:\.\d{1,3})*)\.?\s/;
 // The level of a bold line, and of a title with no "#".
 const [BOLD_LEVEL, PLAIN_LEVEL] = [7, 8];
@@ -265,6 +266,9 @@ export type SpecOutline = {
   parents: (section: number) => number[];
   // The text that a piece of a section needs before it, when the piece starts at a place of cutsIn.
   before: (at: number) => string;
+  // The last sentence of each text above an item of a list, such as "The scheme is not intended for:". null for another text, and for a
+  // list with no text above it.
+  lead: (at: number) => string | null;
 };
 
 // The places are in the text of all the sections.
@@ -400,6 +404,13 @@ export function specOutline(sections: readonly SpecSection[]): SpecOutline {
     parents: (section) => {
       const index = nodes.findIndex((node) => node.section === section);
       return index === -1 ? [] : aboveNode(index).parents.filter((node) => node.isSection).map((node) => node.section);
+    },
+    lead: (at) => {
+      const { blocks } = nodes[nodeAt(at)]!;
+      const block = blocks.findIndex(({ end }) => end > at);
+      if (blocks[block]?.kind !== "item") return null;
+      const texts = leadsOf(all, blocks, block).map((place) => sliceOf(all, place).replace(LIST_MARK, "").replace(/\s+/g, " ").trim().split(/(?<=[.!?]) /).at(-1) ?? "");
+      return texts.length === 0 ? null : texts.join(" ");
     },
     before: (at) => {
       const index = nodeAt(at);

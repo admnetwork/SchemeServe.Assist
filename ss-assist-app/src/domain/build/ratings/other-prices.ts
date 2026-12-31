@@ -26,7 +26,18 @@ function halfTerm(first: PriceView, second: PriceView, iptRate: string): PriceVi
   return { ...second, amounts: { net: show(net, 2), ipt: show(ipt, 2), fee: second.amounts.fee, total: show(net + ipt + fee, 2), insurerCommission: show(commission, 2) } };
 }
 
-export function otherViews({ covers }: RatingSpec, before: OtherPrices, now: OtherPrices): OtherView[] {
+const addsLabel = ({ covers: [first, ...rest] }: RatingSpec) => `a policy for ${first?.name ?? ""} gets ${new Intl.ListFormat("en-GB").format(rest.map(({ name }) => name))} too, with half of the year left`;
+
+// The first two examples have one cover and each cover. The sums insured of a made-up case are the same for each scheme (example-cases.ts).
+export function afterRenewalView(spec: RatingSpec, { adjustment, renewal: [first, second], iptRate }: OtherPrices): { label: string; total: string } | undefined {
+  const [, change] = adjustment;
+  if (spec.covers.length < 2 || first === undefined || second === undefined || change === undefined || !("amounts" in second) || !("amounts" in change)) return undefined;
+  const price = halfTerm(first, { ...second, amounts: { ...second.amounts, fee: change.amounts.fee } }, iptRate);
+  return "amounts" in price ? { label: addsLabel(spec), total: price.amounts.total } : undefined;
+}
+
+export function otherViews(spec: RatingSpec, before: OtherPrices, now: OtherPrices): OtherView[] {
+  const { covers } = spec;
   const names = covers.slice(1).map(({ name }) => name);
   const view = (type: OtherType, label: string, price: (prices: OtherPrices) => PriceView | undefined): OtherView[] => {
     const [old, next] = [price(before), price(now)];
@@ -35,7 +46,7 @@ export function otherViews({ covers }: RatingSpec, before: OtherPrices, now: Oth
   // With one cover, the example of an adjustment has nothing to add.
   const adjustment = ({ adjustment: [first, second], iptRate }: OtherPrices) => (names.length === 0 || first === undefined || second === undefined ? undefined : halfTerm(first, second, iptRate));
   return [
-    ...view("adjustment", `Adjustment: a policy for ${covers[0]?.name ?? ""} gets ${new Intl.ListFormat("en-GB").format(names)} too, with half of the year left`, adjustment),
+    ...view("adjustment", `Adjustment: ${addsLabel(spec)}`, adjustment),
     ...view("renewal", names.length === 0 ? "Renewal: one property" : "Renewal: one property, each cover", ({ renewal }) => renewal[1] ?? renewal[0]),
   ];
 }

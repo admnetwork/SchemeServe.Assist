@@ -7,21 +7,25 @@ import type { AnswerField, CaseItem } from "./tokens";
 
 export type RowValue = ({ kind: "answer" } & AnswerField) | { kind: "case"; item: CaseItem } | { kind: "text"; text: string };
 // onAdjustment is true for a row or a text that prints on an adjustment only.
-export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustment?: boolean };
+// isPrompt is true for the question of a warning. It asks the broker to check something, so it is off by default.
+export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustment?: boolean; isPrompt?: boolean };
 
 // - rows: a table of labels and values.
 // - each: such a table for each row of a multi-page. The heading gets the number of the row. withEndorsements adds the endorsements
 //   of the row, and needs a key column.
 // - table: a table question. SchemeServe prints its columns with their headings, but not the text of the question. So heading has it.
+//   prompts has the texts of its columns that ask the broker to check something. The table prints as a whole, so they print too.
 // - case: a part that SchemeServe writes, such as the endorsements.
 // - text: a notice. needsWording is true when text is only the subject, and a person must write the wording. subject stays when the
-//   person writes the wording, so that Assist can still find the notice.
+//   person writes the wording, so that Assist can still find the notice. pointsTo has the keys of the questions that the text is about.
+//   When the document shows none of them, the text is out too. The text names the
+//   section of these questions, so it changes with the name of the section.
 export type Block =
   | { kind: "rows"; rows: Row[] }
   | { kind: "each"; table: string; heading: string; rows: Row[]; withEndorsements?: boolean; isOff?: boolean }
-  | { kind: "table"; name: string; heading: string; isOff?: boolean }
+  | { kind: "table"; name: string; heading: string; isOff?: boolean; prompts?: readonly string[] }
   | { kind: "case"; item: CaseItem; isOff?: boolean }
-  | { kind: "text"; text: string; needsWording: boolean; subject?: string; isOff?: boolean; onAdjustment?: boolean };
+  | { kind: "text"; text: string; needsWording: boolean; subject?: string; isOff?: boolean; onAdjustment?: boolean; pointsTo?: readonly string[] };
 
 export type Section = { heading: string; blocks: Block[]; isOff?: boolean };
 export type DocumentLayout = { title: string; sections: Section[] };
@@ -34,8 +38,14 @@ export function shownLayout({ title, sections }: DocumentLayout): DocumentLayout
     const rows = block.rows.filter(({ isOff }) => !isOff);
     return rows.length > 0 || (block.kind === "each" && block.withEndorsements) ? [{ ...block, rows }] : [];
   };
-  return { title, sections: sections.filter(({ isOff }) => !isOff).map((section) => ({ ...section, blocks: section.blocks.flatMap(shown) })).filter(({ blocks }) => blocks.some((block) => block.kind !== "text" || !block.onAdjustment)) };
+  const on = sections.filter(({ isOff }) => !isOff).map((section) => ({ ...section, blocks: section.blocks.flatMap(shown) }));
+  const answers = new Set(on.flatMap(({ blocks }) => blocks).flatMap((block) => (block.kind === "each" && !block.withEndorsements ? block.rows : [])).flatMap(({ value }) => (value.kind === "answer" ? [answerKey(value.table, value.name)] : [])));
+  const hasTarget = (block: Block) => block.kind !== "text" || block.pointsTo === undefined || block.pointsTo.some((key) => answers.has(key));
+  return { title, sections: on.map((section) => ({ ...section, blocks: section.blocks.filter(hasTarget) })).filter(({ blocks }) => blocks.some((block) => block.kind !== "text" || !block.onAdjustment)) };
 }
+
+// The text of a block that points to a section, with the name that the section has now.
+export const pointingText = (heading: string): string => `The covers of each item are in: ${heading}.`;
 
 // A notice with no wording yet.
 export const toWrite = (subject: string): Block => ({ kind: "text", text: subject, needsWording: true, subject });

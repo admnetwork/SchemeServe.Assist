@@ -10,10 +10,11 @@ import { builtBundle, builtContent } from "../built-bundle";
 import { withParts, type AddPart } from "../built-parts";
 import { handOver } from "../hand-over";
 import { rulesParts } from "../rules/hand-over-rules";
-import { noPriceReferrals } from "../rules/no-price-rules";
+import type { RuleSource } from "../rules/record";
+import { checkResult, type RuleResultCondition } from "../rules/result";
 import type { SpecUnit } from "../rules/units";
 import { agree, changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
-import { RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
+import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
 import { exampleCases } from "./example-cases";
@@ -28,18 +29,29 @@ const BUILD = { set: SET, lookups: [] };
 const RESCUE = (edits: RatingEdit[] = []) => changeResult(READ, edits, "kennel-contents", 2, { state: "built", value: "4.00" });
 const unit = (state: RateUnitState["state"], sectionTitle = "4.1 Buildings") => ({ state, unit: { sectionTitle } as SpecUnit });
 
+// The rules of the made-up specification: each cell that refers.
+const refersOn = (question: string, test: RuleResultCondition["test"], answer: string): RuleSource => {
+  const checked = checkResult({ unitId: question, kind: "refer", anyOf: [[{ question, measure: "answer", test, answers: [answer] }]], reason: question, authorityLevel: 7, endorsement: null, untested: null, untestedKinds: [] }, { set: SET, endorsements: [] });
+  if (!checked.ok) throw new Error(JSON.stringify(checked.faults));
+  return { result: checked.result, reference: null };
+};
+const ACCEPTED = [refersOn("MP_KennelType", "is", "Other"), refersOn("MP_NumberOfDogs", "more-than", "50")];
+const NO_CELLS = { levels: [7], accepted: ACCEPTED };
 type Own = { rules?: ReviewInput["rules"];  edits?: RatingEdit[]; settings?: Partial<RatingSettings>; units?: ReturnType<typeof unit>[]; read?: typeof READ; withoutRatings?: boolean };
-function partOf({ edits = RESCUE(), settings, units = [unit("item")], read = READ, withoutRatings, rules }: Own = {}): AddPart {
+function partOf({ edits = RESCUE(), settings, units = [unit("item")], read = READ, withoutRatings, rules = NO_CELLS }: Own = {}): AddPart {
   const all = { ...RATING_SETTINGS, ...settings };
   return ratingsPart({ review: reviewRating({ read, set: SET, edits, settings: all, cases: [], rules }), settings: all, units }, { withoutRatings });
 }
-const added = (own?: Own) => withParts(BUILD, { ratings: partOf(own) });
+const NO_REVIEW = { toMake: 0, items: [], open: [], units: [{ unit: { id: "u", sectionTitle: "" } }] as never, accepted: { rules: ACCEPTED as never, endorsements: [], warnings: [] } };
+// The rules of the specification, with no rule that the rating needs.
+const { rules: SPEC_RULES } = rulesParts(NO_REVIEW);
+const added = (own?: Own) => withParts(BUILD, { rules: SPEC_RULES, ratings: partOf(own) });
 const bundleOf = (build: ReturnType<typeof added>) => builtBundle(builtContent({ build, file: "k.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-k", builtAt: "2026-12-31T10:00:00.000Z" });
 
 describe("The rating as a part of the bundle", () => {
   it("starts from the set of the parts before it, and adds the groups and the charges", () => {
     const warning: AddPart = ({ set }) => ({ set: { ...set, questionPages: set.questionPages.map((page, index) => (index === 1 ? { ...page, questions: [...page.questions, question("Warned", "YesNo")] } : page)) } });
-    const { set, added: more } = withParts(BUILD, { warnings: warning, ratings: partOf() });
+    const { set, added: more } = withParts(BUILD, { warnings: warning, rules: SPEC_RULES, ratings: partOf() });
     const names = (one: QuestionSet) => one.questionPages.flatMap(({ questions }) => questions.map(({ formName }) => formName));
     expect(names(set)).toContain("Warned");
     expect(set.riskGroups.map(({ name }) => name)).toEqual(["Main", "Buildings", "Contents"]);
@@ -113,8 +125,8 @@ describe("What the person must answer before the import", () => {
 
   it("does not go on when the two calculations do not agree", () => {
     const settings = RATING_SETTINGS;
-    const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET) });
-    const partWith = (notEqual: typeof review.notEqual) => withParts(BUILD, { ratings: ratingsPart({ review: { ...review, notEqual }, settings, units: [] }) }).added.reasons;
+    const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET), rules: NO_CELLS });
+    const partWith = (notEqual: typeof review.notEqual) => withParts(BUILD, { rules: SPEC_RULES, ratings: ratingsPart({ review: { ...review, notEqual }, settings, units: [] }) }).added.reasons;
     expect(partWith(review.notEqual)).toEqual([]);
     const cell = (label: string) => ({ item: "kennel-buildings", cell: 0, label });
     expect(partWith([cell("Kennel buildings, Brick"), cell("Renewal: Kennel buildings, Brick")])).toEqual([TEXT.notEqual(["Kennel buildings, Brick", "Renewal: Kennel buildings, Brick"])]);
@@ -126,11 +138,10 @@ describe("The covers with no price", () => {
   // The alarm of the kennel chooses the made-up cover.
   const LIABILITY = { name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] };
   const read = { ...READ, noPrice: [LIABILITY] };
-  const NO_REVIEW = { toMake: 0, items: [], open: [], units: [{ unit: { id: "u", sectionTitle: "" } }] as never, accepted: { rules: [], endorsements: [], warnings: [] } };
-  const joined = ({ rules = { levels: [7] }, settings, edits = RESCUE(), read: from = read }: Own = {}) => {
+  const joined = ({ rules = NO_CELLS, settings, edits = RESCUE(), read: from = read }: Own = {}) => {
     const all = { ...RATING_SETTINGS, ...settings };
     const review = reviewRating({ read: from, set: SET, edits, settings: all, cases: [], rules });
-    const parts = rulesParts(NO_REVIEW, { withoutRules: rules.withoutRules, referrals: noPriceReferrals(review.noPrice) });
+    const parts = rulesParts(NO_REVIEW, { withoutRules: rules.withoutRules, referrals: ratingReferrals(review) });
     return withParts(BUILD, { ...parts, ratings: ratingsPart({ review, settings: all, units: [unit("item")] }) }).added;
   };
 
@@ -142,34 +153,74 @@ describe("The covers with no price", () => {
   });
 
   it("asks for the level, and does not make one up", () => {
-    const { reasons, parts } = joined({ rules: {} });
+    const { reasons, parts } = joined({ rules: { accepted: ACCEPTED } });
     expect(reasons).toEqual([TEXT.level(["Liability"])]);
-    expect(parts.rules).toEqual([]);
-    expect(joined({ rules: {}, settings: { noPriceLevel: 4 } }).reasons).toEqual([]);
+    expect(parts.rules).toHaveLength(2);
+    expect(joined({ rules: { accepted: ACCEPTED }, settings: { noPriceLevel: 4 } }).reasons).toEqual([]);
   });
 
   it("gives a price without the cover after the switch, and says so", () => {
     const { reasons, notes, parts } = joined({ settings: { pricedWithout: ["Liability"] } });
     expect(reasons).toEqual([]);
-    expect(parts.rules).toEqual([]);
+    expect(parts.rules).toHaveLength(2);
     expect(notes).toContain(TEXT.without("Liability"));
   });
 
   it.each([
     ["a cover with no question", { read: { ...READ, noPrice: [{ name: "Liability", chosenBy: [] }] } }],
-    ["an import with no rules", { rules: { withoutRules: true, levels: [7] } }],
+    ["a question that no rule can test", { read: { ...READ, noPrice: [{ name: "Liability", chosenBy: [{ question: "Gone", answer: "Yes" }] }] } }],
   ])("blocks for %s, until the person imports without the price", (_, own) => {
     const { reasons, parts } = joined(own);
-    expect(parts.rules).toEqual([]);
+    expect(parts.rules).toHaveLength(2);
     expect(reasons).toEqual([expect.stringMatching(/needs your answer for Liability.*price that leaves it out/)]);
-    const { open } = reviewRating({ read, set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules: {}, ...own });
+    const { open } = reviewRating({ set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules: NO_CELLS, ...own });
     const asked = open.find(({ item }) => item === "Liability")!;
     expect(asked.does).toBe("Import without the price of this cover");
     expect(joined({ ...own, edits: agree(RESCUE(), asked.item, asked.reason, asked.label) }).reasons).toEqual([]);
   });
 
   it("blocks when the bundle does not have the referral that the review promised", () => {
-    expect(added({ read, rules: { levels: [7] } }).added.reasons).toEqual([TEXT.noReferral(["Liability"])]);
+    expect(added({ read }).added.reasons).toEqual([TEXT.noReferral(["Liability"])]);
+  });
+
+  it("needs one answer for the cover and one for the cells with an import with no rules", () => {
+    const rules = { ...NO_CELLS, withoutRules: true };
+    const { open } = reviewRating({ read, set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules });
+    const asked = open.filter(({ blocks }) => blocks);
+    expect(asked.map(({ does }) => does)).toEqual(["Import without the price of this cover", "Import without these referrals"]);
+    expect(asked[1]!.reason).toMatch(/Kennel buildings: Other.*Number of dogs: 51 to 100 dogs and Over 100 dogs/);
+    expect(joined({ rules }).reasons).toHaveLength(2);
+    expect(joined({ rules, edits: asked.reduce((edits, one) => agree(edits, one.item, one.reason, one.label), RESCUE()) }).reasons).toEqual([]);
+  });
+
+  it("puts one rule in the bundle for each cell that no rule refers, and says so", () => {
+    const { reasons, notes, parts } = joined({ read: READ, rules: { levels: [7], accepted: [ACCEPTED[1]!] } });
+    expect(reasons).toEqual([]);
+    expect(JSON.stringify(parts.rules.map(({ record }) => record.body))).toContain("Kennel buildings, Other: the rating refers this case to an underwriter.");
+    expect(notes).toContain(TEXT.refersCells(["Kennel buildings: Other"], 7));
+    expect(joined({ read: READ, rules: {} }).reasons).toEqual([TEXT.levelCells(["Kennel buildings: Other", "Number of dogs: 51 to 100 dogs and Over 100 dogs"])]);
+  });
+
+  it("says that a price in place of Refer does not stop a rule of the specification", () => {
+    const index = READ.items.find(({ id }) => id === "kennel-buildings")!.cells.findIndex(({ label }) => label === "Other");
+    const edits = changeResult(READ, RESCUE(), "kennel-buildings", index, { state: "built", value: "2.00" });
+    const { reasons, notes } = joined({ read: READ, edits });
+    expect(reasons).toEqual([]);
+    expect(notes).toContain(TEXT.pricedCells(["Kennel buildings: Other"]));
+    expect(joined({ read: READ, edits, rules: { levels: [7], accepted: [ACCEPTED[1]!] } }).notes).not.toContain(TEXT.pricedCells(["Kennel buildings: Other"]));
+  });
+
+  it.each([
+    ["Refer, No change, No change", ["refer", "not-built", "not-built"]],
+    ["No change three times", ["not-built", "not-built", "not-built"]],
+  ])("finds a cover whose cells give no number: %s", (_, states) => {
+    const spec = structuredClone(READ);
+    const item = spec.items.find(({ id }) => id === "kennel-contents")!;
+    item.cells = item.cells.map(({ label, when }, index) => (states[index] === "refer" ? { label, when, state: "refer" as const } : { label, when, state: "not-built" as const, reason: "No change." }));
+    const views = (from: typeof spec) => reviewRating({ read: from, set: SET, edits: [], settings: RATING_SETTINGS, cases: [], rules: NO_CELLS }).noPrice;
+    expect(views(spec)).toMatchObject([{ cover: "Contents", state: "refers" }]);
+    delete spec.covers[1]!.selectedBy;
+    expect(views(spec)).toMatchObject([{ cover: "Contents", state: "no-rule" }]);
   });
 
   it("makes the rule for a cover that the person can choose and that only refers, and a new price takes it away", () => {
@@ -211,12 +262,26 @@ describe("What the notes say", () => {
     expect(notes).toContain(TEXT.route);
   });
 
+  it("say when the Adjustment file is necessary, and what an adjustment after a renewal costs", () => {
+    const read = withTax(kennelSpecOthers());
+    const notesOf = (iptOnFee: boolean) => {
+      const settings = { ...RATING_SETTINGS, iptOnFee };
+      const edits = changeResult(read, changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" }), "ipt", 0, { state: "built", value: "12" });
+      return withParts(BUILD, { ratings: ratingsPart({ review: reviewRating({ read, set: SET, edits, settings, cases: exampleCases(read, SET), rules: NO_CELLS }), settings, units: [] }) }).added.notes.join(" ");
+    };
+    expect(notesOf(false)).toContain("an adjustment does not change the premium");
+    expect(notesOf(true)).not.toContain("an adjustment does not change the premium");
+    expect(notesOf(true)).toContain("Upload the Adjustment file before the first adjustment");
+    // The renewal has 504.00 for the buildings and 131.25 for the contents. Half of 131.25 is 65.63. IPT is 7.88, and the fee is 25.
+    expect(notesOf(false)).toMatch(/after a renewal.*98\.51/);
+  });
+
   it("say what an adjustment and a renewal use, and what a person must check", () => {
     const plain = added().added.notes;
     expect(plain).toEqual(expect.arrayContaining([TEXT.sameFee("adjustment"), TEXT.sameFee("renewal"), TEXT.noIptOthers]));
     expect(plain).not.toContain(TEXT.uplift);
     const { notes } = added({ read: withTax(kennelSpecOthers()), settings: { iptOnFee: false } }).added;
-    expect(notes).toEqual(expect.arrayContaining([TEXT.uplift, TEXT.afterRenewal]));
+    expect(notes).toEqual(expect.arrayContaining([TEXT.uplift, TEXT.afterRenewal(undefined)]));
     expect(notes).not.toContain(TEXT.sameFee("renewal"));
   });
 

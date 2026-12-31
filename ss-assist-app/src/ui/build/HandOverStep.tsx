@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { HAND_OVER_TEXT, type HandOver, type HandOverBuild } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -95,12 +95,14 @@ type Props = {
   // The same for the ratings.
   withoutRatings?: Choice;
   partOf?: PartOf;
+  // What the bundle does not have of the rules (LastLook.tsx).
+  lastLook?: ReactNode;
 };
 
 // The part of the build that gives a reason, and the way to it.
 export type PartOf = (reason: string) => { title: string; go: () => void } | undefined;
 
-export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings, partOf }: Props) {
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings, partOf, lastLook }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -242,7 +244,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </>
       )}
       {reference && <FromReference reference={reference} />}
-      {/* The declines that the person left out go here, with their quotes, because SchemeServe can then give a price for such a case. */}
+      {lastLook}
       {withoutRules && <WithoutPart name="without-rules" choice={withoutRules} label={STEP_TEXT.withoutRules} note={STEP_TEXT.withoutRulesNote} />}
       {withoutRatings && <WithoutPart name="without-ratings" choice={withoutRatings} label={STEP_TEXT.withoutRatings} note={STEP_TEXT.withoutRatingsNote} />}
       <p className="compare__note">{STEP_TEXT.keepZip}</p>

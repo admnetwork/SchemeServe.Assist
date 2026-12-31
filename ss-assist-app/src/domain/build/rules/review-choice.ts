@@ -14,8 +14,10 @@ import type { WarningAnswer } from "./warning-questions";
 // - answer: the kind of answer of the question of a warning. Absent for the one that the words of the warning need.
 // - endorsement: the identifier for a trigger whose text names no endorsement.
 // - isAlone: the person divided the item, so this source is an item of its own.
+// - action: refer or decline, for a text that gives no action. The compare uses it in place of the kind of the result.
 // - isInPair: the person chose for a pair with this source. The pair has the choice.
-export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; endorsement?: string; isAlone?: true; isInPair?: true };
+export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; endorsement?: string; isAlone?: true; isInPair?: true; action?: RiskAction };
+export type RiskAction = "refer" | "decline";
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
 // at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
@@ -32,11 +34,14 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map() };
 // - accept: build the item as it is, also with no exception for an "untested" text. For a unit that code could not read, it says that the
 //   person read the unit. For an item that Assist cannot build, it closes only the question "changed", and the item stays not built.
 // - set-back: the item has no choice, and each pair with it is open. A divided item stays divided. It does not settle "changed": the
-//   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item.
+//   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item. An action of a text
+//   goes away in each case.
+// - action: builds a text that gives no action as a referral or a decline.
 // - divide: makes an item of each deciding source. A covered rule becomes an item too. With sourceId, only that covered rule does.
 // - join: puts the parts of a divided item together. A covered rule that the person took out can go under the wider rule again.
 export type ReviewAction =
   | { do: "accept" | "leave-out"; ids: readonly string[] }
+  | { do: "action"; ids: readonly string[]; action: RiskAction }
   | { do: "set-back" | "join"; id: string }
   | { do: "divide"; id: string; sourceId?: string }
   | { do: "level"; ids: readonly string[]; level: number; isGroup?: boolean }
@@ -92,7 +97,16 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
           settle(item, (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }));
           keepSources(decidingKeys(item), () => true);
         }
-        if (action.do === "leave-out" && item.can.leaveOut) settle(item, (old) => ({ ...without(old, "isAccepted", ...stale(item)), isLeftOut: true }));
+        if (action.do === "leave-out" && item.can.leaveOut) settle(item, (old) => ({ ...without(old, "isAccepted", "action", ...stale(item)), isLeftOut: true }));
+      }
+      break;
+    case "action":
+      for (const item of action.ids.flatMap((id) => byId(id) ?? [])) {
+        if (!item.can.action) continue;
+        // A decline has no level.
+        const level: (keyof Choice)[] = action.action === "decline" ? ["level", "isGroupLevel"] : stale(item);
+        settle(item, (old) => ({ ...without(old, "isLeftOut", ...level), isAccepted: true, action: action.action }));
+        keepSources(decidingKeys(item), () => true);
       }
       break;
     case "level":
@@ -119,7 +133,8 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
       // The insurer of a covered rule is a choice about that rule only.
-      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));
+      // A text with no action asks again, also when the action put it at a rule with another choice.
+      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged && old.action === undefined ? [] : ["action" as const, "isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));
       break;
     }
     case "pair": {

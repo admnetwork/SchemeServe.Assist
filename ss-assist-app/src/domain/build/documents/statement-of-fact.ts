@@ -4,6 +4,7 @@ import { isCorePage } from "../../question-set/core-page";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
+import { brokerRows } from "./broker";
 import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { answerToken, isPlainId, type AnswerField, type TokenRefusal } from "./tokens";
 import { singularOf } from "./words";
@@ -18,14 +19,17 @@ export type LeftOutReason = TokenRefusal | "schemeserve-page" | "never-shows" | 
 // name is "<table>_<column>" for a column. For a table with no columns, it is the table.
 export type LeftOutQuestion = { name: string; table: string | null; page: string; reason: LeftOutReason };
 export type StatementOfFact = { layout: DocumentLayout; leftOut: LeftOutQuestion[] };
+// The names of the questions that ask the broker to check something: the list added of withWarnings (warning-questions.ts). A name is
+// "<table>_<column>" for a column.
+export type PromptNames = ReadonlySet<string>;
+export const NO_PROMPTS: PromptNames = new Set();
 // reliance is the wording that a person gave.
-export type StatementTexts = { reliance?: string };
+export type StatementTexts = { reliance?: string; prompts?: PromptNames };
 
-const CASE_ROWS: readonly Row[] = [
+const CASE_ROWS = (broker: readonly Row[]): Row[] => [
   { label: "Scheme", value: { kind: "case", item: "scheme" } },
   { label: "Reference", value: { kind: "case", item: "reference" } },
-  { label: "Broker", value: { kind: "case", item: "broker" } },
-  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
+  ...broker,
   { label: "Cover starts", value: { kind: "case", item: "start" } },
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this document", value: { kind: "case", item: "today" } },
@@ -42,7 +46,7 @@ function pageReason(set: QuestionSet, page: QuestionPage): LeftOutReason | null 
   return isOff(page) || own.some(neverShows) ? "never-shows" : null;
 }
 
-export function pageSection(set: QuestionSet, page: QuestionPage): { section: Section; leftOut: LeftOutQuestion[] } {
+export function pageSection(set: QuestionSet, page: QuestionPage, prompts: PromptNames): { section: Section; leftOut: LeftOutQuestion[] } {
   const title = labelOf(page.pageTitle, page.questionPageId ?? "");
   const leftOut: LeftOutQuestion[] = [];
   const blocks: Block[] = [];
@@ -64,7 +68,11 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
     const controlType = parseControlType(item.controlType);
     const field: AnswerField | null = controlType === null ? null : { table, name, controlType };
     const token = field === null ? null : answerToken(field);
-    if (reason === null && field !== null && token?.ok) return { label: labelOf(item.text, name), value: { kind: "answer", ...field } };
+    if (reason === null && field !== null && token?.ok) {
+      // The client gets the document, and a prompt is for the broker.
+      const isPrompt = prompts.has(fullName(table, name));
+      return { label: labelOf(item.text, name), value: { kind: "answer", ...field }, ...(isPrompt ? { isOff: true, isPrompt } : {}) };
+    }
     leave(table, name, reason ?? (token === null || token.ok ? "type" : token.reason));
     return null;
   };
@@ -94,17 +102,19 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
         if (reason !== null) leave(name, column.formName ?? "", reason);
         return reason === null;
       });
-      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name) });
+      const asking = question.columns.filter((column, index) => isIn[index] && prompts.has(fullName(name, column.formName ?? ""))).map((column) => labelOf(column.text, column.formName ?? ""));
+      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name), ...(asking.length > 0 ? { prompts: asking } : {}) });
     }
   }
   return { section: { heading: title, blocks }, leftOut };
 }
 
-export function statementOfFact(set: QuestionSet, { reliance }: StatementTexts = {}): StatementOfFact {
-  const pages = set.questionPages.map((page) => pageSection(set, page));
+export function statementOfFact(set: QuestionSet, { reliance, prompts = NO_PROMPTS }: StatementTexts = {}): StatementOfFact {
+  const pages = set.questionPages.map((page) => pageSection(set, page, prompts));
   const notice: Block = reliance === undefined ? toWrite(RELIANCE_SUBJECT) : { kind: "text", text: reliance, needsWording: false, subject: RELIANCE_SUBJECT };
+  const asked = pages.flatMap(({ section }) => section.blocks).flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const sections: Section[] = [
-    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: [...CASE_ROWS] }] },
+    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: CASE_ROWS(brokerRows(asked).account) }] },
     ...pages.map(({ section }) => section).filter(({ blocks }) => blocks.length > 0),
     // The client gets this document, and the notes are internal. So the default is off.
     { heading: "Referral notes", isOff: true, blocks: [{ kind: "case", item: "referral-notes" }] },

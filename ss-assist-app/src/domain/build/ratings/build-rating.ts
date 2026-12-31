@@ -108,8 +108,9 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
   });
   const loadings = of("loading").map((item) =>
     cellTable(item, ({ value, discount }) =>
-      loads.filter((load) => load.item === item.id).map(({ name, cover }) => {
-        if (settings.loadings === "multiply") return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
+      loads.filter((load) => load.item === item.id).map(({ name, cover, level }) => {
+        // With loadings that add, only the uplift is on the policy. It is a rate, so it also works at the next adjustment.
+        if (settings.loadings === "multiply" || level === "policy") return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
         const charge = groups.find((group) => group.cover === cover)?.charge;
         return set("SetFee", name, `${discount === true ? "0-" : ""}[${charge}_Result]*${asFraction(value)}`);
       }),

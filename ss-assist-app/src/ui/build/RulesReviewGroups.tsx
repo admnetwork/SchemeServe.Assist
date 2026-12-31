@@ -2,8 +2,8 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { coveredText, isOnAllRows, nameOf, placeOf, quotedOf, type Row } from "./rules-review-list";
-import { answerOf, changedBy, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
+import { coveredText, allRowsText, isJoined, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { LevelOptions, QuestionPlaces, type SuggestedText } from "./RulesReviewItem";
@@ -53,13 +53,24 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   };
   const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
   // The rules whose actions are at another place, or all of them while the group is not open one by one.
-  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : [];
+  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : members.filter((member) => isLostDecline(member, rows));
+  const open = members.filter((member) => member.isOpen);
+  const isBuildable = (member: GroupMember) => rows.get(member.id)?.can.action === true;
+  const noCondition = kind === "no-action" ? open.filter((member) => !isBuildable(member)).length : 0;
+  const notAll = kind === "no-action" ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
+  const lostDeclines = members.filter((member) => isLostDecline(member, rows)).length;
+  const declines = kind === "missing-fact" ? members.filter(({ id: itemId }) => rows.get(itemId)?.rule?.result.kind === "decline").length : 0;
   return (
     <div role="group" aria-labelledby={titleId} data-group={id} className={`rule-group${isOpen ? " rule-group--open" : ""}`}>
       <h3 id={titleId} tabIndex={-1} data-group-title="" className="rule-group__title">
         {words.title(all, question?.text ?? "")}
       </h3>
       {words.note !== "" && canChoose && <p className="compare__note">{words.note}</p>}
+      {lostDeclines > 0 && <p className="rule-question">{GROUP_TEXT.lostDeclines(lostDeclines)}</p>}
+      {declines > lostDeclines && canChoose && <p className="rule-question">{GROUP_TEXT.declines(declines)}</p>}
+      {noCondition > 0 && <p className="compare__note">{GROUP_TEXT.noCondition(noCondition)}</p>}
+      {notAll > 0 && <p className="compare__note">{open.some((member) => member.testsAll) ? GROUP_TEXT.notAll(notAll) : GROUP_TEXT.noneTestsAll}</p>}
+      {kind === "missing-fact" && canChoose && canAsk && suggestions.length === 0 && <p className="compare__note">{GROUP_TEXT.noSuggestion}</p>}
       {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
       {answer !== "" && <p className="rule-question">{answer}</p>}
       {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
@@ -134,6 +145,11 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   );
 }
 
+const textAction = ({ rule, sources }: Row) => {
+  const kind = rule?.result.kind;
+  return kind === "decline" || kind === "endorsement-trigger" ? GROUP_TEXT.textAction[kind] : kind === "refer" ? GROUP_TEXT.textAction[sources.some(({ decides, lacksAction }) => decides && !lacksAction) ? "refer" : "none"] : "";
+};
+
 // The members of one text go together, with their text one time. A pair of limits stays alone.
 function byText(members: readonly GroupMember[], rows: ReadonlyMap<string, Row>): GroupMember[][] {
   const lines = new Map<string, GroupMember[]>();
@@ -146,7 +162,8 @@ function byText(members: readonly GroupMember[], rows: ReadonlyMap<string, Row>)
 
 // One short line for each text: the words of its rules, the quoted words of each text with the place, and what no question tests.
 function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
-  const texts = new Map(members.flatMap(({ untested }) => untested).map(({ text, kinds }) => [text, kinds.length > 0 && kinds.every((kind) => kind === "remark")]));
+  const about = new Map(members.flatMap(({ itemIds }) => itemIds.flatMap((itemId) => [...untestedOf(rows.get(itemId)!)])));
+  const texts = [...new Set(members.flatMap(({ untested }) => untested.map(({ text }) => text)))];
   return (
     <li data-member="" className="rule-lines__item">
       {members.flatMap(({ itemIds, isOpen }) => itemIds.map((itemId) => ({ itemId, isOpen }))).map(({ itemId, isOpen }, index, all) => {
@@ -168,11 +185,12 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                 </ul>
               </>
             ) : (
-              <span className="rule-lines__name">{nameOf(row)}</span>
+              <span className="rule-lines__name">{titleOf(row)}</span>
             )}
+            {row.rule?.result.rules.length === 0 && ` ${textAction(row)}`}
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
-            {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
+            {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
             {row.sources
               .filter(({ isCovered }, at) => !isCovered && !(hasNext && at === 0))
               .map((source) => {
@@ -181,6 +199,8 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                   <div key={source.id} className="rule-sources">
                     {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
                     {placeOf(source, null)}
+                    {source.lead !== null && <p className="compare__note">{RULES_TEXT.aboveList(source.lead)}</p>}
+                    {isJoined(row, source) && source.chosen !== null && <p className="compare__note">{RULES_TEXT.joinedAt[source.chosen]}</p>}
                   </div>
                 );
               })}
@@ -189,7 +209,7 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                 <p className="compare__note">{coveredText(row, source)}</p>
                 <p className="rule-question">{source.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ")}</p>
                 <div className="rule-sources">
-                  <span className="rule-sources__words">{`“${quotedOf(row, source) ?? nameOf(row)}”. `}</span>
+                  <span className="rule-sources__words">{`“${quotedOf(row, source) ?? titleOf(row)}”. `}</span>
                   {placeOf(source, source.authorityLevel)}
                 </div>
               </div>
@@ -197,9 +217,9 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
           </div>
         );
       })}
-      {[...texts].map(([text, isOnlyRemark]) => (
+      {texts.map((text) => (
         <div key={text}>
-          {isOnlyRemark && <p className="compare__note">{RULES_TEXT.remark}</p>}
+          {about.has(text) && about.get(text) !== RULES_TEXT.notTested && <p className="compare__note">{about.get(text)}</p>}
           <AssistSays text={text} />
         </div>
       ))}
@@ -227,19 +247,21 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
   // The suggestions can still come while the build is not ready.
   if (rows.length < (hasNone ? 1 : 2) || (hasNone && !canAsk)) return null;
   if (hasNone) {
+    // A rule with a condition can be built without the other part. The others are not in a group on the page.
+    const isPart = rows.every(({ can }) => can.accept);
     return (
       <div role="group" aria-labelledby={titleId} className="rule-group">
         <h3 id={titleId} className="rule-group__title">
-          {select.title(rows.length)}
+          {isPart ? select.partTitle(rows.length) : select.title(rows.length)}
         </h3>
-        <p className="compare__note">{select.noSuggestion(rows.length)}</p>
+        <p className="compare__note">{isPart ? select.part : select.noSuggestion(rows.length)}</p>
       </div>
     );
   }
   return (
     <div role="group" aria-labelledby={titleId} className="rule-group">
       <h3 id={titleId} className="rule-group__title">
-        {select.title(rows.length)}
+        {select.forSome(rows.length)}
       </h3>
       <p className="compare__note">{select.note}</p>
       <div className="export-row">

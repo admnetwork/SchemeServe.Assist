@@ -2,6 +2,7 @@ import { DISCOUNT, LOADING } from "../../domain/build/ratings/edit-words";
 import type { Basis, CellState, Match } from "../../domain/build/ratings/items";
 import type { OpenQuestion, PriceView, SettingEffect } from "../../domain/build/ratings/review";
 import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
+import type { ReferCellView } from "../../domain/build/rules/refer-cells";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 
 // The words of the rating editor (slice 12 Part B Task 20b).
@@ -21,6 +22,13 @@ export const RATING_TEXT = {
   notEqual: "The two calculations of Assist do not agree for this case, so Assist does not know if the rating is correct. Change the value, or import with no ratings.",
   refused: "The rating did not take the text that you typed. Correct the text, or press Escape in the cell to keep the old value.",
   removeChange: "Remove the change",
+  referrals: "Referrals of the rating",
+  levelNote: "The rules have no level for these referrals, or more than one.",
+  cells: "Cells that refer",
+  cellsNote: "SchemeServe gives such a case a premium of zero, or a price that is too low, and it refers nothing by itself. So Assist adds a rule for each marked cell. Clear the mark to have no rule.",
+  cellsLevel: (level: number) => `The rules have the authority level ${level}.`,
+  wider: "The rule also refers a property without this cover.",
+  madeRule: "Assist adds a rule for this case.",
   noPrice: "Covers with no price",
   noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so. By default, Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",
   noPriceLevel: "Authority level of these referrals",
@@ -45,6 +53,8 @@ export const RATING_TEXT = {
   absentNote: "A price without these can be wrong.",
   refers: "Refers",
   noRule: "No rule refers this case.",
+  stillRefers: (references: readonly string[], part: string) =>
+    `${references.length === 0 ? "A rule of the specification" : `The ${references.length === 1 ? "rule" : "rules"} ${references.join(" and ")}`} still ${references.length > 1 ? "refer" : "refers"} this case${part}. Your price does not stop the referral.`,
   loading: LOADING,
   discount: DISCOUNT,
 } as const;
@@ -76,6 +86,9 @@ export const startText = (state: CellState): string => (state.state === "built" 
 export const directionText = (state: CellState): string => (state.state !== "built" ? "" : state.discount ? RATING_TEXT.discount : RATING_TEXT.loading);
 
 export const matchText = (match: Match | undefined): string => (match?.kind === "answers" ? match.answers.join(" or ") : "Any answer");
+// The answers of a row in one text.
+export const whenText = (when: readonly Match[]): string =>
+  when.map((match) => (match.kind !== "range" ? matchText(match) : match.from === undefined ? `up to ${match.to}` : match.to === undefined ? `${match.from} or more` : `${match.from} to ${match.to}`)).join(", ") || matchText(undefined);
 export const bandText = (match: Match | undefined, end: "from" | "to"): string => (match?.kind === "range" ? (match[end] ?? "") : "");
 // The row of the specification with no "|" at its ends.
 export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");
@@ -94,6 +107,9 @@ export const noPriceLine = (view: NoPriceView): string => {
       return view.reason;
   }
 };
+
+// A cell with no switch.
+export const cellLine = (view: ReferCellView): string => `${view.label}: ${view.isPriced && view.state === "refers-already" ? RATING_TEXT.stillRefers(view.references, "") : view.state === "refers-already" ? `a rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers this case.` : view.state === "no-rule" ? view.reason : ""}`;
 
 export const changesText = (count: number): string => `${count} ${count === 1 ? "change" : "changes"}`;
 

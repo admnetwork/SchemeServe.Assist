@@ -1,5 +1,6 @@
 import type { GivenResult } from "../../domain/build/rules/match-reply";
 import type { MatchedUnit } from "../../domain/build/rules/match";
+import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
 import { promoted, type ItemState, type Review, type ReviewPair, type ReviewSource } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { SpecUnit } from "../../domain/build/rules/units";
@@ -35,6 +36,15 @@ export function kindOf({ kind, rule, wrong }: Row): RowKind {
 const plainWords = (text: string) => text.replace(/\s+/g, " ").trim();
 const MAX_NAME = 120;
 const short = (text: string) => (text.length > MAX_NAME ? `${text.slice(0, MAX_NAME)}…` : text);
+
+// The quoted words of the first text, with no cut.
+const wordsOfFirst = ({ sources: [source] }: Row) => (source === undefined || source.quote === null ? null : plainWords(source.unit.text.slice(source.quote.start, source.quote.end)));
+
+// The name of an item on the page. A long text has no cut there, because the person must read it.
+export function titleOf(row: Row): string {
+  const [name, words] = [nameOf(row), wordsOfFirst(row)];
+  return words !== null && short(words) === name ? words : name;
+}
 
 // The rule in words, or else the first words of the text.
 export function nameOf({ kind, words, rule, endorsement, refused, sources }: Row): string {
@@ -115,17 +125,51 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   if (quote === null && row.kind !== "fault") return null;
   // The quote has no cut, because the person compares it with the rule. A whole text can be a table.
   const words = quote === null ? short(plainWords(unit.text)) : plainWords(unit.text.slice(quote.start, quote.end));
-  return words === nameOf(row) ? null : words;
+  return words === titleOf(row) ? null : words;
+}
+
+// The untested texts of the sources that are not covered, each one time, with the words that say what the text is.
+export function untestedOf({ sources, question }: Row): Map<string, string> {
+  return new Map(sources.flatMap(({ untested, untestedKinds, isCovered, lacksAction }) => {
+    if (untested === null || isCovered) return [];
+    const only = (...names: string[]) => untestedKinds.length > 0 && untestedKinds.every((kind) => names.includes(kind));
+    return [[untested, only("remark") ? RULES_TEXT.remark : lacksAction && question !== "no-action" && only("doubt", "remark") ? RULES_TEXT.actionElsewhere : RULES_TEXT.notTested] as const];
+  }));
+}
+
+const isByLevel = ({ rule, state }: Row, { id }: ReviewSource): boolean => {
+  const result = rule?.covers.find((cover) => cover.id === id)?.result;
+  return state !== "left-out" && result?.kind === "refer" && result.authorityLevel === null && (rule?.levels.length ?? 0) > 0;
+};
+
+// The rules with a level that already refer the cases of referrals with no level, with the words of these referrals.
+export function levelledRules(rows: readonly Row[]): { id: string; level: number; texts: string[] }[] {
+  return rows.flatMap((row) => {
+    const texts = row.sources.filter((source) => isByLevel(row, source)).map(({ quote, unit }) => short(plainWords(quote === null ? unit.text : unit.text.slice(quote.start, quote.end))));
+    const level = row.rule?.levels[0];
+    return texts.length === 0 || level === undefined ? [] : [{ id: row.id, level: row.rule?.result.authorityLevel ?? level, texts }];
+  });
 }
 
 // What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
-export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): string {
-  if (!isUnnamed) return RULES_TEXT.covered;
-  const own = rule?.covers.find((cover) => cover.id === id)?.result.rules;
+export function coveredText(row: Row, source: ReviewSource): string {
+  const [{ rule }, { id, isUnnamed }] = [row, source];
+  const result = rule?.covers.find((cover) => cover.id === id)?.result;
+  if (!isUnnamed) return isByLevel(row, source) ? RULES_TEXT.coveredByLevel : RULES_TEXT.covered;
+  const own = result?.rules;
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }
 
-export const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
+// The question about all rows, or null. When the text of the effect is on the page, the question does not say the effect again.
+export function allRowsText(row: Row): string | null {
+  if (!isOnAllRows(row)) return null;
+  return row.sources.some(({ isCovered, untested }) => !isCovered && untested?.includes(ALL_ROWS_TEXT)) ? RULES_TEXT.rowsOrAll : RULES_TEXT.allRows;
+}
+
+const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
+
+// True for a text with no action that the choice of the person put at a rule of another text.
+export const isJoined = ({ sources }: Row, { chosen }: Pick<Row["sources"][number], "chosen">): boolean => chosen !== null && sources.some((other) => other.decides && other.chosen === null);
 
 // The place of a text, its level, and the number that Assist took from it.
 export const placeOf = ({ unit, reference, proposed }: ReviewSource, level: number | null): string =>

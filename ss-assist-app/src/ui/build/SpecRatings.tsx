@@ -1,9 +1,9 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
+import { ratingReferrals, ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
-import { noPriceReferrals, type SpecReferrals } from "../../domain/build/rules/no-price-rules";
+import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
@@ -43,15 +43,15 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const units = useMemo(() => (read === undefined ? [] : readUnits(read, set)), [read, set]);
   const job = useRatingEdits({ read: found, set, owner: sections, rules });
   // The example prices of the review change when the person only moves to another row. The bundle must not change then.
-  const { read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual } = job.review;
-  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual }), [source, spec, places, open, notBuilt, noPrice, iptRate, notEqual]));
+  const { read: source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal } = job.review;
+  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal }), [source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal]));
   const { settings } = job;
   const refused = useSameContent(useMemo(() => job.refused.map(({ label }) => label), [job.refused]));
   // This is the one call of ratingsPart.
   const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units, refused }, { withoutRatings }), [read, review, settings, units, refused, withoutRatings]);
-  // The rules for the covers with no price. A bundle with no rating has none.
+  // The rules for the covers with no price and for the cells that refer. A bundle with no rating has none.
   const hasRating = !withoutRatings && review.read.items.length > 0;
-  const referrals = useMemo(() => (hasRating ? noPriceReferrals(review.noPrice) : []), [hasRating, review]);
+  const referrals = useMemo(() => (hasRating ? ratingReferrals(review) : []), [hasRating, review]);
   const chooseWithoutRatings = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRatings: chosen }));
   return { reading, units, job, part, referrals, withoutRatings, chooseWithoutRatings };
 }

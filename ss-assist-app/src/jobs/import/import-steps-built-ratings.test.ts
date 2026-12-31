@@ -240,11 +240,13 @@ describe("a built bundle with ratings, into a new scheme", () => {
 describe("the rating that the person edited, into a new scheme", () => {
   const set = kennelSet();
   const read = withTax(kennelSpecOthers());
-  const settings = { ...RATING_SETTINGS, iptOnFee: true };
   let edits = changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" });
   edits = changeResult(read, edits, "kennel-buildings", 0, { state: "built", value: "1.30" });
   edits = changeResult(read, edits, "ipt", 0, { state: "built", value: "12" });
   const cases = exampleCases(read, set);
+  // The person needs no referral rule for the cells that refer, so the import has no rules.
+  const { referCells } = reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases: [] });
+  const settings = { ...RATING_SETTINGS, iptOnFee: true, cellsWithoutRule: referCells.map(({ key }) => key) };
   const review = reviewRating({ read, set, edits, settings, cases });
   const unitKey = planUnitKey({ kind: "rating", sourceId: RATING });
 
@@ -348,8 +350,9 @@ describe("the rating that the person edited, into a new scheme", () => {
 
     it("posts when the person chooses it for that live rating, and not for another one", async () => {
       const { world, again } = await changed(byHand);
-      expect((await again({ postRatings: [postOverKey(unitKey, 59_999)] })).plan.ratings?.[0]?.post.post).toBe(false);
-      await again({ postRatings: [postOverKey(unitKey, 60_001)] });
+      const { postOver } = (await again()).plan.ratings![0]!;
+      expect((await again({ postRatings: [postOverKey(unitKey, 60_001, "other content")] })).plan.ratings?.[0]?.post.post).toBe(false);
+      await again({ postRatings: [postOver!] });
       expect(world.posted).toHaveLength(2);
     });
 

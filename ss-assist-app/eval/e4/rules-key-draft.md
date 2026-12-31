@@ -60,7 +60,7 @@ Meaning of the cells:
 | DCL9 | Property unoccupied over 180 days without agreed renovation or management plan | Decline | P16 is Yes and P17 is over 180 | The agreed plan |
 | DCL10 | Buildings sum insured is zero where buildings cover is requested | Decline | C1 is Yes and P20 is 0 | Nothing |
 | DCL11 | Contents sum insured is zero where contents cover is requested | Decline | C2 is Yes and P21 is 0 | Nothing |
-| DCL12 | Neither buildings nor contents cover is selected | Decline | C1 is No and C2 is No | Nothing |
+| DCL12 | Neither buildings nor contents cover is selected | Decline | C1 is No and C2 is No | If all properties have no cover. The review asks the person, because the rule declines a case when one property has no cover, also when the other properties have cover. |
 
 ## Endorsement triggers, section 8.1
 

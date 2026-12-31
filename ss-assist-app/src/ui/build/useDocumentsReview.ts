@@ -28,7 +28,10 @@ export function withEntry<Value>(before: Readonly<Record<string, Value>>, key: s
   return value === undefined ? rest : { ...rest, [key]: value };
 }
 
-export function useDocumentsReview({ set, sections, report }: { set: QuestionSet; sections: readonly SpecSection[]; report?: ReportUnsent }): DocumentsState {
+const NO_NAMES: readonly string[] = [];
+
+// prompts: the names of the questions that ask the broker to check something. They are off by default.
+export function useDocumentsReview({ set, sections, prompts = NO_NAMES, report }: { set: QuestionSet; sections: readonly SpecSection[]; prompts?: readonly string[]; report?: ReportUnsent }): DocumentsState {
   // A new list of the sections is a new build, so the choices for the old one go.
   const [held, setHeld] = useState({ sections, choices: NO_CHOICES });
   let own = held;
@@ -38,7 +41,7 @@ export function useDocumentsReview({ set, sections, report }: { set: QuestionSet
   }
   const { choices } = own;
   const setChoices = useCallback((change: (before: typeof NO_CHOICES) => typeof NO_CHOICES) => setHeld((old) => ({ ...old, choices: change(old.choices) })), []);
-  const defaults = useMemo(() => documentDefaults(set, sections), [set, sections]);
+  const defaults = useMemo(() => documentDefaults(set, sections, new Set(prompts)), [set, sections, prompts]);
   const base = useMemo(() => reviewDocuments(defaults, NO_CHOICES), [defaults]);
   const review = useMemo(() => reviewDocuments(defaults, choices), [defaults, choices]);
   const count = choiceCount(choices);

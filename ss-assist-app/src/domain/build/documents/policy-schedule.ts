@@ -1,7 +1,8 @@
 import type { ControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
-import { toWrite, type Block, type DocumentLayout, type Row } from "./layout";
-import { pageSection } from "./statement-of-fact";
+import { brokerRows } from "./broker";
+import { answerKey, pointingText, toWrite, type Block, type DocumentLayout, type Row } from "./layout";
+import { NO_PROMPTS, pageSection, type PromptNames } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
 
 // The Policy Schedule of a question set. Code makes all of it, from the questions and from the things that the specification names.
@@ -12,6 +13,7 @@ export type ScheduleNeeds = { covers: readonly string[]; excesses: readonly { co
 
 export const STANDARD_EXCESSES = "Standard excesses";
 export const SPECIAL_EXCESSES = "Special excesses";
+export const PROPERTY_SECTION = "Property schedule";
 export const LIMITS = "Policy and section limits";
 
 // What the premium of this record is on an adjustment. The token test on dev shows which one is right. Change this constant only.
@@ -34,10 +36,6 @@ const POLICY_ROWS: readonly Row[] = [
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this change", onAdjustment: true, value: { kind: "case", item: "effective" } },
 ];
-const BROKER_ROWS: readonly Row[] = [
-  { label: "Broker", value: { kind: "case", item: "broker" } },
-  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
-];
 
 // The sections in their order.
 export const SCHEDULE_SECTIONS: readonly string[] = ["Policy", "Insured", "Broker", "Property schedule", "Cover summary", "Limits", "Excesses", "Premium", "Endorsements", "Important notices"];
@@ -55,7 +53,7 @@ const isType = (row: Row, types: readonly ControlType[]) => types.some((type) =>
 // A declaration can name a cover too, such as "The sums insured are adequate". It is no cover. This choice can be wrong, so the review shows
 // it, and the person can add or remove a question.
 function isCover(row: Row, covers: readonly string[]): boolean {
-  if (OTHER_POLICY.test(row.label)) return false;
+  if (row.isPrompt || OTHER_POLICY.test(row.label)) return false;
   const isListed = covers.some((cover) => hasWords(row.label, wordsOf(cover)));
   if (typeOf(row) === "Money") return AMOUNT_OF_COVER.test(row.label) || (/\blimit\b/i.test(row.label) && (isListed || /\bcover\b/i.test(row.label)));
   if (!isType(row, CHOICES)) return false;
@@ -72,8 +70,8 @@ function insuredRows(rows: readonly Row[]): Row[] {
 // empty has the heading of each section that the build cannot fill. For example, no question has the type of a client name.
 export type PolicySchedule = { layout: DocumentLayout; empty: string[] };
 
-export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds): PolicySchedule {
-  const pages = set.questionPages.map((page) => pageSection(set, page).section.blocks);
+export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds, prompts: PromptNames = NO_PROMPTS): PolicySchedule {
+  const pages = set.questionPages.map((page) => pageSection(set, page, prompts).section.blocks);
   const rowsOf = (blocks: readonly Block[]) => blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const tables = pages.flat().flatMap((block) => (block.kind === "each" ? [block] : []));
   const keys = new Map(set.questionPages.flatMap(({ questions }) => questions.map(({ formName, columns }) => [formName, columns.find(({ key }) => key)?.formName ?? null] as const)));
@@ -87,12 +85,15 @@ export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialE
   // Each table with a key column, also one that has no cover. An endorsement can be on a row of each.
   const ownEndorsements = tables.filter(({ table }) => (keys.get(table) ?? null) !== null).map((block): Block => ({ ...block, rows: block.rows.filter((row) => isKey(row, block.table)), withEndorsements: true }));
 
+  const ofProperties = properties.flatMap((block) => (block.kind === "each" ? block.rows : [])).flatMap((row) => (row.value.kind === "answer" && isCover(row, covers) ? [answerKey(row.value.table, row.value.name)] : []));
+  const coverLine: Block[] = ofProperties.length === 0 ? [] : [{ kind: "text", text: pointingText(PROPERTY_SECTION), needsWording: false, pointsTo: ofProperties }];
+  const broker = brokerRows(pages.flatMap(rowsOf));
   const sections = [
     { heading: "Policy", blocks: rowBlocks([...POLICY_ROWS]) },
     { heading: "Insured", blocks: rowBlocks(pages.flatMap((blocks) => insuredRows(rowsOf(blocks)))) },
-    { heading: "Broker", blocks: rowBlocks([...BROKER_ROWS]) },
-    { heading: "Property schedule", blocks: properties },
-    { heading: "Cover summary", blocks: rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))) },
+    { heading: "Broker", blocks: rowBlocks([...broker.answers, ...broker.account]) },
+    { heading: PROPERTY_SECTION, blocks: properties },
+    { heading: "Cover summary", blocks: [...rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))), ...coverLine] },
     { heading: "Limits", blocks: [toWrite(LIMITS)] },
     {
       heading: "Excesses",

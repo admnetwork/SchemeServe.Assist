@@ -18,6 +18,7 @@ import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { LAST_LOOK_TEXT } from "./LastLook";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import { RATING_TEXT } from "./rating-editor-words";
 import { RULES_TEXT } from "./rules-review-text";
@@ -133,7 +134,15 @@ it("takes the decisions of the review to the records that the import creates", a
   // The warning with no place says why, and the person solves it there.
   expect(item(/ask again about the vet/).getByText(WARNING_REASON.asked("Does a vet visit each month?"))).toBeTruthy();
   await decide();
+  // The last look is beside the import.
+  const step = within(panel().getByRole("region", { name: STEP_TEXT.title }));
+  const left = () => step.queryByRole("list", { name: LAST_LOOK_TEXT.leftOut(1) });
+  expect(left()?.textContent).toMatch(/^Warning: “Warn the broker to ask again about the vet”/);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(left()).toBeNull();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   leaveOutSchedule();
+  expect(documentCard("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 1 question that asks the broker to check something" }).checked).toBe(false);
   expect(core.posts).toEqual([]);
 
   await openImport();
@@ -146,14 +155,15 @@ it("takes the decisions of the review to the records that the import creates", a
   const all = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body as { schemeId: number; enabled: boolean; actions: { actionTypeId: number }[] });
   const isDocument = (rule: (typeof all)[number]) => JSON.stringify(rule.actions).includes("Statement of Fact");
   const rules = all.filter((rule) => !isDocument(rule));
-  // The person left out the schedule. The statement has a rule for each time, and the question of the warning is in its file.
+  // The person left out the schedule. The statement has a rule for each time, and the question of the warning is not in its file.
   const templates = core.posts.filter(({ path }) => path === "/documenttemplates/").map(({ body }) => body as { name: string; attachToEmail: boolean });
   expect(templates).toMatchObject([{ name: "Statement of Fact", attachToEmail: false }]);
   expect(paths.indexOf("/documenttemplates/")).toBeLessThan(paths.indexOf("/rules/"));
   expect(all.filter(isDocument)).toHaveLength(2);
   const [template] = [...core.templates.values()] as unknown as { file: Uint8Array }[];
   const html = new TextDecoder().decode(template!.file);
-  expect(html).toContain(FLAT);
+  // The question of the warning is for the broker, so the client does not see it.
+  expect(html).not.toContain(FLAT);
   expect(html).toContain("Wording needed");
   // The rule that removes the endorsement, the four referrals, and the two rules that add it.
   expect(rules).toHaveLength(7);
@@ -240,6 +250,9 @@ async function openRates() {
   await press(RATING_READ_TEXT.start);
   await panel().findByRole("grid", { name: "Buildings rate" });
   await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  // With no rules, nothing refers a property with a flat roof, so the person must say that it is correct.
+  expect(reasons()).toMatch(/The rating refers these cases.*Buildings rate: Flat/);
+  await press("Import without these referrals");
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
   return core;
 }
@@ -352,7 +365,7 @@ it("imports with no ratings when the person chooses it, asks before the changes 
   await editRate("Tile", "0.95");
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
   const question = within(screen.getByRole("alertdialog"));
-  expect(question.getByRole("heading").textContent).toContain("a rating with 1 change");
+  expect(question.getByRole("heading").textContent).toContain("a rating with 2 changes");
   fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
@@ -403,8 +416,10 @@ it("refers a case with a cover that has no price, with the level of the other re
   // With no ratings, no cover has a price, so the rule is not in the bundle.
   expect(await textOfBundle()).not.toContain(REASON);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
-  const covers = within(panel().getByRole("region", { name: RATING_TEXT.noPrice }));
-  expect(covers.getByText(/authority level 4/)).toBeTruthy();
+  const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
+  expect(covers.getByText(/A case with this cover refers .*authority level 4/)).toBeTruthy();
+  // A rule of the specification refers the flat roof, so its cell needs no other rule.
+  expect(covers.getByText(/^Flat: a rule of the specification/)).toBeTruthy();
   const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));
   pick(RATING_TEXT.without);
   expect(await textOfBundle()).not.toContain(REASON);
@@ -532,3 +547,27 @@ it("stops at a value that can be a slip, goes to its question, and goes on after
   fireEvent.click(within(document.activeElement as HTMLElement).getByRole("button", { name: "Use the rate" }));
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
 }, 60_000);
+
+it("refers a cell of the rating that no rule of the specification refers, and the switch takes the rule away", async () => {
+  // The same specification with no rule for the flat roof.
+  const core = await openBuild(RATED_SPEC.replace("- Refer a property with a flat roof\n", ""));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  await readRules();
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  await decide();
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  const flat = () => within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
+  const note = () => panel().getByRole("list", { name: STEP_TEXT.notes }).textContent;
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(["Buildings rate: Flat"], 4));
+  fireEvent.click(flat());
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.withoutCells(["Buildings rate: Flat"]));
+  fireEvent.click(flat());
+  await proposeRates();
+  await confirmSteps();
+  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body)).filter((text) => text.includes("Buildings rate, Flat: the rating refers this case"));
+  expect(rules).toHaveLength(1);
+  expect(rules[0]).toContain('"Flat"');
+}, 90_000);

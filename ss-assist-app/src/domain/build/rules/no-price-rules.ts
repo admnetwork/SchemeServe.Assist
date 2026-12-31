@@ -14,8 +14,8 @@ export type NoPriceCover = { name: string; chosenBy: { question: string; answer:
 
 // What the rules of the specification give (specReferrals).
 // - withoutRules: the person imports with no rules, so the bundle cannot have the referral.
-// - accepted: the rules that go in the bundle. levels: the different authority levels that the person chose for its referrals.
-export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; levels?: readonly number[] };
+// - accepted: the rules that go in the bundle. leftOut: the ones that the person left out. levels: the different authority levels that the person chose for its referrals.
+export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; leftOut?: readonly RuleSource[]; levels?: readonly number[] };
 
 // - refers: the bundle gets the rule of source.
 // - refers-already: a rule of the specification refers the same answer. references has the codes of these rules.
@@ -38,19 +38,48 @@ export const noPriceText = (cover: string) => `${cover} has no price in the rati
 
 export const NO_PRICE_RULE_TEXT = {
   noQuestion: "The specification names no question that chooses this cover, so no rule can refer the case.",
+  leftOut: "You left out the rule of the specification that refers this case.",
   noRules: "You import with no rules, so no rule refers the case.",
 } as const;
 
 const nameKey = (name: string) => name.trim().toLowerCase();
-const isLevel = (level: number | undefined): level is number => level !== undefined && Number.isInteger(level) && level >= 1 && level <= 10;
+export const isLevel = (level: number | undefined): level is number => level !== undefined && Number.isInteger(level) && level >= 1 && level <= 10;
 
 type Tests = CheckedResult["rules"][number];
-const keysOf = (tests: Tests) => tests.map((one) => JSON.stringify([one.measure, one.question, one.column, one.operator, one.testValue]));
-// True when the rule applies to each case that has the answer. A rule for one insurer does not.
-const refersFor = ({ result, insurerId = 0 }: RuleSource, tests: Tests) => {
-  const own = keysOf(tests);
-  return result.kind === "refer" && insurerId === 0 && result.rules.some((rule) => rule.length > 0 && keysOf(rule).every((key) => own.includes(key)));
-};
+type Test = Tests[number];
+const number = (text: string) => (text.trim() === "" ? NaN : Number(text));
+
+// True when each case of the tests makes the wanted test true. It can say false for a true one, and never the other way round.
+function implies(tests: Tests, want: Test): boolean {
+  const own = tests.filter(({ measure, question, column }) => measure === want.measure && question === want.question && column === want.column);
+  const value = number(want.testValue);
+  return own.some(({ operator, testValue }) => {
+    const given = number(testValue);
+    const isExact = operator === "Equal_To";
+    if (isExact || operator === want.operator) if (testValue === want.testValue && (operator === want.operator || want.operator === "Greater_Than_Or_EqualTo" || want.operator === "Less_Than_Or_Equal_To")) return true;
+    if (want.operator === "Not_Equal_To") {
+      // A test of an answer or of a limit is false for an empty answer, or it has its own test for one (result.ts).
+      if (want.testValue === "") return isExact || operator.startsWith("Greater") || operator.startsWith("Less");
+      if (isExact) return testValue !== want.testValue;
+      if (Number.isNaN(value) || Number.isNaN(given)) return false;
+      return (operator === "Greater_Than" && given >= value) || (operator === "Greater_Than_Or_EqualTo" && given > value) || (operator === "Less_Than" && given <= value) || (operator === "Less_Than_Or_Equal_To" && given < value);
+    }
+    if (Number.isNaN(value) || Number.isNaN(given)) return false;
+    const [isLow, isHigh] = [isExact || operator.startsWith("Greater"), isExact || operator.startsWith("Less")];
+    if (want.operator === "Greater_Than") return isLow && (given > value || (given === value && operator === "Greater_Than"));
+    if (want.operator === "Greater_Than_Or_EqualTo") return isLow && given >= value;
+    if (want.operator === "Less_Than") return isHigh && (given < value || (given === value && operator === "Less_Than"));
+    return want.operator === "Less_Than_Or_Equal_To" && isHigh && given <= value;
+  });
+}
+
+// The codes of the rules that refer each case of the result, or undefined when a case has no rule. A rule for one insurer does not count.
+export function refersEachCase(sources: readonly RuleSource[], { rules }: CheckedResult): string[] | undefined {
+  const same = rules.map((tests) =>
+    sources.filter(({ result, insurerId = 0, recordType }) => result.kind === "refer" && insurerId === 0 && recordType === undefined && result.rules.some((rule) => rule.length > 0 && rule.every((want) => implies(tests, want)))),
+  );
+  return same.every((found) => found.length > 0) ? [...new Set(same.flat().flatMap(({ reference }) => reference ?? []))] : undefined;
+}
 
 export function noPriceRules({ covers, set, rules = {}, pricedWithout, level: given }: NoPriceInput): NoPriceView[] {
   const levels = rules.levels ?? [];
@@ -71,23 +100,24 @@ export function noPriceRules({ covers, set, rules = {}, pricedWithout, level: gi
       },
       { set, endorsements: [] },
     );
-    if (checked.ok && !rules.withoutRules) {
-      const same = checked.result.rules.map((tests) => (rules.accepted ?? []).filter((source) => refersFor(source, tests)));
-      if (same.every((found) => found.length > 0)) return { ...base, state: "refers-already", references: [...new Set(same.flat().flatMap(({ reference }) => reference ?? []))] };
-    }
+    const same = (sources: readonly RuleSource[] | undefined) => (checked.ok && !rules.withoutRules ? refersEachCase(sources ?? [], checked.result) : undefined);
+    const already = same(rules.accepted);
+    if (already !== undefined) return { ...base, state: "refers-already", references: already };
     if (without.has(nameKey(name))) return { ...base, state: "without" };
     if (chosenBy.length === 0) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noQuestion };
     if (rules.withoutRules) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noRules };
+    if (same(rules.leftOut) !== undefined) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.leftOut };
     if (!checked.ok) return { ...base, state: "no-rule", reason: checked.faults.map(({ text }) => text).join(" ") };
     return isLevel(level) ? { ...base, state: "refers", level, source: { result: checked.result, reference: null } } : { ...base, state: "needs-level" };
   });
 }
 
-// The rules for rulesParts (hand-over-rules.ts). Give none with "Import with no ratings".
+// The rules for the covers. ratingReferrals (ratings/hand-over-ratings.ts) gives them together with the rules for the cells.
 export const noPriceReferrals = (views: readonly NoPriceView[]): RuleSource[] => views.flatMap((view) => (view.state === "refers" ? [view.source] : []));
 
 // What the review of the rules gives. Only a level that the person chose counts, and not a level of the specification.
 export function specReferrals({ items, accepted }: Pick<Review, "items" | "accepted">, withoutRules = false): SpecReferrals {
   const levels = items.flatMap(({ state, rule, choice }) => (state === "built" && rule?.result.kind === "refer" && choice.level !== undefined ? [choice.level] : []));
-  return { withoutRules, accepted: accepted.rules, levels: [...new Set(levels)] };
+  const leftOut = items.flatMap(({ state, rule }) => (state === "left-out" && rule?.result.kind === "refer" ? [rule] : []));
+  return { withoutRules, accepted: accepted.rules, leftOut, levels: [...new Set(levels)] };
 }
