@@ -57,6 +57,14 @@ export type RulesReview = Omit<Review, "items"> & {
 
 const start = (sections: Options["sections"]): State => ({ sections, choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
 
+// The object of an earlier render, while the content is the same.
+function useSameContent<T>(value: T): T {
+  const content = useMemo(() => JSON.stringify(value), [value]);
+  const held = useRef({ content, value });
+  if (held.current.content !== content) held.current = { content, value };
+  return held.current.value;
+}
+
 export function useRulesReview({ pictures, suggested, ...options }: Options): RulesReview {
   const { sections, set } = options;
   const match = useRuleMatch(options);
@@ -103,8 +111,9 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { suggestions } = suggested;
   const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
-  const { warnings } = review.accepted;
-  const built = useMemo(() => withWarnings(set, warnings), [set, warnings]);
+  const warnings = useSameContent(review.accepted.warnings);
+  const builtSet = useSameContent(set);
+  const built = useMemo(() => withWarnings(builtSet, warnings), [builtSet, warnings]);
   const actions = useMemo(
     () => ({
       accept: (ids: readonly string[]) => act({ do: "accept", ids }),

@@ -26,7 +26,8 @@ import type { Question, QuestionPage, QuestionSet, QuestionTrigger, Rule, TableC
 //   and it uses the same test for a required question (VD:738-749). The set can hold an empty value (QSA/Models/QuestionSets/Rule.cs,
 //   TestValue is NotNull and not Required). The editor shows LESS_THAN as "Less than or equal to", but Core compares with "<".
 // - Is not, and at most (slice 18 Task 13). For a list, "is not A" is "is" each other answer, so an empty answer does not match. For a
-//   number, each trigger also has the test for an empty answer.
+//   number, each trigger also has the test for an empty answer. A box with no tick needs another condition in the same trigger, because a
+//   new case has no tick. The other conditions are all false for an empty answer.
 // - More than one trigger. Show triggers of one target join with "or" (IVS:215-226, :250-261). The rules of one trigger
 //   join with "and" (IVS:345-367).
 // - Two conditions on the rows of one table (slice 18 Task 12). A column reads its own row for each of them. For a question
@@ -64,7 +65,8 @@ export type SpecCondition = { show: string[]; question: string; test: ConditionT
 // The condition of one target, as a section asked for it. required is what the reply gave the target. A target with a
 // condition that is not built always shows, so it is then not required. hasTarget is false when no section so far built the
 // target. target is then the name that the model gave, or an empty text when it gave none.
-// and holds the other conditions that must also be true. Like "less-than", only code gives it.
+// and holds the other conditions that must also be true. Like "less-than", only code gives it, also as an empty list. So "and" marks each
+// condition of code. Such a condition can have the limit 0, because its trigger then also tests for an empty answer.
 export type TestedAnswer = { question: string; test: TriggerTest; answers: string[] };
 export type AskedCondition = TestedAnswer & { and?: readonly TestedAnswer[]; target: string; hasTarget: boolean; required: boolean };
 
@@ -95,6 +97,7 @@ export const CONDITION_REASON = {
   option: (answer: string, name: string, options: readonly string[]) => `"${answer}" is not an answer of ${name}. Its answers are: ${options.join(", ")}.`,
   noOther: (name: string) => `The condition excludes each answer of ${name}.`,
   tick: "Assist can test a tick box only for a tick.",
+  fromStart: "An empty tick box has no tick, so the question would show from the start. Add a condition that needs an answer first.",
   type: (name: string, type: string) => `Assist builds no condition on ${name}, because its type is ${type}.`,
   notNumber: (name: string) => `${name} does not hold a number, so Assist cannot compare it with a limit.`,
   number: "The condition needs one plain number.",
@@ -220,6 +223,9 @@ function textTest(value: string): Test {
 type Tests = { answers: string[]; ways: Test[][] } | { reason: string };
 
 const NOT_EMPTY: Test = { testType: "NOT_EQUAL", testValueType: "String", testValue: "" };
+const NO_TICK: Test = { testType: "NOT_EQUAL", testValueType: "String", testValue: "checked" };
+// True for the only test that an empty answer passes.
+const passesEmpty = ({ testType, testValue }: Test) => testType === NO_TICK.testType && testValue === NO_TICK.testValue;
 
 // The answers as plain numbers, or null when one of them is not a number.
 export function plainNumbers(answers: readonly string[]): string[] | null {
@@ -228,16 +234,17 @@ export function plainNumbers(answers: readonly string[]): string[] | null {
   return numbers.some((text) => !/^\d{1,15}(\.\d{1,6})?$/.test(text)) ? null : numbers;
 }
 
-function numberTests(answers: readonly string[], test: TriggerTest): Tests {
+function numberTests(answers: readonly string[], test: TriggerTest, isReply: boolean): Tests {
   const numbers = plainNumbers(answers);
   if (numbers === null || (test !== "is" && test !== "is-not" && numbers.length > 1)) return { reason: CONDITION_REASON.number };
   const testOf = (testType: Rule["testType"], testValue: string): Test => ({ testType, testValueType: "Decimal", testValue });
   if (test === "less-than") return { answers: numbers, ways: numbers.map((limit) => [testOf("LESS_THAN", limit), NOT_EMPTY]) };
   if (test === "at-most") return { answers: numbers, ways: numbers.flatMap((limit) => (["LESS_THAN", "EQUAL"] as const).map((type) => [testOf(type, limit), NOT_EMPTY])) };
   if (test === "is-not") return { answers: numbers, ways: [[...numbers.map((value) => testOf("NOT_EQUAL", value)), NOT_EMPTY]] };
-  if (test !== "more-than" && numbers.some((text) => Number(text) === 0)) return { reason: CONDITION_REASON.zero };
+  const isZero = (text: string) => Number(text) === 0;
+  if (isReply && test !== "more-than" && numbers.some(isZero)) return { reason: CONDITION_REASON.zero };
   const types: Rule["testType"][] = test === "is" ? ["EQUAL"] : test === "more-than" ? ["GREATER_THAN"] : ["GREATER_THAN", "EQUAL"];
-  return { answers: numbers, ways: numbers.flatMap((value) => types.map((type) => [testOf(type, value)])) };
+  return { answers: numbers, ways: numbers.flatMap((value) => types.map((type) => [testOf(type, value), ...(type === "EQUAL" && isZero(value) ? [NOT_EMPTY] : [])])) };
 }
 
 // True for a question with one answer from a list.
@@ -256,16 +263,15 @@ export function listAnswers(field: Question | TableColumn, answers: readonly str
   return { options, found };
 }
 
-function testsOf({ name, field }: Control, { test, answers }: TestedAnswer): Tests {
+function testsOf({ name, field }: Control, { test, answers }: TestedAnswer, isReply: boolean): Tests {
   const type = parseControlType(field.controlType);
   if (answers.length === 0) return { reason: CONDITION_REASON.noAnswer };
-  if (isNumberControl(field.controlType)) return numberTests(answers, test);
+  if (isNumberControl(field.controlType)) return numberTests(answers, test, isReply);
   if (!isListType(field.controlType) && type !== "CheckBox") return { reason: CONDITION_REASON.type(name, field.controlType ?? "") };
   if (test !== "is" && test !== "is-not") return { reason: CONDITION_REASON.notNumber(name) };
   if (type === "CheckBox") {
-    // An empty box has no answer, so a question for "not ticked" would show before a person reads the box.
-    if (test === "is-not" || !answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
-    return { answers: ["ticked"], ways: [[textTest("checked")]] };
+    if (!answers.every(isTickWord)) return { reason: CONDITION_REASON.tick };
+    return { answers: ["ticked"], ways: [[test === "is" ? textTest("checked") : NO_TICK]] };
   }
   const { options, found } = listAnswers(field, answers);
   const wrong = found.indexOf(undefined);
@@ -306,11 +312,11 @@ function tableReadTwice(target: Control, controllers: readonly Control[], [tests
 }
 
 // One test of a condition with the names and the answers of the set, or why Assist cannot build it.
-function readTest(controls: readonly Control[], columnNames: readonly string[], target: Control, tested: TestedAnswer): { tested: TestedAnswer; controller: Control; ways: Test[][] } | { tested: TestedAnswer; reason: string } {
+function readTest(controls: readonly Control[], columnNames: readonly string[], target: Control, tested: TestedAnswer, isReply: boolean): { tested: TestedAnswer; controller: Control; ways: Test[][] } | { tested: TestedAnswer; reason: string } {
   const controller = controllerOf(controls, columnNames, target, tested.question);
   if ("reason" in controller) return { tested, reason: controller.reason };
   const named = { ...tested, question: controller.name };
-  const read = testsOf(controller, tested);
+  const read = testsOf(controller, tested, isReply);
   return "reason" in read ? { tested: named, reason: read.reason } : { tested: { ...named, answers: read.answers }, controller, ways: read.ways };
 }
 
@@ -318,7 +324,7 @@ function resolveOne(controls: readonly Control[], columnNames: readonly string[]
   const target = hasTarget ? controls.find(({ name }) => name === record.target) : undefined;
   const none = { required, controllers: [], triggers: [] };
   if (target === undefined) return { ...none, record, reason: record.target === "" ? CONDITION_REASON.noTarget : CONDITION_REASON.target(record.target) };
-  const read = testedAnswers(record).map((tested) => readTest(controls, columnNames, target, tested));
+  const read = testedAnswers(record).map((tested) => readTest(controls, columnNames, target, tested, isReplyCondition(record)));
   const [first, ...and] = read.map(({ tested }) => tested);
   const named: RecordBase = { ...record, ...first!, ...(record.and === undefined ? {} : { and }) };
   const wrong = read.find((one) => "reason" in one);
@@ -328,6 +334,7 @@ function resolveOne(controls: readonly Control[], columnNames: readonly string[]
   const count = good.reduce((total, { ways }) => total * ways.length, 1);
   if (count > MAX_TRIGGERS && !isReplyCondition(record)) return { ...none, record: named, target, reason: CONDITION_REASON.tooMany(count) };
   const triggers = good.reduce<Resolved["triggers"]>((sofar, { controller, ways }) => sofar.flatMap((tests) => ways.map((way) => [...tests, ...way.map((test) => ({ ...test, question: controller.name }))])), [[]]);
+  if (triggers.some((tests) => tests.every(passesEmpty))) return { ...none, record: named, target, reason: CONDITION_REASON.fromStart };
   const twice = tableReadTwice(target, controllers, triggers);
   return twice === undefined ? { record: named, required, target, controllers, triggers } : { ...none, record: named, target, reason: CONDITION_REASON.rowsTwice(twice) };
 }
@@ -412,7 +419,7 @@ function triggerOf(target: string, tests: Resolved["triggers"][number]): Questio
 
 // The set with the triggers of the conditions. It replaces the triggers of each target, and it keeps each other trigger.
 // A target with all its conditions gets the required flag of the reply, but not a column of a TableControl that a question
-// outside the table controls, unless its trigger also tests its own row, because that test is not true with no row. It also gets
+// outside the table controls, unless its trigger also tests its own row, because that test is not true with no row. The test for no tick is true with no row, so it does not count. It also gets
 // "Reset if hidden" (resetIfHidden). A target with a condition that is not built
 // always shows, so it is optional. It never changes the input.
 export function withConditions(set: QuestionSet, sections: readonly ConditionsOfSection[]): QuestionSet {
@@ -423,7 +430,10 @@ export function withConditions(set: QuestionSet, sections: readonly ConditionsOf
     const items = byTarget.get(name);
     if (items === undefined) return field;
     const isBuilt = items.every(({ reason }) => reason === undefined);
-    const blocksNoRow = items.some(({ target, controllers }) => parseControlType(target?.table?.controlType ?? null) === "TableControl" && controllers.length > 0 && controllers.every(({ table }) => table === null));
+    const blocksNoRow = items.some(({ target, controllers, triggers }) => {
+      const isOutside = (name: string) => controllers.find((one) => one.name === name)?.table === null;
+      return parseControlType(target?.table?.controlType ?? null) === "TableControl" && triggers.some((tests) => tests.every((test) => isOutside(test.question) || passesEmpty(test)));
+    });
     return { ...field, required: isBuilt && !blocksNoRow && items.some(({ required }) => required), resetIfHidden: isBuilt };
   };
   const questionPages = set.questionPages.map((page) => {
