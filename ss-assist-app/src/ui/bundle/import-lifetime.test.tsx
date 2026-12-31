@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { unzipSync } from "fflate";
 import { afterEach, expect, it, vi } from "vitest";
+import { viewWords } from "../../../test/file-viewer";
 import { openRow, pickTarget } from "../../../test/review-rows";
 import { leaveWork } from "../../../test/leave-work";
 import { fakeCore } from "../../../test/fake-core";
@@ -200,6 +201,7 @@ it("keeps the result while the panel is open, continues from the import map afte
   await leaveAndReturn();
   await load();
   expect(within(panel().getByRole("region", { name: "Import map" })).getByRole("button", { name: "Download the import map" })).toBeTruthy();
+  expect((await viewWords("View the import map")).name).toMatch(/\.json$/);
   await map();
   build();
   expect(panel().queryByRole("list", { name: "Result" })).toBeNull();
@@ -243,7 +245,7 @@ it("asks before a finished import goes with rating files that the person did not
   await confirm();
   await waitFor(() => expect(localStorage.getItem(CHOICES)).toBeNull());
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
-  for (const name of ["Start", "Open or find", "Usage", "Sanitise data"]) {
+  for (const name of ["Start", "Usage", "Sanitise data"]) {
     pressBar(name);
     expect(title()).toBe("You have 2 rating files that you did not download. Leave them?");
     expect(question()!.textContent).toMatch(/This page has the only copy of the files\./);

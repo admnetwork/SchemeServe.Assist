@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, parseCaseId, type CaseListStatus } from "../../client/cases";
 import type { ClientRow } from "../../domain/case/clients";
 import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type CaseDateType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
@@ -12,19 +11,20 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { useReadOnly } from "../read-only";
 import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
-import { countText, findDateText, numberText } from "./find-format";
-import { RecordRow, recordsPerCase } from "./RecordRow";
-import type { ClientSearchState } from "./useClientSearch";
-import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
-import { OPEN_CASE_TEXT } from "./useOpenCase";
+import { countText, findDateText, numberText } from "../../jobs/case/find-format";
+import { RecordRow } from "./RecordRow";
+import { CASE_LIST_PAGE_SIZE, CASE_LIST_STATUSES, findNotRead, type CaseListStatus, type FindTab } from "../../jobs/case/find-view";
+import { FIRST_ROWS, useCaseRows } from "../../jobs/case/useCaseRows";
+import { useCaseIdBox } from "../../jobs/case/useCaseIdBox";
+import type { ClientSearchState } from "../../jobs/case/useClientSearch";
+import type { CaseListFilters, CaseListState } from "../../jobs/case/useCaseList";
+import { OPEN_CASE_TEXT } from "../../jobs/case/useOpenCase";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The find panel, artboard C01 and the canvas note "findpanel". It takes the proposal column.
 // Three tabs: the case records of the open scheme, the client name (artboard C02), and the case id.
 // The tabs are toggle buttons in one row, after the label "Find a case", as in C01.
 // A record row shows the client id, never a client name. The rows and the client names come from React state only.
-
-export type FindTab = "scheme" | "client" | "case";
 
 const TABS: { id: FindTab; label: string; panel: string; icon: "list" | "person" | "search" }[] = [
   { id: "scheme", label: "Cases of this scheme", panel: "Find in the cases of this scheme", icon: "list" },
@@ -39,9 +39,6 @@ const DATE_TYPE_LABELS: Record<CaseDateType, string> = {
   RenewalDate: "Renewal due",
 };
 
-// The first rows of a page that show. A button shows the rest of the page, as in C01.
-export const FIRST_ROWS = 6;
-
 const TEXT = {
   noScheme: "Open a scheme to list its case records.",
   reading: "Reading the case records",
@@ -50,7 +47,6 @@ const TEXT = {
   oneRow: "One row is one record, so a case with several records shows more than once.",
   reversedDates: "The From date is after the To date.",
   schemeSize: "1 scheme, name and id only",
-  noCase: "No case is open, so no answers or referrals were read.",
 } as const;
 
 export type FindCaseProps = {
@@ -388,15 +384,11 @@ function ListedRecords({
   onReadNext: () => void;
   onOpenCase: (caseId: number) => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
   // True after a press on "<n> more case records on this page". The focus then moves to the first row that was hidden.
   const [focusFirstHidden, setFocusFirstHidden] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const { rows, total, next } = state;
-  const left = unreadCount(state);
-  const perCase = recordsPerCase(rows);
-  const shown = showAll ? rows : rows.slice(0, FIRST_ROWS);
-  const hidden = rows.length - shown.length;
+  const { shown, hidden, left, perCase, showAll } = useCaseRows(state);
 
   useEffect(() => {
     if (!focusFirstHidden) return;
@@ -425,7 +417,7 @@ function ListedRecords({
           type="button"
           className="find-case__link find-case__show-all"
           onClick={() => {
-            setShowAll(true);
+            showAll();
             setFocusFirstHidden(true);
           }}
         >
@@ -441,7 +433,7 @@ function ListedRecords({
             disabled={next.kind === "reading"}
             onClick={() => {
               // The new rows come after the rows that show, so every row of the list shows from now on.
-              setShowAll(true);
+              showAll();
               onReadNext();
             }}
           >
@@ -467,22 +459,16 @@ const CASE_TEXT = {
 
 // The Case id tab. An id that is not a whole number sends no call, and the tab stays open.
 function OpenCaseById({ onOpen }: { onOpen: (caseId: number) => void }) {
-  const [text, setText] = useState("");
-  const [invalid, setInvalid] = useState(false);
+  const { text, setText, invalid, submit } = useCaseIdBox(onOpen);
   const id = useId();
 
-  function submit(event: FormEvent) {
+  function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const caseId = parseCaseId(text);
-    if (caseId === null) {
-      setInvalid(true);
-      return;
-    }
-    onOpen(caseId);
+    submit();
   }
 
   return (
-    <form className="find-scheme__form" onSubmit={submit}>
+    <form className="find-scheme__form" onSubmit={onSubmit}>
       <div className="field find-scheme__field">
         <label className="field__label" htmlFor={`${id}-case`}>
           {CASE_TEXT.field}
@@ -494,10 +480,7 @@ function OpenCaseById({ onOpen }: { onOpen: (caseId: number) => void }) {
           autoComplete="off"
           aria-describedby={`${id}-hint`}
           value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setInvalid(false);
-          }}
+          onChange={(event) => setText(event.target.value)}
         />
         <span className="field__hint" id={`${id}-hint`}>
           {CASE_TEXT.hint}
@@ -523,14 +506,6 @@ export type FindContextProps = {
   list: { sources: Source[]; notRead: string[] };
   caseOpen: boolean;
 };
-
-// The counts of the Context rail of the find panel, from the same rows that FindContext shows.
-export function findContextCounts({ scheme, list, caseOpen }: Omit<FindContextProps, "environment">): { sources: number; notRead: number } {
-  return {
-    sources: (scheme ? 1 : 0) + list.sources.length,
-    notRead: list.notRead.length + (scheme && !caseOpen ? 1 : 0),
-  };
-}
 
 // Part 1 for the find panel, as in C01: the scheme (name and id only), the page of case records, and what was not read.
 export function FindContext({ scheme, environment, list, caseOpen }: FindContextProps) {
@@ -558,7 +533,7 @@ export function FindContext({ scheme, environment, list, caseOpen }: FindContext
       {list.sources.map((source) => (
         <SourceRow key={source.id} source={source} />
       ))}
-      <NotReadCard lines={scheme && !caseOpen ? [...list.notRead, TEXT.noCase] : list.notRead} />
+      <NotReadCard lines={findNotRead({ scheme, list, caseOpen })} />
     </ul>
   );
 }

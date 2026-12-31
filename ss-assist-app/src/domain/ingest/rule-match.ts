@@ -107,7 +107,7 @@ function parseDate(text: string | null, source: keyof typeof DATE_REASONS): Pars
 type ParsedNumber = { ok: true; value: number; valid: boolean } | { ok: false; reason: string };
 
 // The plain form of a number: a sign, digits with optional thousands commas, and a decimal point.
-const PLAIN_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)$/;
+export const PLAIN_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)$/;
 
 // decimal.TryParse. When it fails, the answer is 0 (RES:380-384), and the test value keeps its default 0
 // (VD:832-835, SchemeServe.QuoteApi/Models/Validation/Rule.cs:74).

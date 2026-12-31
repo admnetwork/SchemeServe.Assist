@@ -1,77 +1,16 @@
-import { useState } from "react";
-import { formatDuration, MethodBadge } from "../parts/MethodBadge";
+import { useState, type ReactNode } from "react";
+import { MethodBadge } from "../parts/MethodBadge";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
+import { StageIcon } from "../icons";
+import type { DroppedFact, MappingCall, MappingProgress, MappingResult, RepairedFact, UnitState } from "../../jobs/submission/mapping-run";
+import { callsSummary, canRetryUnit, coverageGroups, coveredText, droppedText, failedUnits, firstFailureText, notCoveredText, RUN_TEXT, progressBar, progressText, runNotes, titlesOf, UNIT_STATE_TEXT, unitFailureText, unitLine } from "../../jobs/submission/run-words";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
 // (Task 9j, Nic, 2026-11-28): it shows the quote, the value, and the label of each dropped fact, so that the person
 // sees what code dropped. The list is information only. The person cannot accept a dropped fact.
-
-export const RUN_TEXT = {
-  retrying: (count: number, atWork: string) => `Assist maps ${plural(count, "unit", "units")} again${atWork}.`,
-  heading: "How the model mapped the submission",
-  coverage: "Coverage",
-  calls: "Model calls",
-  extract: "Facts",
-  retry: "Try this unit again",
-  droppedList: "Dropped facts",
-  droppedCount: (count: number) => `${plural(count, "fact", "facts")} dropped`,
-  droppedValue: "Value",
-  droppedQuote: "Quote",
-  repairedList: "Repaired facts",
-  repairedBefore: "Quote from the model",
-  repairedAfter: "Repaired quote",
-} as const;
-
-// The fixed reason of each failure kind. "failed" has no reason beyond the failure.
-const FAILURE_REASON: Readonly<Record<UnitFailureKind, string | null>> = {
-  unavailable: "timed out or platform unavailable",
-  "rate-limited": "rate limited",
-  "bad-reply": "reply not readable",
-  "too-large": "unit too large",
-  "session-ended": "session ended",
-  forbidden: "not allowed",
-  failed: null,
-};
-
-// "after 2.500 s: rate limited", with ", platform error 3040" when the route gave a Workers AI code (Task 9o).
-function failureDetail(failure: UnitFailure): string {
-  const parts = [FAILURE_REASON[failure.kind], failure.code === undefined ? null : `platform error ${failure.code}`].filter((part) => part !== null);
-  return `after ${formatDuration(failure.durationMs)}${parts.length === 0 ? "" : `: ${parts.join(", ")}`}`;
-}
-
-// "The model call failed after 2.500 s: rate limited. Its pages are not covered."
-export function unitFailureText(failure: UnitFailure): string {
-  return `The model call failed ${failureDetail(failure)}. Its pages are not covered.`;
-}
-
-// The first call of a unit that the job called a second time (Task 9o).
-export function firstFailureText(failure: UnitFailure): string {
-  return `The first call failed ${failureDetail(failure)}. Assist tried once more.`;
-}
-
-// The units that wait for a retry, for the progress of the job. Empty text for no unit.
-export function retryingText(numbers: readonly number[]): string {
-  if (numbers.length === 0) return "";
-  if (numbers.length === 1) return `Unit ${numbers[0]} failed. Assist tries it once more.`;
-  const list = numbers.length === 2 ? `${numbers[0]} and ${numbers[1]}` : `${numbers.slice(0, -1).join(", ")}, and ${numbers.at(-1)}`;
-  return `Units ${list} failed. Assist tries them once more.`;
-}
-
-function notCoveredText(count: number): string {
-  return count === 1
-    ? "1 page is not covered, because a model call failed. Answer its required questions in the decisions, or remove the submission and drop it again."
-    : `${count} pages are not covered, because a model call failed. Answer their required questions in the decisions, or remove the submission and drop it again.`;
-}
-
-function droppedText(count: number): string {
-  return count === 1
-    ? "The model gave 1 fact whose quote is not in the submission. Assist dropped it."
-    : `The model gave ${count} facts whose quotes are not in the submission. Assist dropped them.`;
-}
 
 // One dropped fact: its label when the model gave one, its value, and its quote. The quote of a fact with pieces is
 // the pieces joined. It has no control.
@@ -104,14 +43,9 @@ function RepairedItem({ fact }: { fact: RepairedFact }) {
 // The notes that show before the review: pages not covered, facts that code dropped, each with its quote and value, and
 // the count of texts of the model replies whose broken encoding code repaired.
 export function MappingRunNotes({ run }: { run: MappingResult }) {
-  const notCovered = run.coverage.filter((entry) => entry.state === "not covered").length;
-  const extract = run.calls.find((call) => call.kind === "extract");
-  const dropped = extract?.kind === "extract" ? extract.dropped : 0;
-  const droppedFacts = extract?.kind === "extract" ? extract.droppedFacts : [];
-  const droppedCount = Math.max(dropped, droppedFacts.length);
-  const repaired = repairedText(run.calls);
-  const repairedList = repairedFacts(run.calls);
-  if (notCovered === 0 && droppedCount === 0 && repaired === null) return null;
+  const notes = runNotes(run);
+  if (notes === null) return null;
+  const { notCovered, dropped, droppedFacts, droppedCount, repaired, repairedList } = notes;
   return (
     <div className="mapping-run__notes" data-clarity-mask="true">
       {notCovered > 0 && (
@@ -147,10 +81,6 @@ export function MappingRunNotes({ run }: { run: MappingResult }) {
   );
 }
 
-function titlesOf(pageIds: readonly string[], titles: ReadonlyMap<string, string>): string {
-  return pageIds.map((pageId) => titles.get(pageId) ?? pageId).join(", ");
-}
-
 type RetryProps = {
   // Absent when the run cannot retry a unit, such as a fixed review.
   onRetry?: (unitId: string) => void;
@@ -176,7 +106,7 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
         )}
         {call.failure !== null && <p className="decision-row__note">{unitFailureText(call.failure)}</p>}
         {call.firstFailure !== undefined && <p className="decision-row__note">{firstFailureText(call.firstFailure)}</p>}
-        {call.failure !== null && UNIT_RETRY_KINDS.has(call.failure.kind) && onRetry !== undefined && (
+        {canRetryUnit(call) && onRetry !== undefined && (
           <button type="button" className="small-button" disabled={retrying?.has(call.unitId) === true} onClick={() => onRetry(call.unitId)}>
             {RUN_TEXT.retry}
           </button>
@@ -200,51 +130,69 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
   );
 }
 
-function failedUnits(calls: readonly MappingCall[]): number {
-  return calls.filter((call) => call.kind === "unit" && call.failure !== null).length;
-}
+const UNIT_ICONS: Record<UnitState, ReactNode> = {
+  waiting: <StageIcon state="waiting" />,
+  running: <StageIcon state="busy" />,
+  retrying: <StageIcon state="busy" />,
+  done: <StageIcon state="done" />,
+  failed: <StageIcon state="stopped" />,
+};
 
-// The sum of the durations of the model calls, with the first call of each retried unit (Task 9ae). Units run in
-// parallel, so the sum is more than the wall time of the job. A failed call counts with the time until it failed.
-export function totalTime(calls: readonly MappingCall[]): number {
-  let total = 0;
-  for (const call of calls) {
-    if (call.kind === "unit") {
-      total += call.durationMs ?? call.failure?.durationMs ?? 0;
-      total += call.firstFailure?.durationMs ?? 0;
-    } else total += call.durationMs;
-  }
-  return total;
-}
-
-// "2 min 17 s", "4 s". Whole seconds, rounded.
-function minutesAndSeconds(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
-}
-
-// The summary line of the model calls (Task 9ae): "12 calls, 4 retried, 0 failed, 4 min 12 s of model time in all".
-// The calls are the rows of the list. Retried is the count of units that got a second call. Failed is the count of units
-// whose last call failed. A failed Clef call has no row, and its decision says so.
-export function callsSummary(run: MappingResult): string {
-  const retried = run.calls.filter((call) => call.kind === "unit" && call.firstFailure !== undefined).length;
-  return `${plural(run.calls.length, "call", "calls")}, ${retried} retried, ${failedUnits(run.calls)} failed, ${minutesAndSeconds(totalTime(run.calls))} of model time in all`;
+// The wait for the model (N2 of slice 19, artboard S02): the working line with the percentage, a bar, and one row for each unit. A
+// unit is a part of the question set, so a row names its pages.
+export function MappingProgressView({ state, progress }: { state: MappingProgress | null; progress?: ModelProgress }) {
+  const bar = state === null ? null : progressBar(state);
+  return (
+    <div className="export-progress">
+      <div className="export-progress__line">
+        <WorkingLine text={(atWork) => (state === null ? RUN_TEXT.reading : progressText(state, atWork))} progress={progress} />
+        {bar !== null && bar.percent !== null && <span>{`${bar.percent}%`}</span>}
+      </div>
+      {bar !== null && (
+        <>
+          {bar.percent !== null && (
+            <div className="export-progress__bar" role="progressbar" aria-label={RUN_TEXT.unitsBar} aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent}>
+              <div className="export-progress__fill" style={{ width: `${bar.percent}%` }} />
+            </div>
+          )}
+          <ul className="mapping-run__units" aria-label={RUN_TEXT.unitList}>
+            {bar.units.map((unit) => (
+              <li key={unit.number} className={`mapping-run__unit mapping-run__unit--${unit.state}`}>
+                {UNIT_ICONS[unit.state]}
+                <span className="mapping-run__unit-pages">{unitLine(unit)}</span>
+                <span className="mapping-run__unit-state">{UNIT_STATE_TEXT[unit.state]}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
 }
 
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
 export function MappingRunDetails({ run, onRetry, retrying, progress }: { run: MappingResult } & RetryProps) {
   const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
+  const { covered, others } = coverageGroups(run.coverage);
+  const pageItem = ({ pageId, state }: MappingResult["coverage"][number]) => (
+    <li key={pageId} className={state === "not covered" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}>
+      {`${run.titles.get(pageId) ?? pageId}: ${state}`}
+    </li>
+  );
   return (
     <section className="review-section mapping-run" aria-label={RUN_TEXT.heading} data-clarity-mask="true">
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
       <h4 className="mapping-run__heading">{RUN_TEXT.coverage}</h4>
       <ul className="mapping-run__list" aria-label={RUN_TEXT.coverage}>
-        {run.coverage.map((entry) => (
-          <li key={entry.pageId} className={entry.state === "not covered" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}>
-            {`${run.titles.get(entry.pageId) ?? entry.pageId}: ${entry.state}`}
+        {others.map(pageItem)}
+        {covered.length > 0 && (
+          <li>
+            <details>
+              <summary className="mapping-run__covered">{coveredText(covered.length)}</summary>
+              <ul className="mapping-run__list">{covered.map(pageItem)}</ul>
+            </details>
           </li>
-        ))}
+        )}
       </ul>
       {/* Task 9ae: the model calls fold to one summary line. They start open only when a unit call failed for good. The
           section keeps the open state of its first render, so a retry does not close it under the cursor. */}

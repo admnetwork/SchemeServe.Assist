@@ -13,7 +13,7 @@ import { parseRules } from "../../domain/rules/parse";
 import { searchQuery } from "../../domain/rules/search";
 import type { Rule } from "../../domain/rules/types";
 import { ruleSummary, wordsText, type QuestionTexts } from "../../domain/rules/words";
-import { findDateText } from "../case/find-format";
+import { findDateText } from "../../jobs/case/find-format";
 import { NoteButton, NotesScope, useNotesReady } from "../notes/NoteMarks";
 import { QuestionSetTree } from "../QuestionSetTree";
 import { insurerLabel, type InsurerNames } from "../rules/insurer-label";
@@ -21,6 +21,7 @@ import { RuleSearchInput } from "../rules/RulesToolbar";
 import { ruleMatchesSearch } from "../rules/RulesView";
 import { failureReason } from "../text";
 import type { SourceReader, SourceViewerKind } from "./source-reader";
+import { TemplateView } from "./TemplateView";
 import { MAX_VIEWER_ROWS, PageControls, usePages, type PageRead } from "./viewer-pages";
 
 // Slice 7 Task 19 (Nic, 2026-12-02): a viewer for each source of scheme configuration. Each one follows the rules of
@@ -272,10 +273,11 @@ const TEMPLATE_COLUMNS: readonly Column<TemplateRow>[] = [
   { header: "Id", cell: (item) => item.documentTemplateId },
   { header: "Name", cell: (item) => item.name ?? "" },
   { header: "Insurer", cell: (item) => insurerLabel(item.insurerId, NO_NAMES) },
+  { header: "File", cell: (item) => <TemplateView id={item.documentTemplateId} name={item.name} /> },
 ];
 
 // The document templates of a scheme, in debug only: the id, the name, and the insurer of each, 50 a page. The list
-// route gives no file link, and the viewer reads no file.
+// route gives no file link. Assist reads a file only when the person presses its View.
 export function TemplatesViewer({ reader, schemeId, name }: { reader: SourceReader; schemeId: number; name: string }) {
   const read = useCallback((skip: number) => readTemplatePage(reader.api, schemeId, skip, VIEW_PAGE_SIZE), [reader, schemeId]);
   return <ListViewer reader={reader} read={read} name={name} noun="Templates" columns={TEMPLATE_COLUMNS} keyOf={(item) => item.documentTemplateId} />;
@@ -295,10 +297,11 @@ const TEMPLATE_BY_ID_COLUMNS: readonly Column<ByIdItem<TemplateRow>>[] = [
   { header: "Id", cell: (item) => item.id },
   { header: "Name", cell: (item) => byIdCell(item, (row) => row.name ?? "") },
   { header: "Insurer", cell: (item) => byIdCell(item, (row) => insurerLabel(row.insurerId, NO_NAMES)) },
+  { header: "File", cell: (item) => "read" in item && <TemplateView id={item.id} name={item.read.name} /> },
 ];
 
 // Each template that the export read by id, in debug only. Each is read again by id (GET /documenttemplates/{id},
-// DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:75-96). The viewer reads no template file.
+// DocumentTemplatesApi/Controllers/DocumentTemplateController.cs:75-96). Assist reads a file only when the person presses its View.
 export function TemplatesByIdViewer({ reader, records, name }: { reader: SourceReader; records: readonly SourceRecord[]; name: string }) {
   const read = useCallback((skip: number, isCurrent: () => boolean) => readByIds(reader, records, skip, isCurrent, readTemplateRow), [reader, records]);
   return <ListViewer reader={reader} read={read} pageSize={BY_ID_PAGE_SIZE} name={name} noun="Templates" columns={TEMPLATE_BY_ID_COLUMNS} keyOf={(item) => item.id} />;

@@ -208,7 +208,9 @@ function isOrigin(origin: unknown, bundleId: unknown): boolean {
     isString(origin.schemeName) &&
     (origin.reference === undefined ||
       (isObject(origin.reference) && isString(origin.reference.bundleId) && origin.reference.bundleId !== bundleId && isSourceId(origin.reference.schemeId))) &&
-    isString(origin.builtAt)
+    isString(origin.builtAt) &&
+    (origin.withoutRules === undefined || origin.withoutRules === true) &&
+    (origin.withoutRatings === undefined || origin.withoutRatings === true)
   );
 }
 

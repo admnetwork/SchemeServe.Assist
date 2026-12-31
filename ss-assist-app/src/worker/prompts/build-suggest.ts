@@ -31,8 +31,8 @@ const TASK = [
 
 const EXAMPLE = {
   suggestions: [
-    { quote: "Decline any boat that is raced", question: "Is the boat raced?", controlType: "YesNo", options: [], table: "Boats", page: null, reason: "The rule declines a boat that is raced, and no question asks if it is." },
-    { quote: "Refer a skipper with less than two years of experience", question: "How many years of experience does the skipper have?", controlType: "Number", options: [], table: null, page: "PageCrew", reason: "The rule needs the years, and the set asks only for the name of the skipper." },
+    { quotes: ["Decline any boat that is raced"], question: "Is the boat raced?", controlType: "YesNo", options: [], table: "Boats", page: null, reason: "The rule declines a boat that is raced, and no question asks if it is." },
+    { quotes: ["Refer a skipper with less than two years of experience", "Skipper with ten years or more: discount of 5%"], question: "How many years of experience does the skipper have?", controlType: "Number", options: [], table: null, page: "PageCrew", reason: "Two rules need the years, and the set asks only for the name of the skipper." },
   ],
   notes: [{ question: "SafetyConfirmed", note: "The words are a statement that the client agrees with, but the answer is a tick box, so the client cannot give the answer No." }],
 };
@@ -40,18 +40,19 @@ const EXAMPLE = {
 const RULES = [
   "Rules:",
   "1. Read each section from the start to the end, also a section with no question in it. For each rule, name for yourself each fact that decides it. Then look for the question that gives this fact.",
-  "2. A fact is missing only when no question of the set gives it. A question in other words gives it. A question with a list gives it only when one of its answers says it clearly. A general question does not give a special fact. For example, \"Is the boat in good condition?\" does not say if the boat is raced.",
-  "3. A fact is not missing when code can calculate it from other answers, or when SchemeServe has it, such as the date of the quote, the type of the quote, the price, or a decision of the underwriter.",
+  "2. A fact is missing only when no question of the set gives it. A question in other words gives it. A question with a list gives it only when one of its answers says it clearly. A general question does not give a special fact. For example, \"Is the boat in good condition?\" does not say if the boat is raced. A question gives a fact only when its answer says that same fact. A related answer is not sufficient, also when a person could look the fact up or guess it from that answer. For example, the name of the maker does not say what the hull is made of. A rule can test only an answer of a list, a yes or no answer, a number, an amount, or a date. An address, a postcode, a name, or a free text never gives a fact for a rule, also when a person or code could find the fact from it. For example, where the boat lies does not give the port, so a rule about the port needs a question for the port.",
+  "3. A fact is also not missing when code can calculate it from the numbers and the dates of other answers, or when SchemeServe has it, such as the date of the quote, the type of the quote, the price, or a decision of the underwriter. One thing is different: a rule cannot add two questions or two columns. When a rule has a limit for two amounts together, and no question gives their total, suggest one question for the total.",
   "4. The missing thing is an answer of the client or the broker. SchemeServe does the rule itself, such as a referral, a price, a document, or an endorsement, in another place. Do not suggest a question because the set does not do the rule. Do not suggest a question because it is usual in insurance: a rule of this specification must need it.",
-  "5. When one rule needs two facts, suggest two questions. When two rules need the same fact, suggest one question and use the clearest rule.",
-  '6. "quote" has the exact words of the rule, copied from one place of one section. Do not change a word, a capital letter, or a sign. For a row of a table, copy only the words of the cell that has the rule. Give at least three words when the rule has them.',
+  "5. When one rule needs two facts, suggest two questions. When two or more rules need the same fact, suggest one question, and give the words of each of these rules in \"quotes\". Look for these rules in all your sections, because a price, a referral, and a decline can need the same fact.",
+  '6. "quotes" has one item for each rule that needs the answer. Each item has the exact words of its rule, copied from one place of one section. Give only a rule that needs this same fact. Do not change a word, a capital letter, or a sign. For a row of a table, copy only the words of the cell that has the rule. Give at least three words when the rule has them.',
   '7. "question" is a clear question or label, in the words of the rule. Ask for the fact, and not for the decision. When a rule has a limit, ask for the number or the amount, and not if it is over the limit.',
-  '8. "controlType" is "YesNo" for a yes or no answer, "DropDown" for one answer of a list, "Number", "Money", or "Percentage" for a value, "DatePicker" for a date, "Postcode" for a postcode, "Text" for a short text, and "TextArea" for a long text. "options" has all the answers of a DropDown, at least two, from the specification. When the specification gives only some of them, add the answer "Other". "options" is empty for each other type.',
+  '8. "controlType" is "YesNo" for a yes or no answer, "DropDown" for one answer of a list, "Number", "Money", or "Percentage" for a value, "DatePicker" for a date, "Postcode" for a postcode, "Text" for a short text, and "TextArea" for a long text. "options" has all the answers of a DropDown, at least two, from the specification. When the specification gives only some of them, add the answer "Other". "options" is empty for each other type. Give the question a type that a rule can test, so use "Postcode", "Text", or "TextArea" only for a fact that a price or a document needs as it is.',
   '9. "table" is the "name" of a question of the set that has "columns", when each item of that table needs its own answer. "page" is then null. For a question of the policy, "table" is null, and "page" is the "id" of the page that has the nearest questions.',
   '10. "reason" is one plain sentence for an underwriter. It says what the rule needs and why the set does not give it. Do not use a system name in it.',
   '11. "notes" is about a question of the set whose words and answer type do not fit. One example is a statement that the client can disagree with, but that has a tick box. Another example is a question for a number that has a yes or no answer. "question" is its "name". Give a note only when your own sections ask for the question. Give no note about a missing question, and no note when you only prefer other words.',
   '12. In the list of the set, "moreOptions" is the number of answers that the list does not show.',
-  "13. Each list is empty when you have nothing for it. Reply with the JSON object only.",
+  "13. The user message can have a list of facts that no question gives. An earlier step read these rules against this same set, and it could not test them. Give a question for each such fact that the client or the broker can answer, and give the rules that decline first. One question is right for all the rules that need the same fact. Give no question for a fact that only the underwriter or SchemeServe has.",
+  "14. Each list is empty when you have nothing for it. Reply with the JSON object only.",
 ].join("\n");
 
 // The fixed part of the prompt: the system message.
@@ -59,11 +60,14 @@ export function buildSuggestFixedPart(): string {
   return [TASK, "The JSON schema of the reply:", JSON.stringify(SUGGEST_REPLY_SCHEMA), RULES, `Example: ${JSON.stringify(EXAMPLE)}`].join("\n\n");
 }
 
+// The call after the reading of the rules has this list.
+const factsBlock = (facts: SuggestInput["facts"]) => (facts === undefined ? "" : `The facts that no question gives, one for each of these rules:\n${JSON.stringify(facts)}\n\n`);
+
 // The messages of the call. Each value is JSON, so that a text of the specification cannot look like a part of the prompt.
-export function buildSuggestMessages({ sections, otherSections, pages, changes }: SuggestInput): ChatMessage[] {
+export function buildSuggestMessages({ sections, otherSections, pages, changes, facts }: SuggestInput): ChatMessage[] {
   return [
     { role: "system", content: buildSuggestFixedPart() },
-    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe titles of the sections that other calls read:\n${JSON.stringify(otherSections)}\n\n${suggestChangesBlock(changes)}Your sections of the specification, in order:\n${JSON.stringify(sections)}` },
+    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe titles of the sections that other calls read:\n${JSON.stringify(otherSections)}\n\n${suggestChangesBlock(changes)}${factsBlock(facts)}Your sections of the specification, in order:\n${JSON.stringify(sections)}` },
   ];
 }
 
@@ -99,7 +103,7 @@ export function isPage(value: unknown): value is SetPage {
 // only. The limits of a section are those of build-page. The lists have no limit of their own, because the body limit and
 // the token estimate of the act route apply to them.
 export function readBuildSuggestInput(body: Json, extra: readonly string[]): SuggestInput | string {
-  const keys = ["sections", "otherSections", "pages", "changes", ...extra];
+  const keys = ["sections", "otherSections", "pages", "changes", "facts", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-suggest body can hold only ${keys.join(", ")}.`;
   const { sections, otherSections, pages } = body;
   if (!Array.isArray(sections) || sections.length === 0) return "sections must be a list of at least one section.";
@@ -115,5 +119,8 @@ export function readBuildSuggestInput(body: Json, extra: readonly string[]): Sug
   if (!Array.isArray(pages) || !pages.every(isPage)) return "Each item of pages must have only id, title, and questions, in the form of the list of the set.";
   const changes = readChanges(body.changes);
   if (typeof changes === "string") return changes;
-  return { sections: read, otherSections, pages, ...changes };
+  const { facts } = body;
+  if (facts === undefined) return { sections: read, otherSections, pages, ...changes };
+  if (!Array.isArray(facts) || facts.length === 0 || !facts.every((one): one is { rule: string; fact: string } => isObject(one) && hasExactly(one, ["rule", "fact"]) && isText(one.rule) && isText(one.fact))) return "facts must be a list of items with only rule and fact, as texts.";
+  return { sections: read, otherSections, pages, ...changes, facts };
 }

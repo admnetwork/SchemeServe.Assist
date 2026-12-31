@@ -7,12 +7,15 @@ import { fakeAccessToken } from "../../../test/fake-fetch";
 import { keyOf, MANIFEST, planFiles } from "../../../test/import-plan";
 import { openCookieSession } from "../../client/cookie-session";
 import { importChoicesStorageKey } from "../../domain/bundle/import-choices";
+import { emptyImportMap, saveImportMap } from "../../domain/bundle/import-map";
 import { planUnitKey } from "../../domain/bundle/import-plan";
+import { mappingKey } from "../../domain/bundle/mapping";
 import type { LoadedFile } from "../../domain/bundle/read";
 import { useConfirm } from "../useConfirm";
 import { withStep, withUnitsBack, withUnitsLeftOut } from "./edits";
 import { useImportChoices } from "./useImportChoices";
 import { useImportJob } from "./useImportJob";
+import type { ImportStart } from "./useImportRun";
 
 // Slice 19 Task 7: a second UI does a full import with the hooks of the job only. No view of V1 renders here.
 // Synthetic data only.
@@ -124,6 +127,24 @@ describe("an import with the hooks of the job only", () => {
     // The import is complete, so its kept choices are gone.
     await waitFor(() => expect(localStorage.getItem(importChoicesStorageKey("b-plan-1", "dev"))).toBeNull());
   }, 60000);
+
+  // Another tab, or another environment, refuses a run before its first step.
+  it.each([
+    ["drops a built bundle that is old after a run that Assist refused", false],
+    ["keeps the bundle of a run that made something, also after a refusal", true],
+  ])("%s", async (_name, hasMade) => {
+    const page = open();
+    const files = await planFiles();
+    act(() => page.now().job.loadBuilt(files, "b-plan-1"));
+    await waitFor(() => expect(page.now().panel.manifest?.bundleId).toBe("b-plan-1"));
+    if (hasMade) saveImportMap(localStorage, { ...emptyImportMap("b-plan-1", "dev"), entries: [{ key: mappingKey("scheme", "b-plan-1"), idKind: "scheme", sourceId: "b-plan-1", name: "Synth", targetId: 70001, how: "created" }] });
+    // The run stops at the environment, so it reads nothing else of its input.
+    const live = { plan: { environment: "live" }, proposal: { environment: "live" } } as unknown as ImportStart;
+    await act(async () => void (await page.now().job.runner.start(live)));
+    expect(page.now().job.runner.state.status).toBe("refused");
+    act(() => page.now().job.dropBuilt("b-plan-1"));
+    expect(page.now().job.isStale).toBe(!hasMade);
+  });
 
   it("gives the units of an earlier session, and puts them back", async () => {
     const before = open();

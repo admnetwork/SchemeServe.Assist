@@ -158,6 +158,13 @@ describe("questionsInPlay, row 0 of a multi-page and of a table", () => {
     expect(names(play(set, { "T_C_Row#0": "No", "T_C_Row#1": "Yes" }))).toContain("D");
   });
 
+  // POST /quote writes no answer whose column name has no row, so a quote needs the first row (R24).
+  it("table with no rows: gives the questions of row 0 and no name without a row", () => {
+    const set = rows("TableControl", show("D", rule("T_C", "EQUAL", "String", "Yes")));
+    expect(required(play(set, {}))).toEqual(["T_C_Row#0"]);
+    expect(required(play(set, { "T_C_Row#1": "No" }))).toEqual(["T_C_Row#1"]);
+  });
+
   it("multi-page with no rows: gives the questions of row 0, as Core checks them", () => {
     const set = rows("MultiPage", show("D", rule("T_C", "EQUAL", "String", "Yes")));
     expect(required(play(set, {}))).toEqual(["T_C_Row#0"]);
@@ -175,9 +182,10 @@ describe("questionsInPlay, row 0 of a multi-page and of a table", () => {
         q("Prop_Units", "MultiPage", { columns: [col("Flag", "Radio", { options: yesNo() })] }),
       ]),
     ]);
-    expect(required(play(set, { "Prop_Units_Flag_Row#0": "Yes" }))).toEqual(["Prop_Kind"]);
+    // A table with no row at all gets row 0, so a later row shows which cells give the table its row 0.
+    expect(required(play(set, { "Prop_Kind_Row#1": "x", "Prop_Units_Flag_Row#0": "Yes" }))).toEqual(["Prop_Kind_Row#1"]);
     // A part of a composite column is a cell of the table.
-    expect(required(play(set, { "Prop_Site_Postcode_Row#0": "AB1 2CD" }))).toEqual(["Prop_Kind_Row#0"]);
+    expect(required(play(set, { "Prop_Kind_Row#1": "x", "Prop_Site_Postcode_Row#0": "AB1 2CD" }))).toEqual(["Prop_Kind_Row#0", "Prop_Kind_Row#1"]);
   });
 
   it("table: keeps the cells of row 0, each with the trigger of its own row", () => {

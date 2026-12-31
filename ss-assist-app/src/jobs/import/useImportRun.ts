@@ -2,12 +2,14 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../../client/api";
 import { isAdmSuperUser } from "../../client/claims";
 import type { FetchLike } from "../../client/auth";
-import { pacedReads } from "../../client/retry";
-import type { Session } from "../../client/session";
+import { pacedReads, ReadStoppedError } from "../../client/retry";
+import { StaleSessionError, type Session } from "../../client/session";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import { emptyImportMap, importMapFile, loadImportMap, mergeImportMaps, parseImportMap, saveImportMap, type ImportMap, type MapStorage } from "../../domain/bundle/import-map";
+import { manualLookupsOf, type ManualLookup } from "../../domain/bundle/large-lookups";
 import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
+import type { TargetRatingsRead } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal, StepState } from "../../domain/proposal";
 import { useJobs } from "../usage/useJobs";
@@ -18,6 +20,7 @@ import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import { runSteps, type RatingSplit, type RunStep, type StepCount } from "./run-progress";
 import { mergeRatingFiles, settleRatingFiles, type RatingFiles, type RatingResults } from "./rating-files-step";
+import { readSchemeRatings } from "./target-read";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -35,8 +38,9 @@ export type ImportRunState =
   | { status: "running"; progress?: ImportProgress; steps?: RunStep[] }
   // plan: the plan of the run. The proposal can have another plan now.
   // steps: the steps of the run at its end, with where the ratings went.
+  // manualLookups: the lookups whose rows the person uploads (slice 19 Task 28).
   // isOneItem: the run created one missing item again, so it did not write the rest of the plan.
-  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan; steps?: RunStep[]; isOneItem?: boolean }
+  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan; steps?: RunStep[]; isOneItem?: boolean; manualLookups?: readonly ManualLookup[] }
   | { status: "refused"; reason: string };
 
 export type ImportStart = {
@@ -45,7 +49,7 @@ export type ImportStart = {
   manifest: Manifest;
   records: readonly BundleRecord[];
   review: MappingReview;
-  target: { insurers: readonly TargetItem[]; lookups: readonly TargetItem[] };
+  target: { insurers: readonly TargetItem[]; lookups: readonly TargetItem[]; lookupRows?: ReadonlyMap<number, number> };
 };
 
 export type ResultFile = { name: string; text: string };
@@ -71,8 +75,9 @@ export type MapFileNote = { ok: boolean; text: string };
 // than a scheme of 2,745 units gives.
 export const MAP_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
-// The read of the insurers of the scheme of a later batch (review R3).
-export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[] } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
+// The read of the scheme that an earlier run created: its insurers (review R3) and, for a bundle with ratings, its live
+// ratings. A failed read of the ratings does not fail the read of the insurers.
+export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[]; ratings?: TargetRatingsRead } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
 
 export const MAP_FILE_TEXT = {
   tooLarge: "This file is larger than 5 MB, so it is not an import map of Assist. Assist did not read it.",
@@ -91,8 +96,16 @@ export const RUN_TEXT = {
   otherEnvironment: (planned: string, signedIn: string) =>
     `This proposal is for ${planned}, and you are signed in to ${signedIn}. Assist did not start the import, and it wrote nothing. Sign in to ${planned}, or build the proposal again.`,
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
+  laterFailed: "Assist stopped because of an unexpected error, so it did not read the scheme.",
   otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
 } as const;
+
+// The rows of a lookup on the target, from the run and from the mapping. Rows only join such a lookup, so the larger count is
+// the later one.
+export const latestRows = (...reads: readonly (ReadonlyMap<number, number> | undefined)[]) => (id: number): number | undefined => {
+  const counts = reads.flatMap((read) => read?.get(id) ?? []);
+  return counts.length === 0 ? undefined : Math.max(...counts);
+};
 
 // The marks of one run. `watch` gives the same step functions, and it notes the start and the result of each one.
 function runMarks({ steps: plan, ratings, unitSteps }: ImportPlan, onChange: (steps: RunStep[]) => void) {
@@ -160,11 +173,16 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
+  // Only the answer to the last read shows.
+  const lastLater = useRef(0);
   // Slice 12 Task 9: the zip of the rating files. It stays in memory only, never in storage. Slice 19 Task 24: a run adds
   // its files to the files of the same import that the person did not download. source is the bundle and the environment.
   // isOfLastRun is false when the last run gave no file.
   const [held, setHeld] = useState<HeldRatingFiles | undefined>(undefined);
   const ratingFiles = held?.files;
+  // Slice 19 Task 28: the rows on the target of the lookups that were too large to send, by target id, as the runs read them.
+  const [lookupRows, setLookupRows] = useState<ReadonlyMap<number, number>>(new Map());
+  const lookupRowsRef = useRef(lookupRows);
   // The run whose result the person downloaded.
   const [savedRun, setSavedRun] = useState<ConfirmRun | undefined>(undefined);
   const runs = useRef(0);
@@ -203,14 +221,25 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     [storage],
   );
 
-  // Read the insurers of the scheme of the map, for the proposal of a later batch (review R3). A read only.
+  // Read the scheme that an earlier run created, for the proposal of an import that goes on in it (review R3). A read only.
   const readLater = useCallback(
-    async (schemeId: number): Promise<void> => {
+    async (schemeId: number, withRatings = false): Promise<void> => {
+      const request = ++lastLater.current;
+      const isCurrent = () => request === lastLater.current;
       setLater({ status: "reading", schemeId });
-      const read = await readSchemeInsurers(queue.reads({ isCurrent: () => true }), schemeId);
-      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
+      try {
+        const reads = queue.reads({ isCurrent });
+        const read = await readSchemeInsurers(reads, schemeId);
+        const ratings = read.ok && withRatings ? await readSchemeRatings(reads, schemeId, session.identity.accountId) : undefined;
+        if (!isCurrent()) return;
+        setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids, ...(ratings ? { ratings } : {}) } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
+      } catch (error) {
+        if (!isCurrent() || error instanceof ReadStoppedError || error instanceof StaleSessionError) return;
+        console.error("Assist scheme read:", error);
+        setLater({ status: "failed", schemeId, reason: RUN_TEXT.laterFailed });
+      }
     },
-    [queue],
+    [queue, session],
   );
 
   // Load the downloaded import map of an earlier session (Task 12). The map must be of this bundle and environment. Its
@@ -323,6 +352,10 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress, steps: marks.steps() });
             },
             onMissing: (item) => found.push(item),
+            onLookupRows: (id, rows) => {
+              lookupRowsRef.current = new Map(lookupRowsRef.current).set(id, rows);
+              setLookupRows(lookupRowsRef.current);
+            },
             onRatingFiles: (next) => {
               marks.files(next);
               setHeld((now) => ({ files: mergeRatingFiles(now?.files, next), source, bundle: { id: plan.bundleId, schemeName: plan.schemeName }, isDownloaded: false, isOfLastRun: true }));
@@ -361,7 +394,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           // A run for one item looks for that item only, so the other missing items stay.
           setMissing((now) => (only ? [...now.filter(({ key }) => !only.has(key)), ...found] : found));
           setMissingBundleId(plan.bundleId);
-          setState({ status: "finished", run: result, plan, steps: marks.steps(), ...(only ? { isOneItem: true } : {}) });
+          const manualLookups = manualLookupsOf(review.mappings, built.map(), latestRows(lookupRowsRef.current, target.lookupRows));
+          setState({ status: "finished", run: result, plan, steps: marks.steps(), ...(only ? { isOneItem: true } : {}), ...(manualLookups.length > 0 ? { manualLookups } : {}) });
           return result;
         });
         if (!locked.ok) {
@@ -401,7 +435,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const resultFile = useCallback((): ResultFile | undefined => {
     const plan = lastPlan.current;
     if (state.status !== "finished" || !plan) return undefined;
-    return { name: `import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, text: importResultMarkdown(plan, state.run, map?.bundleId === plan.bundleId ? map : undefined, state.steps) };
+    return { name: `import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, text: importResultMarkdown(plan, state.run, map?.bundleId === plan.bundleId ? map : undefined, state.steps, state.manualLookups) };
   }, [state, map]);
 
   const downloadResult = useCallback(() => {
@@ -439,13 +473,14 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setMissing([]);
     setSaved(true);
     setMapFile(undefined);
+    lastLater.current += 1;
     setLater(undefined);
     setHeld(undefined);
     savedRef.current = true;
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, missingBundleId, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, ratingFilesBundle: held?.bundle, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
+  return { running: runningNow, state, map, lookupRows, saved, missing, missingBundleId, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, ratingFilesBundle: held?.bundle, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;

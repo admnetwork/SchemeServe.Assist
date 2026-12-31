@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { RECORD_TYPE } from "../../domain/synthetic/case";
 import { MAX_SETS, outcomeName, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
-import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
+import { blockerGroups, nextStep, otherOpenGroups, type RuleGroup } from "../../domain/synthetic/blocker-groups";
+import { countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, shownAnswers, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
@@ -13,7 +14,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
-import { statusOptions } from "../rules/RuleTest";
+import { statusOptions } from "../../jobs/rules/rule-test-choices";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { BulkResult, type BulkControl } from "./BulkResult";
@@ -394,6 +395,40 @@ function Lines({ label, items }: { label: string; items: readonly { key: string;
   );
 }
 
+// The rules by reason. Each group is one line with its count, and opens to its rules.
+function RuleGroups({ label, groups, hint }: { label: string; groups: readonly RuleGroup[]; hint?: string | null }) {
+  const id = useId();
+  if (groups.length === 0) return null;
+  return (
+    <section className="synthetic__groups" aria-labelledby={id}>
+      <h4 id={id} className="synthetic__label">
+        {label}
+      </h4>
+      {hint != null && <p className="synthetic__next">{hint}</p>}
+      {groups.map(({ title, rules }) => (
+        <details key={title} className="synthetic__group">
+          <summary>
+            {title} <span className="synthetic__count">{plural(rules.length, "rule", "rules")}</span>
+          </summary>
+          <ul className="synthetic__list" aria-label={title}>
+            {rules.map(({ key, words, reason, details }) => (
+              <li key={key}>
+                {words}
+                {reason !== null && <span className="synthetic__reason">Reason of the scheme: {reason}</span>}
+                {details.map((detail) => (
+                  <span key={detail} className="synthetic__reason">
+                    {detail}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorData; presentation?: ReactNode }) {
   const { number, answers, state, stop, tries, blockers, test, status, insurerId, steered } = set;
   const { rules, questionTexts, insurerNames } = data.rules;
@@ -420,7 +455,7 @@ function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorDat
         {STOP_TEXT[stop]} It made {plural(tries, "try", "tries")}. The test is at the status {status}
         {insurerId === null ? "" : `, for ${insurerLabel(insurerId, insurerNames)}`}.
       </p>
-      <Lines label="What stopped it" items={blockers.map((blocker, index) => ({ key: String(index), text: blockerText(blocker, rules, questionTexts) }))} />
+      <RuleGroups label="What stopped it" groups={blockerGroups(blockers, rules, questionTexts)} hint={nextStep(set, rules, questionTexts)} />
       {test.refused === null && (
         <>
           <p className="synthetic__counts">
@@ -428,7 +463,7 @@ function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorDat
             {test.coverage.notReached > 0 ? ` The test did not reach ${plural(test.coverage.notReached, "rule", "rules")}.` : ""}
           </p>
           <Lines label="Rules that fire" items={fired.map((rule) => ({ key: String(rule.ruleId), text: ruleText(rule, questionTexts) }))} />
-          <Lines label="Rules that Assist could not evaluate" items={open.map(({ rule, reason }) => ({ key: String(rule.ruleId), text: `${ruleText(rule, questionTexts)}. ${reason}` }))} />
+          <RuleGroups label={blockers.length > 0 ? "Other rules that Assist could not evaluate" : "Rules that Assist could not evaluate"} groups={otherOpenGroups(set, questionTexts)} />
         </>
       )}
       {/* The table has its own mark, because a person can copy it without the title of the set. */}
@@ -445,12 +480,12 @@ function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorDat
               </tr>
             </thead>
             <tbody>
-              {answers.answers.map(({ questionName, value }) => (
-                <tr key={questionName}>
+              {shownAnswers(answers, data.set).map(({ name, text }) => (
+                <tr key={name}>
                   <td>
-                    <code>{questionName}</code>
+                    <code>{name}</code>
                   </td>
-                  <td>{value === "" ? "(empty)" : value}</td>
+                  <td>{text}</td>
                 </tr>
               ))}
             </tbody>

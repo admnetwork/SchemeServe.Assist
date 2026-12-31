@@ -180,6 +180,7 @@ async function openDrop(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -429,6 +430,29 @@ describe("the issues of a quote request", () => {
     const sent = JSON.parse(String(quotes[0]!.init.body)) as Record<string, unknown>;
     expect(sent.inceptionDate).toBe("2026-12-08");
     expect(sent.expiryDate).toBe("2027-12-07");
+  });
+
+  it("sends the changed answer of the inception date question as inceptionDate, because Core refuses two different dates", async () => {
+    const api = routes();
+    await openDrop(api);
+    dropFiles([requestFile(requestBody({ InceptionDate: "2026-12-08" }))]);
+    await (await checkStatus()).findByText("Valid");
+    const checks = checkBodies(api).length;
+    const details = proposalPanel().getByText(/^All questions \(\d+\)$/).closest("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    fireEvent.change(proposalPanel().getByRole("searchbox", { name: "Find a question or an answer" }), { target: { value: "Start_Date" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change the answer of Start date" }));
+    fireEvent.change(proposalPanel().getByLabelText("Start date"), { target: { value: "2026-12-15" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Save" }));
+    await waitForCheck(api, checks + 1);
+    await (await checkStatus()).findByText("Valid");
+    await waitFor(() => expect((confirmButton() as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirmButton()!);
+    await within(await proposalPanel().findByRole("group", { name: "Quote result" })).findByText("Done");
+    const sent = JSON.parse(String(api.calls.filter((call) => call.url === `${DEV}/quote/`)[0]!.init.body)) as { inceptionDate?: string; answers: unknown[] };
+    expect(sent.inceptionDate).toBe("2026-12-15");
+    expect(sent.answers).toContainEqual({ questionName: "Start_Date", value: "2026-12-15" });
   });
 
   it("blocks Confirm for a cover date that Assist cannot read, and sends no date after Leave out", async () => {

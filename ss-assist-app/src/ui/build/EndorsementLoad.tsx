@@ -1,4 +1,4 @@
-import { createElement, useCallback, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createElement, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ANY_INSURER, ENDORSEMENT_TYPES, type ReadEndorsementFile } from "../../domain/build/endorsements/file";
 import { reviewLoad, type LoadReview, type LoadRow, type LoadTarget, type RowEdit, type RowMark, type TargetInsurer } from "../../domain/build/endorsements/load";
 import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/wording";
@@ -15,6 +15,7 @@ import { liveNote } from "../parts/ConfirmBox";
 import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { LeaveBox } from "../parts/LeaveBox";
 import { PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { plural } from "../text";
@@ -537,7 +538,7 @@ type Props = { schemeName: string; environment: EnvironmentName; state: Endorsem
 export function EndorsementLoad({ schemeName, environment, state, onLoad, run, onUnsent }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(take);
   const reading = state.status === "reading" || run?.state.status === "running";
   // A new file replaces the edits of the last file and the result of its load.
   const leaving = useLeave();
@@ -554,11 +555,6 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run, o
     const file = files?.[0];
     if (!file || reading) return;
     leaving.ask(dropQuestion("replace", { endorsementLoad: changed.current, endorsementRun: run && runWork(run.state) }), () => onLoad(file));
-  }
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer?.files ?? null);
   }
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over"].filter(Boolean).join(" ");
   return (
@@ -586,13 +582,7 @@ export function EndorsementLoad({ schemeName, environment, state, onLoad, run, o
         role="group"
         aria-label="Endorsement file drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         <span className="submission-drop__title">{ENDORSEMENT_LOAD_TEXT.dropTitle}</span>
         <div className="submission-drop__buttons">

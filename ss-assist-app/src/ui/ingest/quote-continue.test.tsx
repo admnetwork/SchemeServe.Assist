@@ -6,7 +6,7 @@ import { lockRoutes } from "../../../test/edit-lock-double";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { WRITE_RESUME_TEXT } from "../write-resume";
+import { WRITE_RESUME_TEXT } from "../../jobs/scheme/write-resume";
 
 // Slice 13 Task 47: a "Continue" of a stopped write can publish while a submission is open. Confirm of the quote waits
 // for it, and a Publish of it makes the check old. All names and ids are synthetic.
@@ -118,6 +118,7 @@ async function stoppedWriteAndSubmission(ruleFails: boolean) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await panel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

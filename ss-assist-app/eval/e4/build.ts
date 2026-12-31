@@ -293,11 +293,11 @@ function correctionOf(line: E1Line): CorrectionOutcome {
 // True for a correction call that failed. The run stops after MAX_FAILED_CALLS of them in a row, as the build of the product.
 export const isFailedFix = (line: E1Line): boolean => "failure" in correctionOf(line) && (line.refusal !== undefined || line.error !== undefined);
 
-export const timeOf = ({ attemptDurationsMs, durationMs }: E1Line) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
+export const timeOf = ({ attemptDurationsMs, durationMs }: Pick<E1Line, "attemptDurationsMs" | "durationMs">) => (attemptDurationsMs.length > 0 ? attemptDurationsMs.reduce((sum, value) => sum + value, 0) : (durationMs ?? 0));
 
 // The time that the person waits for calls at the same time: from the first start to the last end, for each run. A second run
 // adds its own time. A line with no such times has only the time of its call.
-export function waitOf(lines: readonly TimedLine[]): number {
+export function waitOf(lines: readonly Pick<TimedLine, "attemptDurationsMs" | "durationMs" | "runAt" | "startMs" | "endMs">[]): number {
   const runs = new Map<number, number[]>();
   let old = 0;
   for (const line of lines) {

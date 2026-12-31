@@ -2,19 +2,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { q, rule, show } from "../../../test/property-owners-set";
+import { q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
-import type { ConventionRead } from "./convention-sources";
-import { REVIEW_DATA_MARKER, type ReviewData } from "./review-data";
+import type { ConventionRead } from "../../jobs/submission/convention-sources";
+import { DECISION_TEXT } from "../../jobs/submission/decision-words";
+import { REVIEW_DATA_MARKER, type ReviewData } from "../../jobs/submission/review-data";
 
 // Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
 const conventionMock = vi.hoisted(() => ({ read: null as ConventionRead | null }));
-vi.mock("./convention-sources", async (original) => ({
-  ...(await original<typeof import("./convention-sources")>()),
+vi.mock("../../jobs/submission/convention-sources", async (original) => ({
+  ...(await original<typeof import("../../jobs/submission/convention-sources")>()),
   conventionSourceFor: () => ({ rows: () => Promise.resolve(conventionMock.read) }),
 }));
 
@@ -40,8 +41,10 @@ function scheme() {
 // PolicyholderType and POL_Required get more than six options, so each shows as a drop-down.
 // With premiumNotes, a required PremiumNotes question shows when Target_Premium is 4200, the value of the first of the
 // two facts that conflict on it (review R1 of Task 9s).
-function questionSetOf(roofType = false, longLists = false, premiumNotes = false) {
+// With numberNotes, LegalNotes takes a number. It is in play only while the legal expenses answer is Yes.
+function questionSetOf(roofType = false, longLists = false, premiumNotes = false, numberNotes = false) {
   const set = sampleReviewSet();
+  if (numberNotes) set.questionPages.flatMap((item) => item.questions).find((item) => item.formName === "LegalNotes")!.controlType = "Number";
   if (premiumNotes) {
     const claims = set.questionPages.find((item) => item.questionPageId === "Claims")!;
     claims.questions.push(q("PremiumNotes", "Text", { required: true, text: "Premium notes" }));
@@ -61,6 +64,8 @@ function questionSetOf(roofType = false, longLists = false, premiumNotes = false
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
+const YEAR_MESSAGE = "Enter a year that is not after this year";
+
 type Body = { answers: { questionName: string; value: string }[] };
 
 // The check: YearBuilt is required. With invalidName, Core also calls Insured_Name invalid.
@@ -68,6 +73,7 @@ function checkReply(body: Body, invalidName: boolean) {
   const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
   const questions: Record<string, unknown> = {};
   questions.YearBuilt = (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true };
+  if (values.get("YearBuilt") === "3000") questions.YearBuilt = { isVisible: true, isValid: false, validationError: YEAR_MESSAGE };
   if (invalidName) questions.Insured_Name = { isVisible: true, isValid: false, validationError: CORE_MESSAGE };
   const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
@@ -79,9 +85,15 @@ function routes({
   live = false,
   longLists = false,
   premiumNotes = false,
-}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean } = {}) {
+  numberNotes = false,
+  keptDefault = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean; keptDefault?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes);
+  const questionSet = () => {
+    const set = questionSetOf(roofType, longLists, premiumNotes, numberNotes);
+    if (keptDefault) set.questionPages[0].questions.push(q("OpenFire", "Radio", { required: true, text: "Is there an open fire?", options: yesNo() }));
+    return set;
+  };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -91,7 +103,7 @@ function routes({
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}${INITIALISE_PATH}`]: () =>
-      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(keptDefault ? [{ questionName: "OpenFire", value: "No" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, invalidName)),
   };
   return fakeFetch((url, init) => {
@@ -144,6 +156,7 @@ async function openScheme(api: ReturnType<typeof routes>, page = PAGE) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -193,6 +206,28 @@ describe("the facts review", () => {
     for (let index = 1; index < order.length; index += 1) {
       expect(order[index - 1].compareDocumentPosition(order[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it("flags a question that kept the scheme default, opens it for a change, and marks the group as checked with no new check", async () => {
+    const api = await openSample(routes({ keptDefault: true }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    // It is no decision, so it adds nothing to the open decisions, which block Confirm.
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    const group = () => within(proposalPanel().getByRole("region", { name: "Kept at the scheme default" }));
+    expect(group().getByText("Is there an open fire?: No")).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Change the default answer of Is there an open fire?" }));
+    const list = within(await proposalPanel().findByRole("region", { name: /^All questions/ }));
+    // A Yes or No question saves on the click of an option, so the open question has no Save button.
+    expect(await list.findByRole("button", { name: "Yes" })).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Cancel" }));
+    const bodies = checkBodies(api).length;
+    fireEvent.click(group().getByRole("button", { name: "I checked all of these" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default, checked by you$/ })).toBeTruthy();
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Undo" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    expect((await checkStatus()).queryByText("Stale")).toBeNull();
+    expect(checkBodies(api)).toHaveLength(bodies);
   });
 
   it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {
@@ -337,6 +372,13 @@ describe("the facts review", () => {
     expect(both).toEqual(["Target premium: 4200", "Budget for the premium: 4500"]);
   });
 
+  it("the check names a question by its text, then its form name, with the link to its decision", async () => {
+    await openSample();
+    const list = within((await checkStatus()).getByRole("list", { name: "Invalid questions" }));
+    const [item] = list.getAllByRole("listitem");
+    expect(item!.textContent).toMatch(/^In what year was the building built\?YearBuiltGo to D\d+Message from the platform/);
+  });
+
   it("Up and Down move between decisions, and Enter accepts Clef's selected option", async () => {
     await openSample();
     const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
@@ -368,7 +410,9 @@ describe("the facts review", () => {
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
     expect(lines).not.toContain("Larchmont");
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    // The card of the submission shows its text on the page. No Source holds it.
+    const text = sources.getByRole("region", { name: "Submission text" });
+    expect(sources.getAllByText(/Larchmont/).every((element) => text.contains(element))).toBe(true);
     expect(sources.getByText(`${[...SAMPLE_SUBMISSION_TEXT].length} characters`)).toBeTruthy();
   });
 
@@ -690,6 +734,45 @@ describe("the facts review: the Done group", () => {
     expect(within(doneGroup("Done: 2 decisions")).getByText("D4 Do you require legal expenses cover? (Legal_Expenses_Required): Yes (Clef)")).toBeTruthy();
   });
 
+  // Nic, 2026-12-31: it was not clear how to go back to a decision that the person just answered.
+  it("leaves one line in the place of the last answered decision, and its Change opens the question with the focus", async () => {
+    await openSample();
+    const line = () => openList().queryByText(/^D\d+ answered: /)?.textContent;
+    expect(line()).toBeUndefined();
+    const option = row("D2 POL_Required").getAllByRole("button")[0]!;
+    act(() => option.focus());
+    fireEvent.click(option);
+    expect(line()).toBe(`D2 answered: ${option.textContent}`);
+    // The focus goes to the next open decision, as before, and the line is directly before it.
+    expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "D3 Target_Premium" }));
+    const change = openList().getByRole("button", { name: "Change the answer of D2" });
+    expect(change.closest("li")!.nextElementSibling!.contains(document.activeElement)).toBe(true);
+    // One line only, for the last decision.
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    expect(openList().getAllByText(/^D\d+ answered: /).map(({ textContent }) => textContent)).toEqual(["D1 answered: Commercial SME customer"]);
+
+    fireEvent.click(openList().getByRole("button", { name: "Change the answer of D1" }));
+    const question = await proposalPanel().findByRole("listitem", { name: "Question PolicyholderType" });
+    await waitFor(() => expect(question.contains(document.activeElement)).toBe(true));
+    const [other] = within(question).getAllByRole("button").filter(({ textContent }) => textContent !== "Commercial SME customer");
+    fireEvent.click(other!);
+    await waitFor(() => expect(line()).toBe(`D1 answered: ${other!.textContent}`));
+  });
+
+  it("shows no line after one press that closes more than one decision", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(openList().queryByText(/^D\d+ answered: /)).toBeNull();
+  });
+
+  it("opens All questions with a link near the summary, and gives it the focus", async () => {
+    await openSample();
+    const all = proposalPanel().getByText(/^All questions \(\d+\)$/);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change any answer" }));
+    expect((all.closest("details") as HTMLDetailsElement).open).toBe(true);
+    expect(document.activeElement).toBe(all);
+  });
+
   it("keeps a typed answer in place until the focus leaves the row, and a cleared answer moves back to the open list", async () => {
     await openSample();
     const year = row("D5 YearBuilt").getByLabelText("In what year was the building built?") as HTMLInputElement;
@@ -712,6 +795,44 @@ describe("the facts review: the Done group", () => {
     act(() => moved.blur());
     expect(openNames().slice(0, 5)).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
     expect(proposalPanel().queryByText(/^D5 In what year/)).toBeNull();
+  });
+
+  // P22 to P25 of slice 19.
+  it("opens a refused answer again with its number, counts it, and links it to the check", async () => {
+    await openSample(routes({ invalidName: true }));
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const premium = proposalPanel().getByRole("group", { name: "D3 Target_Premium" });
+    fireEvent.click(within(premium).getAllByRole("button")[0]!);
+    for (const name of openNames().filter((item) => !item.includes("YearBuilt"))) fireEvent.change(row(name).getByRole("textbox"), { target: { value: "Made-up text" } });
+    const year = () => row("D5 YearBuilt");
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "about 1984" } });
+    expect(year().getByText(DECISION_TEXT.badForm.number)).toBeTruthy();
+    expect(openNames()).toEqual(["D5 YearBuilt"]);
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "3000" } });
+    expect(openNames()).toEqual([]);
+    await waitFor(() => expect(openNames()).toContain("D5 YearBuilt"), { timeout: 4000 });
+    expect(year().getByText("SchemeServe refused this answer")).toBeTruthy();
+    expect(year().getByText(YEAR_MESSAGE)).toBeTruthy();
+    expect(proposalPanel().getAllByRole("group", { name: /^D\d+ YearBuilt$/, hidden: true })).toHaveLength(1);
+    fireEvent.click(year().getByRole("button", { name: DECISION_TEXT.backToCheck }));
+    expect(document.activeElement?.id).toBe("ingest-check");
+    expect(summary().getByRole("button", { name: `${openNames().length} need you` })).toBeTruthy();
+  });
+
+  it("does not wait for a bad answer whose question left play, and asks for it again with its question", async () => {
+    const api = routes({ numberNotes: true });
+    await openSample(api);
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D3 Target_Premium", "4200"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const notes = openNames().find((name) => name.includes("LegalNotes"))!;
+    fireEvent.change(row(notes).getByRole("textbox"), { target: { value: "none" } });
+    fireEvent.change(row("D5 YearBuilt").getByRole("textbox"), { target: { value: "1984" } });
+    expect(openNames()).toContain(notes);
+    const gate = (option: string) => fireEvent.click(within(proposalPanel().getByRole("group", { name: "D4 Legal_Expenses_Required", hidden: true })).getByRole("button", { name: option, hidden: true }));
+    gate("No");
+    expect(openNames()).toEqual([]);
+    await (await checkStatus()).findByText("Valid", undefined, { timeout: 4000 });
+    gate("Yes");
+    expect(openNames()).toContain(notes);
   });
 
   it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {
@@ -756,5 +877,103 @@ describe("the facts review: the Done group", () => {
     expect(text).toContain("\n- Policyholder type: Commercial SME customer, from D1.");
     // The open decision line of D1 is gone.
     expect(text.indexOf("D1 Misfit: PolicyholderType")).toBe(-1);
+  });
+});
+
+describe("the facts review: change any answer", () => {
+  const question = (name: string) => within(proposalPanel().getByRole("listitem", { name: `Question ${name}` }));
+  const sentValue = (api: ReturnType<typeof routes>, name: string) => checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === name)?.value;
+  const openAll = () => {
+    const summaryLine = proposalPanel().getByText(/^All questions \(\d+\)$/);
+    const details = summaryLine.closest("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+  };
+  const find = (text: string) => fireEvent.change(proposalPanel().getByRole("searchbox", { name: "Find a question or an answer" }), { target: { value: text } });
+  const checkNow = async (api: ReturnType<typeof routes>) => {
+    const before = checkBodies(api).length;
+    fireEvent.click(proposalPanel().getByRole("button", { name: /^Check/ }));
+    await waitFor(() => expect(checkBodies(api).length).toBe(before + 1));
+  };
+
+  it("goes from a mapped fact to its question, and the new answer replaces the fact in the check", async () => {
+    const api = await openSample();
+    fireEvent.click(proposalPanel().getByText(/^Premium and claims: .* mapped$/));
+    const fact = within(proposalPanel().getByRole("group", { name: "Fact Claims" }));
+    fireEvent.click(fact.getByRole("button", { name: "Change the answer" }));
+    const claims = question("Any_Claims");
+    expect(claims.getByText("No (from the submission)")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Yes");
+    fireEvent.click(claims.getByRole("button", { name: "Yes" }));
+    expect(question("Any_Claims").getByText("Yes (you)")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("group", { name: "Fact Claims" })).getByText("Your answer: Yes")).toBeTruthy();
+    await checkNow(api);
+    expect(sentValue(api, "Any_Claims")).toBe("Yes");
+    // The fact counts again.
+    fireEvent.click(question("Any_Claims").getByRole("button", { name: "Change the answer of Any claims?" }));
+    fireEvent.click(question("Any_Claims").getByRole("button", { name: "Take back my answer" }));
+    expect(question("Any_Claims").getByText("No (from the submission)")).toBeTruthy();
+  });
+
+  it("finds a question by its text, saves a typed answer only with Save, and can remove a mapped answer", async () => {
+    const api = await openSample();
+    openAll();
+    find("position of the");
+    fireEvent.click(question("PersonPosition").getByRole("button", { name: "Change the answer of Position of the contact" }));
+    const box = () => question("PersonPosition").getByRole("textbox", { name: "Position of the contact" });
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.change(box(), { target: { value: "Partner" } });
+    expect(question("PersonPosition").getByText("Director (from the submission)")).toBeTruthy();
+    fireEvent.click(question("PersonPosition").getByRole("button", { name: "Save" }));
+    expect(question("PersonPosition").getByText("Partner (you)")).toBeTruthy();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Change the answer of Position of the contact");
+    fireEvent.click(document.activeElement!);
+    fireEvent.click(question("PersonPosition").getByRole("button", { name: "Remove the answer" }));
+    expect(question("PersonPosition").getByText("No answer (you)")).toBeTruthy();
+    await checkNow(api);
+    expect(sentValue(api, "PersonPosition") ?? "").toBe("");
+  });
+
+  it("asks before a click closes a question with typed text that is not saved", async () => {
+    await openSample();
+    openAll();
+    find("PersonPosition");
+    fireEvent.click(question("PersonPosition").getByRole("button", { name: "Change the answer of Position of the contact" }));
+    const box = () => question("PersonPosition").getByRole("textbox", { name: "Position of the contact" }) as HTMLInputElement;
+    fireEvent.change(box(), { target: { value: "Part" } });
+    find("Any_Claims");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    expect(box().value).toBe("Part");
+    find("Any_Claims");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, remove it" }));
+    expect(question("Any_Claims").getByRole("button", { name: /^Change the answer of/ })).toBeTruthy();
+    // With no typed text, no question comes.
+    find("PersonPosition");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a changed answer takes the questions that it showed out of play", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: /^Accept the \d+ choices? Clef made$/ }));
+    const notes = proposalPanel().getByRole("group", { name: /^D\d+ LegalNotes$/ });
+    fireEvent.click(within(notes).getByRole("button", { name: "Change the answer of Legal_Expenses_Required" }));
+    fireEvent.click(question("Legal_Expenses_Required").getByRole("button", { name: "No" }));
+    expect(proposalPanel().queryByRole("group", { name: /^D\d+ LegalNotes$/ })).toBeNull();
+    find("LegalNotes");
+    expect(proposalPanel().getByText("No question in play has this text.")).toBeTruthy();
+  });
+
+  it("keeps the focus on the changed question when the answer takes other questions out of play", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: /^Accept the \d+ choices? Clef made$/ }));
+    openAll();
+    find("TenancyAgreements");
+    fireEvent.click(question("TenancyAgreementsNumberOfProperties").getByRole("button", { name: /^Change the answer of/ }));
+    // The person changes the gate from a decision while the other question is open.
+    const notes = proposalPanel().getByRole("group", { name: /^D\d+ LegalNotes$/ });
+    fireEvent.click(within(notes).getByRole("button", { name: "Change the answer of Legal_Expenses_Required" }));
+    find("Legal_Expenses_Required");
+    fireEvent.click(question("Legal_Expenses_Required").getByRole("button", { name: "No" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Change the answer of Do you require legal expenses cover?");
   });
 });

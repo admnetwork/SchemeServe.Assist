@@ -21,8 +21,8 @@ The stack-specific sections describe the vitest setup of `ss-assist-app/`, as sl
 
 ## Where tests live and how to run them
 
-- A test sits beside the code that it tests: `src/client/api.ts` has `src/client/api.test.ts`. UI tests use `*.test.tsx`. Script tests use `scripts/*.test.mjs`.
-- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, `e2e/**/*.test.ts`, and `scripts/**/*.test.mjs`. A test file in another place does not run.
+- A test sits beside the code that it tests: `src/client/api.ts` has `src/client/api.test.ts`. UI tests use `*.test.tsx`. Script tests use `scripts/*.test.mjs`. The tests of the repo tools are in `tools/*.test.mjs`, outside the package.
+- `vitest.config.ts` includes `src/**/*.test.{ts,tsx}`, `eval/**/*.test.ts`, `e2e/**/*.test.ts`, `scripts/**/*.test.mjs`, and `../tools/*.test.mjs`. A test file in another place does not run.
 - Shared test helpers live in `ss-assist-app/test/`. They are not tests.
 - The default environment is `node`. A UI test starts with `// @vitest-environment jsdom` on its first line.
 - Run all tests from `ss-assist-app/` with `pnpm test` (`vitest run`). See CLAUDE.md, Common Commands.

@@ -31,8 +31,8 @@ export type LiveReport = { passed: boolean; failedRuns: string[]; text: string }
 
 export type DifferingCall = { id: string; sequence: number; how: "reply" | "only-first" | "only-second" };
 
-// The order of the steps of an ingestion: the conversion of a Word file (src/ui/ingest/convert-file.ts) or the page reads
-// of the vision pass first (src/ui/ingest/page-vision-run.ts), then the extract call, the map units, and Clef.
+// The order of the steps of an ingestion: the conversion of a Word file (src/jobs/submission/convert-file.ts) or the page reads
+// of the vision pass first (src/jobs/submission/page-vision-run.ts), then the extract call, the map units, and Clef.
 const KIND_ORDER = ["convert-file", "read-page", "extract-facts", "map-submission", "choose-option", "other"];
 
 function rank(kind: string): number {

@@ -2,7 +2,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { GATE_YES_CONVERSION, isNumberControl, type CheckedMapping } from "./check-mapping";
 import { COVER_FIELD_LABELS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
-import type { RowPart } from "./manual-rows";
+import { hasFormProblem, partLabelOf, type RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
@@ -20,6 +20,13 @@ export type QuoteSpan = PieceSpan;
 
 function fold(name: string): string {
   return upper(name);
+}
+
+// The message of a decision tells the person to accept a value. A fact with an issue has no such control, so its text
+// gives the reason only. The note of the group says what the person can do.
+export const NO_CONTROL_TEXT = "The submission does not give this value in the form that the question takes.";
+function reasonOf(issue: CheckedMapping["issues"][number]): string {
+  return issue.kind === "unproven-conversion" && !issue.notRestored && issue.formFailed === undefined ? NO_CONTROL_TEXT : issue.message;
 }
 
 // The span of each piece of the quote in the text, as quoteMatcher finds them (facts.ts): under each fold in the order
@@ -77,18 +84,47 @@ export function closedIn(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
 // The decisions seen since the review opened, by key: the number that the person saw, and the last form of each.
 export type DecisionRegistry = ReadonlyMap<string, { number: number; decision: Decision }>;
 
+// A question that the check refuses, with the message of SchemeServe.
+export type RefusedAnswer = { name: string; message: string };
+
+// True when an answer of the decision goes to the name. The check can name a question, a part of it, or the copy of a part. The name
+// of an "answers" decision is the label of its fact, so it is not the name of a question.
+function fillsName(decision: Decision, name: string): boolean {
+  const names = [...(decision.kind === "answers" ? [] : [decision.name]), ...decision.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]), ...(decision.closed?.answers.map((answer) => answer.name) ?? [])];
+  return names.some((item) => fold(item) === fold(name));
+}
+
 // The decisions to show, with stable numbers. A decision keeps the number that it got first, so a later decision that
 // comes or goes never renumbers another. A new decision takes the next number. A decision that the person or Clef
 // closed stays visible after it leaves the current list, as the plan says. A decision that left with no answer goes,
 // and its number stays free.
-export function keepDecisions(registry: DecisionRegistry, current: readonly Decision[], draft: QuoteDraft): { decisions: Decision[]; registry: DecisionRegistry } {
+// P22 and P23 of slice 19: refused holds the messages of the check for the answers as they are now. A closed decision
+// whose answer the check refuses opens again with its own number. So its question gets no second, invalid decision.
+// isSent is false for an answer whose question left play. Such an answer goes nowhere, so its form keeps no decision open. The draft
+// keeps it, so the decision opens again when the question comes back.
+export function keepDecisions(
+  registry: DecisionRegistry,
+  current: readonly Decision[],
+  draft: QuoteDraft,
+  refused: readonly RefusedAnswer[] = [],
+  isSent: (name: string) => boolean = () => true,
+): { decisions: Decision[]; registry: DecisionRegistry } {
   const next = new Map(registry);
   let last = 0;
   for (const { number } of registry.values()) last = Math.max(last, number);
   const shown: Decision[] = [];
   const keys = new Set<string>();
+  // The closed state of a decision that left the current list, or null when an answer in a wrong form keeps it open (P24 of slice
+  // 19). Undefined when it goes. An "answers" decision keeps the closed state that it had, because its declines are not in the
+  // draft (Task 9aa).
+  const leftState = (decision: Decision): Closed | null | undefined => {
+    if (decision.kind === "answers") return decision.closed ?? undefined;
+    return closedIn(draft, decision.parts) ?? (hasFormProblem(draft, decision.parts.filter((part) => isSent(part.name))) ? null : undefined);
+  };
+  const others = [...current, ...[...registry.values()].map(({ decision }) => decision).filter((decision) => leftState(decision) !== undefined)].filter((decision) => decision.kind !== "invalid");
   for (const decision of current) {
     const known = registry.get(decision.key);
+    if (known === undefined && decision.kind === "invalid" && others.some((other) => fillsName(other, decision.name))) continue;
     const number = known?.number ?? ++last;
     const kept = { ...decision, number };
     next.set(decision.key, { number, decision: kept });
@@ -97,15 +133,17 @@ export function keepDecisions(registry: DecisionRegistry, current: readonly Deci
   }
   for (const [key, { number, decision }] of registry) {
     if (keys.has(key)) continue;
-    // An "answers" decision keeps the closed state that it had, because its declines are not in the draft (Task 9aa).
-    if (decision.kind === "answers") {
-      if (decision.closed !== null) shown.push({ ...decision, number });
-      continue;
-    }
-    const closed = closedIn(draft, decision.parts);
-    if (closed !== null) shown.push({ ...decision, number, closed });
+    const closed = leftState(decision);
+    if (closed !== undefined) shown.push({ ...decision, number, closed });
   }
   shown.sort((a, b) => a.number - b.number);
+  for (const { name, message } of refused) {
+    const own = shown.filter((decision) => fillsName(decision, name));
+    if (own.length === 0 || own.some((decision) => decision.closed === null)) continue;
+    const index = shown.indexOf(own[0]!);
+    // The proposal of Clef or of code goes, because an Accept would put the refused answer in again, or replace the answer of the person.
+    shown[index] = { ...own[0]!, closed: null, refused: message, clef: null, derived: null, convention: null };
+  }
   return { decisions: shown, registry: next };
 }
 
@@ -135,6 +173,8 @@ export type FactView = {
   // True when the row is a gate Yes from a sum insured (the conversion of rule 11) and no disposition of the fact goes
   // to a number question (Task 9r, sub-task 4). The note does not block.
   noAmountQuestion?: true;
+  // The answer name of a cell of a table or a multi-page, with its row. Any other question has formName as its name.
+  cellName?: string;
 };
 
 // The note of a gate Yes whose amount goes to no question (Task 9r, sub-task 4).
@@ -192,7 +232,7 @@ export const UNPLACED_MESSAGE = "No question took this fact, but a unit failed. 
 
 const COVER_PAGE = { pageId: "cover", title: "Cover dates" };
 
-const NOT_IN_PLAY = "The question is not in play for these answers, so Core's check does not ask it.";
+const NOT_IN_PLAY = "The question is not in play for these answers, so SchemeServe does not ask it.";
 
 // The question of a destination: its own name, the table of a cell, the question of a client type, or the question of
 // the control type of a cover date. checkMapping sends a cover date to such a question when the set has one (Task 9ad).
@@ -222,24 +262,29 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
-// The text of an empty answer that closes a decision. Only a tick box that is not ticked gives one (closedOf).
+// The text of an empty answer of a tick box.
 export const NOT_TICKED_TEXT = "Not ticked";
 export function tickText(value: string): string {
   return value === NOT_TICKED ? NOT_TICKED_TEXT : value;
 }
 
+// The text of an answer that closes a decision, with no option label.
+export function closedText({ value, emptied }: Closed["answers"][number]): string {
+  return emptied ? "no answer" : tickText(value);
+}
+
 // The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
-// shows each part with its name (Task 9z). labels holds the option labels of the question.
+// shows each part with its label (Task 9z, P30 of slice 19). labels holds the option labels of the question.
 export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
-  const shown = (value: string) => labels?.get(value) ?? tickText(value);
-  if (closed.answers.length === 1) return shown(closed.answers[0]!.value);
-  return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
+  const shown = (answer: Closed["answers"][number]) => labels?.get(answer.value) ?? closedText(answer);
+  if (closed.answers.length === 1) return shown(closed.answers[0]!);
+  return closed.answers.map((answer) => `${partLabelOf(answer.name) ?? answer.name}: ${shown(answer)}`).join(", ");
 }
 
 // The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.
 // "" when the person accepted no answer.
 export function answersValue(closed: Closed, labels: ReadonlyMap<string, ReadonlyMap<string, string>>): string {
-  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? tickText(answer.value)}`).join(", ");
+  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? closedText(answer)}`).join(", ");
 }
 
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
@@ -344,7 +389,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       continue;
     }
     if (issue !== undefined) {
-      const item: IssueFact = { id: fact.id, label: fact.label, value: fact.value, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
+      const item: IssueFact = { id: fact.id, label: fact.label, value: fact.value, ...where(fact), message: reasonOf(issue), issueKey: issueKeyOf(checked, fact.id) };
       if (unusedState) item.reason = disposition.reason;
       if ((issue.kind === "bad-form" || issue.kind === "join-value") && issue.value !== undefined) item.failedValue = issue.value;
       if (issue.kind === "unresolved" && issue.state === "not mapped") {
@@ -398,6 +443,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         value: shownValue(question !== null && isPlainTick(question) ? part.value : sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
+        ...(question !== null && part.destination.kind === "cell" ? { cellName: `${question.name}_Row#${part.destination.row}` } : {}),
         ...(!toNumber && part.conversion !== undefined && foldWhiteSpace(part.conversion) === GATE_YES_CONVERSION ? { noAmountQuestion: true as const } : {}),
       };
       group.facts.push(row);

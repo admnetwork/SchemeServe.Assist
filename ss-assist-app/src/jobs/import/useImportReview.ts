@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { importMapTarget, withEndorsementMatches } from "../../domain/bundle/endorsement-update";
 import type { ImportMap } from "../../domain/bundle/import-map";
+import { createdScheme } from "../../domain/bundle/later-batch";
 import { existingTargetReview, reviewMappings, type MappingChoice, type MappingReview } from "../../domain/bundle/mapping";
 import { mappedRiskGroups, riskGroupItems } from "../../domain/bundle/risk-group-map";
 import { existingTargetOf } from "../../domain/bundle/target-scheme";
@@ -12,7 +13,7 @@ import type { MappingRead } from "./useMapping";
 import type { TargetChooser } from "./useTargetScheme";
 
 // The target of an import and the mapping review for it (slice 19 Task 7). useImportChoices calls it. The state is the
-// choice of a new or an existing scheme. It goes when the panel closes and with each new load.
+// choice of a new or an existing scheme. There is no choice when an earlier run created the scheme. It goes when the panel closes and with each new load.
 
 export type TargetMode = "new" | "existing";
 
@@ -32,16 +33,26 @@ type Options = {
   // The import map in this browser, and the import map of the build.
   map: ImportMap | undefined;
   planMap: ImportMap | undefined;
+  // True while a run is going. Its saves change the import map in this browser.
+  running: boolean;
 };
 
-export function useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map, planMap }: Options) {
+export function useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map, planMap, running }: Options) {
   // Slice 10 Task 4: "A new scheme" or "An existing scheme". A new load starts with a new scheme.
   const [targetMode, setTargetMode] = useState<TargetMode>("new");
   useEffect(() => setTargetMode("new"), [state]);
   // Slice 10 Task 4: the import map of the bundle can name an existing target. The choice is then fixed to it, so that a
   // later batch adds to the same scheme, and Assist reads that scheme.
   const fixedId = manifest && map ? existingTargetOf(manifest, map)?.targetId : undefined;
-  const existingMode = target !== undefined && (fixedId !== undefined || targetMode === "existing");
+  // The scheme that an earlier run created. The import goes on in it, so the person has no choice of the target. During a
+  // run, the map of the build tells it, because the map in this browser gets the scheme of the run itself.
+  const runMap = running ? planMap : map;
+  const created = manifest && runMap?.environment === environment ? createdScheme(manifest, runMap) : undefined;
+  const isContinued = created !== undefined;
+  useEffect(() => {
+    if (isContinued) setTargetMode("new");
+  }, [isContinued]);
+  const existingMode = target !== undefined && !isContinued && (fixedId !== undefined || targetMode === "existing");
   const targetRead = target?.read;
   const readScheme = target?.readScheme;
   useEffect(() => {
@@ -98,6 +109,7 @@ export function useImportReview({ environment, state, manifest, records, mapping
     targetMode,
     chooseTarget: setTargetMode,
     fixedId,
+    continued: created && { name: created.name, schemeId: created.targetId },
     existingMode,
     targetScheme,
     review,

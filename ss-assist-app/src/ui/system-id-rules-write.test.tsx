@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../test/
 import { lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import { App } from "./App";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 
 // The write of a system id change with a rule test value, slice 15 Task 6. The person sends a list item. The proposal
 // shows the rules step. After Confirm, Assist saves the set, publishes it, and then changes the rule test value with
@@ -147,6 +147,7 @@ async function propose(api: ReturnType<typeof server>) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

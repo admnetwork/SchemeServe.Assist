@@ -286,7 +286,7 @@ describe("canSend with the edit lock routes", () => {
   });
 
   it.each([
-    // Assist does not use refresh. See createEditLock in src/ui/save-step.ts.
+    // Assist does not use refresh. See createEditLock in src/jobs/scheme/save-step.ts.
     `/interfaceaccess/access/${ACCESS_ID}:refresh`,
     "/interfaceaccess/access/",
     "/interfaceaccess/access?x=1",

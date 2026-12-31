@@ -2,9 +2,11 @@ import { DEFAULT_BATCH_LIMITS, planBatches } from "../bundle/batch";
 import { sha256Hex } from "../bundle/hash";
 import { buildManifest } from "../bundle/manifest";
 import { questionSetRecords, questionSetReferences, riskGroupIdsOf } from "../bundle/question-set";
-import type { BundleRecord, BundleScheme, BuiltFileKind, BuiltOrigin, Manifest, Reference, SourceId } from "../bundle/types";
+import { BUNDLE_KINDS, REFERENCE_KINDS, type BundleKind, type BundleRecord, type BundleScheme, type BuiltFileKind, type BuiltOrigin, type Manifest, type Reference, type ReferenceKind, type SourceId } from "../bundle/types";
+import { NO_ID, NO_PARTS, partRecords, type BuiltParts } from "./built-parts";
 import type { HandOverBuild } from "./hand-over";
 import { newSchemeFields, type LoadedReference } from "./reference-bundle";
+import { withSchemeId } from "./rules/record";
 
 // The bundle of a build (slice 11 Tasks 15 and 22). The import panel takes it in memory, and the download gives the same
 // files as a zip. The code makes no request and stores nothing.
@@ -17,6 +19,8 @@ export type BuiltContent = {
   riskGroups: SourceId[];
   lookups: BundleRecord[];
   references: Reference[];
+  // The rules, the endorsements, and each later part.
+  parts: BuiltParts;
 };
 
 export type BuiltBundle = { manifest: Manifest; files: Map<string, Uint8Array> };
@@ -29,7 +33,10 @@ const NO_SCHEME_RECORD: BundleScheme = { primaryCategory: { sourceId: 0, name: "
 // one takes the lookups of the pages that it has.
 export function builtContent({ build, reference, file, fileKind = "acturis", schemeName }: { build: HandOverBuild; reference?: LoadedReference; file: string; fileKind?: BuiltFileKind; schemeName: string }): BuiltContent {
   const { records } = questionSetRecords(build.set);
-  const scheme = reference?.scheme ?? NO_SCHEME_RECORD;
+  const parts = build.added?.parts ?? NO_PARTS;
+  const riskGroups = [...riskGroupIdsOf(build.set)];
+  const base = reference?.scheme ?? NO_SCHEME_RECORD;
+  const scheme = parts.insurers.length === 0 ? base : { ...base, insurers: [...base.insurers, ...parts.insurers] };
   const lookups = [...build.lookups.map((lookup) => lookup.record), ...((fileKind === "acturis" ? reference?.lookups : reference?.setLookups) ?? [])];
   return {
     origin: {
@@ -38,12 +45,15 @@ export function builtContent({ build, reference, file, fileKind = "acturis", sch
       fileKind,
       schemeName: schemeName.trim(),
       ...(reference === undefined ? {} : { reference: { bundleId: reference.source.bundleId, schemeId: reference.source.schemeId } }),
+      ...(build.added?.withoutRules ? { withoutRules: true as const } : {}),
+      ...(build.added?.withoutRatings ? { withoutRatings: true as const } : {}),
     },
     scheme,
     questionSet: records,
-    riskGroups: [...riskGroupIdsOf(build.set)],
+    riskGroups,
     lookups,
-    references: referencesOf(records, scheme, lookups, reference?.references ?? []),
+    references: withPartReferences(referencesOf(records, scheme, lookups, reference?.references ?? []), parts, scheme, riskGroups),
+    parts,
   };
 }
 
@@ -61,9 +71,30 @@ function referencesOf(records: readonly BundleRecord[], scheme: BundleScheme, lo
   });
 }
 
-// One key for one content. The bundle id is not in it.
+// The references of the parts, as an export gives them (scheme.ts): each id of a slot, and each endorsement and template that a rule names.
+function withPartReferences(references: readonly Reference[], parts: BuiltParts, scheme: BundleScheme, riskGroups: readonly SourceId[]): Reference[] {
+  const keyOf = ({ kind, sourceId }: Pick<Reference, "kind" | "sourceId">) => JSON.stringify([kind, sourceId]);
+  const all = new Map(references.map((reference) => [keyOf(reference), reference]));
+  const add = (reference: Reference) => void (all.has(keyOf(reference)) || all.set(keyOf(reference), reference));
+  const kinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
+  for (const { sourceIds } of partRecords(parts)) {
+    for (const { path, idKind, sourceId, name } of sourceIds) {
+      // The id slot of an endorsement or a template names the record itself.
+      if (!kinds.has(idKind) || path === "endorsementLibId" || path === "documentTemplateId") continue;
+      const insurer = idKind === "insurer" ? scheme.insurers.find((item) => item.sourceId === sourceId) : undefined;
+      add({ kind: idKind as ReferenceKind, sourceId, name: insurer?.name ?? name ?? "", held: insurer !== undefined || (idKind === "risk-group" && riskGroups.includes(sourceId)) });
+    }
+  }
+  const identifierOf = new Map(parts.endorsements.map(({ unit, body }) => [unit.sourceId, (body as { identifier: string }).identifier]));
+  for (const id of parts.rules.flatMap(({ endorsements }) => endorsements)) add({ kind: "endorsement", sourceId: id, name: identifierOf.get(id) ?? "", held: identifierOf.has(id) });
+  const templateNames = new Map(parts.templates.map(({ unit, body }) => [unit.sourceId, (body as { name: string }).name]));
+  for (const id of parts.rules.flatMap(({ templates = [] }) => templates)) add({ kind: "template", sourceId: id, name: templateNames.get(id) ?? "", held: templateNames.has(id) });
+  return [...all.values()];
+}
+
+// One key for one content. The bundle id is not in it, so a rating gives its record with no id.
 export function contentKey(content: BuiltContent): Promise<string> {
-  return sha256Hex(new TextEncoder().encode(JSON.stringify(content)));
+  return sha256Hex(new TextEncoder().encode(JSON.stringify({ ...content, parts: { ...content.parts, ratings: content.parts.ratings.map((rating) => rating(NO_ID)) } })));
 }
 
 export type BuildId = { bundleId: string; builtAt: string };
@@ -88,17 +119,23 @@ export function buildIds(newId: () => string = () => crypto.randomUUID(), now: (
   };
 }
 
-export async function builtBundle({ origin, scheme, questionSet, riskGroups, lookups, references }: BuiltContent, { bundleId, builtAt }: BuildId): Promise<BuiltBundle> {
+export async function builtBundle({ origin, scheme, questionSet, riskGroups, lookups, references, parts }: BuiltContent, { bundleId, builtAt }: BuildId): Promise<BuiltBundle> {
   const limits = DEFAULT_BATCH_LIMITS;
-  const batches = planBatches({ bundleId, limits, lookups, endorsements: [], questionSet: { records: questionSet, riskGroups }, rules: [] });
+  const endorsements = parts.endorsements.map((record) => withSchemeId(record, bundleId));
+  const templates = parts.templates.map((record) => withSchemeId(record, bundleId));
+  const rules = parts.rules.map((item) => ({ ...item, record: withSchemeId(item.record, bundleId) }));
+  const ratings = parts.ratings.map((rating) => rating({ bundleId, builtAt }));
+  const batches = planBatches({ bundleId, limits, lookups, endorsements, templates, questionSet: { records: questionSet, riskGroups }, rules, ratings: ratings.map(({ record }) => record) });
+  const counts: Partial<Record<BundleKind, number>> = { rules: rules.length, endorsements: endorsements.length, lookups: lookups.length, templates: templates.length, ratings: ratings.length };
   const result = await buildManifest({
     bundleId,
     origin: { ...origin, builtAt },
     scheme,
-    cut: { kinds: lookups.length > 0 ? ["question-set", "lookups"] : ["question-set"], riskGroups: [], insurers: [] },
+    cut: { kinds: BUNDLE_KINDS.filter((kind) => kind === "question-set" || (counts[kind] ?? 0) > 0), riskGroups: [], insurers: [] },
     batches,
     references,
     unmoved: [],
+    ratings: ratings.map(({ entry }) => entry),
     limits,
   });
   // handOver() gave no reason before this, so a problem here is a fault of Assist.

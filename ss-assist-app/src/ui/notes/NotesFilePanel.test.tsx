@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { viewWords } from "../../../test/file-viewer";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
 import { NotesFilePanel, useNotesFiles } from "./NotesFilePanel";
 
@@ -38,6 +39,15 @@ describe("the files of the notes", () => {
     draw();
     expect(screen.getAllByRole("region", { name: /^File/ })).toHaveLength(1);
     expect(files.current.list.map(({ file }) => file.name)).toEqual(["two.csv"]);
+  });
+
+  // Slice 19 Task 26.
+  it("shows a file in the viewer, and the file still waits for its download", async () => {
+    const { files, draw } = start();
+    act(() => files.current.add(55, fileOf("one.csv")));
+    draw();
+    expect((await viewWords("View")).name).toBe("one.csv");
+    expect(leavePage()).toBe(true);
   });
 
   it("asks before the page closes while a file is not downloaded", () => {

@@ -1,0 +1,22 @@
+import type { RatingEdit } from "./edits";
+import type { CellState, RatingItem } from "./items";
+
+// The words for a value and for a change of a rating. The editor and the hand over use the same words.
+
+export const DISCOUNT = "Discount";
+export const REFER_EACH = "Refer each case";
+export const LOADING = "Loading";
+
+export const valueText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : state.state === "decision" ? "Not decided" : "No change");
+
+export function editValue(edit: RatingEdit, value: CellState | string | string[] | null): string {
+  if (value === null && edit.kind === "choice") return REFER_EACH;
+  if (value === null) return edit.kind === "covers" ? "the default covers" : "no end";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.length === 0 ? "no cover" : value.join(" and ");
+  const text = valueText(value);
+  // Only a loading has a direction, and a rate never has the mark of a discount.
+  return value.state === "built" && value.discount ? `${text}, ${DISCOUNT}` : text;
+}
+
+export const editPlaceText = (edit: RatingEdit, item: RatingItem | undefined): string => `${item?.label ?? edit.itemLabel ?? edit.item}${"cell" in edit ? `, ${edit.cell.label}` : ""}`;

@@ -151,6 +151,15 @@
   margin: 0;
 }
 
+/* A template, with View beside its box. */
+.export-grid__viewed {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
 .export-list {
   display: flex;
   flex-direction: column;
@@ -716,6 +725,175 @@
    shorter list, the rule above is stronger. */
 .build-steps--stopped :is(section, h2, h3, li, a, button, input, select, textarea, .build-field, [data-problem]) {
   scroll-margin-top: 160px;
+}
+
+/* Two rules of a specification that can disagree, side by side when the width permits (slice 18 Task 8b). */
+.rule-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--subtle);
+}
+
+/* The counts of the texts, on one line when the width permits. */
+.build-steps .rule-counts {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 2px 16px;
+  font-size: 13px;
+}
+
+/* The question that the person must answer for an item. */
+.rule-question {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+/* The quoted words of each text of an item, with their place. */
+.rule-sources {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-sources__words {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.rule-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* A row of a table: one line for each cell. */
+.rule-cells {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-text {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* A narrower rule that is inside the rule of the item. */
+.rule-covered {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 4px 12px;
+}
+
+/* One question for many rules (slice 18 Task 8c). */
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The accent has too little contrast on the dark surface (tokens.css). */
+.rule-group--open {
+  border-left-color: var(--selected);
+}
+
+.rule-group__title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.rule-lines {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-lines__item {
+  padding: 6px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* A short line has the words of the model on one line with their label. */
+.rule-lines .assist-says {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 2px;
+  padding: 2px 8px;
+}
+
+.rule-lines__name {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.rule-group__form,
+.rule-group__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rule-group__choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rule-pair__sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+
+.rule-pair__choice > p {
+  margin: 0 0 4px;
+}
+
+.rule-pair__choice > div {
+  margin-bottom: 6px;
+}
+
+.small-button.rule-pair__keep {
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+  white-space: normal;
+}
+
+.small-button[aria-pressed="true"] {
+  border-color: var(--selected);
+  color: var(--text-strong);
+  font-weight: 700;
 }
 
 /* The form for the options of a list with no options. */

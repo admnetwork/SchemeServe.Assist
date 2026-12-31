@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
+import "../../../test/dialog";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { openCookieSession } from "../../client/cookie-session";
+import { FileAccessProvider } from "../parts/file-access";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
+import { DebugProvider } from "../debug";
+import { SourceReaderProvider } from "../parts/source-reader";
+import { SourceRow } from "../parts/SourceRow";
+import { TEMPLATE_VIEW_TEXT } from "../../jobs/template-file";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
 import { MANY_BATCHES } from "../../jobs/export/words";
 import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
@@ -100,6 +109,40 @@ describe("ExportPanel while the plan builds", () => {
   });
 });
 
+// Nic, 2026-12-31: a zip of 280 MB takes some seconds to make.
+describe("ExportPanel while Assist makes the files", () => {
+  const making = (onDownload = () => {}, change = {}) => (
+    <ExportPanel
+      name="Synthetic shop"
+      version="saved"
+      state={{ status: "ready", plan: { ...plan(29), ...change }, building: false, making: { batch: 5, total: 29 } }}
+      off={false}
+      onRead={() => {}}
+      onChoose={() => {}}
+      onDownload={onDownload}
+    />
+  );
+
+  it("shows the batch in progress, holds the choices, and takes no second click on Download", () => {
+    const onDownload = vi.fn();
+    render(making(onDownload));
+    expect(screen.getByText("Assist is making the files. Batch 5 of 29.")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Rules" }) as HTMLInputElement).disabled).toBe(true);
+    const button = screen.getByRole("button", { name: "Download" }) as HTMLButtonElement;
+    // The button stays on, so it keeps the focus.
+    expect([button.disabled, button.getAttribute("aria-disabled")]).toEqual([false, "true"]);
+    fireEvent.click(button);
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it("recommends the zip up to 512 MB, and says why above it", () => {
+    const { rerender } = render(making(undefined, { bytes: 280 * 1024 * 1024, recommended: "zip" }));
+    expect(screen.getByText(/total size of 280\.0 MB\. Assist recommends the zip, because the size is not more than 512\.0 MB\.$/)).toBeTruthy();
+    rerender(making(undefined, { bytes: 600 * 1024 * 1024, recommended: "files" }));
+    expect(screen.getByText(/Assist recommends separate files, because the size is more than 512\.0 MB\. Assist cannot load a zip above that size\.$/)).toBeTruthy();
+  });
+});
+
 describe("ExportPanel batch count", () => {
   it("warns when the plan gives more than the set number of batches", () => {
     show(MANY_BATCHES + 1);
@@ -174,12 +217,12 @@ describe("itemLabel", () => {
   });
 });
 
-// Slice 10 Task 10: import creates a lookup above the request size limit from an uploaded file, so the size of a lookup
+// Slice 19 Task 28: import creates a lookup above the request size limit empty, so the size of a lookup
 // alone is no reason to export it as a reference only. The person can still clear it.
 describe("ExportPanel lookup note", () => {
   it("says that a held lookup of any size moves with its rows, and still offers the reference only", () => {
     expect(EXPORT_PANEL_TEXT.itemsMore).toContain("A held lookup moves with its rows, whatever its size.");
-    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("from an uploaded file");
+    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("empty, and you upload its rows in SchemeServe");
     expect(EXPORT_PANEL_TEXT.itemsMore).toContain("Clear a lookup to export it as a reference only");
   });
 });
@@ -271,6 +314,66 @@ describe("ExportPanel templates", () => {
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ excluded: [{ kind: "template", sourceId: 8401 }] }));
   });
 
+  it("has View beside each template, and not in the label of its box. It reads nothing before the press", () => {
+    const fake = fakeFetch(() => json(404, {}));
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const historic: HistoricItem[] = [
+      { kind: "template", sourceId: 8403, signal: "other-insurer-template", name: "Old schedule", insurer: "insurer 6", leftOut: true },
+      { kind: "rule", sourceId: 9, signal: "disabled", name: "", leftOut: true },
+    ];
+    render(
+      <SourceReaderProvider session={opened.session} fetch={fake.fetch} onSessionEnded={() => {}}>
+        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: { ...plan(1), exclusions: [TEMPLATE], historic, historicCut: { ...DEFAULT_HISTORIC_CUT, leftOut: ["other-insurer-template", "disabled"] } }, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />
+      </SourceReaderProvider>,
+    );
+    expect(screen.getAllByRole("button", { name: /^View /, hidden: true }).map((one) => [one.getAttribute("aria-label"), one.closest("label")])).toEqual([
+      ["View Old schedule", null],
+      ["View Synth schedule", null],
+    ]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("drops its read when the person presses View in a card of Context", async () => {
+    const file = deferred<Response>();
+    const link = (id: string) => `https://schemeservedevuk.blob.core.windows.net/archive/7/${id}.qsd?sig=made-up`;
+    const fake = fakeFetch((url) => {
+      const path = new URL(url).pathname;
+      if (path === "/documenttemplates/") return json(200, { skip: 0, size: 50, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [{ documentTemplateId: 31, name: "Card schedule", insurerId: 0 }] });
+      const id = /^\/documenttemplates\/(\d+)$/.exec(path)?.[1];
+      if (id) return json(200, { documentTemplateId: Number(id), fileExtension: "qsd", fileUrl: link(id) });
+      return url === link("31") ? new Response("<p>a</p>") : file.promise;
+    });
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const reader = { session: opened.session, fetch: fake.fetch, onSessionEnded: () => {} };
+    // The panel and Context each have their own reader, as on the page.
+    render(
+      <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+        <SourceReaderProvider {...reader}>
+          <ul>
+            <SourceRow source={{ id: "t", name: "Document templates", environment: "dev", path: "/documenttemplates/?Schemes=12", readAt: "2026-12-31T10:00:00Z", size: {} }} />
+          </ul>
+        </SourceReaderProvider>
+        <SourceReaderProvider {...reader}>
+          <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: { ...plan(1), exclusions: [TEMPLATE] }, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />
+        </SourceReaderProvider>
+      </DebugProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show Document templates" }));
+    const card = await screen.findByRole("button", { name: "View Card schedule" });
+    fireEvent.click(screen.getByRole("button", { name: "View Synth schedule", hidden: true }));
+    await waitFor(() => expect(fake.calls.some(({ url }) => url === link("8401"))).toBe(true));
+    fireEvent.click(card);
+    await screen.findByRole("dialog", { name: "Card schedule.qsd" });
+    await act(async () => {
+      file.resolve(new Response("<p>b</p>"));
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.queryByText(TEMPLATE_VIEW_TEXT.reading)).toBeNull();
+  });
+
   it("counts the templates in the Read complete line", () => {
     showTemplates(vi.fn(), {
       sources: [{ id: "export-template-files", name: "Template files", environment: "labs", path: "/documenttemplates/{id}", readAt: "2026-11-29T10:00:00Z", size: { templates: 3, bytes: 9000 } }],
@@ -335,6 +438,48 @@ describe("ExportPanel rating lookups", () => {
     await screen.findByText("1 rating file read.");
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
     expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [text], picked: [] });
+  });
+
+  // Slice 19 Task 26: the edited text takes the place of the file, so Read checks it as a new file.
+  it("shows a rating file, and gives the edited text to Read", async () => {
+    const onRead = vi.fn();
+    const onUnsent = vi.fn();
+    render(
+      <FileAccessProvider accessGroup="Administrators">
+        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} onUnsent={onUnsent} />
+      </FileAccessProvider>,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["A,B\n1,2"], "synth-rating.csv", { type: "text/csv" })] } });
+    await screen.findByText("1 rating file read.");
+    const edit = async (from: string, to: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "View" }));
+      const viewer = within(await screen.findByRole("dialog", { name: "synth-rating.csv" }));
+      fireEvent.change(viewer.getByDisplayValue(from), { target: { value: to } });
+      fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await edit("2", "3");
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    // A second edit that brings the first text back leaves no edit.
+    await edit("3", "2");
+    expect(onUnsent.mock.lastCall![1]).toBe(0);
+    await edit("2", "3");
+    // The used edits are work of the person, so a click that drops them asks.
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    const files = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);
+    for (const [drop, verb] of [
+      [() => fireEvent.change(files, { target: { files: [new File(["C"], "other.csv", { type: "text/csv" })] } }), "Replace"],
+      [() => fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" })), "Remove"],
+    ] as const) {
+      drop();
+      const ask = within(screen.getByRole("alertdialog"));
+      expect(ask.getByRole("heading").textContent).toBe(`You have 1 rating file that you edited. ${verb} it?`);
+      fireEvent.click(ask.getByRole("button", { name: "Stay here" }));
+    }
+    expect((screen.getByRole("checkbox", { name: "Lookups" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(onRead.mock.calls[0]![2].ratingFiles[0].trim().split(/\r?\n/)).toEqual(["A,B", "1,3"]);
   });
 
   it("lets the person pick lookups of the account, and reads again with the picks", () => {

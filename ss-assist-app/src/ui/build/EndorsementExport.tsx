@@ -9,8 +9,9 @@ import { useUnsent, type ReportUnsent } from "../useUnsent";
 
 export const ENDORSEMENT_EXPORT_TEXT = {
   ...ENDORSEMENT_RESULT_TEXT,
-  title: "Export endorsements",
-  lead: "Assist reads the endorsement library and the insurers of this scheme, and gives one Markdown file that you can read and edit.",
+  title: "Export endorsements to a Markdown file",
+  // The first kinds of an export do not have Endorsements (useExportChoices.ts), so the text names the kind.
+  lead: 'A bundle with the Endorsements kind already holds them. This is a separate Markdown file to read, edit, and load with "Load endorsements".',
   read: "Read endorsements",
   reading: "Assist is reading the endorsements and the insurers of the scheme.",
   insurer: "Insurer",

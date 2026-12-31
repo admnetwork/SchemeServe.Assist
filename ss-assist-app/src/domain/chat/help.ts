@@ -27,14 +27,14 @@ const TEXTS = {
   },
   scheme: {
     what: "Find a scheme, open it, and read its questions, endorsements, lookups, and ratings.",
-    where: '"Open or find" at the top finds and opens a scheme. The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
+    where: '"Open or find" at the top finds and opens a scheme by its name or its id. It opens the published version, unless the person selects "Saved". The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
     tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
     views: [],
   },
   change: {
     what: "A change of the open scheme from words, as a proposal that the person checks.",
     // domain/chat/tools/propose-scheme.ts: the Published version blocks a proposal. TopBar.tsx: the history.
-    where: 'The person writes the change in the chat, with the Saved version open, and a proposal opens in the page. Its part "Change" has the exact change and Confirm. Its part "Result" shows what happened. The history at the top has the proposals of this session.',
+    where: 'The person writes the change in the chat, with the Saved version open, and a proposal opens in the page. With the Published version open, the chat gives the button "Open the Saved version". Its part "Change" has the exact change and Confirm. Its part "Result" shows what happened. The history at the top has the proposals of this session.',
     person: [CONFIRM, NO_INSURER_ADD].filter(Boolean).join(" "),
     tools: ["propose_scheme_change"],
     views: ["proposal"],
@@ -72,15 +72,15 @@ const TEXTS = {
   },
   case: {
     what: "Find a case, read it, and propose a change of its status.",
-    // case/FindCase.tsx: TABS. case/CaseContext.tsx: readOnly and onTestRules.
-    where: '"Open or find" at the top has the tabs "Cases of this scheme", "Client name", and "Case id" when a scheme is open. The case view has the status picker in a session that can write. It has "Test the rules on this case", which works only while the scheme of the case is open.',
+    // find/FindDialog.tsx. case/FindCase.tsx: TABS. case/CaseContext.tsx: readOnly and onTestRules.
+    where: '"Open or find" at the top finds a case by its case id, its case record id, a client name, or an agent name. A pick opens the case and its scheme. With a scheme open, "List the cases of this scheme" there shows its cases, with filters for the status, the type, and the date. The case view has the status picker in a session that can write. It has "Test the rules on this case", which works only while the scheme of the case is open.',
     person: `${CONFIRM} The chat reads a case only while the person has "Open case" on in the "Can see" panel below the message box.`,
-    tools: ["read_case", "read_case_answers", "open_case", "list_cases", "search_clients", "propose_status_change"],
+    tools: ["read_case", "read_case_answers", "open_case", "list_cases", "find_case", "propose_status_change"],
     views: ["case", "find"],
   },
   submission: {
     what: "A quote, an adjustment, or a renewal from a submission or from answers by hand.",
-    // LoopWorkspace.tsx: onSubmission. ingest/useIngest.ts: due, held, and checkNow.
+    // LoopWorkspace.tsx: onSubmission. jobs/submission/useIngest.ts: due, held, and checkNow.
     where: '"Add a submission" at the top, with a scheme open. The person uses "Choose a file" or "Paste text" there.',
     person: `The person closes the open decisions. ${CHECK_CASES} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
     tools: ["read_submission", "read_submission_facts", "map_submission", "propose_quote"],
@@ -168,7 +168,7 @@ const TEXTS = {
   "not-in-assist": {
     what: "What Assist does not do.",
     where: "No page of Assist takes a payment, sends an email, or deletes one of the records below.",
-    // Proposal.tsx: EMAIL_OPERATIONS and LANDS_ON. build/EndorsementLoad.tsx and bundle/ImportPanel.tsx: what they create.
+    // jobs/email-warning.ts: EMAIL_OPERATIONS. Proposal.tsx: LANDS_ON. build/EndorsementLoad.tsx and bundle/ImportPanel.tsx: what they create.
     person: `Assist takes no payment. It cannot send an email for the person, but a change of a status, a quote, an adjustment, or a renewal can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot build ${cannotBuildText()}. But "Load endorsements" adds endorsements from a file, and "Import a bundle" adds the items of a bundle. A change of a system id also updates the ratings, endorsements, and email templates that use it. ${SYSTEM_ID_RULES}`,
     tools: [],
     views: [],

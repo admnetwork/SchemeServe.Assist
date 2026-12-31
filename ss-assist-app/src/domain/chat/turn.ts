@@ -1,3 +1,4 @@
+import { DEFAULT_VERSION } from "../scheme-version";
 import type { ToolCall } from "./tool";
 
 // The rules of the loop in one turn. Spec: docs/specs/doing/slice-13-chat-and-generation.md, "One turn".
@@ -58,7 +59,7 @@ function keysOf(calls: readonly ToolCall[], context: CallContext): string[] {
     }
     if (call.name === "open_scheme" && typeof given === "object" && given !== null) {
       const { schemeId, version } = given as Record<string, unknown>;
-      at = { writes: at.writes, sources: at.sources, schemeId: Number(schemeId), version: typeof version === "string" ? version : "saved" };
+      at = { writes: at.writes, sources: at.sources, schemeId: Number(schemeId), version: typeof version === "string" ? version : at.schemeId === Number(schemeId) && at.version !== undefined ? at.version : DEFAULT_VERSION };
     }
     return JSON.stringify(WITH_NO_CONTEXT.has(call.name) ? [call.name, args, at.sources] : [call.name, args, at.sources, at.schemeId, at.version, at.opening === true, at.writes]);
   });

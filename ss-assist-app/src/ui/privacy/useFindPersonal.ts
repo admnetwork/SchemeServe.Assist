@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
-import { convertedSubmission, convertKind, pastedSubmission, readSubmission, submissionKind, tooLargeToRead, type SubmissionResult } from "../../domain/ingest/submission";
+import { checkedText, convertedSubmission, convertKind, pastedSubmission, readSubmission, submissionKind, tooLargeToRead, type SubmissionRefusal, type SubmissionResult } from "../../domain/ingest/submission";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { documentParts, partsCover } from "../../domain/privacy/find";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
-import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
+import { convertFile, type ConvertRefusal } from "../../jobs/submission/convert-file";
 import { useJobs } from "../../jobs/usage/useJobs";
 import { runParts, stoppedParts, waitingPart, type PartProgress } from "./personal-run";
 
 // The document of the panel "Sanitise data" and its run (slice 13 Task 42). The text and the list stay in the React state
 // of the panel. They go when the person removes the document or leaves the panel.
 
+// isEdited: the text is not firstText, because the person changed it in the file viewer.
 // hasConverted: a file of a bundle was a PDF or a DOCX.
-export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput; hasConverted?: boolean };
+export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput; hasConverted?: boolean; isEdited?: boolean; firstText?: string };
 export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number; isAgain: boolean };
 export type DocumentRefusal = "kind" | "empty" | "too-long" | "unreadable" | { convert: ConvertRefusal };
 
@@ -133,7 +134,23 @@ export function useFindPersonal({ session, fetch, onSessionEnded, given }: Optio
     setIsReading(false);
   }, [leave]);
 
-  return { document, run, progress: jobs.progress, isReading, refusal, usePasted, useFile, find, stop, remove };
+  // The edited text of the file viewer (slice 19 Task 26). It takes the place of the document, and its list goes. It gives the
+  // reason of a refusal, after the checks of a new text.
+  const takeEdits = useCallback(
+    (text: string): SubmissionRefusal | undefined => {
+      if (document === null) return undefined;
+      const result = checkedText(text);
+      if (!result.ok) return result.reason;
+      leave();
+      setRun(null);
+      const firstText = document.firstText ?? document.text;
+      setDocument({ ...document, isEdited: text !== firstText, firstText, text, characters: result.characters, input: { ...document.input, browserInputChars: result.characters } });
+      return undefined;
+    },
+    [document, leave],
+  );
+
+  return { document, run, progress: jobs.progress, isReading, refusal, usePasted, useFile, find, stop, remove, takeEdits };
 }
 
 // Blob.text() where the browser has it, else FileReader.

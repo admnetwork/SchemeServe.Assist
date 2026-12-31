@@ -1,8 +1,10 @@
 import { useCallback, useRef, useState } from "react";
+import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
-import type { NotesFile } from "./save-note";
+import type { NotesFile } from "../../jobs/notes/save-note";
 import { useUnloadAsk } from "./useUnloadAsk";
 
 // The tables of the notes that the system id changes sent, when Assist cannot prove the write (slice 13 Task 29). Each one can have
@@ -38,7 +40,7 @@ export function NotesFilePanel({ files }: { files: ReturnType<typeof useNotesFil
   const { list } = files;
   return (
     <>
-      {list.map(({ id, schemeId }, index) => {
+      {list.map(({ id, schemeId, file }, index) => {
         const title = MOVE_NOTES_TEXT.fileTitle(schemeId, index + 1, list.length);
         return (
           <section key={id} aria-label={title} className="import-close" data-clarity-mask="true">
@@ -48,6 +50,7 @@ export function NotesFilePanel({ files }: { files: ReturnType<typeof useNotesFil
               <button type="button" className="small-button" onClick={() => files.download(id)}>
                 {NOTE_TEXT.download}
               </button>
+              <ViewButton label={FILE_VIEWER_TEXT.view} file={() => fileDocument({ name: file.name, type: file.type, content: file.bytes, place: "notes-file" })} />
               <button type="button" className="small-button" onClick={() => files.close(id)}>
                 {MOVE_NOTES_TEXT.fileClose}
               </button>

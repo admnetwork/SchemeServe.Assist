@@ -145,7 +145,7 @@ it("counts the pages that failed in the button that goes on without the open pag
   open([WORDS, [], [], []]);
   await step();
   press(SPEC_PAGES_TEXT.read(3));
-  const button = await screen.findByRole("button", { name: "Go on without the 3 pages that are not read" });
+  const button = await screen.findByRole("button", { name: "Continue without the 3 pages that are not read" });
   expect(document.body.textContent).not.toMatch(/vision model|text layer/i);
   expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[0]!.textContent).toContain("in progress");
   fireEvent.click(button);

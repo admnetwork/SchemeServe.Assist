@@ -1,4 +1,5 @@
 import type { RiskGroupRecord } from "../change/insurers";
+import type { RatingRead } from "../change/rating-names";
 import type { Issue } from "../proposal";
 import { parseQuestionSet } from "../question-set/parse";
 import { formNames } from "../question-set/names";
@@ -41,7 +42,9 @@ export type TargetRating = { id: number; insurerId: number; riskGroupId: number;
 
 // The live ratings of the target scheme, or the reason that Assist could not read them. A failed read does not fail the
 // read of the scheme, because the import plan makes no rating write. The plan shows it as a warning.
-export type TargetRatingsRead = { ok: true; list: TargetRating[] } | { ok: false; reason: string };
+// read: the content of a rating, when a read that needs it could parse it.
+export type LiveContent = TargetRating & { read?: RatingRead };
+export type TargetRatingsRead = { ok: true; list: LiveContent[] } | { ok: false; reason: string };
 
 export type TargetScheme = {
   schemeId: number;
@@ -236,6 +239,9 @@ export function ratingNamesOf(set: QuestionSet): string[] {
 
 // The live rating of a read of GET /ratings/{id}, when it has the id that Assist asked for and the scheme. Undefined
 // for another form. The rating read is in RatingsApi/Models/Rating.cs:15-19, :37-47.
+// GET /ratings/{id} also gives a deleted rating (RA/Models/Rating.cs:62). It is not live.
+export const isDeletedRating = (data: unknown): boolean => isObject(data) && typeof data.deletedById === "number" && data.deletedById > 0;
+
 export function targetRatingOf(data: unknown, ratingId: number, schemeId: number): TargetRating | undefined {
   if (!isObject(data) || data.ratingId !== ratingId || data.schemeId !== schemeId) return undefined;
   const { insurerId, riskGroupId, recordType } = data;

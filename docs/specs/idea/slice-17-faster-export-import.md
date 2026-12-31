@@ -123,7 +123,7 @@ Its `public/compare.js` compares two question sets. Carry over the design, not t
 4. Is a continued export acceptable when a rule changed between the two parts, if Assist names that rule?
 5. What sends the 429, and what is its limit? A search of the Core source found no rate limiter, so it can come from a layer in front of Core. The infrastructure team can answer this.
 6. May R9 go to the Core team now?
-7. Do large lookup files reach a time limit of the network on `POST /datalookups/fromfile`? Nobody measured this. Nic's first import of a large lookup is still an open check in slice 10.
+7. Do large lookup files reach a time limit of the network on `POST /datalookups/fromfile`? On 2026-12-31, the route gave a 500 on dev for each of three lookups of 1.77 to 2.55 million rows ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)). Nobody knows the cause yet. Import does not use the route now ([slice 19 Task 28](/docs/specs/doing/slice-19-v1-design-match-plan.md)).
 
 ## First step
 

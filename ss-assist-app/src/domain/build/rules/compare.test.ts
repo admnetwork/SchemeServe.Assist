@@ -219,10 +219,25 @@ describe("a condition on a question that controls another one", () => {
     for (const own of [few, low]) expect(compare([["P17 | a", refer([[own]])], ["R12 | b", refer([[own, test("LicenceYN", "is", "Yes")]])]], { set })).toMatchObject(asks);
   });
 
-  it("does not join the rules of a tick box when its trigger has two conditions", () => {
+  describe("when its trigger has two conditions", () => {
     const set = kennelSet(show("Kennels_Inspected", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"), rule("Kennels_DaysEmpty", "GREATER_THAN", "Decimal", "30")));
-    const open = test("Kennels_Inspected", "is-not", "ticked");
-    expect(compare([["A1 | a", refer([[open, EMPTY]])], ["A2 | b", refer([[open, EMPTY, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: [] });
+    const ticked = test("Kennels_Inspected", "is", "ticked");
+
+    it("asks about two rules that each have another one of them, and does not join them", () => {
+      expect(compare([["A1 | a", refer([[ticked, EMPTY]])], ["A2 | b", refer([[ticked, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: ["maybe-same: A1 / A2"] });
+      expect(compare([["A1 | a", refer([[ticked, EMPTY]])], ["A2 | b", refer([[ticked, EMPTY, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: ["maybe-same: A1 / A2"] });
+    });
+
+    it("needs a decision when one of them refers and the other one declines", () => {
+      expect(compare([["R1 | a", refer([[ticked, EMPTY]])], ["D1 | b", decline([[ticked, DAYS_30]])]], { set }).links).toEqual(["conflict: R1 / D1"]);
+      expect(compare([["D1 | b", decline([[ticked, DAYS_30]])], ["R1 | a", refer([[ticked, EMPTY]])]], { set }).links).toEqual(["conflict: D1 / R1"]);
+    });
+
+    it("does not ask when no case can match both, or when the rules differ in more", () => {
+      const [north, south] = [test("Region", "is", "North"), test("Region", "is", "South")];
+      expect(compare([["R1 | a", refer([[ticked, EMPTY, north]])], ["D1 | b", decline([[ticked, DAYS_30, south]])], ["A2 | c", refer([[ticked, DAYS_30, south]])]], { set }).links).toEqual(["conflict: D1 / A2"]);
+      expect(compare([["R1 | a", refer([[ticked, EMPTY]])], ["D1 | b", decline([[test("Kennels_Inspected", "is-not", "ticked"), EMPTY, DAYS_30]])]], { set }).links).toEqual([]);
+    });
   });
 
   it("can be a trigger of the table or of the page, or one that code cannot read", () => {
@@ -233,8 +248,8 @@ describe("a condition on a question that controls another one", () => {
     expect(compare(rows, { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "REGEX", "String", "^(Yes|Y)$"))) })).toMatchObject(asks);
   });
 
-  it("is a different rule when no trigger has it", () => {
-    expect(compare(rows)).toMatchObject({ names: ["P17", "R12"], open: [], links: [] });
+  it("only makes the rule narrower when no trigger has it", () => {
+    expect(compare(rows)).toMatchObject({ names: ["P17"], open: [], links: [], items: [{ covers: [{ reference: "R12" }] }] });
   });
 
   it("does not hide a conflict", () => {
@@ -276,10 +291,215 @@ describe("two limits for the same action", () => {
   });
 });
 
+describe("a wide and a narrow rule for the same endorsement", () => {
+  const LICENCE = test("LicenceYN", "is", "No");
+  const wide: Row = ["P16 | Empty", adds([[EMPTY]])];
+  const narrow: Row = ["K-01 | Empty over 30 days", adds([[EMPTY, DAYS_30]])];
+
+  it("asks which one to keep, in each order, because the wide one makes the narrow one useless", () => {
+    expect(compare([wide, narrow])).toMatchObject({ names: ["P16", "K-01"], open: ["P16", "K-01"], links: ["wider: P16 / K-01"] });
+    expect(compare([narrow, wide]).links).toEqual(["wider: K-01 / P16"]);
+  });
+
+  it("asks one time when another rule is inside the wide one or the narrow one", () => {
+    const either: Row = ["S3 | Empty, or no licence", adds([[EMPTY], [LICENCE]])];
+    expect(compare([either, narrow, wide])).toMatchObject({ names: ["S3", "K-01"], links: ["wider: S3 / K-01"] });
+    const country = (...names: string[]) => adds([[test("Kennels_Country", "is", ...names), EMPTY]]);
+    expect(compare([wide, ["T1 | Two countries", country("Wales", "Other")], ["T2 | One country", country("Wales")]])).toMatchObject({ names: ["P16", "T1"], links: ["wider: P16 / T1"] });
+  });
+
+  it("does not ask for a rule that differs only in the number of its options, for another endorsement or insurer, or in one text", () => {
+    const country = (...names: string[]) => adds([[test("Kennels_Country", "is", ...names)]]);
+    expect(compare([["T1 | Two", country("Wales", "Other")], ["T2 | One", country("Wales")]])).toMatchObject({ names: ["T1"], links: [] });
+    expect(compare([wide, ["K-02 | Other", adds([[EMPTY, DAYS_30]], { endorsement: "K-02" })]]).links).toEqual([]);
+    expect(compare([["P16 | Both", adds([[EMPTY]]), adds([[EMPTY, DAYS_30]])]]).links).toEqual([]);
+  });
+});
+
+describe("a wide referral with no level beside a narrower one with a level", () => {
+  const wide: Row = ["S3 | Empty", refer([[EMPTY]], { authorityLevel: null })];
+  const narrow: Row = ["R12 | Empty over 30 days", refer([[EMPTY, DAYS_30]], { authorityLevel: 9 })];
+
+  it("is no pair, and the wide one names the narrower one", () => {
+    const found = compare([wide, narrow, ["R9 | No licence", refer([[test("LicenceYN", "is", "No")]])]]);
+    expect(found).toMatchObject({ names: ["S3", "R12", "R9"], links: [] });
+    expect([...found.narrower]).toEqual([[found.items[0]!.id, [found.items[1]!.id]]]);
+  });
+
+  it("names none when the wide one has a level, or when the narrower one has none", () => {
+    expect(compare([["S3 | Empty", refer([[EMPTY]], { authorityLevel: 2 })], narrow]).narrower.size).toBe(0);
+    expect(compare([wide, ["P18 | Empty, no licence", refer([[EMPTY, test("LicenceYN", "is", "No")]], { authorityLevel: null, reason: "Other" })]]).narrower.size).toBe(0);
+  });
+});
+
 describe("two wordings of one endorsement", () => {
   it("asks, and does not compare them with a trigger", () => {
     const wording = (endorsement: string) => ruleResult([], { kind: "endorsement", endorsement, reason: null, authorityLevel: null });
     expect(compare([["K-01 | Wording", wording("K-01")], ["K-01b | Wording", wording("K-01")], ["K-02 | Wording", wording("K-02")], ["T1 | Trigger", adds(FLAT_50)]]).links).toEqual(["maybe-same: K-01 / K-01b"]);
+  });
+});
+
+describe("a rule that is fully inside a wider rule", () => {
+  const OUTSIDE = test("Kennels_Country", "is", "Other", "Northern Ireland");
+  const LICENCE = test("LicenceYN", "is", "No");
+  const ROWS = { ...test("Kennels", "more-than", "3"), measure: "row-count" as const };
+  const wide: Row = ["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10 })];
+  const row = (name: string, anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}): Row => [`${name} | Narrow`, refer(anyOf, { authorityLevel: null, ...fields })];
+  const small = row("T1", [[test("Kennels_Country", "is", "Other"), EMPTY]]);
+  const covers = (rows: Row[], more: Partial<CompareOptions> = {}) => {
+    const { items, names } = compare(rows, more);
+    const units = matched(rows, more.set);
+    const nameOf = (id: string) => units.find(({ unit }) => unit.id === id)!.unit.cells[0]!;
+    return items.map((item, index) => [names[index], item.covers.map(({ unitId }) => nameOf(unitId)).join("+")]);
+  };
+
+  it("is no item of its own, and the wider item shows it, in each order", () => {
+    expect(covers([wide, small])).toEqual([["R7", "T1"]]);
+    expect(covers([small, wide])).toEqual([["R7", "T1"]]);
+    const { items, units } = compare([small, wide]);
+    expect(units.map(({ itemIds }) => itemIds)).toEqual([[items[0]!.id], [items[0]!.id]]);
+    expect(items[0]).toMatchObject({ needsDecision: false, levels: [10], result: { authorityLevel: 10 } });
+    expect(ruleItems(items, { set: SET, authorityLevel: 1 }).flatMap(({ rules }) => rules)).toHaveLength(2);
+  });
+
+  it("can have more than one rule, each inside a rule of one wider item", () => {
+    const two = row("T1", [[test("Kennels_Country", "is", "Other"), EMPTY], [test("Kennels_Country", "is", "Northern Ireland")]]);
+    expect(covers([wide, two])).toEqual([["R7", "T1"]]);
+    expect(covers([wide, row("T1", [[OUTSIDE, EMPTY], [EMPTY]])])).toEqual([["R7", ""], ["T1", ""]]);
+  });
+
+  it("goes under the wider rule when a text is only about an option that could mean the same, and the wider item has each text", () => {
+    const option = (untested: string): Fields => ({ untested, untestedKinds: ["other-option"] });
+    const own = row("T1", [[OUTSIDE, EMPTY]], option("Abroad is an option"));
+    for (const other of [wide, ["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10, ...option("Other") })] as Row]) expect(covers([other, own])).toEqual([["R7", "T1"]]);
+    expect(compare([wide, own]).items[0]).toMatchObject({ needsDecision: true, untested: ["Abroad is an option"], sources: [{}], covers: [{}] });
+    // Another kind beside it, or no kind.
+    for (const untestedKinds of [["other-option", "exception"], []] as Fields["untestedKinds"][]) expect(covers([wide, row("T1", [[OUTSIDE, EMPTY]], { untested: "A text", untestedKinds: untestedKinds! })])).toHaveLength(2);
+  });
+
+  it("goes under a wider rule with no level when the reasons are the same", () => {
+    expect(covers([row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]])])).toEqual([["R7", "T1"]]);
+  });
+
+  it("goes under a wider rule on the same place", () => {
+    expect(covers([["R7 | Policy", refer([[LICENCE]], { authorityLevel: 10 })], row("T1", [[LICENCE, { ...ROWS }]])])).toEqual([["R7", "T1"]]);
+    expect(covers([["R7 | Rows", refer([[LICENCE], [OUTSIDE]], { authorityLevel: 10 })], row("T1", [[LICENCE, OUTSIDE]])])).toEqual([["R7", "T1"]]);
+  });
+
+  it("goes to the widest item of a chain, and no rule is lost", () => {
+    const middle = row("T2", [[OUTSIDE, EMPTY]]);
+    expect(covers([small, middle, wide])).toEqual([["R7", "T1+T2"]]);
+    // The same answers in two forms, so each one is inside the other one.
+    const halves = (one: string, two: string) => [[test("Kennels_Country", "is", one), EMPTY], [test("Kennels_Country", "is", two), EMPTY]];
+    expect(covers([row("T1", halves("Other", "Wales")), row("T2", [[test("Kennels_Country", "is", "Other", "Wales"), EMPTY]])])).toHaveLength(1);
+  });
+
+  it.each<[string, Row[]]>([
+    ["has an answer that the wider rule does not have", [wide, row("T1", [[test("Kennels_Country", "is-not", "England"), EMPTY]])]],
+    ["has a higher authority level", [["R7 | Outside", refer([[OUTSIDE]])], row("T1", [[OUTSIDE, EMPTY]], { authorityLevel: 10 })]],
+    ["has a lower authority level", [wide, row("T1", [[OUTSIDE, EMPTY]], { authorityLevel: 9 })]],
+    ["has a level, and the wider rule has none", [row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]], { authorityLevel: 9 })]],
+    ["has a text that no condition tests", [wide, row("T1", [[OUTSIDE, EMPTY]], { untested: "The use" })]],
+    ["is a referral with its own reason, and the wider rule has no level", [row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]], { reason: "Empty and abroad" })]],
+    ["tests a column, and the wider referral tests only the policy", [["R7 | Policy", refer([[LICENCE]], { authorityLevel: 10 })], row("T1", [[LICENCE, OUTSIDE]])]],
+    ["tests a column, and the wider trigger tests only the policy", [["R7 | Policy", adds([[LICENCE]])], ["T1 | Narrow", adds([[LICENCE, OUTSIDE]])]]],
+    ["tests a column, and the wider rule tests only the number of rows", [["R7 | Rows", refer([[ROWS]], { authorityLevel: 10 })], row("T1", [[ROWS, OUTSIDE]])]],
+    ["is inside a rule with an exception", [["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10, untested: "An agreement" })], small]],
+    ["has another action", [wide, ["T1 | Narrow", decline([[OUTSIDE, EMPTY]])]]],
+    ["is a warning, because the person reads its text", [["R7 | Outside", warns([[OUTSIDE]])], ["T1 | Narrow", warns([[OUTSIDE, EMPTY]])]]],
+    ["is a decline with another limit of a number", [["R8 | Over 50", decline(FLAT_50)], ["T1 | Narrow", decline([[test("Kennels_FlatRoof", "more-than", "75"), EMPTY]])]]],
+    ["adds another endorsement", [["R7 | Outside", adds([[OUTSIDE]])], ["T1 | Narrow", adds([[OUTSIDE, EMPTY]], { endorsement: "K-02" })]]],
+  ])("stays an item when it %s", (_name, rows) => {
+    expect(covers(rows)).toEqual(rows.map(([text]) => [text.split(" ")[0], ""]));
+  });
+
+  // An example is "Three or more claims, or claims over 25,000: refer" in a table of rates, when two referral rules with levels have these cases.
+  it("goes under the rules with a level that refer each of its cases, also with other limits and in two rules", () => {
+    const [count, days] = [["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10 })] as Row, ["R19 | Long", refer([[DAYS_30]], { authorityLevel: 9 })] as Row];
+    const both = row("T1", [[test("Dogs", "at-least", "3")], [DAYS_30]], { reason: "Many dogs or a long time" });
+    for (const rows of [[both, count, days], [count, days, both]]) {
+      expect(covers(rows)).toEqual([["R18", "T1"], ["R19", ""]]);
+      expect(compare(rows)).toMatchObject({ links: [], open: [] });
+    }
+    expect(covers([count, row("T1", [[test("Dogs", "at-least", "3"), LICENCE]])])).toEqual([["R18", "T1"]]);
+  });
+
+  it("stays an item when one of its cases has no rule with a level, or when the caller took a rule away", () => {
+    const [count, days] = [["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10 })] as Row, ["R19 | Long", refer([[DAYS_30]], { authorityLevel: 9 })] as Row];
+    const both = row("T1", [[test("Dogs", "at-least", "3")], [DAYS_30]]);
+    expect(covers([count, both])).toEqual([["R18", ""], ["T1", ""]]);
+    const { items } = compare([count, days, both]);
+    const [first] = items[0]!.sources;
+    expect(covers([count, days, both], { notWide: new Set([first!.id]) })).toHaveLength(3);
+    expect(covers([count, days, both], { notCovered: new Set([items[0]!.covers[0]!.id]) })).toHaveLength(3);
+    // A lower limit refers more cases than the rule with the level.
+    expect(covers([count, row("T1", [[test("Dogs", "at-least", "1")]])])).toHaveLength(2);
+    expect(covers([["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10, untested: "An agreement", untestedKinds: ["exception"] })], row("T1", [[test("Dogs", "at-least", "3")]])])).toHaveLength(2);
+  });
+
+  it("stays an item when it has a conflict with a decline, and asks nothing about its limits", () => {
+    const over = (limit: string) => [[test("Dogs", "more-than", limit)]];
+    const [none, level]: Row[] = [row("T", over("30")), ["R | Over 20", refer(over("20"), { authorityLevel: 9 })]];
+    for (const limit of ["30", "25"]) {
+      const { names, links } = compare([none!, level!, ["X | Decline", decline(over(limit))]]);
+      expect([names, links]).toEqual([["T", "R", "X"], ["conflict: T / X"]]);
+    }
+    const north = test("Region", "is", "North");
+    const { names, links } = compare([row("T", [[LICENCE, north]]), ["R | North", refer([[north]], { authorityLevel: 9 })], ["X | Decline", decline([[LICENCE]])]]);
+    expect([names, links]).toEqual([["T", "R", "X"], ["conflict: T / X"]]);
+  });
+
+  it("asks about a referral with no level when an answer with decimals is outside the rule with the level", () => {
+    const rows: Row[] = [row("T", [[test("Dogs", "more-than", "5")]]), ["R | Six", refer([[test("Dogs", "at-least", "6")]], { authorityLevel: 9 })]];
+    expect(compare(rows)).toMatchObject({ names: ["T", "R"], links: ["maybe-same: T / R"] });
+    // The number of rows is always a whole number.
+    const count = (name: "more-than" | "at-least", limit: string) => [[{ ...test("Kennels", name, limit), measure: "row-count" as const }]];
+    expect(covers([row("T", count("more-than", "5")), ["R | Six", refer(count("at-least", "6"), { authorityLevel: 9 })]])).toHaveLength(1);
+  });
+
+  it("goes under the rule with the nearest limit, in each order", () => {
+    const over = (name: string, limit: string, authorityLevel: number): Row => [`${name} | Over ${limit}`, refer([[test("Dogs", "more-than", limit)]], { authorityLevel })];
+    const [far, near, own] = [over("R1", "10", 8), over("R2", "20", 9), row("T", [[test("Dogs", "more-than", "30")]])];
+    for (const rows of [[far, near, own], [near, own, far]]) expect(Object.fromEntries(covers(rows))).toEqual({ R1: "", R2: "T" });
+  });
+
+  it("stays an item when a pair asks about it", () => {
+    expect(covers([["R12 | Over 30", refer([[DAYS_30]])], ["P17 | Empty over 30", refer([[EMPTY, DAYS_30]])]], { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"))) })).toHaveLength(2);
+  });
+
+  it("stays an item for another insurer, and when the caller says so", () => {
+    const [one, two] = compare([wide, small]).items[0]!.sources.concat(compare([wide, small]).items[0]!.covers).map(({ id }) => id) as [string, string];
+    for (const more of [{ insurers: new Map([[one, 5]]) }, { insurers: new Map([[two, 5]]) }, { notWide: new Set([one]) }, { notCovered: new Set([two]) }]) expect(covers([wide, small], more)).toHaveLength(2);
+    expect(covers([wide, small], { insurers: new Map([[one, 5], [two, 5]]) })).toEqual([["R7", "T1"]]);
+  });
+});
+
+describe("more than one result of one text", () => {
+  // The results of one unit, with the same quote.
+  const joined = (...results: ReturnType<typeof ruleResult>[]) => {
+    const [one] = matched([["T1 | Any No", ...results]]);
+    const quote = { start: 0, end: 5 };
+    return compareUnits([{ unit: one!.unit, results: one!.results.map(({ result }) => ({ result, quote })) }], { set: SET }).items;
+  };
+  const no = (name: string, fields: Fields = {}) => refer([[test(name, "is", "No")]], fields);
+
+  it("are one source when only the conditions differ, and no condition is lost", () => {
+    const items = joined(no("LicenceYN"), no("Kennels_EmptyYN"));
+    expect(items).toMatchObject([{ sources: [{}] }]);
+    expect(items[0]!.result.rules).toHaveLength(2);
+  });
+
+  it.each<[string, Fields]>([
+    ["reason", { reason: "Another reason" }],
+    ["level", { authorityLevel: 3 }],
+    ["untested text", { untested: "An agreement", untestedKinds: ["exception"] }],
+    ["action", { kind: "decline", authorityLevel: null }],
+  ])("stay apart with another %s", (_name, fields) => {
+    expect(joined(no("LicenceYN"), no("Kennels_EmptyYN", fields))).toHaveLength(2);
+  });
+
+  it("stay apart when one of them has no condition", () => {
+    expect(joined(no("LicenceYN"), refer([], { untested: "A fact" }), refer([], { untested: "A fact" }))).toHaveLength(3);
   });
 });
 

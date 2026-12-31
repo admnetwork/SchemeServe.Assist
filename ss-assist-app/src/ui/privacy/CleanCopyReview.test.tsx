@@ -4,7 +4,7 @@ import { leaveWork } from "../../../test/leave-work";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { viewFile } from "../../../test/file-viewer";
+import { viewFile, viewWords } from "../../../test/file-viewer";
 import { App } from "../App";
 import { downloadFile } from "../../jobs/download";
 import { pressGuard } from "./FindPersonal";
@@ -19,7 +19,7 @@ const button = (name: string | RegExp) => panel().getByRole("button", { name }) 
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const copyText = () => panel().getAllByTestId("copy-line").map((line) => line.textContent).join("\n");
 const signOff = () => panel().getByRole("checkbox", { name: /^I read the whole copy/ }) as HTMLInputElement;
-const saved = () => vi.mocked(downloadFile).mock.calls.map(([name, bytes]) => [name, new TextDecoder().decode(bytes)] as const);
+const saved = () => vi.mocked(downloadFile).mock.calls.map(([name, bytes]) => [name, new TextDecoder().decode(bytes as Uint8Array)] as const);
 
 async function search(text: string, items: Items, status = 200) {
   const api = fakeFetch((url) => {
@@ -109,14 +109,15 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect((panel().getByRole("checkbox", { name: "Replace Jane in line 2" }) as HTMLInputElement).checked).toBe(true);
     expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
     // Slice 19 Task 25: the copy shows in the viewer only after the review, as the download.
-    expect(button("View Markdown").disabled).toBe(true);
+    expect([button("View Markdown").disabled, button("View DOCX").disabled]).toEqual([true, true]);
     fireEvent.click(signOff());
     press("Download Markdown");
     press("Download DOCX");
     const [name, text] = saved()[0]!;
     expect(await viewFile("View Markdown")).toEqual({ name, text });
+    expect((await viewWords("View DOCX")).name).toBe(vi.mocked(downloadFile).mock.calls[1]![0]);
     expect(saved()[0]![1]).toContain("Jane Penworth called.");
-    const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1])["word/document.xml"]!);
+    const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1] as Uint8Array)["word/document.xml"]!);
     expect(docx).toContain("Jane Penworth called.");
     expect(docx).not.toContain("Jane left");
   });

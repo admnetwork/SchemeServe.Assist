@@ -5,7 +5,8 @@ import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
-import { checkResult, type CheckedResult, type RuleFault } from "./result";
+import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
+import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
 import { shownWhen } from "./shown-when";
 import { specUnits, type SpecUnit } from "./units";
 
@@ -19,6 +20,8 @@ import { specUnits, type SpecUnit } from "./units";
 // evaluation. A unit that is longer than the limit has its own group.
 export const MAX_GROUP_UNITS = 40;
 export const MAX_GROUP_CHARS = MAX_PART_CHARS;
+// The units in one of the last calls, for the results that had the same fault two times. A small call is another task for the model.
+export const MAX_LAST_UNITS = 5;
 
 // The words of the faults that checkResult does not find. The model gets quote, and a person reads all of them in the review.
 export const MATCH_FAULT = {
@@ -26,6 +29,8 @@ export const MATCH_FAULT = {
   missing: "The model gave no result for this text.",
   unreadable: "The model gave a result for this text that Assist cannot read.",
   wrong: "Assist does not use a result with a fault. Compare it with the text.",
+  added: (questions: readonly string[]) => `The build has new questions: ${questions.join(", ")}. When one of them gives a fact in "untested", test it with a condition. Otherwise give the result again with no change.`,
+  numbers: (numbers: readonly string[]) => (numbers.length === 0 ? 'The words of the quote have no digits. A number can be in words there, such as "ten". Give it as a number.' : `The words of the quote have: ${numbers.join(", ")}.`),
   endorsement: (identifier: string) => `The text of the unit and the text above it have no endorsement "${identifier}".`,
 } as const;
 
@@ -36,9 +41,11 @@ export type MatchOutcome = { reply: RulesReply } | { failure: MatchFailure };
 
 // given is null before the first entry that code can read. unread counts the results that code could not read and that no later result
 // answered. problem says why the last reply had no list for the unit, and it does not keep the unit open.
-type UnitMatch = { unit: SpecUnit; above: string[]; before: string; given: GivenResult[] | null; unread: number; problem: string | null };
-// pass is the next call of the group: the first one, the one with the faults, or none.
-export type MatchGroup = { id: string; unitIds: string[]; pass: "first" | "again" | "ended"; failure: MatchFailure | null };
+// added has the names of the questions that the person added for the unit. It keeps the unit open until the next reply.
+type UnitMatch = { unit: SpecUnit; above: string[]; before: string; given: GivenResult[] | null; unread: number; problem: string | null; added: string[] };
+// pass is the next call of the group: the first one, the one with the faults, a last one, or none. left has the units that the last calls
+// still ask, because the second call gave the same fault again. Each last call has MAX_LAST_UNITS units at most.
+export type MatchGroup = { id: string; unitIds: string[]; pass: "first" | "again" | "last" | "ended"; left?: string[]; failure: MatchFailure | null };
 // unknown counts the entries of the replies for a unit that was not in the call.
 export type RuleMatch = { groups: MatchGroup[]; units: ReadonlyMap<string, UnitMatch>; unknown: number; identifierIn: (identifier: string) => string | null };
 
@@ -73,43 +80,95 @@ export function startMatch(sections: readonly SpecSection[]): RuleMatch {
   const above = new Map(sections.map(({ id }, index) => [id, outline.above(index)]));
   return {
     groups: groupsOf(units),
-    units: new Map(units.map((unit) => [unit.id, { unit, above: above.get(unit.sectionId) ?? [], before: outline.before(unit.start).trimEnd(), given: null, unread: 0, problem: null }])),
+    units: new Map(units.map((unit) => [unit.id, { unit, above: above.get(unit.sectionId) ?? [], before: outline.before(unit.start).trimEnd(), given: null, unread: 0, problem: null, added: [] }])),
     unknown: 0,
     identifierIn: finderIn(sections.map(({ text }) => text).join("")),
   };
 }
 
-// quote is the place of the words in the text of the unit.
-export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: { start: number; end: number } };
-export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote"; text: string; question?: undefined })[] };
+// The number that Assist took from the text for a condition that the model gave with no number. The person must accept it.
+export type ProposedNumber = { question: string; test: ResultTest; number: string };
+// quote is the place of the words in the text of the unit. doubtful is absent when the words have each number of the conditions.
+export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[] };
+export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote" | "added"; text: string; question?: undefined })[] };
+
+// The words of a text about all rows of a table together. A condition on a column is true when one row matches (docs/rule-engine.md).
+const ALL_ROWS = /\b(neither|no|none|not one|not any|all|every)\b/i;
+
+// A decline on a column whose words can be about all rows. The model does not always say it, and the rule can then decline a good case.
+function withAllRows(result: CheckedResult, words: string): CheckedResult {
+  const isOnRows = result.rules.some((tests) => tests.some(isOnRow));
+  if (result.kind !== "decline" || !isOnRows || !ALL_ROWS.test(words) || result.untestedKinds.includes("all-rows")) return result;
+  const kinds = [...result.untestedKinds, "all-rows"];
+  return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
+}
 
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
+  // Most units have no rule, and the two finders below take most of the time of a check.
+  if (given === null || given.length === 0) return { results, wrong };
   const find = specQuoteFinder(unit.text);
   const identifierNear = finderIn([...above, unit.sectionTitle, before, unit.text].join("\n"));
-  for (const one of given ?? []) {
+  for (const one of given) {
     const { quote: words, ...fields } = one;
     const quote = find(words);
     // An endorsement has its identifier in its unit or in the text above it. A trigger can name an endorsement of another section.
     const isWording = one.kind === "endorsement";
     const known = one.endorsement === null ? null : (isWording ? identifierNear : identifierIn)(one.endorsement);
     const checked = checkResult({ unitId: unit.id, ...fields }, { set, endorsements: known === null ? [] : [known] });
-    if (quote !== null && checked.ok) results.push({ given: one, result: checked.result, quote });
-    else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => (isWording && fault.kind === "endorsement" ? { ...fault, text: MATCH_FAULT.endorsement(one.endorsement ?? "") } : fault)))] });
+    if (quote !== null && checked.ok) {
+      const doubtful = doubtfulNumbers(one, set);
+      results.push({ given: one, result: withAllRows(checked.result, words), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+    }
+    else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
+      if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };
+      return isWording && fault.kind === "endorsement" ? { ...fault, text: MATCH_FAULT.endorsement(one.endorsement ?? "") } : fault;
+    }))] });
   }
   return { results, wrong };
 }
 
-// A unit is open with no list, with a result that code could not read, or with a wrong result. A change of the set can close it.
-const isOpen = ({ given, unread }: UnitMatch, wrong: readonly WrongResult[]) => given === null || unread > 0 || wrong.length > 0;
+// The result with the one number of its quote, when one condition has no number and nothing else is wrong. Code cannot know that the number
+// belongs to the condition, so it goes to the person as a question, and only after the last call.
+function withNumber(match: RuleMatch, unit: UnitMatch, { given, faults }: WrongResult, set: QuestionSet): MatchedResult | null {
+  if (!faults.every(({ kind }) => kind === "number")) return null;
+  const amounts = amountsIn(given.quote, given.authorityLevel);
+  const numbers = [...new Set(amounts.flatMap(({ values }) => values))].map(String);
+  const open = given.anyOf.flat().filter((condition) => hasNoNumber(condition) && condition.answers.length <= 1);
+  const [first] = open;
+  if (numbers.length !== 1 || !amounts.every(({ isPlain }) => isPlain) || first === undefined || open.some((one) => one.question !== first.question || one.measure !== first.measure || one.test !== first.test)) return null;
+  const [number] = numbers as [string];
+  const filled = { ...given, anyOf: given.anyOf.map((entry) => entry.map((condition) => (open.includes(condition) ? { ...condition, answers: [number] } : condition))) };
+  const [result] = checkUnit(match, { ...unit, given: [filled] }, set).results;
+  return result === undefined ? null : { ...result, proposed: { question: first.question, test: first.test, number } };
+}
+
+// A unit is open with no list, with a result that code could not read, with a wrong result, or with a new question. A change of the set
+// can close it.
+const isOpen = ({ given, unread, added }: UnitMatch, wrong: readonly WrongResult[]) => given === null || unread > 0 || wrong.length > 0 || added.length > 0;
+
+// The results for the next call. With a new question, each result with an "untested" text goes back, so that a new one can take its place.
+function resultsToSend(match: RuleMatch, one: UnitMatch, set: QuestionSet): ReturnType<typeof checkUnit> {
+  const { results, wrong } = checkUnit(match, one, set);
+  if (one.added.length === 0) return { results, wrong };
+  const fault = { kind: "added" as const, text: MATCH_FAULT.added(one.added) };
+  const back = results.filter(({ given }) => given.untested !== null).map(({ given }): WrongResult => ({ given, faults: [fault] }));
+  return { results: results.filter(({ given }) => given.untested === null), wrong: [...wrong.map((item) => ({ ...item, faults: [...item.faults, fault] })), ...back] };
+}
 
 // The open units of a group. A new call of the group has only these.
 function openUnits(match: RuleMatch, { unitIds }: MatchGroup, set: QuestionSet) {
   return unitIds.map((id) => match.units.get(id)!).flatMap((one) => {
-    const checked = checkUnit(match, one, set);
+    const checked = resultsToSend(match, one, set);
     return isOpen(one, checked.wrong) ? [{ ...one, ...checked }] : [];
   });
+}
+
+// The units of the next call of a group.
+function unitsToCall(match: RuleMatch, group: MatchGroup, set: QuestionSet) {
+  const open = openUnits(match, group, set);
+  return group.pass === "last" ? open.filter(({ unit }) => group.left?.includes(unit.id)).slice(0, MAX_LAST_UNITS) : open;
 }
 
 const groupOf = (match: RuleMatch, id: string) => match.groups.find((group) => group.id === id);
@@ -118,7 +177,7 @@ const groupOf = (match: RuleMatch, id: string) => match.groups.find((group) => g
 export function matchInput(match: RuleMatch, groupId: string, set: QuestionSet): RulesInput | null {
   const group = groupOf(match, groupId);
   if (group === undefined || group.pass === "ended") return null;
-  const open = openUnits(match, group, set);
+  const open = unitsToCall(match, group, set);
   if (open.length === 0) return null;
   const units = open.map(({ unit, above, before, given, results, wrong }) => ({
     id: unit.id,
@@ -134,19 +193,19 @@ export function matchInput(match: RuleMatch, groupId: string, set: QuestionSet):
 
 // The groups that "Go on" calls. A group that was too large needs "Run again".
 export function openGroups(match: RuleMatch, set: QuestionSet): string[] {
-  return match.groups.filter((group) => group.pass !== "ended" && group.failure?.kind !== "too-large" && openUnits(match, group, set).length > 0).map(({ id }) => id);
+  return match.groups.filter((group) => group.pass !== "ended" && group.failure?.kind !== "too-large" && unitsToCall(match, group, set).length > 0).map(({ id }) => id);
 }
 
 // Without the results that are the same in each field. compare.ts of Task 7 finds the ones that are the same in other words.
 function withoutRepeats(results: readonly GivenResult[]): GivenResult[] {
   const keys = results.map(({ quote, kind, anyOf, reason, authorityLevel, endorsement, untested }) =>
-    JSON.stringify([quote, kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers }) => [question, measure, test, answers])), reason, authorityLevel, endorsement, untested]),
+    JSON.stringify([quote, kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers, measuredAt }) => [question, measure, test, answers, measuredAt])), reason, authorityLevel, endorsement, untested]),
   );
   return results.filter((_, index) => keys.indexOf(keys[index]!) === index);
 }
 
 const ruleOf = ({ kind, anyOf, authorityLevel, endorsement }: GivenResult) =>
-  JSON.stringify([kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers }) => [question, measure, test, answers])), authorityLevel, endorsement]);
+  JSON.stringify([kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers, measuredAt }) => [question, measure, test, answers, measuredAt])), authorityLevel, endorsement]);
 
 // The results to keep of a second reply, and the wrong results that none of them answers. Each new result answers one wrong result at most.
 // - A good result that comes back, also with another reason, is not kept. With another untested it is kept, so that its text is not lost.
@@ -196,15 +255,15 @@ export function recordMatch(match: RuleMatch, groupId: string, outcome: MatchOut
   if (group === undefined) return match;
   if ("failure" in outcome) return { ...match, groups: withGroup(match, groupId, { failure: outcome.failure }) };
   const { units: entries } = outcome.reply;
-  const open = openUnits(match, group, set);
+  const open = unitsToCall(match, group, set);
   const asked = new Set(open.map(({ unit }) => unit.id));
   const units = new Map(match.units);
   for (const { results, wrong, ...one } of open) {
-    const { unit, given, unread } = one;
+    const { unit, given, unread, added: questions } = one;
     const own = entries.filter(({ unitId }) => unitId === unit.id);
-    const next = ((): Pick<UnitMatch, "given" | "unread" | "problem"> => {
-      if (own.length === 0) return { given, unread, problem: MATCH_FAULT.missing };
-      if (own.some((entry) => entry.results === null)) return { given, unread, problem: MATCH_FAULT.unreadable };
+    const next = ((): Pick<UnitMatch, "given" | "unread" | "problem" | "added"> => {
+      if (own.length === 0) return { given, unread, problem: MATCH_FAULT.missing, added: questions };
+      if (own.some((entry) => entry.results === null)) return { given, unread, problem: MATCH_FAULT.unreadable, added: questions };
       // Two entries for one unit can hold a different rule each, so code joins them.
       const all = own.flatMap((entry) => entry.results ?? []);
       const added = withoutRepeats(all.filter((item) => item !== null));
@@ -212,13 +271,19 @@ export function recordMatch(match: RuleMatch, groupId: string, outcome: MatchOut
       const { kept, unanswered, free } = answersOf(unit.text, done, wrong.map((item) => item.given), added);
       // A wrong result with no answer stays, so that the next call has it and a person can see it.
       const still = Math.max(all.filter((item) => item === null).length, unread - free);
-      return { given: withoutRepeats([...done, ...kept, ...unanswered]), unread: still, problem: null };
+      return { given: withoutRepeats([...done, ...kept, ...unanswered]), unread: still, problem: null, added: [] };
     })();
     units.set(unit.id, { unit, above: one.above, before: one.before, ...next });
   }
   const recorded = { ...match, units, unknown: match.unknown + entries.filter(({ unitId }) => !asked.has(unitId)).length };
-  const pass = group.pass === "first" && openUnits(recorded, group, set).length > 0 ? "again" : "ended";
-  return { ...recorded, groups: withGroup(match, groupId, { pass, failure: null }) };
+  const still = openUnits(recorded, group, set);
+  if (group.pass === "first") return { ...recorded, groups: withGroup(match, groupId, { pass: still.length > 0 ? "again" : "ended", failure: null }) };
+  // The units whose correction has the same fault again. After a last call: the ones that it did not ask.
+  const faultsOf = ({ wrong }: { wrong: readonly WrongResult[] }) => wrong.flatMap(({ faults }) => faults.map(({ kind, text }) => (kind === "number" ? kind : text)));
+  const before = new Map(open.map((one) => [one.unit.id, faultsOf(one)]));
+  const isNext = (one: (typeof still)[number]) => (group.pass === "last" ? group.left!.includes(one.unit.id) && !asked.has(one.unit.id) : faultsOf(one).some((fault) => before.get(one.unit.id)?.includes(fault)));
+  const left = still.filter(isNext).map(({ unit }) => unit.id);
+  return { ...recorded, groups: withGroup(match, groupId, left.length === 0 ? { pass: "ended", left: undefined, failure: null } : { pass: "last", left, failure: null }) };
 }
 
 // "Run again" of one group: a new call for its open units, and one correction. A group with no open unit stays the same.
@@ -227,8 +292,24 @@ export function runGroupAgain(match: RuleMatch, groupId: string, set: QuestionSe
   return group === undefined || openUnits(match, group, set).length === 0 ? match : { ...match, groups: withGroup(match, groupId, { pass: group.pass === "ended" ? "first" : group.pass, failure: null }) };
 }
 
+// The units that a new question is for, with the names of the questions in the set.
+export type NewQuestion = { unitIds: readonly string[]; questions: readonly string[] };
+
+// Puts these units in new groups, so that a call has only them. The state and the results of each other unit stay, also in the same group.
+export function askUnitsAgain(match: RuleMatch, asks: readonly NewQuestion[]): { match: RuleMatch; groupIds: string[] } {
+  const added = new Map<string, string[]>();
+  for (const { unitIds, questions } of asks) for (const id of unitIds) if (match.units.has(id)) added.set(id, [...new Set([...(added.get(id) ?? []), ...questions])]);
+  if (added.size === 0) return { match, groupIds: [] };
+  const units = new Map([...match.units].map(([id, one]) => [id, added.has(id) ? { ...one, added: [...new Set([...one.added, ...added.get(id)!])] } : one]));
+  const kept = match.groups.map((group) => ({ ...group, unitIds: group.unitIds.filter((id) => !added.has(id)) })).filter(({ unitIds }) => unitIds.length > 0);
+  const last = Math.max(...match.groups.map(({ id }) => Number(id.replace(/^\D+/, ""))));
+  const groups = groupsOf([...units.values()].flatMap(({ unit }) => (added.has(unit.id) ? [unit] : []))).map((group, index) => ({ ...group, id: `group-${last + index + 1}` }));
+  return { match: { ...match, units, groups: [...kept, ...groups] }, groupIds: groups.map(({ id }) => id) };
+}
+
 // The state of a unit:
 // - done: each result is good. With no result, the unit has no rule.
+//   A result with a number that Assist proposes, or that the text does not have, counts as good here, and the review asks the person about it.
 // - not-built: the calls ended, and the unit is open. results still has the good ones. problem says why.
 // - failed: the call of the group failed. waiting: a call is still necessary.
 // openLines has the lines of the text that no quote touches, for a unit with a result and more than one line. A rule can be there that the
@@ -240,6 +321,8 @@ export type MatchedUnit = {
   results: MatchedResult[];
   wrong: WrongResult[];
   problem: string | null;
+  // The number of the results that code could not read. They are in neither list.
+  unread: number;
   failure: MatchFailure | null;
   openLines: string[];
 };
@@ -255,16 +338,19 @@ function openLinesOf(text: string, given: readonly GivenResult[]): string[] {
 
 // Each unit of the specification one time, in order, with its results for the set.
 export function matchedUnits(match: RuleMatch, set: QuestionSet): MatchedUnit[] {
-  return match.groups.flatMap(({ id: groupId, unitIds, pass, failure }) =>
-    unitIds.map((unitId): MatchedUnit => {
-      const one = match.units.get(unitId)!;
-      const { results, wrong } = checkUnit(match, one, set);
-      const isGood = !isOpen(one, wrong);
-      const problem = isGood ? null : (one.problem ?? (wrong.length > 0 ? MATCH_FAULT.wrong : one.unread > 0 ? MATCH_FAULT.unreadable : null));
-      const state = isGood ? "done" : failure !== null ? "failed" : pass === "ended" ? "not-built" : "waiting";
-      return { unit: one.unit, groupId, state, results, wrong, problem, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
-    }),
-  );
+  const groupBy = new Map(match.groups.flatMap((group) => group.unitIds.map((id) => [id, group] as const)));
+  return [...match.units].map(([unitId, one]): MatchedUnit => {
+    const { id: groupId, pass, left, failure } = groupBy.get(unitId)!;
+    const checked = checkUnit(match, one, set);
+    const isFinal = pass === "ended" || (pass === "last" && !left?.includes(unitId));
+    const filled = checked.wrong.map((item) => (isFinal ? withNumber(match, one, item, set) : null));
+    const results = [...checked.results, ...filled.filter((item) => item !== null)];
+    const wrong = checked.wrong.filter((_, index) => filled[index] === null);
+    const isGood = !isOpen(one, wrong);
+    const problem = isGood ? null : (one.problem ?? (one.unread > 0 ? MATCH_FAULT.unreadable : wrong.length > 0 ? MATCH_FAULT.wrong : null));
+    const state = isGood ? "done" : failure !== null && !isFinal ? "failed" : isFinal ? "not-built" : "waiting";
+    return { unit: one.unit, groupId, state, results, wrong, problem, unread: one.unread, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
+  });
 }
 
 // The counts add up to the number of the units.

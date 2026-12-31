@@ -22,6 +22,11 @@ function conditionOf({ testQuestionName, testType, testValue }: Rule) {
   return { question, test, answer: answer === "checked" ? "ticked" : (one ?? answer) };
 }
 
+// A trigger with "less than" also tests that the answer is not empty (spec-conditions.ts). A result with "less-than" gets the same test from
+// code (result.ts), so the model does not have to write it.
+const isImplied = ({ testQuestionName, testType, testValue }: Rule, rules: readonly Rule[]) =>
+  testType === "NOT_EQUAL" && testValue === "" && rules.some((other) => other.testType === "LESS_THAN" && other.testQuestionName === testQuestionName);
+
 export function shownWhen(set: QuestionSet): ShownWhen[] {
   const pages = set.questionPages.filter(({ isPostQuote }) => !isPostQuote);
   const triggers = [
@@ -33,7 +38,7 @@ export function shownWhen(set: QuestionSet): ShownWhen[] {
     if (name === null || name.trim() === "" || rules.length === 0) continue;
     const key = `${action} ${name}`;
     const item = found.get(key) ?? { name, action: action === "Hide" ? "hide" : "show", anyOf: [] };
-    found.set(key, { ...item, anyOf: [...item.anyOf, rules.map(conditionOf)] });
+    found.set(key, { ...item, anyOf: [...item.anyOf, rules.filter((rule) => !isImplied(rule, rules)).map(conditionOf)] });
   }
   return [...found.values()];
 }

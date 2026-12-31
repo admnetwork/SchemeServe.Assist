@@ -1,16 +1,21 @@
 import { useId, useState } from "react";
-import type { ImportMap } from "../../domain/bundle/import-map";
+import { importMapFile, type ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
+import type { ManualLookup } from "../../domain/bundle/large-lookups";
 import type { EnvironmentName } from "../../domain/environments";
-import { markdownDocument } from "../../domain/office/file-document";
+import { fileDocument, markdownDocument } from "../../domain/office/file-document";
 import type { ReadBackRow, StepResult } from "../../domain/proposal";
 import type { MissingItem } from "../../jobs/import/import-steps";
+import { hasFile, LOOKUP_FILES_TEXT, lookupLine, uploadSteps } from "../../jobs/import/lookup-files";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
-import type { ImportRunView } from "../../jobs/import/useImportChoices";
-import { createdList, importMapOriginText, importMapText, missingText, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
+import type { ImportRunView, ViewedRatingFile } from "../../jobs/import/useImportChoices";
+import type { LookupFilesState } from "../../jobs/import/useLookupFiles";
+import { createdList, importMapOriginText, importMapText, missingText, newMapQuestion, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
-import { ViewButton } from "../parts/FileViewer";
+import { CopyButton } from "../parts/CopyButton";
+import { ViewButton, ViewFiles } from "../parts/FileViewer";
+import { ReadBackTable } from "../parts/ReadBackTable";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The run and the result of an import, artboards E14 to E16 (slice 19 Task 9, I9, P3, and P17), and the import map.
@@ -57,7 +62,7 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
 // The import map with its download and "Start a new import map". The caller gives the heading. Slice 2a Task 18: the
 // import panel shows it in a section of its own, and the proposal then does not show it again (mapApart).
 // waitingFiles: the rating files that a new import map drops and that the person did not download.
-export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; waitingFiles?: number; onDownload: () => void; onForget?: () => void }) {
+export function ImportMapPart({ map, saved, running, waitingFiles, isProposalOpen, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; waitingFiles?: number; isProposalOpen: boolean; onDownload: () => void; onForget?: () => void }) {
   const [forgetting, setForgetting] = useState(false);
   return (
     <>
@@ -69,6 +74,13 @@ export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, o
         <button type="button" className="small-button" onClick={onDownload}>
           Download the import map
         </button>
+        <ViewButton
+          label="View the import map"
+          file={() => {
+            const { name, bytes } = importMapFile(map);
+            return fileDocument({ name, type: "application/json", content: bytes, place: "import-map" });
+          }}
+        />
         {onForget &&
           (forgetting ? (
             <>
@@ -93,7 +105,7 @@ export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, o
             </button>
           ))}
       </div>
-      {forgetting && <p className="compare__note">{PROPOSAL_RESULT_TEXT.forget}{waitingFiles ? PROPOSAL_RESULT_TEXT.forgetFiles(waitingFiles) : ""}</p>}
+      {forgetting && <p className="compare__note">{newMapQuestion(waitingFiles, isProposalOpen)}</p>}
     </>
   );
 }
@@ -177,54 +189,18 @@ function ResultRow({ step, title, steps }: { step: StepResult; title: string; st
   );
 }
 
-const MATCHES_STEP = 100;
-
 const valueText = (value: unknown): string => (value === undefined ? "no value" : JSON.stringify(value));
 
-// What Assist sent and what it read back. Each difference shows. The matches come after them, behind a control.
+// What Assist sent and what it read back.
 function ReadBack({ rows, environment }: { rows: readonly ReadBackRow[]; environment: EnvironmentName }) {
-  const [shown, setShown] = useState(0);
-  const differ = rows.filter(({ matches }) => !matches);
-  const same = rows.filter(({ matches }) => matches);
-  const left = same.length - shown;
-  const next = Math.min(MATCHES_STEP, left);
-  const visible = [...differ, ...same.slice(0, shown)];
   return (
-    <>
-      {visible.length > 0 && (
-        <div className="export-table read-back">
-          <table aria-label="Read-back">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Intended, from the bundle</th>
-                <th scope="col">{`Read back from ${environment}`}</th>
-                <th scope="col">Comparison</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row, index) => (
-                <tr key={index}>
-                  <td>{row.field}</td>
-                  <td>
-                    <div className="read-back__value">{valueText(row.intended)}</div>
-                  </td>
-                  <td>
-                    <div className="read-back__value">{valueText(row.readBack)}</div>
-                  </td>
-                  <td className={row.matches ? "read-back__same" : "read-back__differs"}>{row.matches ? "Matches" : "Differs"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {left > 0 && (
-        <button type="button" className="export-link" onClick={() => setShown(shown + next)}>
-          {next === same.length ? `Show the ${same.length === 1 ? "value that matches" : `${same.length} values that match`}` : next === left ? `Show the other ${left === 1 ? "value that matches" : `${left} values that match`}` : `Show ${next} of the ${left.toLocaleString("en-GB")} values that match`}
-        </button>
-      )}
-    </>
+    <ReadBackTable
+      label="Read-back"
+      heads={["Item", "Intended, from the bundle", `Read back from ${environment}`]}
+      one="value that matches"
+      many="values that match"
+      rows={rows.map(({ field, intended, readBack, matches }) => ({ item: field, sent: valueText(intended), stored: valueText(readBack), matches }))}
+    />
   );
 }
 
@@ -241,12 +217,61 @@ function NotMoved({ labels, environment }: { labels: readonly string[]; environm
   );
 }
 
-// The end of the result, when the person must still upload the rating files. bundle: the bundle of the files, when the proposal
-// has another one.
-function NotFinished({ files, bundle, environment, onDownload }: { files: number; bundle: { id: string; schemeName: string } | undefined; environment: EnvironmentName; onDownload: () => void }) {
-  const id = useId();
+// What the person must still upload: the lookups that were too large to send, then the rating files. One place shows both.
+// bundle: the bundle of the files, when the proposal has another one.
+type RatingUpload = { files: number; parts?: readonly ViewedRatingFile[]; bundle: { id: string; schemeName: string } | undefined; onDownload: () => void };
+// notLoaded: the bundle of the lookups, when it is no longer loaded. Assist then cannot make the files.
+type LookupUpload = { lookups: readonly ManualLookup[]; state?: LookupFilesState; notLoaded?: { id: string; schemeName: string }; onDownload?: () => void };
+
+const SHOWN_USES = 10;
+
+function LookupUploads({ id, upload, environment }: { id: string; upload: LookupUpload; environment: EnvironmentName }) {
+  const { lookups, state = "idle", notLoaded, onDownload } = upload;
   return (
-    <section className="not-finished" aria-labelledby={id}>
+    <>
+      <h4 id={id} className="not-finished__title">
+        {LOOKUP_FILES_TEXT.title(lookups)}
+      </h4>
+      <p className="map-row__text">{LOOKUP_FILES_TEXT.why(lookups.length)}</p>
+      <ul className="map-row__units" aria-label="Lookups to upload">
+        {lookups.map((lookup) => (
+          <li key={lookup.key}>
+            <strong>{`${lookup.name} (id ${lookup.targetId} on ${environment})`}</strong>
+            {" "}
+            <CopyButton text={lookup.name} what="the lookup name" />
+            {` ${lookupLine(lookup, environment, SHOWN_USES)}`}
+          </li>
+        ))}
+      </ul>
+      <ol className="not-finished__steps">
+        {uploadSteps(lookups, environment).map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      {notLoaded && <p className="map-row__text">{LOOKUP_FILES_TEXT.notLoaded(notLoaded.schemeName, notLoaded.id)}</p>}
+      {onDownload && lookups.some(hasFile) && (
+        <button type="button" className="primary-button primary-button--small" disabled={state === "making"} onClick={onDownload}>
+          {LOOKUP_FILES_TEXT.download}
+        </button>
+      )}
+      {state === "making" && (
+        <p className="compare__note" role="status">
+          {LOOKUP_FILES_TEXT.making}
+        </p>
+      )}
+      {state === "failed" && (
+        <p className="error" role="alert">
+          {LOOKUP_FILES_TEXT.failed}
+        </p>
+      )}
+      <p className="compare__note">{LOOKUP_FILES_TEXT.valuesNote}</p>
+    </>
+  );
+}
+
+function RatingUploads({ id, upload: { files, parts = [], bundle, onDownload }, environment }: { id: string; upload: RatingUpload; environment: EnvironmentName }) {
+  return (
+    <>
       <h4 id={id} className="not-finished__title">
         {NOT_FINISHED_TEXT.title(files)}
       </h4>
@@ -259,9 +284,35 @@ function NotFinished({ files, bundle, environment, onDownload }: { files: number
       <button type="button" className="primary-button primary-button--small" onClick={onDownload}>
         {RATING_FILES_LABEL}
       </button>
+      <ViewFiles
+        names={parts.map(({ name }) => name)}
+        open={(name) => {
+          const part = parts.find((one) => one.name === name);
+          return part && fileDocument({ name, type: "text/csv", content: part.bytes, place: "rating-files" });
+        }}
+      />
       <p className="compare__note">{PROPOSAL_RESULT_TEXT.ratingFilesNote(files, environment)}</p>
+    </>
+  );
+}
+
+function NotFinished({ ratings, lookups, environment }: { ratings: RatingUpload | undefined; lookups: LookupUpload | undefined; environment: EnvironmentName }) {
+  const lookupsId = useId();
+  const ratingsId = useId();
+  if (!ratings && !lookups) return null;
+  return (
+    <section className="not-finished" aria-labelledby={[...(lookups ? [lookupsId] : []), ...(ratings ? [ratingsId] : [])].join(" ")}>
+      {lookups && <LookupUploads id={lookupsId} upload={lookups} environment={environment} />}
+      {ratings && <RatingUploads id={ratingsId} upload={ratings} environment={environment} />}
     </section>
   );
+}
+
+// The lookups to upload: those of the loaded bundle, else those of the last run when it was of another bundle.
+function lookupUploadOf({ state, lookupFiles }: ImportRunView, ran: ImportPlan, plan: ImportPlan): LookupUpload | undefined {
+  if (lookupFiles) return lookupFiles;
+  if (state.status !== "finished" || !state.manualLookups || ran.bundleId === plan.bundleId) return undefined;
+  return { lookups: state.manualLookups, notLoaded: { id: ran.bundleId, schemeName: ran.schemeName } };
 }
 
 export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }: { plan: ImportPlan; isSamePlan: boolean; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
@@ -328,11 +379,17 @@ export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }
       {!mapApart && map && map.entries.length > 0 && (
         <>
           <h4 className="export-card__label">Import map</h4>
-          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
+          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} isProposalOpen onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
         </>
       )}
       {notMoved.length > 0 && <NotMoved labels={notMoved} environment={environment} />}
-      {state.status !== "running" && ratingFiles && run.onDownloadRatingFiles && <NotFinished files={ratingFiles.files} bundle={ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle} environment={environment} onDownload={run.onDownloadRatingFiles} />}
+      {state.status !== "running" && (
+        <NotFinished
+          ratings={ratingFiles && run.onDownloadRatingFiles && { files: ratingFiles.files, parts: ratingFiles.parts, bundle: ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle, onDownload: run.onDownloadRatingFiles }}
+          lookups={lookupUploadOf(run, ran, plan)}
+          environment={environment}
+        />
+      )}
     </>
   );
 }

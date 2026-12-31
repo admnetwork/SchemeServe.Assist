@@ -5,6 +5,7 @@ import { buildChecklistRequest } from "../../src/worker/prompts/build-checklist"
 import { buildCorrectRequest } from "../../src/worker/prompts/build-correct";
 import { buildPageRequest } from "../../src/worker/prompts/build-page";
 import { buildPlanRequest } from "../../src/worker/prompts/build-plan";
+import { buildRatingsRequest } from "../../src/worker/prompts/build-ratings";
 import { buildRulesRequest } from "../../src/worker/prompts/build-rules";
 import { buildSectionsRequest } from "../../src/worker/prompts/build-sections";
 import { buildSuggestRequest } from "../../src/worker/prompts/build-suggest";
@@ -44,7 +45,8 @@ const PROMPTS: [string, ModelRequest[]][] = [
   ["build-page", [buildPageRequest(page), buildPageRequest({ ...page, pageId: null, others: [{ id: "section-2", title: "Mast" }], general, changes, divided: true })]],
   ["build-checklist", [buildChecklistRequest({ section, known: [] }), buildChecklistRequest({ section, known: ["Mast"], general, changes })]],
   ["build-correct", [buildCorrectRequest(fix), buildCorrectRequest({ ...fix, pageId: null, asked: [{ name: "Colour", text: "Colour" }], general, changes, divided: true })]],
-  ["build-suggest", [buildSuggestRequest({ sections: [{ ...section, above: [] }], otherSections: ["Mast"], pages: index.pages.map(({ id, title }) => ({ id, title, questions: [] })) })]],
+  ["build-suggest", [buildSuggestRequest({ sections: [{ ...section, above: [] }], otherSections: ["Mast"], pages: index.pages.map(({ id, title }) => ({ id, title, questions: [] })) }), buildSuggestRequest({ sections: [{ ...section, above: ["Mast"] }], otherSections: [], pages: [], changes, facts: [{ rule: "Colour", fact: "Mast" }] })]],
+  ["build-ratings", [buildRatingsRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [], earlier: { covers: [], done: ["Mast"], wrong: [] } })]],
   ["build-rules", [buildRulesRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [] })]],
 ];
 const sharedBy = (requests: readonly ModelRequest[]) => [...new Set(requests.flatMap(({ messages, output }) => [...messages.map(({ content }) => String(content)), JSON.stringify(output)]).flatMap((text) => [...runsOf(text)]))].filter((run) => SPECIFICATION.has(run));

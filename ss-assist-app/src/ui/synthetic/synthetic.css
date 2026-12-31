@@ -75,6 +75,36 @@
   overflow-wrap: anywhere;
 }
 
+/* The rules by reason: one line for each group, folded. */
+.synthetic__groups {
+  margin: 0 0 12px;
+}
+
+.synthetic__next {
+  margin: 4px 0 8px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.synthetic__group {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.synthetic__group > summary {
+  cursor: pointer;
+}
+
+.synthetic__count,
+.synthetic__reason {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.synthetic__reason {
+  display: block;
+}
+
 /* The presentation of a set (slice 13 Task 38). */
 .synthetic__presentation {
   margin: 12px 0;

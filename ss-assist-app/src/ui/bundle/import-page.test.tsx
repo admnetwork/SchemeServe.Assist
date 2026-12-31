@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { expectSteadyMark } from "../../../test/drag";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
@@ -154,6 +155,11 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: `Mapping review: ${MANIFEST.source.schemeName} to dev` }));
     fireEvent.click(sectionList().getByRole("link", { name: "Import map" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Import map", level: 2 }));
+  });
+
+  it("keeps the mark of the drop zone while the person drags over the elements in it", () => {
+    renderPanel({ empty: true });
+    expectSteadyMark(screen.getByRole("group", { name: "Bundle drop" }));
   });
 
   it("moves the focus to the drop zone, which has no heading", () => {

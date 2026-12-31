@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../../test/dialog";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openLines } from "../../../test/review-rows";
@@ -79,6 +80,22 @@ describe("The conversation line after Map to", () => {
 });
 
 describe("The import proposal", () => {
+  // Slice 18 Task 9.
+  it("shows each rule in words before Confirm, when the person opens the step", () => {
+    const conditions = [{ conditionTypeId: 4, operator: "Equal_To", testValue: "Yes", parameters: [{ name: "QuestionName", value: "VetYN" }] }];
+    const actions = [{ actionTypeId: 6, parameters: [{ name: "AuthLevel", value: "9" }, { name: "Reason", value: "Vet needed" }] }];
+    const slots = [{ path: "conditions.0.conditionTypeId", idKind: "condition-type" as const, sourceId: 4, name: "Get Answer" }, { path: "actions.0.actionTypeId", idKind: "action-type" as const, sourceId: 6, name: "Refer" }];
+    const records = RECORDS.map((record) => (record.unit.kind === "rule" ? { ...record, sourceIds: [...record.sourceIds, ...slots], body: { insurerId: 7, enabled: true, priority: 3, caseRecordType: "All", caseRecordStatus: "Quotation", conditions, actions } } : record));
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    render(<ImportProposal plan={built} issues={[]} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} records={records} />);
+    expect(screen.queryByText(/Vet needed/)).toBeNull();
+    const { n } = built.steps.find(({ kind, included }) => kind === "rules" && included)!;
+    fireEvent.click(screen.getByRole("button", { name: `Show the details of step ${n}` }));
+    const line = within(screen.getByRole("list", { name: `Rules of step ${n}` })).getAllByText(/Vet needed/)[0]!;
+    expect(line.textContent).toMatch(/^Rule \d+: Refers when the answer to VetYN is Yes\./);
+    expect(line.textContent).toContain("Synth Insurer");
+  });
+
   it("shows a blocked proposal with Confirm off, and names what blocks it", () => {
     renderProposal(plan());
     expect(screen.getByText(/^Blocked/)).toBeTruthy();
@@ -190,11 +207,14 @@ describe("The import proposal", () => {
     const { rerender } = render(<ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
     expect(screen.queryByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles })).toBeNull();
     rerender(
-      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2 }, onDownloadRatingFiles }} />,
+      <ImportProposal plan={built} issues={issues} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={{ ...run, ratingFiles: { files: 2, parts: [{ name: "synth-1.csv", bytes: new TextEncoder().encode("A,B\n1,2") }] }, onDownloadRatingFiles }} />,
     );
     expect(screen.getByText(IMPORT_PROPOSAL_TEXT.ratingFilesNote(2, "dev"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: IMPORT_PROPOSAL_TEXT.ratingFiles }));
     expect(onDownloadRatingFiles).toHaveBeenCalledTimes(1);
+    // Slice 19 Task 26: each rating file opens in the viewer.
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(within(screen.getByRole("dialog", { name: "synth-1.csv" })).getByRole("table").textContent).toContain("12");
   });
 
   // Slice 12 Task 10d: the ratings step gives one line for each rating, so each line of a step message shows apart.
@@ -587,7 +607,7 @@ describe("The read of the scheme insurers of a later batch", () => {
     expect(screen.getByRole("alert").textContent).toBe("Assist could not read scheme 70002 on the target.");
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
     expect(readLater).toHaveBeenCalledTimes(2);
-    expect(readLater).toHaveBeenLastCalledWith(70002);
+    expect(readLater).toHaveBeenLastCalledWith(70002, false);
   });
 
   it("offers a new import map, not Read again, when the scheme of the map is gone from the target", () => {

@@ -1,28 +1,31 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
-import { splitLookups } from "../../domain/bundle/read";
+import { splitLookups, ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import { SETTINGS_ACCESS_TEXT } from "../../domain/bundle/settings-access";
 import type { BuiltFileKind, Manifest } from "../../domain/bundle/types";
+import { fileDocument } from "../../domain/office/file-document";
 import { sizeText } from "../../jobs/export/words";
 import { withQuestionMapped, withQuestionRenamed, withUnitsLeftOut } from "../../jobs/import/edits";
 import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
-import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, openKindsText, refusedBundleText, reviewLine, splitText, targetLine } from "../../jobs/import/words";
+import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, importTitle, newMapQuestion, openKindsText, refusedBundleText, reviewLine, RUN_END_TEXT, runEnd, splitText, targetLine } from "../../jobs/import/words";
 import { closeImportQuestion, loadImportQuestion, loadNamesFiles, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
+import { ViewFiles } from "../parts/FileViewer";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
 import { Card, type CardFold } from "./Card";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import { EarlierLeftOut, IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
+import { EarlierLeftOut, ImportProposal } from "./ImportProposal";
 import { ImportMapPart } from "./ImportRunResult";
 import { MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
@@ -47,11 +50,10 @@ import { useStepFold } from "./useStepFold";
 
 export const IMPORT_TEXT = {
   ...IMPORT_RESULT_TEXT,
-  title: "Import a bundle: no proposal open",
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
-  kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
+  kinds: `A zip from an export, or manifest.json with its batch files. Assist loads a zip whose files have a total size of up to ${ZIP_READ_MAX_BYTES / (1024 * 1024)} MB. Load a larger bundle as its JSON files. Assist does not check summary.md.`,
   later: "For a later batch, load manifest.json with only the batch files to run now. Assist skips each batch that the import map records as done.",
   mapNeedsBundle: "An import map of an earlier run needs its bundle. Load its bundle first.",
   again: "Load another bundle, or an import map",
@@ -318,7 +320,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
   const heading = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(take);
   // The person pressed Start a new import map after the scheme of the map was not on the target. Confirm forgets it.
   const [forgetting, setForgetting] = useState(false);
   // Slice 2a Task 18: Close asks first when the person has work in the import. A new load and a run that starts drop the
@@ -358,12 +360,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     });
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer?.files ?? null);
-  }
-
+  const title = importTitle(runner?.state, plan !== undefined, job.run?.isPlanOfRun ?? false);
+  const ended = runEnd(runner?.state);
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -391,8 +389,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
       status:
         runner?.state.status === "running"
           ? "running"
-          : runner?.state.status === "finished"
-            ? "run finished"
+          : ended
+            ? RUN_END_TEXT[ended]
             : plan
               ? job.ready
                 ? runner
@@ -400,9 +398,9 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
                   : "ready, Confirm writes nothing yet"
                 : "blocked"
               : "nothing to apply",
-      done: runner?.state.status === "finished",
+      done: ended === "finished",
       current: plan !== undefined,
-      state: runner?.state.status === "running" ? "busy" : plan && !job.ready ? "blocked" : undefined,
+      state: runner?.state.status === "running" ? "busy" : ended === "stopped" ? "stopped" : plan && !job.ready ? "blocked" : undefined,
     },
   ];
   // The parts that show, in the order of the page. The section list links to each one.
@@ -429,7 +427,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     isHeld: needsBatches || (job.settings.count > 0 && !job.settings.chosen),
     line: whole && checked ? bundleLine(whole, checked.files, job.settings.chosen ? job.settings.count : 0) : "",
   });
-  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
+  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme, job.continued) });
   const { fold: reviewFold, open: openReview, close: closeReview } = useStepFold({
     canFold: isBuilt,
     line: job.shown ? reviewLine(job.shown, environment, job.importMapKeys) : "",
@@ -496,7 +494,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     <article className="proposal compare export-panel">
       <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
-          {IMPORT_TEXT.title}
+          {title}
         </h1>
         <LoopStrip stages={stages} />
         {job.canClose && (
@@ -556,6 +554,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             environment={environment}
             mode={job.existingMode ? "existing" : "new"}
             onMode={job.chooseTarget}
+            continued={job.continued}
             {...(fixedId !== undefined ? { fixedId } : {})}
             search={target.search}
             onFind={(text) => void target.find(text)}
@@ -634,7 +633,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
                 {IMPORT_TEXT.startNewMap}
               </button>
             ))}
-          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}{work.ratingFiles ? IMPORT_PROPOSAL_TEXT.forgetFiles(work.ratingFiles) : ""}</p>}
+          {forgetting && <p className="compare__note">{newMapQuestion(work.ratingFiles, plan !== undefined)}</p>}
         </div>
       )}
       {job.laterFailed && (
@@ -698,6 +697,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
               setAsksReview(true);
             }}
             mapApart
+            records={job.records}
+            targetSet={job.targetSet}
             {...(earlier ? { earlier } : {})}
             {...(job.run ? { run: job.run } : {})}
           />
@@ -712,11 +713,20 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         <div id={sectionId("map")} className="import-section">
           <Card title={IMPORT_TEXT.mapPlace}>
             {job.shownMap && runner && (
-              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
+              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} isProposalOpen={plan !== undefined} onDownload={runner.download} {...(schemeGone ? {} : { onForget: job.startNewMap })} />
             )}
             {earlier && <EarlierLeftOut {...earlier} />}
           </Card>
         </div>
+      )}
+      {checked && checked.files.size > 0 && (
+        <ViewFiles
+          names={[...checked.files.keys()]}
+          open={(name) => {
+            const content = checked.files.get(name);
+            return content && fileDocument({ name, type: "application/json", content, place: "import-bundle" });
+          }}
+        />
       )}
       <div
         id={sectionId("drop")}
@@ -725,13 +735,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         role="group"
         aria-label="Bundle drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         {dropFold && (
           <button type="button" className="export-link" aria-expanded={dropFold.open} aria-controls={dropBodyId} aria-label={`${dropFold.open ? "Hide" : "Show"} ${IMPORT_TEXT.again}`} onClick={dropFold.toggle}>

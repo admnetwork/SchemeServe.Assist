@@ -171,6 +171,7 @@ async function openScheme(number = 1) {
   const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
   if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal ${number}: Open ${SCHEME_NAME}` });
@@ -817,6 +818,7 @@ describe("the Update rules starting point", () => {
     const api = await start();
     fireEvent.click(card("Update rules"));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: String(SCHEME_ID) } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });
@@ -839,11 +841,12 @@ describe("the Update rules starting point", () => {
   });
 
   it("leaves the empty workspace and reads no rules when the search fails", async () => {
-    const api = await start(routes({ [`${DEV}/schemes/`]: () => json(500, {}) }));
+    const api = await start(routes({ [`${DEV}/schemes/`]: () => json(400, {}) }));
     fireEvent.click(card("Update rules"));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    await screen.findByText("SchemeServe returned an error (status 500).");
+    await screen.findByText("Assist could not read the schemes. SchemeServe returned status 400.");
     expect(proposalPanel().getByRole("heading", { name: "What must happen?" })).toBeTruthy();
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/rules`))).toHaveLength(0);
   });

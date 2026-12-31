@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase } from "../../../test/find";
 import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
@@ -19,7 +20,7 @@ const HIDE_NOT_DONE = "Assist could not hide the personal data, so it sent nothi
 const page = (items: unknown[]) => ({ skip: 0, size: 100, sortBy: null, sortDirection: 0, totalItemCount: items.length, items });
 const SCHEME = { schemeId: 55, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 };
 const MARINE = { ...SCHEME, schemeId: 66, name: "Synthetic marine" };
-const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00", createdDate: "2026-01-01T00:00:00", caseRecordRiskGroups: [], tags: [] };
 const OTHER_ROW = { ...CASE_ROW, caseRecordId: 790002, caseId: 620002 };
 const RECORD = { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" };
 const SET = setWithPages([question("Born", "Client.DOB"), question("Site", "Address"), question("Premises", "Address"), question("Rows", "TableControl", [column("Code", "Postcode")])]);
@@ -93,10 +94,7 @@ function send(text: string) {
 
 async function openCase(id = 620001) {
   const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
-  press("Open or find");
-  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: String(id) } });
-  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await findCase(id);
   await panel().findByRole("heading", { name: `Case ${id}: no proposal open` });
 }
 
@@ -105,8 +103,8 @@ async function openCase(id = 620001) {
 async function visitCase(marine = "Synthetic marine") {
   await openCase();
   press("Open or find");
-  fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${marine}, id 66` }));
   await screen.findByRole("heading", { name: new RegExp(`Open ${marine}`) });
@@ -465,10 +463,7 @@ describe("a case that Assist did not read", () => {
     await start(api);
     send("Ask Priya");
     await waitFor(() => expect(replies).toHaveLength(1));
-    press("Open or find");
-    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
-    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await findCase(620001);
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith("/790001/answers"))).toBe(true));
     act(() => replies[0].send(...same("c1")));
     expect(await log().findByText("Assist sent nothing to the model, because it still reads case 620001. Wait until the case is open. Then send the message again.")).toBeTruthy();
@@ -503,10 +498,7 @@ describe("a case that Assist did not read", () => {
     await start(api);
     send("Find a scheme for 7 Hidden Row");
     await waitFor(() => expect(replies).toHaveLength(1));
-    press("Open or find");
-    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
-    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await findCase(620001);
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith("/790001/answers"))).toBe(true));
     act(() => replies[0].send(...same("c1", "7 Hidden Row")));
     expect(await log().findByText(/^Assist sent nothing to the model, because it still reads case 620001\./)).toBeTruthy();

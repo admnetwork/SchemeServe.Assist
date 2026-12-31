@@ -320,6 +320,7 @@ describe("the open of a scheme with the configuration cards", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
     const before = api.calls.length;
@@ -330,7 +331,7 @@ describe("the open of a scheme with the configuration cards", () => {
   }
 
   // The requests of the open, as the path and the query of each, in order. The open of the Saved version also reads
-  // the data lookups and the insurers of the scheme and of the account for a scheme edit (src/ui/useOpenScheme.ts).
+  // the data lookups and the insurers of the scheme and of the account for a scheme edit (src/jobs/scheme/useOpenScheme.ts).
   function openRequests(api: ReturnType<typeof routes>, before: number): string[] {
     return api.calls.slice(before).map((call) => {
       const url = new URL(call.url, "https://assist.invalid");

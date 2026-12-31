@@ -2,12 +2,30 @@
 cardLabel: S12
 type: Guide
 title: "Plan: Slice 12, ratings and rates in the bundle"
-description: Ordered tasks with acceptance criteria and checkpoints for slice 12 Part A. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel.
+description: Ordered tasks with acceptance criteria and checkpoints for slice 12. First the rating records in the bundle and the export. Then the mapped rating and the ratings step of the import plan. Then the mapped rating files and the First Premium post, which give the client move. Then the rates of the Rates & Fees panel. Part B then builds the ratings of a specification, with buildings and contents first.
 tags: [plan, slice-12, rating, bundle]
 timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Plan: Slice 12, ratings and rates in the bundle
+
+## Where this stands
+
+2026-12-31, branch `feat/slice-12-fixed-premiums`. All its commits, up to `c124b7a2`, are in `feat/build-join-all`. They are not in `main` yet.
+
+- **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done. In a later run with the file of the ratings only, it checks that each fixed premium has a risk group. It cannot tell if that risk group is the one of the cover.
+- **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
+- **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
+- **Done:** the changes after the review of `45e9fede`. Each word of a price that the reading did not use now goes to the person (`price-words.ts`, `price-text.ts`, `left-texts.ts`).
+- **Done:** the last round after the review of `a48ff675`. The header, the line above, and the title of each price now go to the person too.
+- **Done:** a specification with its prices in prose, and with its rate table in another file (`sentences.ts`, `to-come.ts`, Task 24). These commits are after `c124b7a2`, and they are not in `feat/build-join-all` yet.
+- **Open:** the words that still pass with no question ("Words that wait", Task 24).
+- **Open:** a full rate table that a person types in place. Now the person can type one price for the cover.
+- **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
+- **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
+- **Dev check, one `Always Run` referral:** post one, and make a new business quote, an adjustment, and a renewal. Each one must refer.
+- **Dev check, a cancellation:** cancel a case of that scheme, and see if the `Always Run` rule also refers the cancellation.
+- **Next step:** the full gate on `feat/build-join-all`.
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
@@ -15,7 +33,7 @@ Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-rating
 All commands run in `ss-assist-app/` under Node 22. Each task ends with `pnpm test` and `pnpm build` passing.
 The spec holds the design. A task cites the spec and does not restate it. Read the cited section before you start a task.
 
-This plan covers Part A only. Part B, the generator, gets its tasks in a later change to this plan, after Part A is in use.
+Tasks 1 to 14 are Part A. Tasks 15 to 27 are Part B, the generator, added on 2026-12-30.
 
 ## Overview
 
@@ -26,6 +44,13 @@ Part A builds in five phases. Phases 1, 3, 4, and 5 each end with a feature that
 3. **Phase 3, the rating files.** Tasks 8 and 9. The import gives a ZIP of mapped rating files. This phase gives the client move.
 4. **Phase 4, the First Premium post.** Task 10. The import posts each First Premium rating that the rule of the spec allows. The other ratings stay in the files.
 5. **Phase 5, the rates.** Tasks 11 to 14. The bundle holds the rates of the Rates & Fees panel. An AdmSuperUser import writes them. An Administrator import gives a list of values.
+
+Part B builds in four phases. Each one ends with a price that Nic can check on dev.
+
+6. **Phase 6, buildings and contents.** Tasks 15 to 21. The First Premium rating, with the policy fee and the policy minimum.
+7. **Phase 7, loadings.** Tasks 22 and 23. The loadings, the discounts, and the evaluation.
+8. **Phase 8, optional covers.** Tasks 24 and 25.
+9. **Phase 9, adjustment and renewal.** Tasks 26 and 27. The files that the person uploads.
 
 Nic changed the plan on 2026-12-18: the First Premium post comes before R21, and the rates are part of slice 12. R20 became R21, because R20 was taken.
 
@@ -414,9 +439,475 @@ Status: done (2026-12-21). `bundleRecords` adds the new slots when Assist loads 
 
 Status: the ratings part is done (2026-12-18). The spec section "What the build found" records Tasks 1 to 10, and the slice 7 spec links to the slice 12 spec. Nic deferred no check, so `docs/deferred-checks.md` does not change. The rates part waits for Tasks 11 to 13.
 
-### Checkpoint: Complete
+### Checkpoint: Part A complete
 - [ ] Each success criterion of Part A in the spec is met.
 - [ ] Tests pass offline. No test calls SchemeServe.
+
+## Part B: the rating generator
+
+Read the spec section "Part B: the rating generator" before each task. Each task runs `pnpm test:changed`, and `pnpm typecheck` in the queue.
+Tasks 15 to 18 need no model call and no write. They can start while slice 18 is in work. Task 21 changes `built-bundle.ts`, so it waits for slice 18 Task 9.
+
+### Phase 6: Buildings and contents
+
+#### Task 15: Rating items and their checks
+
+**Description:** Define the rating item of the spec: target, basis, factors, cells, and source. Add the pure checks of step 3. Make synthetic fixtures, and one fixture by hand from sections 6.2, 6.3, and 6.8 of the E4 specification.
+
+**Acceptance criteria:**
+- [ ] Each cell has one state: built, refer, needs a decision, or not built with a reason.
+- [ ] The checks refuse an unknown question or answer, and a number that is not in the source text.
+- [ ] The checks refuse two bands that overlap, and an option with no cell.
+- [ ] A gap between two bands is an open decision, not a silent zero.
+
+**Dependencies:** None.
+**Files likely touched:** `src/domain/build/ratings/items.ts`, `src/domain/build/ratings/check-items.ts` (new), tests.
+**Estimated scope:** M.
+
+Status: built (2026-12-31). The loadings of section 6.7 are in the fixture too, because T1, T4, and T8 need them.
+
+#### Task 16: Risk groups and charges in the built set
+
+**Description:** From the rating items, add one risk group for each cover to the built set. Also add a charge for each property cover, and the loading that a minimum needs. First prove that a built set can hold source risk group ids that the import maps after Publish, as an exported set does. If it cannot, stop and report.
+
+**Acceptance criteria:**
+- [ ] The set for buildings and contents has the groups `Main`, `Buildings`, and `Contents`, two charges, and `AutoLoad_Total_Main`.
+- [ ] No name that the set already has is used again.
+- [ ] A build with no rating items gives the same set as today.
+- [ ] The import plan accepts the set, and it maps each `Basic_<id>` name.
+
+**Dependencies:** Task 15.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts` (new), `src/domain/build/spec-assemble.ts`, tests.
+**Estimated scope:** M.
+
+Status: built (2026-12-31), but not joined to the build. Task 21 does that.
+The proof is `src/jobs/import/import-steps-built-ratings.test.ts`. It runs the import against a fake Core: the made-up ids of the risk groups and the insurer map to the target ids after Publish. The proof found one fault. The scheme id of a built bundle is text, so the import refused the rating. `rating-import.ts` now makes it a number.
+The set has the names `BuildingsSICalc` and `ContentsSICalc`, and the loadings of section 6.7.
+
+#### Task 17: Build the First Premium rating
+
+**Description:** Code builds a `RatingBody` from the checked items: resets, cover and rate for each property, policy minimum, policy fee, IPT, and insurer commission. When the person gives no IPT rate, the rating does not set IPT, and the scheme rate stays.
+
+**Acceptance criteria:**
+- [ ] The table order is the order of the spec, and each table that can have no match has a reset before it.
+- [ ] A rate for each 1,000 is converted one time, with no loss of a decimal place.
+- [ ] Each row names the cell that it came from. A cell that is not built has no row.
+- [ ] The body passes the rating checks of Part A against the set of Task 16, and it has no empty value.
+
+**Dependencies:** Tasks 15 and 16.
+**Files likely touched:** `src/domain/build/ratings/build-rating.ts` (new), tests.
+**Estimated scope:** M.
+
+Status: built (2026-12-31). It also builds the loadings on a property and on the policy, which were a part of Task 22.
+It refuses a fixed premium. `settings.ts` has the default of each question.
+The switches are built too (2026-12-31): loadings that add, IPT on the fee, and the covers of each loading. The spec has them in "The switches".
+The policy minimum runs only when there is a premium, so a case that only refers does not cost 250.00.
+
+#### Task 18: The price calculator
+
+**Description:** Write the calculator for the rating body, and the direct calculation from the rating items. Compare them.
+
+**Acceptance criteria:**
+- [ ] The two prices agree for each cell, at each end of each band, and below and above the minimum.
+- [ ] The buildings example of the spec gives 340.00, 40.80, and 430.80.
+- [ ] A case with two properties gives the price of each property and the total.
+- [ ] The calculator refuses an action, a condition, or a formula that it does not know.
+- [ ] A fault put in the builder on purpose makes the comparison fail.
+
+**Dependencies:** Task 17.
+**Files likely touched:** `src/domain/build/ratings/price.ts`, `src/domain/build/ratings/expected-price.ts` (new), tests.
+**Estimated scope:** M.
+
+Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its source, and nobody tested one on dev.
+`test/rating-key.ts` has the hand prices of T1, T2, T4, and T8. They are a draft, and nobody approved them.
+Each other answer to questions 7, 8, and 9 has a hand price too, and the built rating gives it. `price-state.ts` gives the words for a case with no price.
+After a review (2026-12-31), the checks refuse two items for one target, and a cover with no rate. They also refuse a rate with another unit, and a band that is one step short.
+The comparison also runs each case as a second quote with old values.
+Limits: an answer such as "30%" matches no band, and a decimal in a Number question falls between two bands. Neither calculation gives a message. A factor and the covers must be in one table question.
+
+#### Task 19: Read the rating items with the model
+
+**Description:** Find the units that can hold a rate, and read them with one streamed call for each group of units, through the adapter. Send only the faults back, one time. Measure effort `high` and `max`. Nic decides the effort, because the agreed list of steps does not have this one.
+
+**Acceptance criteria:**
+- [ ] Each unit of section 6 has an item, or is in the closed list "no rate".
+- [ ] The answer has no id, no action name, and no converted rate.
+- [ ] A failed call names its units, and the person can run it again.
+- [ ] The tests use a fake AI binding.
+
+**Dependencies:** Task 15.
+**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/` (`units.ts`, `reply.ts`, `read-item.ts`, `read.ts`), `src/worker/routes/act.ts`, `src/ui/build/rating-calls.ts`, `src/ui/build/rating-run.ts`, `eval/e4/ratings-run.ts`, tests.
+**Estimated scope:** L.
+
+Status: the code is built (2026-12-31). The first model run (`high`) built 4 rows only. The cause was code: it gave no answers to the Yes and No questions of a built set. After the fix, the same replies give 27 rows, and each unit has an item or a reason. Four hand prices agree. The prompt changed after that run, so the first criterion needs a new run.
+
+The read now also compares each cell with the words of its row. It checks the direction of a loading, the referral, the covers, the answers, and the bands. A review put 1,256 wrong entries in a good reply. 172 of them changed a price with no sign before, and 22 do now.
+
+No swap of two rates is left. The 22 are:
+- 14 in the table with two columns of construction. The rate goes to the other column, or to one more answer.
+- 8 in the claims rows. A cell has a wrong number of claims, or the number is in another row.
+
+A person sees these only in the comparison with the source row (Task 20b). `eval/e4/README.md`, "The ratings", has the commands. No view starts the call yet. Task 20b calls `runRead` and then `ratingSpecOf`. In the tests, a fake model gives the hand-written items, and the ratings then give the hand prices.
+
+Three model runs gave the same rates and the four prices of the draft key (2026-12-31): two at effort `high` and one at `max`. Nobody approved the key. The replay is `pnpm eval:e4:ratings --replay <folder>`.
+
+#### Task 20: The state of the editor
+
+**Description:** Keep the changes of the person apart from the read items, as a list. Apply them to the items, run the checks, and build the rating. Put the state in a job, so that both designs of the UI can use it.
+
+**Acceptance criteria:**
+- [x] The person can change a value, a band end, a discount, or the covers of a loading. The person can also answer an open decision, or leave out an item.
+- [x] Each change holds the value of the specification, and the person can go back to it.
+- [x] A value of the person needs no number in the source text. Each other check still runs.
+- [x] A new read of an item does not drop a change with no word.
+- [x] The state gives the example prices before and after the change.
+
+**Dependencies:** Tasks 18 and 19.
+**Files likely touched:** `src/domain/build/ratings/edits.ts` (new), a job module, tests.
+**Estimated scope:** M.
+
+Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` have the functions, and `src/jobs/build/useRatingEdits.ts` has the state.
+
+#### Task 20b: The editor of the rating items
+
+**Description:** Show each rating item as its table, beside its source text, and edit it in place. This is the first version that a person can use.
+
+**Acceptance criteria:**
+- [x] A change in a cell changes the example prices, and the screen shows the effect in pounds.
+- [x] A changed value has a mark, the value of the specification beside it, and a way back.
+- [x] Each rate is beside its source cell. No check can find two rates that changed places, such as House and Flat, so the person must see it.
+- [x] The editor shows the open decisions, each number with no row (`noRow`), and what the rating does not have (`notBuilt`).
+- [x] Each default that the specification does not decide shows its effect in pounds, and it has a switch. It does not stop the person.
+- [x] A "Refer" cell shows the rule of slice 18 that covers it, or says that no rule does.
+- [x] The price has the label "calculated by Assist". A case with no price shows "Refers, no price." and no amount.
+- [x] A click that drops work asks first.
+
+**Dependencies:** Task 20. The link to a rule needs slice 18 Task 15.
+**Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
+**Estimated scope:** L.
+
+Status: the editor is built (2026-12-31), and the build of a specification shows it (`SpecRatings.tsx`). It takes the name of the rule through `ruleOf`. `pnpm designs Rating RatingEdit RatesInBuild` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
+
+#### Task 20c: Rows, factors, and new items
+
+**Description:** Let the person add and delete a row, a factor, and an item. Let the person change the answers of a made-up case.
+
+**Acceptance criteria:**
+- [ ] A new row takes only questions and answers of the set.
+- [ ] The person sees at once an overlap, an answer with no row, or a gap between two bands.
+- [ ] A new item has no source text, and the editor says so.
+- [ ] The person can change each answer of the example case, and add a property.
+
+**Dependencies:** Task 20b.
+**Files likely touched:** `src/domain/build/ratings/edits.ts`, `src/ui/build/RatingEditor.tsx`, tests.
+**Estimated scope:** M.
+
+#### Task 20d: The editor of the built tables
+
+**Description:** Show the built tables with the conditions and the actions of SchemeServe, and edit them in place.
+
+**Acceptance criteria:**
+- [ ] The person can change, add, and delete a condition, an action, a value, a row, and a table.
+- [ ] The name lists come from `rating-names.ts` of Part A. A name that Assist does not know gives a warning.
+- [ ] When the calculator does not know the form, the editor says that it has no price for the rating.
+- [ ] A change of an item with an edited table asks which one to use. A test proves that no edit goes with no word.
+
+**Dependencies:** Task 20b.
+**Files likely touched:** `src/domain/build/ratings/table-edits.ts` (new), `src/ui/build/RatingTables.tsx` (new), tests.
+**Estimated scope:** L.
+
+#### Task 21: Hand over and post
+
+**Description:** Put the ratings in the built bundle as Part A records. The person chooses the insurer in the import proposal. The import sets it as the default insurer of each group, and then uses the post of Part A.
+
+**Acceptance criteria:**
+- [ ] The proposal shows the new groups, the charges, and the rating before `Confirm`.
+- [x] An open decision or an item with a fault blocks the hand over and says which one.
+- [x] With no insurer, the proposal blocks the rating with the reason.
+- [ ] With two insurers, the person chooses which ones get the rating.
+- [ ] The import posts after Publish with target ids, and reads the rating back.
+- [x] The person can download the same rating as a file, in place of the post by Assist. The file and the post come from one record.
+- [x] The record holds each edit of the person.
+- [ ] A bundle with no ratings stays the same as today.
+
+**Dependencies:** Tasks 16, 17, and 20b, and slice 18 Task 9. Task 20d adds the edits of the built tables.
+**Files likely touched:** `src/domain/build/built-bundle.ts`, `src/domain/build/hand-over.ts`, `src/domain/bundle/import-plan.ts`, `src/domain/bundle/rating-plan.ts`, tests.
+**Estimated scope:** L.
+
+Status (2026-12-31): it works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 calls it, and shows the editor and the choice "Import with no ratings".
+The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted rating has the target ids. The calculator gives the prices of the screen for it. Nobody posted a built rating to SchemeServe.
+In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
+A value of 0 and a very high or very low value block the hand over until the person answers. A cover with no price and no referral rule (Task 26b) also blocks it. Two calculations that do not agree block it too. Assist compares them in the three ratings, for each cell at each end of its band. So the block stays the same in each row of the editor.
+A text that the editor did not take blocks the import too, and the reason names the cell.
+A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
+When the live rating has other content, somebody can have changed it by hand. The rating is then a file, and there is no choice to post it. The person can upload the file in SchemeServe.
+The proposal and the result say when the scheme is published with no rating.
+Not built: the choice between two insurers. The proposal names each insurer with no rating. Task 26 adds the files for an adjustment and a renewal.
+
+### Checkpoint: The first price
+- [ ] Nic builds the test specification and imports it on dev with one insurer.
+- [ ] A case with one property and a case with two properties have the same price in SchemeServe and in Assist. These cases have no loading.
+- [ ] A small case gives the policy minimum of 250 before IPT and the fee.
+- [ ] If a price differs, change the calculator before Phase 7.
+
+The price check of Nic on dev has six cases. `DEV_CHECK` in `test/rating-key.ts` has the answers and the hand calculation of each one.
+Use a scheme with no rule that changes a premium, with no commission flex, and with another policy fee than 50. IPT is 12%.
+Each building is a house of 400,000 with one claim of 500, unless the case says another thing.
+
+| Case | Answers | Net | Total | Facts |
+|---|---|---|---|---|
+| D1 | Buildings 100,000, no claims | 250.00 | 330.00 | F12, F13, F15, F16 |
+| D2 | T2: a house and a flat, with contents, no claims | 499.50 | 609.44 | F6, F7, F9, F10, F11 |
+| D3 | Two houses: 31 days empty with Grade II, and 90 days empty | 892.50 | 1,049.60 | F3, F8 |
+| D4 | T8 with total claims of 12,000 | 431.25 | 533.00 | F5 |
+| D5 | Buildings 588,100 | 499.89 | 609.88 | F17 |
+| D6 | Contents of 20,000. Then select no contents, keep the sum, and quote again | 380.00, then 340.00 | 475.60, then 430.80 | F26 |
+
+The rating has all its loadings already, so the six cases need no other build. When D3 differs, quote each house alone.
+
+### Phase 7: Loadings
+
+#### Task 22: Loadings and discounts
+
+**Description:** Build the loadings of 6.7. A factor of a property gives a loading on that property. A factor of the policy, such as claims, gives a loading on the risk group. A discount is a loading with a negative number.
+
+**Acceptance criteria:**
+- [ ] "Two claims or a total of 10,000 to 25,000" gives the loading one time, also when both are true.
+- [ ] A loading of 25% and a loading of 10% follow the answer to question 8 of the spec.
+- [ ] A case with no answer for the factor gets no loading.
+- [ ] The person can change the covers of each loading in the editor. The editor shows the default and its effect in pounds, so no default is silent.
+- [ ] The two calculations agree for each loading and for two loadings together.
+
+**Dependencies:** Checkpoint "The first price".
+**Built before this task (2026-12-31):** the loadings and the switches, in Tasks 16 to 18.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Estimated scope:** M.
+
+#### Task 23: The rating part of E4
+
+**Description:** Write the key of section 6. It has each cell with its state. It also has the cases for T1, T2, T4, and T8, each with a price that a person calculated. Add the score. An expert approves the key and the marks before the first scored run.
+
+**Acceptance criteria:**
+- [ ] The score gives right, wrong, invented, and lost cells, each on its own.
+- [ ] The score also compares the four prices.
+- [ ] A test fails when a cell of the key does not exist in the specification.
+- [ ] Three runs are in `docs/model-results.md`, and the worst one passes the marks.
+
+**Dependencies:** Tasks 19 and 22, and the answer to question 11 of the spec.
+**Files likely touched:** `eval/e4/rating-key.ts`, `eval/e4/rating-score.ts` (new), `eval/e4/README.md`, tests.
+**Estimated scope:** M.
+
+### Checkpoint: Loadings
+- [ ] T1, T2, T4, and T8 have the same price on dev as in the key. T4 and T8 also refer.
+
+### Phase 8: Optional covers
+
+#### Task 24: Optional covers and liability
+
+**Description:** Build the fixed amounts of 6.4, 6.5, and legal expenses. Build the 10% of loss of rent with its minimum, and the 15% of accidental damage. A cover that is an add-on gets its own rating with its own risk group.
+
+**Acceptance criteria:**
+- [ ] A cover that the case does not select costs zero, also after a change of the answer.
+- [ ] Loss of rent reads the buildings premium after the table that calculates it. Its minimum applies only when the case selects the cover.
+- [ ] An add-on group has its own rating, and the import posts one rating for each group.
+- [ ] A missing question, such as the liability limit, is an open decision with a suggested question.
+- [ ] The editor of Task 20b can change each new kind of item.
+- [ ] The two calculations agree with and without each cover.
+
+Status (2026-12-31): the fixed amounts work in the tests, with two made-up schemes that are not property owners. The code knows three kinds of price: one amount, an amount for each answer, and Refer. It has no name of a cover, no limit, and no amount.
+- When no question asks for a fact, such as a limit, the rating uses the default of the specification. The editor shows the sentence, and the person can choose another row. With no default, each case refers, and Assist asks.
+- When a question asks for the fact, each answer has its price or its referral.
+- These premiums have IPT, the commission, the policy minimum, and the renewal uplift. The other loadings do not change them by default. The person can tick them.
+- A premium for each vehicle, each employee, or each property is "not built" with the reason.
+- The premium is in the main rating and not in a rating of its own group. It is a question of the group "Calculation" on the page of the totals. F31 and F32 in `engine-facts.ts` give the sources.
+
+Accidental damage also works, as a percentage of the premium of the covers that the text names. SchemeServe gets it as a loading of these covers, for each property that has the cover. So its amount is in the premiums of buildings and contents, and it has no line of its own. The specification does not say if the percentage is on the premium with its loadings. The default is with them, and a switch changes it. When the text says it, Assist uses the words of the text and shows no switch.
+
+Two such percentages of one premium add, because one is not on the other: 20% and 10% of 200.00 give 260.00.
+
+Both calculations use the same reading, so they agree on a wrong price. So code compares the text of each price with what the rating uses (`price-text.ts`). It also reads the next bullet or sentence, and each text of the section that names the cover.
+- Code takes away the words that the reading used, and the general words of a price (`price-words.ts`). Each other word goes to the person. When you are not sure about a word, do not put it in the list of the general words.
+- A number, a multiplier such as "doubled", a period such as "monthly", and "for each claim" have a question of their own.
+- Each other text goes in one question for the scheme, "These words are not in the rating". It is a list with the price, the text, and the section. One answer agrees with all.
+- The notes of a rate table are one entry of that list. A note goes when an accepted rule tests the same number of the same thing.
+- A row of the table that no item holds always gives a question.
+- A price of the cover in another section gives a question too.
+- An uplift on the expiring premium has its own question, because the rating uses the current rates.
+- The title of the section, the line above, and the header of a table have the same check. Each table or section has one entry. These words also stay beside each price in the tables of the editor.
+- The entries with a limit or a tax come first. Each entry has the unused words in bold and the price that the rating uses. The notes of a table have one line for each row.
+- For a minimum, words such as "plus", "optional", and "base" also go to the person, because they say which premiums the minimum is for.
+- A fee "plus IPT" goes to the person, with the name of the switch that decides it.
+- The import waits until the person agrees.
+- The question also comes when a cover can belong to the rows of a table. It comes only when the text does not say "policy".
+- A minimum that leaves a cover out also gives a question, because the minimum of the rating is on all covers together.
+- A minimum charge for an adjustment is "not built", because the rating of an adjustment has the premium of the full term. The minimum of the policy stays.
+- A limit that the rating assumes is in the text of the SchemeServe question and beside the example price.
+
+A question can have an option that no row of the rate table names, such as "Other". The specification then gives no rate for it (`no-rate.ts`).
+- The cell refers by default, with the same rule and the same switch as each other cell that refers. The reason names the question and the option.
+- The other rows of the table stay, and the import does not wait.
+- The person can type a rate in the table, or choose the rate of another row.
+- Code looks for the option in the rows and the header of the table. It does not use the reason of the model.
+- Code then looks in the other texts of the specification, outside the rules. If one gives a price for the option, the cell stays a decision, and it shows the text.
+- One line that does not stop the import names the options with no rate.
+- If the table names the option but gives no rate, the cell stays a decision that stops the import. Two rates for the same answers also stay a decision. An open IPT rate stays a question, and it does not stop the import, as before.
+
+Words that wait. A word list never becomes complete, so the text beside each price is the last protection.
+- A price of a cover in another section can be a limit, so some words there stop the question. These are "limit", "excess", "indemnity", "sum insured", and "maximum".
+- The words "up to", "more than", "less than", and "exceed" stop it too.
+- A section title such as "Limits and prices" stops the question for each price of a cover in that section.
+- A fee "before IPT" gives an entry, although the default agrees with it.
+- "Or more" gives an entry only directly after a price of the item. "Or above" and "or higher" have no check of their own.
+- In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
+- A title or a header of a table can give an entry that changes no price, such as "Rating basis". The two saved runs have three of these.
+
+A specification can give all its prices in one paragraph (`sentences.ts`).
+- A sentence belongs to the item with its number and a word of its name. Without a number, the words of the name decide.
+- A sentence of an item that is "not built" gives no entry for its own price, because the item has its own line. Each other number or multiplier in that sentence gives an entry.
+- In a section with prices, each sentence that no item uses gives an entry with the name of the section. This is also true for a paragraph of its own. Only a sentence with general words alone gives none.
+- The list has two parts and one answer. The sentences with a number, a multiplier, a period, or a price word come first. The others come under "Other sentences of this section".
+- A table with an amount or a percentage gives one entry when no item uses a row (`unused-tables.ts`). The entry has the section, the header, the count of rows, and the reason of the model.
+- That table gives no entry when each of its rows with an amount gave an accepted rule. Code compares the unit id only. Equal numbers or equal words are no proof, so a table of limits can keep its entry.
+- A row can be a rule and a price, such as "25% loading, referral". So a table keeps its entry when a price word is in a row with an amount, in the header, or in the section title.
+- When Assist built no item, the page and the hand over show the same lines (`no-rating.test.ts`). They show each table, each sentence with a price, each item that Assist cannot build, and the sections that were not sent. Each line has the reason.
+- Both say that SchemeServe gives no price for the scheme before it has a rating. When the specification has prices, the person accepts this one time before the import. The titles of the sections that were not sent do not block.
+- A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.
+- The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
+
+A cover with no number in the specification refers by default (`to-come.ts`).
+- A question that does not block says that the rate table is still to come. The person can type one price in place.
+- With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
+- Core permits such a case. It checks a required question only on a page that shows for the type of quote (`SchemeServe.QuoteApi/DAL/ValidationData.cs:75-112`). A cancellation runs the rules with no check (`BLL/CaseRecordCreationService.cs:343-355`).
+- With a number in its text, also in words, the cover stops the import, and its question quotes the text.
+
+An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
+- The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
+- A number for the answer "No" is the normal one. So is a number whose text has a word such as "unless" or "standard".
+- For the commission, a question that does not block names the other case, because the commission changes no price of the client. A person must set the other rate by hand.
+- For the other items, the list of the unused words names the other case, so the import waits.
+- With two or more numbers, the item is "not built", and its line gives each number with the text.
+- An item with no number gives way to an item of the same kind that has the number. This is also so when it refers.
+- The item with the number takes the text of the other one, such as "The fee for a taxi firm is to be agreed".
+- A text that says only that no number is given goes away.
+- The question names the number that the rating uses, and the case that has it.
+
+After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
+
+Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.
+
+**Dependencies:** Task 22.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Estimated scope:** L.
+
+#### Task 24b: A price for a cover that has none in the specification
+
+**Description:** When the specification gives no price for a cover, the referral of Task 26b stays the default. The person can type a price for the cover. Assist also proposes an amount, as a guess from the size of the scheme (Nic, 2026-12-31). Do not build this task before Nic answers the open question.
+
+**Acceptance criteria:**
+- [ ] The person can type one amount for a cover with no price. The rating then has the amount, and the referral goes.
+- [ ] A proposed amount has the mark "a guess of Assist", and it says what it comes from.
+- [ ] The proposed amount goes in the rating only after the person accepts it.
+- [ ] No amount is in the code for a kind of cover.
+
+**Open question:** Where does the guess come from? Three possible sources are other schemes of the same client, the other premiums of the specification, and the model. The specification also does not always give the size of the scheme.
+
+**Dependencies:** Task 24.
+**Estimated scope:** M.
+
+#### Task 25: The minimum for each property
+
+**Description:** SchemeServe has no action for a minimum of 75 for each property. Add one charge for each property that holds the difference up to the minimum, from a fixed formula. Try it on dev before the review offers it.
+
+**Acceptance criteria:**
+- [ ] A property below the minimum gets the difference. A property above it gets zero.
+- [ ] The policy minimum applies after the property minimum.
+- [ ] If the formula does not work on dev, the item is "not built" with the reason.
+
+**Dependencies:** Task 24.
+**Files likely touched:** as Task 24.
+**Estimated scope:** S.
+
+### Checkpoint: Optional covers
+- [ ] A case with each optional cover has the same price on dev as in the key.
+
+### Phase 9: Adjustment and renewal
+
+#### Task 26: The Adjustment and Renewal files
+
+**Description:** Build the two ratings from the same rating items, with their own policy fee and, for renewal, the 5% loading of question 10. They go in the bundle, and the import gives them as rating files.
+
+**Acceptance criteria:**
+- [x] The Adjustment rating has the same tables as First Premium, with a fee of 25.
+- [x] The Renewal rating has a fee of 50. It uses the current rates and then 5%, with a switch if SchemeServe can use the expiring premium (question 10).
+- [x] The import does not post them while R21 is open. The result tells the person to upload them after the First Premium post.
+- [x] Each file reads back to the same rating with the CSV reader of Part A.
+- [x] The person can edit each of the two ratings in the editor. A change of a First Premium item changes the three ratings, and the editor says so.
+
+**Dependencies:** Task 21 for the files. Task 24 for all covers.
+**Files likely touched:** `src/domain/build/ratings/build-rating.ts`, `src/domain/build/built-bundle.ts`, tests.
+**Estimated scope:** M.
+
+Status (2026-12-31): built, and nobody uploaded a file to SchemeServe. `quote-types.ts` selects the items of each type. An item for one type replaces the item of a new policy that gives the same thing.
+SchemeServe does the calculation for the days that remain, so the Adjustment rating gives the price of the full term (F28 in `engine-facts.ts`). The Adjustment rating always sets IPT as a rate (F29), and it does not set the renewal uplift (F30).
+Assist does not offer the uplift on the expiring premium. The package of the engine has a form for the result before, but no export and no case proves that a rating can read it.
+Nic checks on dev: an adjustment that adds contents in the middle of the term, and an adjustment after a renewal.
+
+#### Task 26b: The referral of a cover with no price
+
+**Description:** A client can choose a cover that has no price in the rating. SchemeServe then gives a price that leaves the cover out, with no message. Assist makes a referral rule for each such cover.
+
+**Decision (Nic, 2026-12-31):** Assist makes the referral rule by default, and an underwriter can take it out again. Some schemes have agents who pay in bulk and in arrears, and they can need another behaviour. So the rule is never fixed.
+
+**Acceptance criteria:**
+- [x] Each cover that the person can choose and that has no price gets one referral rule. The reason of the rule says why. A rule in SchemeServe has no name.
+- [x] A switch for each cover changes the rule to "Give a price without this cover".
+- [x] The rule has the level that the person chose for the referrals of the specification. With none, or with more than one, Assist asks.
+- [x] When a rule of the specification refers the same answer, Assist makes no second rule, and says so.
+- [x] A cover with no question blocks the hand over until the person chooses "Import without the price of this cover". "Import with no rules" does the same for each cover with no price.
+- [x] A new number in the cells of such a cover takes the rule away.
+- [x] The screen shows the switch, the level, and the state of each cover, in the card "Rating" of the build.
+
+**Dependencies:** Tasks 21 and 26, and the rules of slice 18.
+**Estimated scope:** M.
+
+Status (2026-12-31): the domain part works in the tests. `noPriceRules` in `src/domain/build/rules/no-price-rules.ts` gives the state of each cover, and `noPriceReferrals` gives the rules for `rulesParts`. `useRatingEdits` holds the choices in its settings: `pricedWithout` and `noPriceLevel`. `RatingReferrals.tsx` shows them. With "Import with no ratings", the bundle has none of these rules. Nobody ran such a rule in SchemeServe.
+Not built: a new price for a cover that has no rate item, because the editor cannot add an item before Task 20c. The rule comes from the prices of the rating, so an item of Task 20c will take it away with no more code.
+
+#### Task 26c: The referral of a cell that refers
+
+**Description:** A cell of a rate table can say Refer. When no rule refers its case, SchemeServe gives a premium of zero, or a price that leaves out the property. Nic's decision of Task 26b applies here too: Assist makes the rule by default, and the person can take it out.
+
+**Acceptance criteria:**
+- [x] Each cell that refers gets a rule with the conditions of the cell and of its cover. The reason has the names of the item and the cell.
+- [x] Bands that touch share one rule. Two answers of a list need two rules, because no source proves the form of a list in a rule.
+- [x] Assist makes no second rule when a rule of the specification refers each case of the cell.
+- [x] The hand over blocks when the person left out that rule, or imports with no rules. "Import without these referrals" opens it again.
+- [x] The id of an item comes from its unit and its content. So a later read cannot move a change of the person to another item.
+- [x] The screen shows the state and the switch of each cell, in "Referrals of the rating" of the card "Rating".
+- [x] A price that the person types in place of Refer means that the cell does not refer, and Assist makes no rule. A rule of the specification can still refer the case. The editor and the notes then say so, and the editor names the rule.
+- [x] A rule of the specification can refer some answers of a cell only. Assist then makes rules for the other answers only. When the person left out that rule, the hand over blocks for those answers.
+- [x] When a new read gives a row other answers, the editor asks if the change stays. The import waits for the answer.
+- [x] When two tables refer the same cases, the bundle has one rule for them. Each cell keeps its own switch.
+
+**Dependencies:** Task 26b.
+**Estimated scope:** M.
+
+Status (2026-12-31): the domain part works in the tests. `referCells` in `src/domain/build/rules/refer-cells.ts` gives the state of each cell, in `review.referCells`. `ratingReferrals` gives the rules of the covers and the cells for `rulesParts`. The setting `cellsWithoutRule` holds the switches. Nobody ran such a rule in SchemeServe.
+A table with no key column cannot tie two conditions to one property. The rule then tests only the cell, and the notes say that it refers more cases.
+
+#### Task 27: The docs of Part B
+
+**Acceptance criteria:**
+- [ ] The spec, `docs/index.md`, `docs/rewrite-brief.md`, and `docs/model-results.md` match the build.
+- [ ] A new page in `docs/` records the facts of the rating engine that the cases on dev proved.
+- [ ] Each changed doc has 0 hard violations from the linter.
+
+**Dependencies:** all.
+**Estimated scope:** S.
+
+### Checkpoint: Part B complete
+- [ ] Nic uploads the two files on dev. T10 and T11 give the price of the key.
+- [ ] Nic runs one specification from start to end, and says what is wrong with each part.
 
 ## Risks and mitigations
 
@@ -426,8 +917,11 @@ Status: the ratings part is done (2026-12-18). The spec section "What the build 
 | `import-steps.ts` and `import-plan.ts` grow further. | Medium | New logic in `rating-plan.ts`, `rating-files-step.ts`, and `rating-post-step.ts`. The review checks the size of each change to the two files. |
 | A large scheme has many ratings, so the export and the bundle get larger. | Medium | Each rating is one unit. Task 1 finds how `planBatches` treats a unit over the size limit, and adds a test for a large rating. |
 | The engine selects among ratings in a way that Assist does not know (Core fact 12). | Medium | Query R5 shows the groups of the client scheme. Nic checks a quote of each record type after the move. |
+| The engine calculates in a way that the decompiled copy does not show. | High for Task 18 | The first checkpoint compares two real cases before more work starts. |
+| Slice 18 and Part B change the same files of the build. | Medium | Tasks 15 to 18 use new files only, except for `spec-assemble.ts`. Task 21 waits for slice 18 Task 9. |
 
 ## Open questions
 
 - Query R5 is answered for the first target scheme on labs. The spec records the counts.
 - Does the admin upload delete a rating of another record type? Nic checks the first upload after the First Premium post.
+- Part B: question 11 of the spec.

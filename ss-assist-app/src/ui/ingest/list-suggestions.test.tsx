@@ -7,16 +7,16 @@ import { question, setWithPages } from "../../../test/question-set-builder";
 import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../domain/ingest/units";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
-import { CLEAN_TEXT } from "./clean-rule";
-import { DECISION_TEXT } from "./DecisionRow";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
+import { DECISION_TEXT } from "../../jobs/submission/decision-words";
 
 // A value that matches no option of a long list (slice 13 Task 49), in the whole app. Each value is made up, and no call goes to a
 // model. MARK is in each row of the lookup, so a test finds each row that goes out.
 vi.setConfig({ testTimeout: 30_000 });
 // A small window puts the list in parts.
 const model = vi.hoisted(() => ({ windowTokens: undefined as number | undefined, delayMs: 0, runs: 0 }));
-vi.mock("./list-run", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./list-run")>();
+vi.mock("../../jobs/submission/list-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/list-run")>();
   return { ...actual, runLists: (input: Parameters<typeof actual.runLists>[0]) => ((model.runs += 1), actual.runLists({ ...input, retryWaits: { firstDelayMs: model.delayMs, stepMs: 0 }, windowTokens: model.windowTokens })) };
 });
 
@@ -74,6 +74,7 @@ async function open(api: FakeFetch) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });

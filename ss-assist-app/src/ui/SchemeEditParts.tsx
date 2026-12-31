@@ -1,7 +1,7 @@
 import type { Step, StepResult, StepState } from "../domain/proposal";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { PlainChange, PlainItem, PlainRow } from "./plain-change";
-import { PLANNED_STATE_LABEL, PLANNED_TEXT, plannedGroups, type PlannedChange, type PlannedChanges } from "./planned-changes";
+import type { PlainChange, PlainItem, PlainRow } from "../jobs/scheme/plain-change";
+import { PLANNED_STATE_LABEL, PLANNED_TEXT, plannedGroups, type PlannedChange, type PlannedChanges } from "../jobs/scheme/planned-changes";
 
 // The parts of a scheme-edit proposal in plain words, as design A02, A04, A09, A10, and B02 show them.
 // Proposal.tsx places them. Each text comes from the record or from code, never from model text, except the reason

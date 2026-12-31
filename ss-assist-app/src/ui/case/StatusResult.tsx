@@ -2,8 +2,8 @@ import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { WarningIcon } from "../icons";
 import { formatTime } from "../parts/SourceRow";
 import { plural } from "../text";
-import type { StatusRunDetail } from "./status-step";
-import { referralsNotShown } from "./useOpenCase";
+import type { StatusRunDetail } from "../../jobs/case/status-step";
+import { referralsNotShown } from "../../jobs/case/useOpenCase";
 
 // The result of a status change in part 4, artboards C06 (done) and C07 (held). The values come from the record read
 // before the change and the record read again after it, never from the reply alone or from model text.

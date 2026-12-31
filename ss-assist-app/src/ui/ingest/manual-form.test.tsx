@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { ownLiveSession } from "../../../test/live-sessions";
-import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { col, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
@@ -14,7 +14,7 @@ import { LoopWorkspace } from "../LoopWorkspace";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
 // The tests run the legacy build of pdf.js in Node. The page loads the browser build and its worker from its own origin.
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 
 // Slice 5 Task 3: the manual form. With a scheme open, "Add a submission" opens the drop. A .txt or .md file, or pasted
 // text, becomes a source. Assist reads :initialise, runs the check with the defaults, and shows a "Required" row for
@@ -168,6 +168,7 @@ function contextPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -344,6 +345,27 @@ describe("the submission drop", () => {
 });
 
 describe("the manual form", () => {
+  it("lists every question in play, so that the person can change a default that asks nothing", async () => {
+    const api = await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    const details = proposalPanel().getByText(/^All questions \(\d+\)$/).closest("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    fireEvent.change(proposalPanel().getByRole("searchbox", { name: "Find a question or an answer" }), { target: { value: "broker" } });
+    const broker = () => within(proposalPanel().getByRole("listitem", { name: "Question BrokerName" }));
+    expect(broker().getByText(`${DEFAULT_BROKER} (the scheme default)`)).toBeTruthy();
+    fireEvent.click(broker().getByRole("button", { name: "Change the answer of Broker name" }));
+    fireEvent.change(broker().getByRole("textbox", { name: "Broker name" }), { target: { value: "Synthetic Brokers" } });
+    fireEvent.click(broker().getByRole("button", { name: "Save" }));
+    expect(broker().getByText("Synthetic Brokers (you)")).toBeTruthy();
+    await answerAll();
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === "BrokerName")?.value).toBe("Synthetic Brokers");
+  });
+
   it("drop, :initialise, check, three required rows, three answers, the check by itself, Valid", async () => {
     const api = await start();
     await openScheme();
@@ -478,6 +500,63 @@ describe("the manual form", () => {
     ).toBeTruthy();
   });
 
+  // R24: Core skips "_Row#0" of a table, and with no later row it refuses each column by its name with no row.
+  describe("a table with one row", () => {
+    const start24 = async (rowValue: string) => {
+      const questions = [
+        q("Any_Loss", "Radio", { required: true, text: "Any loss?", options: yesNo() }),
+        q("Loss", "TableControl", { columns: [col("Cause", "Text", { required: true, text: "Cause of the loss" })] }),
+      ];
+      const set = { ...setOf([page("Page1", questions, [show("Loss", rule("Any_Loss", "EQUAL", "String", "Yes"))])]), schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+      const reply = {
+        requestId: REQUEST_ID,
+        schemeId: SCHEME_ID,
+        questionSetId: QUESTION_SET_ID,
+        status: "Invalid",
+        pages: { Page1: { isVisible: true, isValid: false } },
+        questions: { Loss_Cause: { isVisible: true, isValid: false, validationError: "This question is required for Loss_Cause" } },
+      };
+      await start(
+        routes({
+          [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, set),
+          [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [{ questionName: "Any_Loss", value: "Yes" }, { questionName: "Loss_Cause_Row#0", value: rowValue }] }),
+          [`${DEV}${CHECK_PATH}`]: () => json(200, reply),
+        }),
+      );
+      await openScheme();
+      await openDrop();
+      chooseFile(submissionFile());
+    };
+
+    it("asks for the cell of the first row once, when it has no answer", async () => {
+      await start24("");
+      await (await checkStatus()).findByText("Invalid: 1 question");
+      expect(proposalPanel().getAllByRole("group", { name: /Loss_Cause/ })).toHaveLength(1);
+      expect((await checkStatus()).getByText("Loss_Cause_Row#0")).toBeTruthy();
+    });
+
+    it("names the platform fault and asks nothing, when the first row has its answer", async () => {
+      await start24("Burst pipe");
+      const status = await checkStatus();
+      await status.findByText("Invalid");
+      expect(status.getByText(/The platform does not read the first row of a table\./)).toBeTruthy();
+      expect(within(status.getByRole("list", { name: "Table columns that the platform cannot check" })).getByText("Loss_Cause")).toBeTruthy();
+      expect(proposalPanel().queryByRole("group", { name: /Loss_Cause/ })).toBeNull();
+    });
+
+    it("links to the cell of the row, and to the answer that shows the table", async () => {
+      await start24("Burst pipe");
+      const question = (name: string) => within(proposalPanel().getByRole("listitem", { name: `Question ${name}` }));
+      const link = async (name: string) => (await checkStatus()).findByRole("button", { name });
+      fireEvent.click(await link("Change the answer of Cause of the loss, row 1"));
+      expect(document.activeElement).toBe(question("Loss_Cause_Row#0").getByRole("textbox"));
+      fireEvent.click(question("Loss_Cause_Row#0").getByRole("button", { name: "Cancel" }));
+      fireEvent.click(await link("Change the answer of Any loss?"));
+      fireEvent.click(question("Any_Loss").getByRole("button", { name: "No" }));
+      expect(proposalPanel().queryByRole("listitem", { name: "Question Loss_Cause_Row#0" })).toBeNull();
+    });
+  });
+
   it("says why the check did not run when :initialise fails", async () => {
     await start(routes({ [`${DEV}${INITIALISE_PATH}`]: () => json(500, { title: "Synthetic failure" }) }));
     await openScheme();
@@ -514,7 +593,10 @@ describe("the manual form", () => {
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
     const conversation = screen.getByRole("log").textContent ?? "";
     // Part 1 Context shows each Source.
-    const context = screen.getByRole("region", { name: "Context" }).textContent ?? "";
+    const panel = screen.getByRole("region", { name: "Context" }).cloneNode(true) as HTMLElement;
+    // The card of the submission shows its text on the page. No Source holds it.
+    panel.querySelector('[aria-label="Submission text"]')!.remove();
+    const context = panel.textContent ?? "";
     for (const value of [SUBMISSION_TEXT, "Synthetic Holdings", DEFAULT_BROKER, DETAIL_ANSWER]) {
       expect(stored).not.toContain(value);
       expect(lines).not.toContain(value);
@@ -607,10 +689,9 @@ describe("the manual form, its scheme, and live", () => {
     await openDrop();
     chooseFile(submissionFile());
     await (await checkStatus()).findByText("Invalid: 3 questions");
-    // With a scheme open, "Open or find" shows the find panel. Its "Change scheme" opens the scheme search.
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(await proposalPanel().findByRole("button", { name: "Change scheme" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${otherName}, id ${otherId}` }));
     leaveWork();

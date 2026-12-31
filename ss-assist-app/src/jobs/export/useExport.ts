@@ -32,7 +32,7 @@ import { offeredLookups } from "../../domain/change/lookups";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
-import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
+import { BundleChangedError, bundleDownloads, bundleFile, recommendShape, type BatchCount, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch, type ManifestUnit, type SourceId } from "../../domain/bundle/types";
 import type { Source, SourceRecord } from "../../domain/proposal";
@@ -216,8 +216,9 @@ export type ExportState =
   // problem kinds only, never values, except after an unexpected error: then it holds the name and the message of
   // the error, which can hold record text. The panel shows debug only when Debug is on.
   | { status: "failed"; reason: string; debug?: string }
-  // building is true while a change of the cut builds the bundle again.
-  | { status: "ready"; plan: ExportPlan; building: boolean; done?: ExportDone };
+  // building is true while a change of the cut builds the bundle again. making is the batch in progress while Assist makes
+  // the files of a download.
+  | { status: "ready"; plan: ExportPlan; building: boolean; making?: BatchCount; done?: ExportDone };
 
 // The state and the actions of the export of one scheme. useExportChoices takes them.
 export type SchemeExport = {
@@ -225,6 +226,8 @@ export type SchemeExport = {
   onRead: (version: QuestionSetVersion, kinds: readonly BundleKind[], extras: ExportExtras) => void;
   onChoose: (cut: ExportCut) => void;
   onDownload: (shape: BundleShape, summary: boolean) => void;
+  // The bytes of one file of the plan, for the viewer. Undefined when there is no such file, or when it changed.
+  onViewFile?: (name: string) => Promise<Uint8Array | undefined>;
 };
 
 type ExportOptions = {
@@ -232,7 +235,7 @@ type ExportOptions = {
   fetch: FetchLike;
   onSessionEnded: () => void;
   // Gives a file to the person. Tests give a double.
-  download?: (name: string, bytes: Uint8Array, type: string) => void;
+  download?: (name: string, content: Uint8Array | Blob, type: string) => void;
 };
 
 // The id of the lookup whose read failed. An id is not case or client data.
@@ -383,7 +386,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const lastRead = useRef<ExportRead | undefined>(undefined);
   // The limits that the person chose last. A new read keeps them.
   const lastLimits = useRef<BatchLimits>(DEFAULT_BATCH_LIMITS);
-  const downloading = useRef(false);
+  // The reads whose files a download makes now. The person can read another plan during a long zip, and that plan is free.
+  const downloading = useRef(new Set<ExportRead>());
   const latest = useRef(0);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
@@ -710,7 +714,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const choose = useCallback(
     async (id: number, cut: ExportCut) => {
       const last = lastRead.current;
-      if (!last || last.id !== id) return;
+      if (!last || last.id !== id || downloading.current.has(last)) return;
       const job = openJob.current;
       const request = ++latest.current;
       const identity = session.identity;
@@ -761,43 +765,62 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   );
 
   // Give the files of the plan in the chosen shape. It reads nothing and builds nothing new, apart from the zip and
-  // summary.md. The separate files go one at a time: each batch file is made, checked against its hash, given, and
-  // then dropped, before the next one.
+  // summary.md. In each shape, a batch file is made, checked against its hash, put in the zip or given, and then dropped,
+  // before the next one. The state counts the batches, because a large bundle takes some seconds.
   const downloadPlan = useCallback(
     async (id: number, shape: BundleShape, summary: boolean) => {
       const last = lastRead.current;
-      if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current) return;
+      if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current.has(last)) return;
       const { manifest, files } = last.built;
       const given: string[] = [];
       const job = openJob.current;
+      const isShown = () => mounted.current && lastRead.current === last;
       let text: { summaryText?: string };
-      downloading.current = true;
+      downloading.current.add(last);
       try {
         text = summary ? { summaryText: bundleSummary(manifest) } : {};
         const downloads = bundleDownloads(files, manifest, {
           shape,
           zipName: zipName(last.environment, id, last.version),
           ...(text.summaryText === undefined ? {} : { summary: text.summaryText }),
+          onBatch: (making) => {
+            if (isShown()) setState((previous) => (previous.status === "ready" ? { status: "ready", plan: previous.plan, building: false, making } : previous));
+          },
+          isCurrent: () => mounted.current,
         });
         for await (const item of downloads) {
-          download(item.name, item.bytes, item.type);
+          download(item.name, item.content, item.type);
           given.push(item.name);
         }
-        jobs.end(job, "confirmed");
+        jobs.end(job, mounted.current ? "confirmed" : "not-confirmed");
       } catch (error) {
         jobs.end(job, "failed");
-        if (!mounted.current) return;
+        if (!isShown()) return;
         setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
         lastRead.current = undefined;
         return;
       } finally {
-        downloading.current = false;
+        downloading.current.delete(last);
       }
-      if (!mounted.current || lastRead.current !== last) return;
+      if (!isShown()) return;
       setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary, ...text } });
     },
     [state, jobs, download],
   );
+
+  // One file of the plan, for the viewer. It is no download, so the bundle still waits for one.
+  const viewFile = useCallback(async (id: number, name: string): Promise<Uint8Array | undefined> => {
+    const last = lastRead.current;
+    if (!last || last.id !== id) return undefined;
+    try {
+      return await bundleFile(last.built.files, last.built.manifest, name);
+    } catch (error) {
+      if (!mounted.current || lastRead.current !== last) return undefined;
+      setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
+      lastRead.current = undefined;
+      return undefined;
+    }
+  }, []);
 
   // A new scheme shows the panel idle. The state of another scheme does not show.
   const stateFor = useCallback((id: number): ExportState => (id === schemeId ? state : { status: "idle" }), [schemeId, state]);
@@ -807,6 +830,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
     onRead: (version, kinds, extras) => void read(id, version, kinds, extras),
     onChoose: (cut) => void choose(id, cut),
     onDownload: (shape, summary) => void downloadPlan(id, shape, summary),
+    onViewFile: (name) => viewFile(id, name),
   });
 
   // The read queue of the session. Other read panels of the open scheme use it too, so one queue paces every read.

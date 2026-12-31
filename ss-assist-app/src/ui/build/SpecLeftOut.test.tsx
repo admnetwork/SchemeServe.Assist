@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
 import { REPLIES, addQuestion, modelFailure, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
 import { deferred } from "../../../test/fake-fetch";
@@ -58,6 +59,7 @@ async function toBuild(api: ReturnType<typeof specAct>, text = TEXT) {
   fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([text], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  importWithNoRules();
 }
 // The first call of the owner loses a part, and answer gives each later one.
 function withLoss(answer: () => Response | Promise<Response>) {

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import type { MappingContext } from "../../domain/ingest/mapping-context";
 import type { Unit } from "../../domain/ingest/units";
-import { firstFailureText, retryingText, unitFailureText } from "./MappingRunView";
-import { mapUnits, UNIT_RETRY, type MappingCall, type MappingProgress, type UnitJob } from "./mapping-run";
+import { firstFailureText, progressBar, retryingText, unitFailureText } from "../../jobs/submission/run-words";
+import { mapUnits, UNIT_RETRY, type MappingCall, type MappingProgress, type UnitJob } from "../../jobs/submission/mapping-run";
 
 // Task 9o (Nic, 2026-11-29). The job runner calls a failed unit once more after a wait. Only unavailable, rate-limited,
 // failed, and bad-reply get the second call. The waits are spread, so that a batch of units does not call again at the
@@ -255,8 +255,26 @@ describe("the automatic retry of a failed unit", () => {
     const pending = run(api.fetch, units(2), { progress });
     await vi.advanceTimersByTimeAsync(60_000);
     await pending;
-    expect(progress).toContainEqual({ step: "units", done: 1, total: 2, retrying: [2] });
-    expect(progress.at(-1)).toEqual({ step: "units", done: 2, total: 2 });
+    expect(progress).toContainEqual(expect.objectContaining({ step: "units", done: 1, total: 2, retrying: [2] }));
+    expect(progress.at(-1)).toMatchObject({ step: "units", done: 2, total: 2 });
+    // N2 of slice 19: each unit with its state.
+    const states = progress.map((item) => (item.step === "units" ? item.units.map(({ state }) => state).join(" ") : ""));
+    expect(states).toEqual(["waiting waiting", "running waiting", "running running", "done running", "done retrying", "done done"]);
+    expect(progressBar(progress[3]!)).toMatchObject({ percent: 50, units: [{ number: 1, pages: ["Page1"], state: "done" }, { number: 2, pages: ["Page2"], state: "running" }] });
+  });
+
+  it("gives a percentage that never goes back and never shows 100% before the end", () => {
+    const units = (done: number): MappingProgress => ({ step: "units", done, total: 3, units: [] });
+    const clef = (done: number): MappingProgress => ({ step: "clef", done, total: 5, units: [] });
+    expect([units(0), units(1), units(2), units(3), clef(0), clef(4), clef(5)].map((item) => progressBar(item)!.percent)).toEqual([0, 33, 66, null, null, null, null]);
+  });
+
+  it("shows a unit whose second call fails too as failed", async () => {
+    const progress: MappingProgress[] = [];
+    const pending = run(route({ "unit-1": [REPLIES.unavailable] }).api.fetch, units(1), { progress });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await pending;
+    expect(progress.at(-1)).toMatchObject({ done: 1, units: [{ state: "failed" }] });
   });
 
   it("reads the code of the route as a whole number of 4 digits only", async () => {

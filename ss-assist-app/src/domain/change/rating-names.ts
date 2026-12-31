@@ -225,7 +225,9 @@ export function itemNameHead(name: string): string {
 
 // The content of a rating in a fixed form: a range of 0 is left out, because the read leaves it out. The items of a row
 // with the same column index are sorted, because the read orders the items by column index only
-// (RA/Models/Rating.cs:117, :120). The tables and the rows keep their order.
+// (RA/Models/Rating.cs:117, :120). So two actions with the same index have no order, also when they set the same name. With another
+// index, the order is content, because the last action gives the value.
+// The tables and the rows keep their order.
 function normal(body: RatingBody): string {
   const item = (value: RatingItemBody) => {
     const { rangeMin, rangeMax, ...rest } = value;
@@ -253,6 +255,11 @@ export function sameRatingContent(a: RatingBody, b: RatingBody): boolean {
   return normal(a) === normal(b);
 }
 
+// True when a post of the body gives a rating that reads back as `read`. A post sets the main flag from the risk group
+// (RA/BLL/RatingTranslationService.cs:19), and a rating of another source can have another flag.
+export function readsAsPosted(read: Pick<RatingRead, "isMainRiskGroup" | "body">, body: RatingBody): boolean {
+  return read.isMainRiskGroup === (body.riskGroupId === 0) && sameRatingContent(read.body, body);
+}
 
 // The item names whose parameter part 0 holds a question name. RS:432-460 lists the names that the post checks. The
 // other names come from the grammar comments: AnswerPostcodeArea, AnswerLookup, IncludeEndorsementsFromLookup, and the

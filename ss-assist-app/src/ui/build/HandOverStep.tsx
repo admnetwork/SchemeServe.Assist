@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import { HAND_OVER_TEXT, type HandOver, type HandOverBuild } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
@@ -27,7 +27,14 @@ export const STEP_TEXT = {
   download: "Download bundle",
   viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
+  downloadParts: ({ rules, rating }: { rules: boolean; rating: boolean }) =>
+    `The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds ${new Intl.ListFormat("en-GB").format(["the questions", "the lookups", ...(rules ? ["the rules", "the endorsements"] : []), ...(rating ? ["the rating"] : []), "the documents"]).replace(/ and (?=[^,]*$)/, ", and ")} of the build.`,
+  withoutRules: "Import with no rules",
+  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. It gets the documents, but SchemeServe does not make them by itself. Your decisions about the rules stay.",
+  withoutRatings: "Import with no ratings",
+  withoutRatingsNote: "The new scheme then gets no rating, and no risk group or charge from the rates. SchemeServe gives no price before the scheme has a rating. Your changes to the rating stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
+  goTo: (title: string) => `Go to "${title}"`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
   working: "Assist is making the bundle.",
@@ -65,8 +72,12 @@ export type HandOverActions = {
   // The scheme that an import of the bundle made on the environment.
   schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
   onImport: (bundle: BuiltBundle) => void;
+  // The build no longer gives the bundle that the import panel has. It is only there while that panel shows.
+  onStale?: (bundleId: string) => void;
   download?: Download;
 };
+
+type Choice = { chosen: boolean; onChange: (chosen: boolean) => void };
 
 type Props = {
   build: HandOverBuild;
@@ -79,9 +90,19 @@ type Props = {
   state: HandOver;
   actions: HandOverActions;
   importButton?: Ref<HTMLButtonElement>;
+  // The choice to import with no rules. Only a build with a review of the rules has it.
+  withoutRules?: Choice;
+  // The same for the ratings.
+  withoutRatings?: Choice;
+  partOf?: PartOf;
+  // What the bundle does not have of the rules (LastLook.tsx).
+  lastLook?: ReactNode;
 };
 
-export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton }: Props) {
+// The part of the build that gives a reason, and the way to it.
+export type PartOf = (reason: string) => { title: string; go: () => void } | undefined;
+
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings, partOf, lastLook }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -97,6 +118,25 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
       mounted.current = false;
     };
   }, []);
+
+  // The bundle that went to the import panel last. The build stays behind that panel, and a call can still change it there.
+  const sent = useRef<string>();
+  const { canGo: canMake } = state;
+  const isImportShown = actions.onStale !== undefined;
+  useEffect(() => {
+    const bundleId = sent.current;
+    if (bundleId === undefined || !isImportShown) return;
+    let isOld = false;
+    void (async () => {
+      const now = canMake ? latest.current.actions.ids.idFor(await contentKey(builtContent({ build, reference, file, fileKind, schemeName: name }))).bundleId : undefined;
+      if (isOld || now === bundleId) return;
+      sent.current = undefined;
+      latest.current.actions.onStale?.(bundleId);
+    })();
+    return () => {
+      isOld = true;
+    };
+  }, [build, reference, file, fileKind, name, canMake, isImportShown]);
 
   // Makes the bundle of the build that the person sees now, and gives it to one action.
   // isCurrent is false when the build or the name changed since the click. The result is then dropped, and the view says so.
@@ -127,7 +167,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
     make(async ({ files, manifest }, isCurrent) => {
       const zipName = zipNameOf(name);
       for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) {
-        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.content, item.type);
       }
       return zipName;
     });
@@ -145,6 +185,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
   const onImport = () =>
     make(async (bundle) => {
       // The actions of the last render, because the click can be older than the view that shows now.
+      sent.current = bundle.manifest.bundleId;
       latest.current.actions.onImport(bundle);
       return undefined;
     });
@@ -203,9 +244,12 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </>
       )}
       {reference && <FromReference reference={reference} />}
+      {lastLook}
+      {withoutRules && <WithoutPart name="without-rules" choice={withoutRules} label={STEP_TEXT.withoutRules} note={STEP_TEXT.withoutRulesNote} />}
+      {withoutRatings && <WithoutPart name="without-ratings" choice={withoutRatings} label={STEP_TEXT.withoutRatings} note={STEP_TEXT.withoutRatingsNote} />}
       <p className="compare__note">{STEP_TEXT.keepZip}</p>
       <div id={`${id}-reasons`}>
-        <HandOverReasons reasons={reasons} />
+        <HandOverReasons reasons={reasons} partOf={partOf} />
         {actions.off && <p className="compare__note">{STEP_TEXT.running}</p>}
       </div>
       <div className="export-row">
@@ -229,9 +273,24 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         {STEP_TEXT.importNote}
       </p>
       <p id={`${id}-download`} className="compare__note">
-        {STEP_TEXT.downloadNote}
+        {build.added === undefined ? STEP_TEXT.downloadNote : STEP_TEXT.downloadParts({ rules: !build.added.withoutRules, rating: build.added.parts.ratings.length > 0 })}
       </p>
     </section>
+  );
+}
+
+// A choice to import with no part of a kind.
+function WithoutPart({ name, choice, label, note }: { name: string; choice: Choice; label: string; note: string }) {
+  const id = useId();
+  return (
+    <div className="build-field">
+      <label>
+        <input type="checkbox" name={name} checked={choice.chosen} aria-describedby={id} onChange={(event) => choice.onChange(event.target.checked)} /> {label}
+      </label>
+      <span id={id} className="compare__note">
+        {note}
+      </span>
+    </div>
   );
 }
 
@@ -269,15 +328,28 @@ function SettingList({ label, items }: { label: string; items: readonly SettingI
   );
 }
 
-export function HandOverReasons({ reasons }: { reasons: readonly string[] }) {
+export function HandOverReasons({ reasons, partOf }: { reasons: readonly string[]; partOf?: PartOf }) {
   if (reasons.length === 0) return null;
   return (
     <div className="error" tabIndex={-1} data-problem="">
       <p className="build-limits__lead">{STEP_TEXT.off(reasons.length)}</p>
       <ul className="build-limits" aria-label="Reasons that block the import">
-        {reasons.map((text) => (
-          <li key={text}>{text}</li>
-        ))}
+        {reasons.map((text) => {
+          const part = partOf?.(text);
+          return (
+            <li key={text}>
+              <span>{text}</span>
+              {part && (
+                <>
+                  {" "}
+                  <button type="button" className="small-button" onClick={part.go}>
+                    {STEP_TEXT.goTo(part.title)}
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

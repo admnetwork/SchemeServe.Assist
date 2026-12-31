@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { listCases } from "../../../test/find";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -6,7 +7,7 @@ import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
 import { App } from "../App";
-import { quoteRequestRefusalText } from "./SubmissionDrop";
+import { quoteRequestRefusalText } from "../../jobs/submission/drop-words";
 
 // Quote request plan Task 25: an adjustment or a renewal body. The body has a CaseId and no SchemeId. The purpose that
 // the person picks decides the kind, and the CaseId must be the open case. The before values come from the case. Code
@@ -221,12 +222,13 @@ async function openDrop(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
+  fireEvent.change(proposalPanel().getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
   await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));

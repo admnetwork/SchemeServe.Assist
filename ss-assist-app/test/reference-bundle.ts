@@ -65,7 +65,7 @@ export function loadedFile(name: string, bytes: Uint8Array): LoadedFile {
 }
 
 export async function zipOf({ manifest, files }: { manifest: Manifest; files: Map<string, Uint8Array> }, name = "reference.zip"): Promise<Uint8Array> {
-  for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName: name })) return item.bytes;
+  for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName: name })) return new Uint8Array(await (item.content as Blob).arrayBuffer());
   throw new Error("no zip");
 }
 

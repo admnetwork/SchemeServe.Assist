@@ -357,6 +357,14 @@ describe("readTemplateFile", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("gives the signal to the file read only when the caller has one", async () => {
+    const fake = fakeFetch(() => new Response(new Uint8Array([1]), { status: 200 }));
+    const { signal } = new AbortController();
+    await readTemplateFile(fake.fetch, LIVE_FILE, "live", signal);
+    await readTemplateFile(fake.fetch, LIVE_FILE, "live");
+    expect(fake.calls.map(({ init }) => init.signal)).toEqual([signal, undefined]);
+  });
+
   it("gives the status of a failed answer, and never the link", async () => {
     const fake = fakeFetch(() => new Response("synthetic", { status: 404 }));
     const result = await readTemplateFile(fake.fetch, LIVE_FILE, "live");

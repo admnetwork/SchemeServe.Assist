@@ -10,6 +10,8 @@ export type CaseRecordRow = {
   caseId: number;
   clientId: number;
   schemeId: number;
+  // The agent of the record (CaseRecord.cs, AgentId). Undefined when the reply has none. The search by agent name shows its name.
+  agentId?: number;
   referred: boolean;
   status: string;
   type: string;
@@ -28,6 +30,9 @@ type RowJson = Omit<CaseRecordRow, "riskGroupIds" | "tagIds"> & {
   tags: number[];
 };
 
+// The agent id only helps to name a row. So a reply with no agent id, or with another shape, is not a problem.
+const agentIdOf: Reader<number | undefined> = (value) => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined);
+
 function idsOf(key: string): Reader<number[]> {
   const item = map(object<Record<string, number>>({ [key]: integer }), (value) => value[key]!);
   return listOrNull(item);
@@ -38,6 +43,7 @@ const rowJson = object<RowJson>({
   caseId: integer,
   clientId: integer,
   schemeId: integer,
+  agentId: agentIdOf,
   referred: boolean,
   status: string,
   type: string,
@@ -49,8 +55,9 @@ const rowJson = object<RowJson>({
   tags: idsOf("tagId"),
 });
 
-export const caseRecordRow: Reader<CaseRecordRow> = map(rowJson, ({ caseRecordRiskGroups, tags, ...row }) => ({
+export const caseRecordRow: Reader<CaseRecordRow> = map(rowJson, ({ caseRecordRiskGroups, tags, agentId, ...row }) => ({
   ...row,
+  ...(agentId === undefined ? {} : { agentId }),
   riskGroupIds: caseRecordRiskGroups,
   tagIds: tags,
 }));

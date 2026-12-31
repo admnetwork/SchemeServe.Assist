@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findCase, listCases } from "../../../test/find";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { ownLiveSession } from "../../../test/live-sessions";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
@@ -15,9 +16,10 @@ import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
 import { StatusResult } from "./StatusResult";
-import { STATUS_CHANGE_TEXT } from "./useStatusChange";
+import { STATUS_CHANGE_TEXT } from "../../jobs/case/useStatusChange";
 import { CONSEQUENCES_UI_TEXT } from "./Consequences";
 import { pickProposal } from "../../../test/history";
+import { smallSet } from "../../../test/outcome-scheme";
 
 // Slice 4 Task 10: the status picker, the status proposal, Confirm, and the read-back. Synthetic data only. No value
 // comes from inputs/. The picker follows artboard C03. The proposal follows C04, and C05 on labs.
@@ -89,7 +91,7 @@ function caseRecord(state: CaseState) {
 }
 
 function listItem(caseRecordId: number) {
-  return { caseRecordId, caseId: CASE_ID, schemeId: SCHEME_ID, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+  return { ...historyRow(caseRecordId, "Quotation"), masterAccountId: 7 };
 }
 
 function historyRow(caseRecordId: number, status: string) {
@@ -207,16 +209,14 @@ function part(name: string) {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
 }
 
 async function openCase() {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
-  fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+  await findCase(CASE_ID);
   await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
 }
 
@@ -461,6 +461,61 @@ describe("Confirm and the read-back", () => {
     await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
     await waitFor(() => expect(within(picker().getByRole("button", { name: /^User Saved/ })).getByText("current")).toBeTruthy());
   });
+});
+
+// The facts of the page that block the Confirm of a status proposal. The rule is statusConfirmOffReason in src/jobs/off.ts.
+describe("the other work of the page that blocks Confirm", () => {
+  it("blocks an earlier proposal while the run of a later one goes", async () => {
+    const held = deferred<Response>();
+    const api = server({ extra: { [`${BASES.dev}${SET_STATUS_PATH}`]: () => held.promise } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(within(screen.getByRole("group", { name: "Open case" })).getByRole("button"));
+    await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await pick("On Cover", 3);
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(setStatusCalls(api)).toHaveLength(1));
+    pickProposal(2);
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
+    expect(confirmButton().disabled).toBe(true);
+    // Without the fact, the reason is that a later pick replaced the proposal.
+    expect(part("Change").getByText("Assist is applying another change. Wait for it to finish.")).toBeTruthy();
+    api.state.status = "On Cover";
+    held.resolve(json(200, setStatusReply(api.state)));
+    expect(await part("Change").findByText("A later pick replaced this proposal. Pick the status again in the case view.")).toBeTruthy();
+    expect(setStatusCalls(api)).toHaveLength(1);
+  });
+
+  it("blocks Confirm while SchemeServe checks answer sets", async () => {
+    const held = deferred<Response>();
+    const base = BASES.dev;
+    const set = () => json(200, { ...smallSet(), schemeId: SCHEME_ID, questionSetId: 2001 });
+    const api = server({
+      extra: {
+        [`${base}/questionsets/scheme/${SCHEME_ID}/saved`]: set,
+        [`${base}/questionsets/scheme/${SCHEME_ID}/published`]: set,
+        [`${base}/rules/`]: () => json(200, [rawRule(3, { actions: [rawAction("Refer")] })]),
+      },
+    });
+    const answer = (url: string) => (url.includes(":initialise") ? json(200, { requestId: "00000000-0000-4000-8000-000000000001", schemeId: SCHEME_ID, questionSetId: 2001, quoteType: "First Premium", quoteStage: "Quote", answers: [] }) : held.promise);
+    const fetch: typeof api.fetch = async (input, init) => (/:initialise|:validate-all/.test(String(input)) ? answer(String(input)) : api.fetch(input, init));
+    await caseOnScheme({ ...api, fetch });
+    await pick("User Saved");
+    expect(confirmButton().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Make answer sets" }));
+    fireEvent.change(await proposalPanel().findByLabelText("Outcome"), { target: { value: "refer" } });
+    fireEvent.change(proposalPanel().getByLabelText("Count"), { target: { value: "1" } });
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Make" }));
+    fireEvent.click(await proposalPanel().findByRole("button", { name: "Check 1 set" }, { timeout: 15_000 }));
+    await proposalPanel().findAllByText(/checking answer set 1 of 1/);
+    pickProposal(2);
+    await proposalPanel().findByRole("heading", { name: `Proposal 2: Set case ${CASE_ID} to User Saved` });
+    expect(confirmButton().disabled).toBe(true);
+    expect(part("Change").getByText("Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.")).toBeTruthy();
+    held.resolve(json(200, { status: "Valid", questions: {}, pages: {} }));
+    await waitFor(() => expect(confirmButton().disabled).toBe(false));
+    expect(setStatusCalls(api)).toHaveLength(0);
+  }, 20_000);
 });
 
 describe("only the Confirm button writes", () => {
@@ -1011,7 +1066,7 @@ describe("a click that drops a status proposal", () => {
   };
 
   function findCase(caseId: number) {
-    press("Open or find");
+    listCases();
     press("Case id");
     fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(caseId) } });
     press("Open case");

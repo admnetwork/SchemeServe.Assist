@@ -201,7 +201,7 @@ function staysHidden(page: QuestionPage, triggers: readonly PageTrigger[]): bool
 }
 
 // True for a trigger that never shows its page, for each answer of each question that it tests.
-function neverShows(trigger: PageTrigger): boolean {
+export function neverShows(trigger: PageTrigger): boolean {
   return trigger.action === "Show" && trigger.rules.some((rule) => rule.testType === "EQUAL" && rule.testValueType === "String" && NEVER_SHOW.test(rule.testValue ?? ""));
 }
 

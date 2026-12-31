@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase } from "../../../test/find";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { lockRoutes } from "../../../test/edit-lock-double";
 import { noteOf, rawRule } from "../../../test/chat-reads";
@@ -10,7 +11,7 @@ import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { SCHEME_EDIT_KEYS } from "../../worker/routes/act";
 import { App } from "../App";
-import { BODY_KEYS } from "../useSchemeEdit";
+import { BODY_KEYS } from "../../jobs/scheme/useSchemeEdit";
 
 // A scheme change from the chat in the whole app (slice 13 Task 16). All people, cases, schemes, and texts are made up.
 // Many steps in one app take some seconds on a slow machine.
@@ -96,16 +97,14 @@ async function send(text: string) {
 async function openScheme() {
   press("Open or find");
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
 }
 
 async function openCase() {
-  press("Open or find");
-  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
-  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await findCase(620001);
   await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
   await waitFor(() => expect(button(/^Can see: scheme/)).not.toBeNull());
 }
@@ -240,8 +239,9 @@ describe("a scheme change from the chat", () => {
     await proposal(2);
     await send(REQUEST);
     expect(resultOf(api, "c1")).toContain("open the Saved version");
-    press("Saved");
+    press("Open the Saved version");
     await proposal(3);
+    expect(button("Open the Saved version")).toBeNull();
     await send("I have a submission");
     fireEvent.click(panel().getByRole("button", { name: "Paste text" }));
     fireEvent.change(panel().getByLabelText("Submission text"), { target: { value: "A long made-up submission" } });
@@ -365,6 +365,7 @@ async function openOther() {
   press("Open or find");
   if (button("Change scheme")) press("Change scheme");
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Other" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: "Open Other marine, id 40056" }));
   await panel().findByRole("heading", { name: /Open Other marine/ });

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { LARGE_LOOKUP_TEXT } from "../../domain/bundle/large-lookups";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
+import type { BundleRecord } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Issue } from "../../domain/proposal";
 import { withInsurerAdded, withInsurerBack, withoutInsurer, withTemplateType, withUnitsBack } from "../../jobs/import/edits";
@@ -8,6 +10,7 @@ import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportCho
 import { brokenLine, isPlanOfRun, leftOutLine, openNeedsText, proposalLine, PROPOSAL_RESULT_TEXT, readyText } from "../../jobs/import/words";
 import { CheckList } from "../CheckList";
 import { liveNote, TYPED_REPLY_NOTE } from "../parts/ConfirmBox";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { Card } from "./Card";
 import { EndorsementMatches } from "./EndorsementMatches";
@@ -57,6 +60,10 @@ export type ImportProposalProps = {
   earlier?: EarlierUnits;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
+  // Slice 18 Task 9: the records of the bundle, for the words of its rules. Without them, a rules step shows no list.
+  records?: readonly BundleRecord[];
+  // The published question set of an existing target scheme, for the same words.
+  targetSet?: unknown;
 };
 
 // The note about the units that the person left out in an earlier session, with one button that puts them all back. The
@@ -244,7 +251,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
   const blockId = useId();
   const live = liveNote(environment);
   const included = plan.steps.filter(({ included: on }) => on).length;
-  const describedBy = [...(live === null ? [] : [liveId]), noteId, ...(ready ? [] : [blockId])].join(" ");
+  const describedBy = [...(live === null ? [] : [liveId]), noteId, ...(ready && run?.readingScheme === undefined ? [] : [blockId])].join(" ");
   return (
     <div className="confirm-box import-confirm">
       <div className="confirm-box__row">
@@ -262,13 +269,18 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
               {["Confirm is off until the proposal is ready.", openNeedsText(plan.blocked)].filter(Boolean).join(" ")}
             </p>
           )}
+          {ready && run?.readingScheme !== undefined && (
+            <p id={blockId} className="confirm-box__reason">
+              {IMPORT_PROPOSAL_TEXT.confirmWaits(run.readingScheme)}
+            </p>
+          )}
         </div>
         {run?.isComplete ? (
           <p className="confirm-box__confirmed" role="status">
             {IMPORT_PROPOSAL_TEXT.confirmed(environment, included, plan.steps.length)}
           </p>
         ) : (
-          <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={describedBy} onClick={run?.onConfirm}>
+          <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running" || run.readingScheme !== undefined} aria-describedby={describedBy} onClick={run?.onConfirm}>
             {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
           </button>
         )}
@@ -281,7 +293,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
 // The check that repeats the open mappings of the box above it.
 const MAPPING_CHECK = "import:mappings";
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, lists, onOpenReview, run, earlier, mapApart = false }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, lists, onOpenReview, run, earlier, mapApart = false, records, targetSet }: ImportProposalProps) {
   const ready = issues.length === 0 && plan.ready;
   const included = plan.steps.filter(({ included: on }) => on).length;
   const blockedText = `Blocked: ${issues.map(({ title }) => title).join(". ")}.`;
@@ -304,7 +316,9 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   return (
     <Card title={`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`} fold={isRunShown ? undefined : fold}>
       <ProposalPart n={2} title="Action" subtitle="bundle checks and the mapping">
-        {ready ? (
+        {ready && run?.readingScheme !== undefined ? (
+          <WorkingLine text={IMPORT_PROPOSAL_TEXT.readingScheme(run.readingScheme)} className="compare__note" />
+        ) : ready ? (
           <p ref={readyLine} tabIndex={-1} className="banner banner--all-done">{readyText(plan)}</p>
         ) : (
           <ImportBlock boxRef={box} plan={plan} text={blockedText} environment={environment} edits={edits} onEdit={onEdit} mappings={mappings} onChoose={onChoose} lists={lists} onOpenReview={onOpenReview} />
@@ -324,7 +338,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
 
         <h4 className="export-card__label">Steps</h4>
         <p className="compare__note">{`${plural(plan.steps.length, "step", "steps")} in the order they run: ${included} included. ${IMPORT_PROPOSAL_TEXT.stepsNote}`}</p>
-        <ImportSteps steps={plan.steps} edits={edits} onEdit={onEdit} scheme={plan.scheme} />
+        <ImportSteps steps={plan.steps} edits={edits} onEdit={onEdit} scheme={plan.scheme} {...(records ? { rules: { plan, records, mappings, targetSet } } : {})} />
 
         {/* Slice 12 Task 7: the ratings of the ratings step. */}
         {plan.ratings && <RatingsReview ratings={plan.ratings} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />}
@@ -335,6 +349,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         <BrokenReferences plan={plan} />
 
         {run && run.state.status === "idle" && run.map && run.map.entries.some(({ how }) => how === "created") && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.continues(run.map.entries.length)}</p>}
+        {plan.largeLookups && !run?.isComplete && <p className="export-panel__flag export-panel__flag--warning">{LARGE_LOOKUP_TEXT.beforeConfirm(plan.largeLookups)}</p>}
         <ImportConfirm plan={plan} environment={environment} ready={ready} run={run} />
       </ProposalPart>
 

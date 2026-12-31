@@ -4,7 +4,8 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { viewFile } from "../../../test/file-viewer";
+import { viewFile, viewWords } from "../../../test/file-viewer";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
@@ -142,6 +143,7 @@ async function start(api = routes()) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -210,6 +212,14 @@ describe("Export a question set", () => {
     // Slice 19 Task 25: the viewer shows the text of the zip, with no new read and no new download.
     const reads = api.calls.length;
     expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(files["summary.md"]) });
+    expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
+    // Slice 19 Task 26: each JSON file of the bundle opens too.
+    for (const name of ["manifest.json", "question-set-1.json"]) {
+      fireEvent.change(screen.getByLabelText(FILE_VIEWER_TEXT.fileToView), { target: { value: name } });
+      const shown = await viewWords("View");
+      expect(shown.name).toBe(name);
+      for (const part of Object.keys(JSON.parse(new TextDecoder().decode(files[name])) as object)) expect(shown.words).toContain(part);
+    }
     expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
 
     // Export only reads.
@@ -390,8 +400,12 @@ describe("Export rules, endorsements, and lookups", () => {
     return table;
   }
 
-  async function readRules() {
+  async function readRules(version: "Saved" | "Published" = "Saved") {
     const api = await start(routes(rulesRoutes()));
+    if (version === "Published") {
+      fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+      await screen.findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    }
     await openExport();
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Rules" }));
     // A choice of Rules also chooses Endorsements and Lookups, so that a rule takes what it uses.
@@ -426,8 +440,8 @@ describe("Export rules, endorsements, and lookups", () => {
 
   // Slice 7 Task 19: with a scheme open, the rules card of the export opens the rules view. While the rules view shows,
   // no card has a Rules control.
-  it("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view", async () => {
-    await readRules();
+  it.each(["Saved", "Published"] as const)("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view, with %s open", async (version) => {
+    await readRules(version);
     const context = within(screen.getByRole("region", { name: "Context" }));
     // X9: the counts of the set, and the line on what no export reads.
     expect(context.getByText(/^\d+ pages?, \d+ questions?, \d+ triggers?$/)).toBeTruthy();

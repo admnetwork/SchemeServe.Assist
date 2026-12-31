@@ -191,10 +191,14 @@ describe("parseFormula: refusals", () => {
   it("refuses a suffix that is not in the subset", () => {
     expect(refusal("[SynthA_Fee]>1")).toEqual({ position: 0, form: "suffix" });
     expect(refusal("[SynthA_CoverBefore]>1")).toEqual({ position: 0, form: "suffix" });
-    expect(refusal("[SynthTable_RowCount]>1")).toEqual({ position: 0, form: "suffix" });
+  });
+
+  it("reads the count of the rows of a table", () => {
+    expect(ref("SynthTable_RowCount")).toEqual({ kind: "reference", reference: { kind: "row-count", name: "SynthTable" } });
   });
 
   it("refuses a known suffix in another case", () => {
+    expect(refusal("[SynthTable_rowcount]>1")).toEqual({ position: 0, form: "suffix" });
     expect(refusal("[SynthNet_result]>1")).toEqual({ position: 0, form: "suffix" });
     expect(refusal("[SynthA_VALUE]='Yes'")).toEqual({ position: 0, form: "suffix" });
     expect(refusal("[SynthStart_Datevalue]>[Now]")).toEqual({ position: 0, form: "suffix" });

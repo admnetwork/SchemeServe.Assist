@@ -11,6 +11,7 @@ import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type Plann
 import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
+import { expectedRouteCounts } from "../../jobs/import/ratings-words";
 import { ImportPanel } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
 import { RATINGS_REVIEW_TEXT } from "./RatingsReview";
@@ -67,6 +68,19 @@ describe("The ratings step in the import proposal", () => {
     renderWith([makeRating(6101), makeRating(6102, { recordType: "Renewal", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
     expect(screen.getByText(RATINGS_REVIEW_TEXT.intro)).toBeTruthy();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 0))).toBeTruthy();
+  });
+
+  it("says that a rating of an earlier run is there already, and leaves it out of the counts", () => {
+    const live = [{ id: 900, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium" }];
+    renderWith([makeRating(6101, { posted: 900, target: { state: "read", live, replaces: live[0] } }), makeRating(6102)]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.alreadyPosted(900))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(row.queryByText(/would replace/)).toBeNull();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 0, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(1, 1, 0, 0, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.earlierRun(1))).toBeTruthy();
+    expect(expectedRouteCounts([makeRating(6101, { posted: 900 }), makeRating(6102)]).post).toBe(1);
   });
 
   it("shows for each rating if Assist posts it, or why it goes in the rating files", () => {
@@ -455,6 +469,30 @@ describe("The ratings step in the import proposal", () => {
     expect(covers.getByText(RATINGS_REVIEW_TEXT.coverTable(3, 1))).toBeTruthy();
     fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
+  });
+
+  // Slice 12 Part B Task 21: "download it and immediately upload it, or have Assist upload it".
+  it("gives a rating that Assist can post as a file in place of the post, and gives the post back", () => {
+    const onEdit = renderWith([makeRating(6101), makeRating(6102, { post: { post: false, reason: RATING_POST_RULE_TEXT.unread } })]);
+    expect(rowOf("Rating 6102").queryByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6102") })).toBeNull();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [key(6101)] }));
+    cleanup();
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, fileRatings: [key(6101)] };
+    const back = renderWith([makeRating(6101, { asFile: true, post: { post: false, reason: RATING_POST_RULE_TEXT.asFile } })], vi.fn(), edits);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_POST_RULE_TEXT.asFile))).toBeTruthy();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
+    expect(back).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [] }));
+  });
+
+  // The import map does not name rating 77, so only the person can replace it, with an upload.
+  it.each([{}, { asFile: true as const }])("gives no button for the post over a live rating that the import did not post %j", (more) => {
+    const reason = RATING_POST_RULE_TEXT.notOfImport(77);
+    renderWith([makeRating(6101, { ...more, post: { post: false, reason } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(reason))).toBeTruthy();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") })).toBeNull();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") })).toBeNull();
   });
 
   // Review item 1: no table left blocks the post only, so the rating goes in the rating files.

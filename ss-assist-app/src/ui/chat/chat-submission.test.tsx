@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/
 import { question, setWithPages } from "../../../test/question-set-builder";
 import type { ChatTurnMessage } from "../../domain/chat/request";
 import type { ChatEvent } from "../../domain/chat/stream";
-import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
 
@@ -78,6 +78,7 @@ async function start(api: FakeFetch) {
   await screen.findByText("Test Person");
   fireEvent.click(button("Open or find")!);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(button("Find")!);
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });

@@ -13,3 +13,9 @@ export function sourceSchemeId(manifest: Manifest): SourceId {
 export function sourceSchemeName(manifest: Manifest): string {
   return (manifest.origin ?? manifest.source).schemeName;
 }
+
+// For the origin mark withoutRatings, in the same places as the text below.
+export const NO_RATINGS_TEXT = "You chose to import with no ratings. The bundle has no rate, rating, or risk group from the specification.";
+
+// For the origin mark withoutRules. The hand over, summary.md, and the import proposal use the same text.
+export const NO_RULES_TEXT = "You chose to import with no rules. The bundle has no rule, endorsement, or question for a warning from the specification.";

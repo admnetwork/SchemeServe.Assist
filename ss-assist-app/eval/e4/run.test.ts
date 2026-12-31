@@ -578,7 +578,7 @@ describe("the suggestions after the build", { timeout: 60_000 }, () => {
   const EMPLOYEES = { ...SUGGESTED[1]!, page: "PagePolicy" };
   // The reply for the part that has the rule about the employees.
   const VAN = { ...EMPLOYEES, question: "Does the insured have a van?" };
-  const RULE_PART = PARTS.findIndex(({ pieces }) => pieces.some(({ text }) => text.includes(EMPLOYEES.quote)));
+  const RULE_PART = PARTS.findIndex(({ pieces }) => pieces.some(({ text }) => text.includes(EMPLOYEES.quotes[0]!)));
   const good = () => step({ suggestions: [EMPLOYEES, VAN], notes: [] });
   const empty = () => step({ suggestions: [], notes: [] });
   const steps = (change: (index: number) => FakeAiStep | undefined = () => undefined) => (caseId: string) => {

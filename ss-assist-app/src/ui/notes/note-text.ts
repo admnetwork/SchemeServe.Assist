@@ -2,7 +2,7 @@ import type { Issue } from "../../domain/proposal";
 import { notesOnNewQuestions } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { numberText } from "../case/find-format";
+import { numberText } from "../../jobs/case/find-format";
 
 // The fixed texts of the note editor and of the marks (slice 13 Task 28).
 
@@ -50,6 +50,7 @@ export const NOTE_TEXT = {
   now: "In SchemeServe now",
   before: "In SchemeServe before this save",
   download: "Download all notes",
+  view: "View all notes",
   fileUse: "The file has all notes as Assist sent them, with your text. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   oldNoteTitle: (name: string) => `The question ${name} gets an old note`,
   oldNoteReason: ({ author, savedAt }: Note) =>

@@ -130,6 +130,17 @@ button.session-chip:focus-visible {
   color: var(--muted);
 }
 
+.loop-strip__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--state-danger);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .loop-strip .icon {
   color: var(--muted);
 }
@@ -817,6 +828,11 @@ button.session-chip:focus-visible {
   clip-path: path(evenodd, "M7.5 1a6.5 6.5 0 110 13 6.5 6.5 0 010-13zM7.5 2.2a5.3 5.3 0 100 10.600 5.3 5.3 0 000-10.600zM6.900 4h1.200v3.200l2.200 1.500-.7 1-2.700-1.800z");
 }
 
+.banner--warning::before {
+  background: var(--state-warning);
+  clip-path: path(evenodd, "M7.5 1L14.500 13.500H0.500zM7.500 3.400L2.500 12.300H12.500zM6.900 6h1.200v3.200H6.900zM6.900 10h1.200v1.200H6.900z");
+}
+
 .banner--read-only::before {
   background: var(--state-danger);
   clip-path: path(evenodd, "M3 6.500h1V5a3.500 3.500 0 017 0v1.500h1V14H3zM5.200 6.500h4.600V5a2.300 2.300 0 00-4.600 0zM4.200 7.700v5.100h6.600V7.700z");
@@ -832,7 +848,8 @@ button.session-chip:focus-visible {
   border-color: var(--state-danger);
 }
 
-.banner--unknown-outcome {
+.banner--unknown-outcome,
+.banner--warning {
   border-color: var(--state-warning);
 }
 
@@ -1106,6 +1123,15 @@ button.session-chip:focus-visible {
 
 .source-row__body {
   align-self: stretch;
+}
+
+/* Content that is always open in its card, such as the text of the submission. */
+.source-row__body--open {
+  margin: 6px -12px -10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0 0 5px 5px;
+  background: var(--subtle);
 }
 
 .source-row__fields {

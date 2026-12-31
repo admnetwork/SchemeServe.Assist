@@ -153,7 +153,7 @@ describe("an export with the hooks only", () => {
     const session = liveSession();
     const onSessionEnded = vi.fn();
     const files = new Map<string, Uint8Array>();
-    const download = (name: string, bytes: Uint8Array) => void files.set(name, bytes);
+    const download = (name: string, content: Uint8Array | Blob) => void files.set(name, content as Uint8Array);
     const { result } = renderHook(() => {
       const exporter = useExport({ session, fetch: api.fetch, onSessionEnded, download });
       return useExportChoices({ version: "saved", off: false, ...exporter.ofScheme(SCHEME_ID) });

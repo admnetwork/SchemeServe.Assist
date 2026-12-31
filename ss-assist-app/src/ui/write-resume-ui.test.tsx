@@ -8,8 +8,8 @@ import { SEARCH_SIZE } from "../client/schemes";
 import { jobIdsOf, summariesOf } from "../../test/usage-jobs";
 import { App } from "./App";
 import { startOnLive } from "../../test/live-sessions";
-import { RULE_STEP_TEXT } from "./rule-step";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import { RULE_STEP_TEXT } from "../jobs/scheme/rule-step";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 
 // The stored write plan and the continue in the workspace, slice 15 Task 12. Plan:
 // docs/specs/doing/slice-15-system-id-change-plan.md, Task 12. The person confirms a system id change with a rule test
@@ -151,6 +151,7 @@ async function openScheme(api: ReturnType<typeof server>, userId = "42") {
 async function findScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

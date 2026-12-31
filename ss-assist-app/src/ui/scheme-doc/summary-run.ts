@@ -1,6 +1,6 @@
 import type { FetchLike } from "../../client/auth";
 import { parseSummary, sentItem, type ModelSummary, type SummaryUnit } from "../../domain/scheme-doc/summary";
-import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../ingest/mapping-run";
+import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../../jobs/submission/mapping-run";
 
 // The calls that write the summary of a scheme (slice 13 Task 33): one call for each unit, and at most one more after a failed
 // call. A body holds the texts and the ids of one unit only. Nothing here logs or stores a text.

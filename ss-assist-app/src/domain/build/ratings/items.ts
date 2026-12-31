@@ -1,0 +1,99 @@
+import type { NoPriceCover } from "../rules/no-price-rules";
+
+// The rating items of a specification, slice 12 Part B Task 15. Spec: docs/specs/doing/slice-12-ratings.md, "The
+// division of work". A rating item is one table or one sentence that gives a rate. It holds the numbers as the
+// specification writes them. It names no SchemeServe action, no id, and no converted rate: code makes those.
+
+// The question name is the name that a rating uses: "Question", or "Question_Column" for a column of a table question.
+export type QuestionName = string;
+
+// A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
+// sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+
+// - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
+// - fixed: one amount for the policy, for a cover with no sum insured.
+// - loading: a percentage on the premium. A cell with `discount` takes it off.
+// - minimum, fee, commission, tax: one number for the policy.
+export type Basis = "per-1000" | "percent" | "fixed" | "loading" | "minimum" | "fee" | "commission" | "tax";
+
+// loaded: the premium with its other loadings. base: the premium of the rate only.
+export type ShareOn = "loaded" | "base";
+
+export type Factor = { question: QuestionName; kind: "answers" | "range" };
+
+// What an answer must be. A range includes its two ends. A range with no `from` or no `to` is open at that end.
+export type Match = { kind: "any" } | { kind: "answers"; answers: string[] } | { kind: "range"; from?: string; to?: string };
+
+export type CellState =
+  // value is the number as the specification writes it. alsoRefers: the cell has a number, and it refers too.
+  | { state: "built"; value: string; discount?: true; alsoRefers?: true }
+  // Refer belongs to the rules of slice 18, so the rating has no row for it.
+  | { state: "refer" }
+  | { state: "decision"; reason: string }
+  | { state: "not-built"; reason: string };
+
+// when has one match for each factor of the item, in the same order.
+// source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
+// edited: a person changed the cell, so it does not need to agree with the source.
+// noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
+// toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
+
+export type OpenWords = { reason: string; does: string };
+// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
+// words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
+// words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
+// table: a table that no item uses, with its rows that have an amount. hasPriceWord: a row, the header, or the title has a word of a price. text then has the words of Assist, and not of the specification.
+// isPlain: a sentence that no price uses, and that has no number and no word of a price.
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[]; hasPriceWord?: true }; notes?: { row: string; note: string; cells: number[] }[] };
+
+// label: the case that has the number. texts: what the specification says about the other cases.
+export type OtherCases = { label?: string; texts: string[] };
+
+export type RatingItem = {
+  // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
+  id: string;
+  label: string;
+  basis: Basis;
+  target: { kind: "cover"; cover: string } | { kind: "policy" };
+  // Undefined: a new policy, and also the other types when they have no item of their own (quote-types.ts).
+  appliesTo?: "adjustment" | "renewal";
+  // For a loading only: the covers that it changes. Undefined: the covers of the settings (settings.ts, question 7).
+  covers?: string[];
+  // For a loading only: it is the price of a cover, as a percentage of the premium of the covers in the list. on: the words of the
+  // specification for the order. Undefined: the settings give it (shareOn).
+  share?: { cover: string; on?: ShareOn };
+  // For a loading only: the specification says that it changes the theft-exposed covers.
+  theftExposedOnly?: true;
+  // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
+  coverWords?: string;
+  // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
+  // null: each case with the cover refers. source: the sentence of the specification that gives the default. asks: it has words that the rating does not use.
+  choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
+  // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
+  openWords?: OpenWords[];
+  // The other texts with words that the item does not use. They are in one question for the scheme.
+  leftTexts?: LeftText[];
+  // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
+  around?: string[];
+  // The text about the other cases of an item with one normal number (normal-rate.ts).
+  otherCases?: OtherCases;
+  factors: Factor[];
+  cells: Cell[];
+  // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of
+  // each table, with "|" between its columns.
+  source: { section: string; text: string; context?: string; header?: string[] };
+  // The numbers that a person gave in the editor (edits.ts). The source text does not need to have them.
+  given?: string[];
+};
+
+// What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
+// item: the id of an item that the person left out.
+// isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
+// Each price names what notBuilt has, apart from the parts of another type.
+// noPrice: the covers of the specification that the rating has no price for.
+// noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).
+// notSent: the titles of the sections with an amount that the model did not get.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[]; notSent?: string[] };

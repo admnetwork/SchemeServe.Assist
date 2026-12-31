@@ -39,6 +39,18 @@ const DEFAULTS: QuoteAnswer[] = [
 const RATING = new Set(["totalpremium"]);
 
 describe("adjustmentDelta", () => {
+  it("gives one change for two draft names of one cell, and the last one counts", () => {
+    const both = draftOf([["MP_BuildingSI_Row1", "1", "request"], ["MP_BuildingSI_Row#1", "2", "person"]]);
+    expect(adjustmentDelta(RECORD, TODAY, both).map((change) => change.after)).toEqual(["2"]);
+    expect(adjustmentDelta(RECORD, TODAY, draftOf([["MP_BuildingSI_Row1", "1", "request"], ["MP_BuildingSI_Row#1", "800000", "person"]]))).toEqual([]);
+  });
+
+  it("sends an empty answer over a default that the record does not hold, and not over a placeholder or an empty default", () => {
+    const empty = draftOf([["NewQuestion", "", "person"], ["AlarmType2", "", "person"], ["Notes", "", "person"]]);
+    const defaults = [...DEFAULTS, { questionName: "AlarmType2", value: "- Select -" }];
+    expect(adjustmentDelta(RECORD, TODAY, empty, defaults)).toEqual([{ questionName: "NewQuestion", before: null, after: "", source: "person" }]);
+  });
+
   it("gives a changed answer with before from the record and after from the draft", () => {
     const delta = adjustmentDelta(RECORD, TODAY, draftOf([["FlatCount", "14", "fact"]]));
     expect(delta).toEqual([{ questionName: "FlatCount", before: "12", after: "14", source: "fact" }]);

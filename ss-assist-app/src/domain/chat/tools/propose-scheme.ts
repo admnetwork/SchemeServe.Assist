@@ -47,17 +47,20 @@ const openProposal = (draft: number): [string, string] => [
   `Not done: the chat did not say if your message adds to proposal ${draft}.`,
 ];
 
+// The tool line with this text has the button that opens the Saved version (ui/chat/ToolLine.tsx).
+export const PUBLISHED_OPEN = "The Published version is open. To make a change, the person must open the Saved version.";
+
 function proposeBlocked(state: ChatState): string {
   const reason = needsScheme(state);
   if (reason !== "") return reason;
-  if (state.scheme?.version === "published") return "The Published version is open. To make a change, the person must open the Saved version.";
+  if (state.scheme?.version === "published") return PUBLISHED_OPEN;
   if (state.proposed !== undefined) return `Proposal ${state.proposed} is already open for this message. Wait for the next message of the person.`;
   return yesBeside(state) || viewBlocked(state);
 }
 
 type Args = { from?: string; fromMessage?: number; answersQuestion?: boolean };
 
-// What occurs to the changes after the open one (holdDecision and runDecision in ui/change-order.ts). The page drops them when the open one
+// What occurs to the changes after the open one (holdDecision and runDecision in jobs/scheme/change-order.ts). The page drops them when the open one
 // cannot be written. The open change can be a later one, because the page goes past a change that needs no save.
 const LATER_WAIT = "The page lists each change. The next change shows after the save of this one passes. If the save fails, the later changes do not run.";
 const LATER_LOST = "The page lists each change. The later changes do not run after this one, so the person must ask for them again.";

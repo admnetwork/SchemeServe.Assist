@@ -240,7 +240,7 @@ export type NotesLookupBody = Pick<DataLookupCreateBody, "displayName" | "organi
 //   So a duplicate key gives 400 and the old rows stay. A failure between the drop and the rename loses the table.
 // - Core drops a row with too few cells, with no error (DataLookupDb.cs:355-365). So a body with such a row is not sent.
 // This function sends only the name of the notes lookup of the given scheme, with the columns of the notes. It cannot tell
-// what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
+// what the id names. saveNote in src/jobs/notes/save-note.ts reads the lookup first, compares each cell
 // after it, and is the only caller. A write is never sent twice (api.ts).
 // addLookupValue below sends the same PUT for another lookup.
 export async function replaceNotesLookup(api: ApiClient, id: number, schemeId: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {
@@ -265,18 +265,15 @@ export async function addLookupValue(api: ApiClient, before: DataLookupRecord, v
   return putLookup(api, id, { displayName, organiseDirectory, columns, rows });
 }
 
-// Slice 10 Task 10: a lookup whose create body is over this size goes through the file route: the upload of the body
-// as a file (uploadFile in documents.ts), then createDataLookupFromFile. DataLookupsApi sets no request size limit, so
-// the server default of about 30 MB applies. FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41). A body at or
-// under the limit goes to POST /datalookups/.
-export const LOOKUP_POST_MAX_BYTES = 25 * 1024 * 1024;
+// The file route of slice 10 Task 10: the upload of a create body as a file (uploadFile in documents.ts), then
+// createDataLookupFromFile. The import does not use it from slice 19 Task 28 on, because each such create of a large lookup
+// gave a 500 (docs/core-issues/r28). The import creates a large lookup empty (src/domain/bundle/large-lookups.ts).
 
 // The time limit of the upload of a lookup file. A file of more than 25 MB can take longer than WRITE_TIMEOUT_MS
 // (api.ts) on a slow link.
 export const LOOKUP_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
-// The create body as the bytes that a request sends: the UTF-8 bytes of its JSON text. The file route uploads these
-// bytes, so the file is the same body that POST /datalookups/ would get.
+// The create body as the bytes that a request sends: the UTF-8 bytes of its JSON text.
 export function lookupBodyBytes(body: DataLookupCreateBody): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(body));
 }

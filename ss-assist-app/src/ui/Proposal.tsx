@@ -1,11 +1,11 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
 import { Chevron, StageIcon, type StageState } from "./icons";
-import { plainCell } from "./plain-read-back";
+import { plainCell } from "../jobs/scheme/plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
@@ -13,10 +13,11 @@ import { MethodBadge } from "./parts/MethodBadge";
 import { PanelHeader } from "./parts/PanelHeader";
 import type { ModelProgress } from "../jobs/usage/model-progress";
 import { StepDiff, Value } from "./StepDiff";
-import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
-import { insurerLabel } from "./plain-values";
-import { changeCount } from "./plain-change";
-import type { PlannedChanges } from "./planned-changes";
+import { proposalView } from "../jobs/scheme/proposal-view";
+import type { PlainCoverage, PlainCoverageGroup, PlainEdit } from "../jobs/scheme/scheme-edit-proposal";
+import { insurerLabel } from "../jobs/scheme/plain-values";
+import { changeCount } from "../jobs/scheme/plain-change";
+import type { PlannedChanges } from "../jobs/scheme/planned-changes";
 import {
   AssistSays,
   ChangeTiles,
@@ -33,6 +34,8 @@ import {
 import type { ConfirmProgress } from "../jobs/useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
+import { OFF_TEXT, proposalConfirmOffReason } from "../jobs/off";
+import { EMAIL_OPERATIONS } from "../jobs/email-warning";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -64,6 +67,8 @@ type ProposalViewProps = {
   getQuote?: GetQuote;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
+  // The count of the sources in Context, when Context is not that of the proposal, such as an open case.
+  sourceCount?: number;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
   // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
   plain?: PlainEdit;
@@ -87,12 +92,6 @@ type ProposalViewProps = {
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
-
-// The operations that can make the platform send emails. The Confirm box shows the email warning for them on labs and
-// beta (artboard C05). A new quote sends emails when the scheme sets EmailOnCreation (slice 5 spec A8). An adjustment
-// runs the same notifications (QA/BLL/CaseRecordCreationService.cs:819, :2158). A renewal goes through the same
-// ProcessQuoteRequest (:286-290), so it runs them too.
-export const EMAIL_OPERATIONS: ReadonlySet<Operation> = new Set<Operation>(["case.set-status", "quote.create", "quote.adjust", "quote.renew"]);
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -138,7 +137,8 @@ function ChatOrigin({ fromChat: { words, answered, notNamed = [], used, kind } }
 }
 
 // One numbered part of the proposal column. The ingest column uses it too.
-export function Part({ n, title, subtitle, children }: { n: number; title: string; subtitle: string; children: ReactNode }) {
+// titleRef is for a view that gives the focus to the title.
+export function Part({ n, title, subtitle, titleRef, children }: { n: number; title: string; subtitle: string; titleRef?: Ref<HTMLHeadingElement> | undefined; children: ReactNode }) {
   const headingId = useId();
   return (
     <section className="proposal-part" aria-labelledby={headingId}>
@@ -146,7 +146,7 @@ export function Part({ n, title, subtitle, children }: { n: number; title: strin
         <span className="part-number" aria-hidden="true">
           {n}
         </span>
-        <h2 id={headingId} className="proposal-part__title">
+        <h2 id={headingId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="proposal-part__title">
           {title}
         </h2>
         <span className="proposal-part__subtitle">{subtitle}</span>
@@ -209,7 +209,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
-export const NO_APPLY = "Assist has no way to apply this proposal";
+export const NO_APPLY = OFF_TEXT.noApply;
 export const LIVE_READ_ONLY = "Live is read-only";
 
 // The risk group names of a publish step, for the raw view.
@@ -410,6 +410,8 @@ export type Stage = {
   current: boolean;
   // The mark of the stage, when it is not that of done or current: a run in progress, a block, a stop, or nothing to do.
   state?: Exclude<StageState, "done" | "waiting">;
+  // The work of the stage that has a place of its own on the page, each as a link to that place.
+  links?: { text: string; onPress: () => void }[];
 };
 
 const stageState = ({ done, current, state }: Stage): StageState => (done ? "done" : (state ?? (current ? "waiting" : "none")));
@@ -428,6 +430,11 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
             {index + 1} {stage.name}
           </span>
           <span className="loop-strip__status">{stage.status}</span>
+          {stage.links?.map(({ text, onPress }) => (
+            <button key={text} type="button" className="loop-strip__link" onClick={onPress}>
+              {text}
+            </button>
+          ))}
           {index < stages.length - 1 && <Chevron open={false} />}
         </li>
       ))}
@@ -449,6 +456,7 @@ export function ProposalView({
   onReadPublished,
   getQuote,
   waitReason,
+  sourceCount,
   plain,
   coverage,
   planned,
@@ -466,54 +474,37 @@ export function ProposalView({
   const malformed = issues.some((issue) => issue.id === "validate:shape");
   if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  // A note with the id of a blocking issue is left out, so one id shows one state.
-  const blockingIds = new Set(issues.map((issue) => issue.id));
-  const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
-  // A check result shows once, in its check row. Its issue keeps the Confirm rule but does not show as a second row.
+  const { shownIssues, blocked, isIncluded, included, result, stopped, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress });
   const checks = proposal.action.checks;
-  const checkIssueIds = new Set((checks ?? []).filter((check) => check.state !== "passed").map((check) => `check:${check.id}`));
-  const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
-  const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
-  // A publish step that the change requires stays included, whatever the include control holds.
-  const isIncluded = (step: Step) => isStepIncluded(step, leftOut, plain);
-  const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
   // Confirm is enabled only for a valid proposal with included steps and a handler, in a session that can write.
   // The reason names the first issue that blocks sign-off, such as a failed fail check. After Confirm the box says
   // Confirmed, so the button cannot start a second run.
-  const firstBlocking = issues.find((issue) => issue.blocking);
-  const result = progress?.kind === "finished" ? progress.run.result : proposal.result;
+  const offReason = proposalConfirmOffReason({ included, issues, canApply: onConfirm !== undefined, waits: waitReason });
   const confirm: ConfirmState = progress
     ? { kind: "confirmed" }
-    : included === 0
-      ? { kind: "blocked", reason: "Nothing to confirm" }
-      : firstBlocking
-        ? { kind: "blocked", reason: firstBlocking.title }
-        : issues.length > 0 || !onConfirm
-          ? { kind: "blocked", reason: NO_APPLY }
-          : waitReason
-            ? { kind: "blocked", reason: waitReason }
-            : { kind: "enabled", onConfirm };
+    : offReason !== undefined || !onConfirm
+      ? { kind: "blocked", reason: offReason ?? NO_APPLY }
+      : { kind: "enabled", onConfirm };
 
   const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"
       ? "running"
       : result
-        ? "done"
+        ? (stopped ?? "done")
         : included === 0
           ? "nothing to confirm"
           : issues.length > 0
             ? "blocked"
             : "waiting for Confirm";
 
-  const applyState: Stage["state"] = readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
+  const applyState: Stage["state"] = stopped ? "stopped" : readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
 
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
-  const stepByN = new Map(steps.map((step) => [step.n, step]));
   // In the plain view of a scheme edit, the Publish step sits in the Confirm box, as design A02 shows. Debug adds its
   // target, risk groups, and notes there. Publish is step 2, or the last step on a hidden scheme (slice 15 Task 13).
   const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
@@ -535,27 +526,12 @@ export function ProposalView({
         : { label: "Left out", kind: "left-out" },
     detail: debug ? <PublishDebug step={publishStep} /> : undefined,
   };
-  // A publish step with an unknown outcome may have published part of the set, and a failed one published a set that
-  // does not match. So part 4 offers to read the Published set for both.
-  const publishToCheck =
-    progress?.kind === "finished" &&
-    progress.run.result.steps.some(
-      (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
-    );
-  const publishPassed =
-    progress?.kind === "finished" &&
-    progress.run.result.steps.some((item) => item.state === "done" && item.check === "matches" && stepByN.get(item.n)?.operation === "question-set.publish");
-  const dependsOnLeftOut = (step: Step) =>
-    (step.dependsOn ?? []).some((n) => {
-      const other = stepByN.get(n);
-      return other !== undefined && !isIncluded(other);
-    });
 
   const stages: Stage[] = [
-    { name: "Load", status: `${plural(proposal.context.sources.length, "source")} read`, done: true, current: false },
+    { name: "Load", status: `${plural(sourceCount ?? proposal.context.sources.length, "source")} read`, done: true, current: false },
     // A scheme edit counts business changes. Save and Publish are its steps.
     { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
-    { name: "Apply", status: applyStatus, done: result !== null, current: result === null, state: applyState },
+    { name: "Apply", status: applyStatus, done: result !== null && !stopped, current: result === null, state: applyState },
   ];
 
   return (

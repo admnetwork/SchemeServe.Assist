@@ -3,8 +3,10 @@ import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { Session } from "../../client/session";
 import type { CallFigures, CoreFigures, FigureName, FigureSource, IngestionJobRow, JobNotCompleteRow, JobRow, ModelFigures, ModelRow, SiteWorkflowRow, SourcedNumber, UsageReport } from "../../domain/usage/report";
+import { bytesOf, fileDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile, type Download } from "../../jobs/download";
 import { EnvTag } from "../EnvTag";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
@@ -55,11 +57,11 @@ export function UsagePage(props: UsagePageProps) {
 function UsageReads(props: UsagePageProps) {
   const { state, report, search, countCore } = useUsageReport(props);
   const { session, download = downloadFile } = props;
-  const exportCsv = (ready: UsageReady, shown: UsageReport) => {
+  const csvFile = (ready: UsageReady, shown: UsageReport): FileDocument => {
     const { environment } = session.identity;
-    const text = usageCsv({ environment, ready, report: shown });
-    download(usageCsvName(environment, ready.query), new TextEncoder().encode(text), "text/csv;charset=utf-8");
+    return fileDocument({ name: usageCsvName(environment, ready.query), type: "text/csv;charset=utf-8", content: usageCsv({ environment, ready, report: shown }), place: "usage-report" });
   };
+  const exportCsv = (file: FileDocument) => download(file.name, bytesOf(file), file.type);
   return (
     <>
       <p className="compare__lead">{USAGE_TEXT.lead}</p>
@@ -70,7 +72,7 @@ function UsageReads(props: UsagePageProps) {
         </p>
         {state.status === "reading" && <Progress label="Days read" done={state.done} total={state.total} />}
       </div>
-      {state.status === "ready" && report && <ReportView ready={state} report={report} onCount={() => void countCore()} onExport={() => exportCsv(state, report)} />}
+      {state.status === "ready" && report && <ReportView ready={state} report={report} onCount={() => void countCore()} onExport={() => exportCsv(csvFile(state, report))} file={() => csvFile(state, report)} />}
     </>
   );
 }
@@ -154,9 +156,9 @@ function Progress({ label, done, total }: { label: string; done: number; total: 
   );
 }
 
-type ReportViewProps = { ready: UsageReady; report: UsageReport; onCount: () => void; onExport: () => void };
+type ReportViewProps = { ready: UsageReady; report: UsageReport; onCount: () => void; onExport: () => void; file: () => FileDocument };
 
-function ReportView({ ready, report, onCount, onExport }: ReportViewProps) {
+function ReportView({ ready, report, onCount, onExport, file }: ReportViewProps) {
   const { query, unmatched, gaps } = ready;
   const { rates } = report;
   const site = query.siteId === undefined ? "every site" : `site ${query.siteId}`;
@@ -188,6 +190,7 @@ function ReportView({ ready, report, onCount, onExport }: ReportViewProps) {
               <button type="button" className="small-button" onClick={onExport}>
                 {USAGE_TEXT.export}
               </button>
+              <ViewButton label={FILE_VIEWER_TEXT.view} file={file} />
               <About label="About these figures">
                 <p>{priceText(rates)}</p>
                 <p>{USAGE_TEXT.marks}</p>

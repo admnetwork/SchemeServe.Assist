@@ -11,7 +11,8 @@ import type { LoopView } from "../useLoop";
 // A run that goes on and a run that failed are states of another view, so they have no help text.
 const STATES: ReadonlySet<LoopView["kind"]> = new Set(["running", "failed"]);
 const KINDS = [...new Set([...loopText.slice(loopText.indexOf("export type LoopView")).split(";\n\n")[0]!.matchAll(/\| \{ kind: "([a-z-]+)"/g)].map(([, kind]) => kind as LoopView["kind"]))];
-const PAGE = Object.values(import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { query: "?raw", import: "default", eager: true })).join("\n");
+// The page takes the words about the two versions of a scheme from the domain, because the chat uses them too.
+const PAGE = Object.values(import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "../../domain/scheme-version.ts"], { query: "?raw", import: "default", eager: true })).join("\n");
 
 // A name stands on the page as a string, or as the text of an element. A colon can follow it, as in "Can see: ".
 const isOnPage = (name: string) => new RegExp(`(?:["'\`>]|^\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:["'\`<:]|\\s*$)`, "m").test(PAGE);

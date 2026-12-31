@@ -8,8 +8,8 @@ import { fakeLookups, type FakeLookup, type OnWrite } from "../../../test/fake-l
 import type { Note } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
-import { WRITE_RESUME_TEXT } from "../write-resume";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { WRITE_RESUME_TEXT } from "../../jobs/scheme/write-resume";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
 
 // Slice 13 Task 29: a change of a system id moves the note, in the whole page, on a fake SchemeServe. All data is made up.
@@ -78,6 +78,7 @@ async function propose(api: ReturnType<typeof server>, request: string) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
   await proposal().findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });

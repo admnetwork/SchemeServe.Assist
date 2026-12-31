@@ -57,9 +57,9 @@ function casePorts({ context }: E6Case, onRequest: (request: CaseRequest) => voi
         onRequest(request);
         return LISTED;
       },
-      searchClients: async (text) => {
+      findCases: async (text) => {
         onRequest({ kind: "search-clients", text });
-        return LISTED;
+        return { ok: true, data: { client: { found: 1, more: false } } };
       },
       openCase: async (caseId) => {
         onRequest({ kind: "open-case", caseId });

@@ -1,15 +1,17 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { MAX_FAILED_CALLS, MAX_ROUNDS, isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { failReasons } from "../../domain/build/acturis-result";
 import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
 import type { LeftOutCondition } from "../../domain/build/spec-compare";
-import type { ConditionRecord } from "../../domain/build/spec-conditions";
+import { testedAnswers, type ConditionRecord } from "../../domain/build/spec-conditions";
+import { testWords } from "../../domain/build/spec-fault-words";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { skippedParts, type SkippedParts } from "../../domain/build/spec-rerun";
 import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
+import { countOnPage as countOfWarnings } from "../../domain/build/rules/warning-questions";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { acceptedOf, isLastRun, progressOf } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
@@ -31,6 +33,14 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
+import { openWork } from "../../domain/build/documents/review";
+import type { RulesCalls } from "./RulesReview";
+import { DocumentsReview } from "./DocumentsReview";
+import { SpecRules, useEditsActivity, useHandedOver, useRulesActivity, useSpecRules, type EditsActivity } from "./SpecRules";
+import { RATING_READ_TEXT } from "./rating-read-text";
+import { RulesLastLook } from "./LastLook";
+import { RULES_TEXT } from "./rules-review-text";
+import { SpecRatings } from "./SpecRatings";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
@@ -65,6 +75,8 @@ export const SPEC_BUILD_TEXT = {
   ready: "Nothing blocks the import.",
   againLater: (count: number) => `${plural(count, "section needs", "sections need")} one more call. Go on with the build to make ${count === 1 ? "it" : "them"}.`,
   can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
+  documents: (count: number) => `${plural(count, "decision about the documents is", "decisions about the documents are")} open. ${count === 1 ? "It does" : "They do"} not block the import.`,
+  toDocuments: "Go to the documents",
   toProblem: (count: number) => (count === 1 ? "Go to the problem" : "Go to the first problem"),
   toSuggestions: "Go to the suggestions",
   longCall: (minutes: number, title?: string) => `The longest call${title === undefined ? "" : `, for the section "${title}",`} has run for ${plural(minutes, "minute", "minutes")}.`,
@@ -74,7 +86,7 @@ export const SPEC_BUILD_TEXT = {
   goOn: "Go on with the build",
   runAgain: "Run again",
   runAgainNote: "The corrections of the build then start from zero.",
-  setBack: "Set back",
+  setBack: "Undo my answer",
   sections: "Sections",
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "built-in-part": "Built in part", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
@@ -124,17 +136,19 @@ export const SPEC_BUILD_TEXT = {
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
+  warningsOnPage: (count: number) => (count === 0 ? "" : ` The warnings of the specification gave ${plural(count, "question", "questions")} to this page.`),
   accepted: "Questions that you accepted",
   acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. From the specification: "${rule}"`,
+  alsoFor: (title: string, rule: string) => ` The section "${title}" needs it too: "${rule}"`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
   referenceLead:
     "Load the bundle of a scheme that Assist exported. The build then starts from its whole question set, with each page, question, trigger, and risk group of the bundle. It copies no rule, endorsement, document, or rating. SchemeServe starts a charge with no source column with a cover of 0, so the new scheme needs its own rating. The build also uses its category, insurers, and settings. The model gets the page titles and the form names. A change of the reference removes the plan and each built section, so load it first.",
 } as const;
 
 // The condition in words: "MooringName shows when MooredYN is Yes."
-function conditionText({ target, question, test, answers }: ConditionRecord): string {
-  const value = answers.join(" or ");
-  return `${target.trim() === "" ? "A question" : target} shows when ${question} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}.`;
+function conditionText(record: ConditionRecord): string {
+  const tests = testedAnswers(record).map((tested) => `${tested.question} is ${testWords(tested)}`);
+  return `${record.target.trim() === "" ? "A question" : record.target} shows when ${tests.join(" and ")}.`;
 }
 
 const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;
@@ -186,6 +200,10 @@ type Props = {
   actions: HandOverActions;
   importButton: Ref<HTMLButtonElement>;
   progress?: ModelProgress;
+  // The calls that read the rules (Task 8b of slice 18).
+  rules: RulesCalls;
+  onDocuments?: (activity: EditsActivity | undefined) => void;
+  onRatings?: (activity: EditsActivity | undefined) => void;
 };
 
 // The lists use the names of the questions of the build with its corrections.
@@ -200,7 +218,7 @@ export function SpecBuild(props: Props) {
   );
 }
 
-function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
+function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress, rules, onDocuments, onRatings }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
@@ -239,9 +257,23 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     if (notKept === null) status.current?.focus();
     return notKept;
   };
+  const off = work !== undefined || reading;
+  const ruled = useSpecRules({ spec, result, pictures: source.read.pictures, reference, off, calls: rules });
+  const handed = useRulesActivity(ruled.review, ruled.withoutRules, actions, rules);
+  // One of the two readings runs at a time, because they share the line that shows what the model does.
+  const canRead = (other: unknown) => ({ ...ruled, isReady: ruled.isReady && other === undefined });
+  // The build as it goes to the bundle, with the rules, the rating, and the documents. The status, the last step, and the view of the set use it.
+  const { build: handedOver, documents, ratings, ruleOf, reasons: partReasons } = useHandedOver(result, spec.base, ruled, rules);
+  // With no rules, the bundle has the documents, but not the times that the person chose for them.
+  const documentActions = useEditsActivity({ content: documents.review, count: documents.count, isWhole: !ruled.withoutRules || !documents.hasTimes }, handed.actions, onDocuments);
+  const [unsentRatings, setUnsentRatings] = useState(0);
+  const onUnsentRatings = useCallback((has: boolean, count = 1) => setUnsentRatings(has ? count : 0), []);
+  const { content, changes, hasReferralChoice } = ratings.job;
+  // With no rules, the bundle has the rating, but not the choices about its referrals.
+  const handedActions = useEditsActivity({ content, count: changes, isWhole: !ratings.withoutRatings && (!ruled.withoutRules || !hasReferralChoice), unused: Math.max(0, unsentRatings - changes) }, documentActions, onRatings);
   const state = useMemo(
-    () => (result === undefined ? undefined : handOver({ result, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
-    [result, build, building, reading, name, reference],
+    () => (result === undefined || handedOver === undefined ? undefined : handOver({ result: { ...result, build: handedOver }, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
+    [result, handedOver, build, building, reading, name, reference],
   );
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
   const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
@@ -249,10 +281,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const set = result?.build.set;
   const review = useMemo(() => (build === undefined ? undefined : specReview(set === undefined ? build : { ...build, set }, base)), [build, set, base]);
   const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
-  const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
-      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
+      <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo(problemOf(state?.reasons ?? [], partReasons))} openDocuments={openWork(documents.review).decisions.length} onDocuments={() => goTo("[data-documents]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
       <SpecReadView source={source} division={division} />
       {baseFails.length > 0 && (
         <div className="error" role="alert">
@@ -296,9 +327,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
         </section>
       )}
       {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
-      {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
+      {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && handedOver !== undefined && review !== undefined && (
         <>
-          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
+          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} onRules={() => goTo("[data-rules]")} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
@@ -316,8 +347,14 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             />
           )}
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
-          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length)} />
-          <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
+          <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : countOfWarnings(handedOver.set, ruled.review.withWarnings.added, pageId))} />
+          <SpecRules rules={canRead(ratings.reading.work)} calls={handed.calls} progress={progress} />
+          <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
+          <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
+          <HandOverStep lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />} partOf={(reason) => {
+              const place = placeOfReason(reason, partReasons);
+              return place && { title: place.title, go: () => goTo(place.selector) };
+            }} build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} withoutRatings={{ chosen: ratings.withoutRatings, onChange: ratings.chooseWithoutRatings }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
         </>
       )}
     </div>
@@ -328,10 +365,20 @@ function countOnPage(spec: SpecBuildState, pageId: string | null): number {
   return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId).length;
 }
 
-type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void };
+type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void; openDocuments: number; onDocuments: () => void };
+
+type PartReasons = Record<"rules" | "ratings", readonly string[]>;
+const PLACES = { rules: { selector: "[data-rules]", title: RULES_TEXT.title }, ratings: { selector: "[data-rating-problem]", title: RATING_READ_TEXT.title } } as const;
+const placeOfReason = (reason: string, parts: PartReasons) => (parts.rules.includes(reason) ? PLACES.rules : parts.ratings.includes(reason) ? PLACES.ratings : undefined);
+
+// The places of the reasons. The first one in the page is the problem to go to. The list of the reasons comes last in the page, so it is
+// the problem only when nothing before it blocks.
+function problemOf(reasons: readonly string[], parts: PartReasons): string {
+  return [...new Set(reasons.map((reason) => placeOfReason(reason, parts)?.selector ?? "[data-problem]"))].join(", ") || "[data-problem]";
+}
 
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
-function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain }: StatusProps) {
+function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onCallAgain, openDocuments, onDocuments }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
   const counts = countsOf(spec);
   const canGoTo = build !== undefined && !off;
@@ -355,6 +402,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
             statusText(spec, counts, reasons)
           )}
         </div>
+        {canGoTo && openDocuments > 0 && <p className="compare__note">{SPEC_BUILD_TEXT.documents(openDocuments)}</p>}
         {work !== undefined && <p className="compare__note">{SPEC_BUILD_TEXT.keepOpen}</p>}
         {work !== undefined && <LongestCall calls={spec.openCalls} onAgain={onCallAgain} />}
         <div className="export-row">
@@ -376,6 +424,11 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
           {canGoTo && hasToDecide && (
             <button type="button" className="small-button" onClick={onDecide}>
               {CORRECTION_TEXT.toDecide(spec.notCheckedCounts.decide)}
+            </button>
+          )}
+          {canGoTo && openDocuments > 0 && (
+            <button type="button" className="small-button" onClick={onDocuments}>
+              {SPEC_BUILD_TEXT.toDocuments}
             </button>
           )}
           {canGoTo && openSuggestions(spec) > 0 && (
@@ -419,6 +472,7 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
   if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
   if (work.step === "list") return SPEC_BUILD_TEXT.listing(work.reading.done, work.reading.of, atWork);
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  if (work.step === "suggest" && work.isForRules) return SUGGEST_TEXT.forRules;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
     return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
@@ -468,7 +522,7 @@ function leadText({ work, stopped, canGoOn, buildsAgain }: SpecBuildState, count
   return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${lost}${again}`;
 }
 
-function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
+function SectionList({ spec, conditions, sections, off, onRunAgain, onRules }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void; onRules: () => void }) {
   const id = useId();
   const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
@@ -528,8 +582,8 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed />
-      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed onRules={onRules} />
+      <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote, more = [] }) => [SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote), ...more.map((place) => SPEC_BUILD_TEXT.alsoFor(byId.get(place.sectionId)?.title ?? "", place.quote))].join(""))} />
     </section>
   );
 }

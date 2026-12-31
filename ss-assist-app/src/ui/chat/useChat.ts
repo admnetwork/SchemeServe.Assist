@@ -23,7 +23,7 @@ import { errorCodeOf, type ErrorCode } from "../../domain/session-log/log";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { FromChat, Loop } from "../useLoop";
-import { localToday } from "../case/useCaseRequest";
+import { localToday } from "../../jobs/case/useCaseRequest";
 import { useJobs } from "../../jobs/usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
@@ -198,7 +198,7 @@ type ChatOptions = {
   // The state of the page at the moment of a tool call.
   state: () => ChatState;
   // Open the scheme in the workspace. True when it is open. client reads only. The abort of signal cancels the open.
-  openScheme: (scheme: OpenScheme, client: ApiClient, signal: AbortSignal) => Promise<boolean>;
+  openScheme: (scheme: OpenScheme, client: ApiClient, signal: AbortSignal) => Promise<boolean | "saved">;
   // The other view actions of the page (slice 13 Task 15). isCurrent is false after the turn ended. used has the sources with
   // personal data that this conversation used (slice 13 Task 16).
   viewsFor: (client: ApiClient, signal: AbortSignal, isCurrent: () => boolean, used: () => FromChat["used"]) => Omit<ChatPorts["views"], "openScheme">;

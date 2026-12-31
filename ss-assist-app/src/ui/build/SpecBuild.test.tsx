@@ -2,6 +2,7 @@
 import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { viewFile } from "../../../test/file-viewer";
 import { leaveWork } from "../../../test/leave-work";
 import { referenceSet } from "../../../test/acturis-reference";
@@ -73,6 +74,7 @@ async function toPlan(api?: FakeFetch) {
 async function toBuild(api?: FakeFetch) {
   const given = await toPlan(api);
   press(SPEC_PLAN_TEXT.confirm);
+  importWithNoRules();
   return given;
 }
 
@@ -121,7 +123,9 @@ describe("the plan", () => {
     fireEvent.click(make);
     const confirm = await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
     fireEvent.click(confirm);
+    importWithNoRules();
     fireEvent.click(confirm);
+    importWithNoRules();
     await finished();
     // The plan, the three sections, the questions of their three texts, and the suggestions.
     expect(api.calls).toHaveLength(8);
@@ -339,6 +343,7 @@ describe("the section calls", () => {
     await screen.findByText(/^5 sections?,/);
     press(SPEC_PLAN_TEXT.make);
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    importWithNoRules();
     await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByFailures));
     expect(api.bodies("build-page")).toHaveLength(3);
     expect(section("4. Part 4").getByText(SPEC_BUILD_TEXT.states["not-run"])).toBeTruthy();
@@ -390,7 +395,7 @@ describe("a late reply", () => {
 
   it("changes nothing after a new reference, and the plan starts again", async () => {
     const { api, resolve, signal } = await inFlight();
-    await loadReference();
+    await loadReference({}, leaveWork);
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
     expect(signal.aborted).toBe(true);
     await resolve();
@@ -407,9 +412,11 @@ describe("a late reply", () => {
   });
 });
 
-async function loadReference(options?: Parameters<typeof referenceBundle>[0]) {
+// answer gives the answer to the question before the change.
+async function loadReference(options?: Parameters<typeof referenceBundle>[0], answer = () => {}) {
   const bytes = await zipOf(await referenceBundle(options));
   fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File([bytes as BlobPart], "reference.zip")] } });
+  answer();
   await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
 }
 
@@ -489,6 +496,7 @@ describe("the review", () => {
     await loadReference();
     press(SPEC_PLAN_TEXT.make);
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    importWithNoRules();
     await finished();
     expect(api.bodies("build-plan")[0]!.pageTitles).toEqual(expect.arrayContaining(["Client Details", "Buildings", "People", "Underwriting"]));
     expect(api.bodies("build-plan")[0]!.pageTitles).not.toContain("Cover Details");
@@ -558,8 +566,10 @@ describe("the read", () => {
     await loadReference();
     press(SPEC_PLAN_TEXT.make);
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+    importWithNoRules();
     await finished();
     fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File(["x"], "bad.zip")] } });
+    leaveWork();
     expect(await screen.findByText(REFERENCE_TEXT.kept("Synth Reference"))).toBeTruthy();
     expect(screen.queryByText(REFERENCE_TEXT.without)).toBeNull();
     expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
@@ -587,6 +597,7 @@ describe("the read", () => {
 it("moves the focus to the status when a button goes away", async () => {
   await toPlan();
   press(SPEC_PLAN_TEXT.confirm);
+  importWithNoRules();
   expect(document.activeElement).toBe(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).closest("[tabindex='-1']"));
   await finished();
 });

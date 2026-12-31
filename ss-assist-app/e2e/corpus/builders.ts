@@ -153,16 +153,22 @@ export function presentationEntry(): EntryFiles {
       query: { quoteStage: "Quote", quoteType: "FirstPremium" },
       data: presentationInitialise(),
     }),
-    // The check by itself runs once the review is ready (src/ui/ingest/useIngest.ts), so the live tier needs it (slice 5
+    // The check by itself runs once the review is ready (src/jobs/submission/useIngest.ts), so the live tier needs it (slice 5
     // Task 29). The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38) with no question and no page
     // invalid: a fixed Valid, so the check adds no message, and a run depends on the model only.
-    // The proposal sends one client search with the client name that the model extracted (src/ui/ingest/useQuoteWrite.ts,
+    // The proposal sends one client search with the client name that the model extracted (src/jobs/submission/useQuoteWrite.ts,
     // "Search first"), GET /clients/?search=<name>&Size=100&Skip=0 (src/client/clients.ts). The name is model output, so
     // the mock has no query and answers any name. The reply is a PagedList<ClientListItem>
     // (ClientsApi/Controllers/ClientsController.cs:34-62, Core.Data/DataStructures/PagedList.cs:13-20) with no client: the
     // proposal keeps the new client, and no read of client records follows, because that read needs a pick.
     "mocks/clients-search.json": mockFile({
       openapi: { api: "ClientsApi", method: "GET", route: "/clients/", tag: "Clients" },
+      data: { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] },
+    }),
+    // "Open or find" searches schemes, clients, and agents at once (slice 19 Task 30), so the search for the scheme name also sends
+    // GET /agents/?search=<name>&Size=100&Skip=0 (src/client/agents.ts). The reply has no agent, so no read of cases follows.
+    "mocks/agents-search.json": mockFile({
+      openapi: { api: "AgentsApi", method: "GET", route: "/agents/", tag: "Agents" },
       data: { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] },
     }),
     "mocks/quote-validate-all.json": mockFile({

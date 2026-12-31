@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, header, json, type FakeFetch } from "../../../test/fake-fetch";
 import { PLAN, planReply, modelFailure, REPLIES, sectionReply, SPEC, specAct } from "../../../test/spec-build";
@@ -50,6 +51,7 @@ describe("the job of a specification build", () => {
     const { api, calls, imported, unmount } = open(specAct({ section: (body) => (fail && body.section.title === "3. Heating" ? modelFailure(3046) : sectionReply(REPLIES[body.section.title])) }));
     await makePlan();
     fireEvent.click(await button(SPEC_PLAN_TEXT.confirm));
+    importWithNoRules();
     await finished();
     fail = false;
     press(`${SPEC_BUILD_TEXT.runAgain}: 3. Heating`);
@@ -88,6 +90,7 @@ describe("the job of a specification build", () => {
     await button(SPEC_PLAN_TEXT.confirm);
     fail = true;
     drop(SPEC, "next.txt");
+    leaveWork();
     await waitFor(() => expect(summariesOf(api)).toHaveLength(1));
     fireEvent.click(await button(SPEC_PLAN_TEXT.make));
     await waitFor(() => expect(calls()).toHaveLength(2));
@@ -127,6 +130,7 @@ describe("the job of a specification build", () => {
     await makePlan();
     await button(SPEC_PLAN_TEXT.confirm);
     drop("  ", "empty.txt");
+    leaveWork();
     await screen.findByRole("alert");
     expect(summariesOf(api)).toEqual([]);
     unmount();

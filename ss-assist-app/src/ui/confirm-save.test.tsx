@@ -130,6 +130,7 @@ async function start(api = server(), hostname = "acme.dev.schemeserve.com") {
 async function openScheme(version: "Saved" | "Published" = "Saved") {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));

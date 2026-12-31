@@ -13,7 +13,7 @@ import { PICK_TEXT } from "./ClientAgentPick";
 // would name the client TEMP or give it a blank name. After a new quote it reads the new client and names each field
 // that the platform made differently. Synthetic data only. No value comes from inputs/.
 
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
 
 const SESSION_URL = "/apps/assist/api/session";
@@ -210,9 +210,12 @@ async function open(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
+  // The search over the page looks for clients too. Each test counts the calls after it.
+  api.calls.length = 0;
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
   await proposalPanel().findByRole("heading", { name: "Quote from a submission: no proposal open" });
   fireEvent.click(proposalPanel().getByLabelText("Answer the required questions by hand"));

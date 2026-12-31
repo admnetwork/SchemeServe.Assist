@@ -120,6 +120,7 @@ async function start(env: Env, api = routes(env)) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -127,7 +128,7 @@ async function start(env: Env, api = routes(env)) {
 }
 
 function panel() {
-  return within(screen.getByRole("region", { name: "Export endorsements" }));
+  return within(screen.getByRole("region", { name: "Export endorsements to a Markdown file" }));
 }
 
 // Open the export view of the open scheme and read the endorsements.
@@ -147,6 +148,14 @@ describe("Export endorsements", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await panel().findByRole("button", { name: ENDORSEMENT_EXPORT_TEXT.read });
     expect(screen.getAllByText("Export only reads. It writes nothing to SchemeServe.")).toHaveLength(1);
+  });
+
+  // Nic asked on 2026-12-31 why the endorsements are separate from the bundle. The bundle holds them only with their kind.
+  it("says that the bundle can hold the endorsements, and what this file is for", async () => {
+    await start(LIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await panel().findByText('A bundle with the Endorsements kind already holds them. This is a separate Markdown file to read, edit, and load with "Load endorsements".');
+    expect(screen.getByRole("checkbox", { name: "Endorsements" })).toHaveProperty("checked", false);
   });
 
   it("gives the file of every endorsement of the scheme on live, with reads only", async () => {

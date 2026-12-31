@@ -36,7 +36,16 @@ export type InProgress = Readonly<{
   import?: ImportWork & Readonly<{ kept: boolean }>;
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
-  build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
+  // plan: the page plan is complete, and no section is built from it.
+  build?: Readonly<{ sections: number; changes: number; plan?: boolean; running?: boolean; reading?: boolean }>;
+  // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
+  // decisions of the person, and drafts the wordings that the person typed and did not use. questions counts the
+  // questions that the person typed and did not add.
+  rules?: Readonly<{ decisions: number; drafts?: number; questions?: number; running?: boolean }>;
+  // The changes to the rating of a build. The rating stays open with the build.
+  ratingEdits?: number;
+  // The changes of the person to the documents of a build.
+  documents?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
@@ -51,6 +60,8 @@ export type InProgress = Readonly<{
   cleanCopy?: boolean;
   submission?: SubmissionWork;
   personal?: boolean;
+  // The rating files of an export that the person edited in the file viewer.
+  ratingFileEdits?: number;
   specification?: boolean;
   tables?: boolean;
   // The number of the proposal that waits for Confirm.
@@ -65,8 +76,8 @@ export type InProgress = Readonly<{
   write?: boolean;
 }>;
 
-// form is true for a quote form with no submission.
-export type SubmissionWork = Readonly<{ form: boolean; answers: number }>;
+// form is true for a quote form with no submission. isEdited: the person edited the text in the file viewer.
+export type SubmissionWork = Readonly<{ form: boolean; answers: number; isEdited?: boolean }>;
 
 export type LeaveQuestion = Readonly<{
   title: string;
@@ -113,9 +124,10 @@ const proposalItem = (number: number, exit: Exit): Item => ({
   line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
 });
 
-function buildItem({ sections, changes, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
+function buildItem({ sections, changes, plan, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
   if (sections + changes === 0 && reading) return { name: "a document that Assist reads now", line: "The read stops, and the pages that Assist read go." };
-  if (sections + changes === 0) return running ? { name: "a build that runs now", line: "The build stops, and its plan and its sections go." } : undefined;
+  if (sections + changes === 0 && running) return { name: "a build that runs now", line: "The build stops, and its plan and its sections go." };
+  if (sections + changes === 0) return plan ? { name: "a page plan that you did not build", line: "The plan goes. To get a plan again, the model must make a new one, and that can take 2 minutes or more." } : undefined;
   if (sections === 0) {
     return { name: `a build with ${plural(changes, "change", "changes")}`, line: "The build and your changes go. To keep the build, finish its import, or download its bundle." };
   }
@@ -126,9 +138,24 @@ function buildItem({ sections, changes, running, reading }: NonNullable<InProgre
   };
 }
 
-const submissionName = ({ form, answers }: SubmissionWork): string => `${form ? "a quote form" : "a submission"}${answers > 0 ? ` with ${plural(answers, "answer", "answers")}` : ""}`;
+function rulesItem({ decisions, drafts = 0, questions = 0, running }: NonNullable<InProgress["rules"]>): Item {
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.${drafts > 0 ? " To keep a wording that you typed, use it first. No bundle has a wording that you did not use." : ""}${questions > 0 ? " To keep a question that you typed, add it first. No bundle has a question that you did not add." : ""}`;
+  if (running && decisions + drafts + questions === 0) return { name: "rules that Assist reads now", line, many: true };
+  const parts = [...(decisions > 0 ? [plural(decisions, "decision", "decisions")] : []), ...(drafts > 0 ? [`${plural(drafts, "wording", "wordings")} that you did not use`] : []), ...(questions > 0 ? [`${plural(questions, "question", "questions")} that you did not add`] : [])];
+  return { name: `a review of the rules${parts.length > 0 ? ` with ${listOf(parts)}` : ""}`, line };
+}
 
-const submissionItem = (work: SubmissionWork): Item => ({ name: submissionName(work), line: `${work.form ? "The form" : "The submission"} and your answers go. Assist keeps no copy.` });
+const submissionName = ({ form, answers, isEdited }: SubmissionWork): string => {
+  const parts = [...(isEdited ? ["your edits"] : []), ...(answers > 0 ? [plural(answers, "answer", "answers")] : [])];
+  return `${form ? "a quote form" : "a submission"}${parts.length > 0 ? ` with ${listOf(parts)}` : ""}`;
+};
+
+const submissionItem = (work: SubmissionWork): Item => {
+  const parts = [work.form ? "The form" : "The submission", ...(work.isEdited ? ["your edits"] : []), ...(work.isEdited && work.answers === 0 ? [] : ["your answers"])];
+  // listOf puts no comma before "and".
+  const names = parts.length > 2 ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]!}` : listOf(parts);
+  return { name: submissionName(work), line: `${names} go. Assist keeps no copy.` };
+};
 
 // Each kind of work, with the first exit that drops it, in the order of the words.
 function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Item | false | undefined }[] {
@@ -138,6 +165,12 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.import && work.import.run !== "complete" && (work.import.choices > 0 || work.import.run === "open") && importItem(work.import) },
     { from: "panel", item: (work.import?.ratingFiles ?? 0) > 0 && ratingFilesItem(work.import!.ratingFiles!) },
     { from: "view", item: work.build && buildItem(work.build) },
+    {
+      from: "view",
+      item: work.rules && rulesItem(work.rules),
+    },
+    { from: "view", item: (work.ratingEdits ?? 0) > 0 && { name: `a rating with ${plural(work.ratingEdits!, "change", "changes")}`, line: "Your changes to the rating go. Assist does not keep them." } },
+    { from: "view", item: work.documents !== undefined && work.documents > 0 && { name: `${plural(work.documents, "change", "changes")} to the documents`, line: "The texts and the choices for the documents go.", many: work.documents > 1 } },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
     // A sign-out names the write itself.
@@ -147,6 +180,14 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.submissionInput && { name: "a text that you did not submit", line: "The text goes." } },
     { from: "panel", item: work.cleanCopy && { name: "a clean copy that is not finished", line: "The list of personal data and your changes to it go." } },
     { from: "panel", item: work.personal && { name: "a document in Sanitise data", line: "The document, the list of its personal data, and your changes go." } },
+    {
+      from: "panel",
+      item: work.ratingFileEdits !== undefined && work.ratingFileEdits > 0 && {
+        name: `${plural(work.ratingFileEdits, "rating file", "rating files")} that you edited`,
+        line: "Your edits go. Your own file does not have them. To keep them, open the file with View, and download it.",
+        many: work.ratingFileEdits > 1,
+      },
+    },
     { from: "panel", item: work.specification && { name: "a product specification that you did not download", line: "The read or the document goes. To get it back, read the scheme again." } },
     { from: "panel", item: work.tables && { name: "export tables that you did not download", line: "The read or the tables go. To get them back, read the scheme again." } },
     { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go.", many: work.answerSets > 1 } },
@@ -187,6 +228,18 @@ export function dropQuestion(verb: "replace" | "remove", work: InProgress): Leav
   return items.length === 0 ? undefined : dropOf(verb, items);
 }
 
+// The question before another reference scheme, or none, starts a specification build again.
+export function referenceQuestion(verb: "change" | "remove", work: InProgress): LeaveQuestion | undefined {
+  const items = lostItems("scheme", work);
+  if (items.length === 0) return undefined;
+  return {
+    title: `You have ${listOf(items.map(({ name }) => name))}. ${verb === "change" ? "Change" : "Remove"} the reference scheme?`,
+    lines: items.map(({ line }) => line),
+    stay: STAY,
+    leave: `Yes, ${verb} the reference scheme`,
+  };
+}
+
 function dropOf(verb: "replace" | "remove", items: readonly Item[]): LeaveQuestion {
   const them = themOf(items);
   return {
@@ -206,6 +259,29 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
       : { name: "a reason that you did not use", line: "The form closes, and the reason goes. To use it, press Leave out this row." },
   ]);
 }
+
+// The question before the review of the rules removes the wording that the person gave for an endorsement.
+export const removeWordingQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "a wording that you gave", line: "The wording goes, and Assist keeps no copy. Each rule of this endorsement then asks for a wording again." }]);
+
+// A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
+export const leaveOutQuestion = (label: string): LeaveQuestion => ({
+  title: `You have a value that the rating does not have yet. Leave out ${label}?`,
+  lines: [`${label} goes from the rating, and the text in its open cell goes. You can put ${label} back, but not the text.`],
+  stay: STAY,
+  leave: "Yes, leave it out",
+});
+
+// The list "All questions" of a submission has one open question. The question before a click that closes it, when the person
+// typed an answer and did not save it.
+export const dropAnswerQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "an answer that you did not save", line: "The question closes, and the text that you typed goes. To keep it, press Save." }]);
+
+// The file viewer (slice 19 Task 26). canUse: the viewer has the button "Use edits".
+export const closeEditsQuestion = (canUse: boolean): LeaveQuestion => ({
+  title: "You have edits in this file. Close it and leave them?",
+  lines: [`The edits are only in the viewer, and they go. To keep them, ${canUse ? "press Use edits, or download the file" : "download the file"}.`],
+  stay: STAY,
+  leave: "Yes, leave them",
+});
 
 // The count of the rating files that the question of a load names.
 export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
@@ -234,9 +310,9 @@ export function closeImportQuestion(work: ImportWork, lead: string): LeaveQuesti
   return { title: `You have ${listOf(names)}. Close this import?`, lines: [hasResult(work) ? `${lead} ${IMPORT_RUN_GOES}` : lead, ...files.map(({ line }) => line)], stay: STAY, leave: "Yes, close this import" };
 }
 
-// "Remove the submission" and "Remove the form". The click asks for the removal, so only answers of the person need a question.
+// "Remove the submission" and "Remove the form". The click asks for the removal, so only answers and edits of the person need a question.
 export function removeSubmissionQuestion(work: SubmissionWork): LeaveQuestion | undefined {
-  if (work.answers === 0) return undefined;
+  if (work.answers === 0 && !work.isEdited) return undefined;
   const { name, line } = submissionItem(work);
   return { title: `You have ${name}. Remove it?`, lines: [line], stay: STAY, leave: `Yes, remove the ${work.form ? "form" : "submission"}` };
 }

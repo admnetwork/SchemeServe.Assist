@@ -86,6 +86,12 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | A text comparison ignores case. `Contained_In_List` does not. | `RuleCondition.EvaluateString` |
 | The engine works out the test value as a formula first. | `RuleCondition.Evaluate` |
 | It does not do so for an empty test value, or for the operators about contents, lists, files, patterns, and sanctions. | `RuleCondition.Evaluate` |
+| Two dates compare by day and time. So a condition on a date question, or on a date column for each row, can test an age or a period. The test value is a formula, such as `[Policy.InceptionDate].AddYears(-18).AddDays(1).ToString("yyyy-MM-dd")`. "Greater_Than_Or_EqualTo" is then true for a person under 18, also when the stored date has a time. | `RuleCondition.Evaluate`, `RuleCondition.EvaluateDateTime` |
+| When one of the two values does not parse as a date, the engine compares them as text. It gives no error, so the result can be wrong with no sign. | `RuleCondition.EvaluateRawValue` |
+| The regional settings of the server decide which number of a date such as 05/07/2008 is the day. A date with the year first has only one meaning. | `RuleCondition.EvaluateRawValue` |
+| `[Policy.InceptionDate]` is the start of the first case record of the current term. `[Now]` is the time of the evaluation. | `Policy.InceptionDate` |
+| An empty answer is no date, so it compares as text, and it is less than each date. A test for an older date thus also needs the test "not empty". | `RuleCondition.EvaluateRawValue` |
+| The condition types "Years Since", "Months Between", and "Days Between" also give a period. They read a question of the policy only, and not a column. Assist does not use them. | `RuleCondition` |
 | On an adjustment, a condition by column name can add up the numbers of the case records of the term. The rule test does not do this. | `PolicyAnswer.Aggregate` |
 
 ## Actions
@@ -96,7 +102,14 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | With no key column, `Refer` adds one referral with the plain reason. | `EndorsementReferWrapper.Execute` |
 | `Include Endorsement` adds one endorsement for each row that matches, but only for a multi-page question with a key column. | `EndorsementIncludeEndorsementWrapper.Execute`, `Endorsement.GetAllMultiRowAnswerKeys` |
 | For a table, or with no key column, `Include Endorsement` adds one endorsement to the case. | `EndorsementIncludeEndorsementWrapper.Execute` |
-| `Remove Endorsement` uses a different stored procedure when rows match. | `EndorsementRemoveEndorsementWrapper` |
+| When rows of a multi-page question with a key column match, `Remove Endorsement` takes the endorsement off those rows only. With no match on rows, it takes the endorsement off the case. One rule never does both. Each uses its own stored procedure. | `EndorsementRemoveEndorsementWrapper` |
+| An endorsement action reads a comma or a slash as the end of an identifier. | `EndorsementLib.Splitters` |
+| `Remove Endorsement` gives the procedure the case record, one identifier, and the key of the row. It does not say if a rule or a person added the endorsement. | `EndorsementsForCaseRecords.RemoveEndorsement` |
+| `Include Endorsement` looks at the matching rows in their order, before it adds anything. When a deleted row comes before the first row that is not deleted, it stops and adds nothing, also not for the later rows. | `EndorsementIncludeEndorsementWrapper.Execute` |
+| A condition by column name also reads the deleted rows, so a deleted row can match. | `Endorsement.GetTableColumnValuesByName` |
+| `Include Endorsement` adds the endorsement as the system user. | `EndorsementIncludeEndorsementWrapper.Execute` |
+| The rules run in the order that a stored procedure gives. There is one procedure for each value of the scheme setting that rates the main risk group first. | `Rules.GetForRunningOnCase`, `Rules.RunRules` |
+| The list of one insurer, record type, and status is in the order of the priority, then the rule id. This is not the list that runs on a case. | `Rules` |
 | `Table Column Total` with a key column marks only the first row. So the referral names the first row. | `EndorsementGetTableColumnTotalWrapper` |
 | A cleared referral with the same policy and the same full reason stops a new one, when the scheme setting is on. There is one setting each for new business, renewal, and adjustment. | `Endorsement.Refer` |
 | A decline does not stop the later rules. | `Rules.RunRules` |
@@ -129,5 +142,8 @@ It shows "not evaluated" when:
 ## What is not known
 
 - Does the platform choose a rule with no condition? A stored procedure decides it.
-- Does an `Always Run` rule with `Remove Endorsement` also take off the endorsements of single rows? A stored procedure decides it. The tests of Checkpoint 3 show it. This matters, because a rule that adds an endorsement needs an earlier rule that takes it off.
+- Does `Remove Endorsement` keep an endorsement that a person added with the same identifier? A stored procedure decides it. The case record has the user who added it, so the procedure could tell the two apart. Checkpoint 3 of slice 18 tests it on dev.
+- In which order does the procedure give the rules to run on a case? The order of the scopes comes from the grounding corpus only.
+- Does an `Always Run` rule with `Remove Endorsement` also take off the endorsements of single rows? A stored procedure decides it. A built scheme does not need the answer: it has one more rule for each endorsement. That rule matches each row and takes the endorsement off.
+- Does an endorsement go off a live property when an earlier property is deleted? The code says yes. `Remove Endorsement` does not stop at a deleted row. Example: property 1 is deleted and property 2 is live. The removal takes the endorsement off property 2. Then `Include Endorsement` stops at property 1 and does not add it again. Nobody saw this on a case. Checkpoint 3 of slice 18 tests it on dev. We found no form of the condition that prevents it. A condition by column name reads the deleted rows. A condition by column number is false for the whole table when one of its rows is deleted. The conditions on the rules that add an endorsement in our exports of real schemes test no deletion.
 - Does the later version of the package behave in the same way?

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { SubjectBarActions } from "../../actions/workspace/subjectBar.actions";
 import { escapeRegExp } from "../../helpers/mocks";
 
-/** The subject bar and the scheme search of the workspace (src/ui/SubjectBar.tsx, src/ui/FindScheme.tsx). UI map. */
+/** The subject bar and the scheme search of the workspace (src/ui/SubjectBar.tsx, src/ui/find/FindDialog.tsx). UI map. */
 export class SubjectBar {
   readonly #actions: SubjectBarActions;
 
@@ -24,6 +24,10 @@ export class SubjectBar {
 
   get schemeSearch(): Locator {
     return this.page.getByLabel("Scheme name or id");
+  }
+
+  get savedVersion(): Locator {
+    return this.page.getByRole("radio", { name: "Saved" });
   }
 
   get find(): Locator {

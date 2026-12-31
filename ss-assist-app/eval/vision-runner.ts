@@ -13,9 +13,9 @@
 import { ACT_ACCEPT, ActNoAnswer } from "../src/domain/act-stream";
 import { judgePage, pageOptions } from "../src/domain/ingest/page-vision";
 import { layoutPdf, type UnreadReason } from "../src/domain/ingest/pdf-layout";
-import { readPdfPages, type PdfJsLib } from "../src/ui/ingest/pdf-text";
+import { readPdfPages, type PdfJsLib } from "../src/jobs/submission/pdf-text";
 import { readPageLines, VISION_MODEL } from "../src/worker/prompts/read-page";
-import { VISION_PARALLEL_LIMIT } from "../src/ui/ingest/page-vision-run";
+import { VISION_PARALLEL_LIMIT } from "../src/jobs/submission/page-vision-run";
 import { costsOf, measuredAct, seconds, unitsWaitMs, type CallUsage, type Costs } from "./measures";
 import { DEFAULT_BASE_URL, readBase } from "./runner";
 

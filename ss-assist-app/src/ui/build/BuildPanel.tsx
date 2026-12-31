@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SpecBuild } from "../../domain/build/spec-build";
 import { downloadFile } from "../../jobs/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
@@ -20,6 +20,8 @@ import { partTree, readSourceBytes, repeatText, typeCounts, type PartNode, type 
 import { ReferenceStep, type ReferenceState } from "./ReferenceStep";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
 import { progressText, SPEC_BUILD_TEXT, SpecBuild as SpecBuildView, specStages } from "./SpecBuild";
+import type { RulesActivity } from "./RulesReview";
+import type { EditsActivity } from "./SpecRules";
 import { SpecPages } from "./SpecPages";
 import { pagesToRead, useSpecPages, type PagesToRead } from "./spec-pages";
 import { readSpecification, specKind, specReadOf, type SpecReadRefusal } from "./spec-read";
@@ -27,10 +29,12 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
-import { dropQuestion } from "../../jobs/leave";
+import { useUnloadAsk } from "../notes/useUnloadAsk";
+import { dropQuestion, referenceQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -74,6 +78,7 @@ export const BUILD_TEXT = {
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
   kept: "The build in this view did not change.",
+  staleBundle: "The build changed after you opened this import, so Assist closed the old bundle. Go back to the build, and import it again.",
   notRead: "Assist reads the source file only. It reads no environment.",
 } as const;
 
@@ -94,8 +99,15 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
 //   import panel. sections counts the sections that Assist built.
 // - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
+// - plan: the page plan is complete, and no section is built from it.
+// - rules: the review of the rules has results, or Assist reads the rules now. running does not count this reading: it changes nothing in
+//   the build, so it holds no control outside the panel, and the question before a click protects it. A download with the rules ends this work.
+//   drafts counts the wordings that the person typed and did not use, and questions the questions that the person typed and did not add.
+//   bundleId is the last bundle with them that went to the import panel.
+// - ratings: the changes of the person to the ratings, in the same way.
+// - documents: the changes of the person to the documents, with the last bundle that has them.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number } };
+export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { bundleId?: string; decisions: number; drafts?: number; questions?: number; running?: boolean }; ratings?: { bundleId?: string; count: number }; documents?: { bundleId?: string; count: number } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -110,7 +122,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const specInput = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(choose);
   const [state, setState] = useState<Loaded>({ status: "empty" });
   const [reading, setReading] = useState<{ spec: boolean }>();
   const [refused, setRefused] = useState<string>();
@@ -138,11 +150,17 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
 
   // A new file replaces the build. The list of the input is empty after the choice, so the question keeps the files.
   const leaving = useLeave();
+  const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
+  const dropped = () =>
+    dropQuestion("replace", {
+      build: { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, plan: now.plan, running: now.running, reading: now.reading },
+      rules: held(now.rules),
+      ratingEdits: held(now.ratings)?.count,
+      documents: held(now.documents)?.count,
+    });
   function choose(list: FileList | null) {
     const files = [...(list ?? [])];
-    const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
-    const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running, reading: now.reading };
-    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work }), () => void take(files));
+    if (files.length > 0) leaving.ask(dropped(), () => void take(files));
   }
 
   async function take(files: readonly File[]) {
@@ -195,17 +213,17 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     end(read.ok ? { next: { status: "read", n: mine, source: read.source, file: file.name } } : { reason: read.reason });
   }
 
+  // Another reference scheme, or none, starts a specification build again. A workbook build keeps the changes of the person.
+  function askReference(verb: "change" | "remove", go: () => void) {
+    const { results, plan, running } = activity.now;
+    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, plan, running }, rules: held(now.rules), ratingEdits: held(now.ratings)?.count, documents: held(now.documents)?.count }) : undefined, go);
+  }
+
   async function takeReference(files: File[]) {
     const mine = ++referenceToken.current;
     setReference(({ loaded }) => ({ loaded, reading: true }));
     const result = await readReferenceBundle(files);
     if (mine === referenceToken.current) setReference(({ loaded }) => (result.ok ? { loaded: result.reference, reading: false } : { loaded, reading: false, failed: result }));
-  }
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    choose(event.dataTransfer?.files ?? null);
   }
 
   const source = state.status === "read" ? state.source : undefined;
@@ -215,6 +233,10 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const { choices, change, undo, defaults, result, stopped } = useActurisBuild(source, loaded);
   const spec = useSpecBuild({ send: usage.send, onCall: usage.onCall, onSessionEnded, source: specSource, reference: loaded });
   const activity = useSpecActivity(spec, actions, usage.handedOver);
+  const [rules, setRules] = useState<RulesActivity>();
+  const [documents, setDocuments] = useState<EditsActivity>();
+  const [ratings, setRatings] = useState<EditsActivity>();
+  const rulesCalls = useMemo(() => ({ send: usage.send, onCall: usage.onCall, onSessionEnded, onActivity: setRules }), [usage.send, usage.onCall, onSessionEnded]);
   const readsPages = pages.state?.busy === true;
   const schemeName = name ?? (source !== undefined ? suggestedSchemeName(source) : specSource !== undefined ? suggestedSpecName({ file: specSource.file, kind: specSource.read.kind, text: specSource.read.text }) : "");
   const handOverState = useMemo(() => (result === undefined ? undefined : handOver({ result, stopped, reading: readingReference, schemeName, reference: loaded })), [result, stopped, readingReference, schemeName, loaded]);
@@ -222,8 +244,10 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
-  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}) }), [activity.now, workbook.now, readsPages]);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined && rules.drafts === undefined && rules.questions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.drafts === undefined ? {} : { drafts: rules.drafts }), ...(rules.questions === undefined ? {} : { questions: rules.questions }), ...(rules.running ? { running: true } : {}), ...(rules.bundleId === undefined ? {} : { bundleId: rules.bundleId }) } }), ...(ratings === undefined ? {} : { ratings }), ...(documents === undefined ? {} : { documents }) }), [activity.now, workbook.now, readsPages, rules, ratings, documents]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
+  // A reload drops the same work as a new file. The browser has its own words for this question.
+  useUnloadAsk(dropped() !== undefined);
   // A build that starts or ends closes the question, because the question was about the work of that moment.
   const { stay } = leaving;
   useEffect(() => stay(), [now.running, stay]);
@@ -275,7 +299,19 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         />
       )}
       {state.status === "read" && <ActurisReadView key={`read-${state.n}`} source={state.source} />}
-      {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference(({ reading }) => ({ reading }))} />}
+      {(source ?? specSource) && (
+        <ReferenceStep
+          state={reference}
+          lead={specSource && SPEC_BUILD_TEXT.referenceLead}
+          onFiles={(files) => askReference("change", () => void takeReference(files))}
+          onRemove={(done) =>
+            askReference("remove", () => {
+              setReference(({ reading }) => ({ reading }));
+              done();
+            })
+          }
+        />
+      )}
       {state.status === "spec" && (
         <SpecBuildView
           key={`spec-${state.n}`}
@@ -289,6 +325,9 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
           actions={activity.actions}
           importButton={importButton}
           progress={jobs.progress}
+          rules={rulesCalls}
+          onDocuments={setDocuments}
+          onRatings={setRatings}
         />
       )}
       {stopped && result === undefined && (
@@ -341,13 +380,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         role="group"
         aria-label="Source file drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
         <p className="submission-drop__text">{BUILD_TEXT.dropLead}</p>
@@ -410,7 +443,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
 type Shown = { build: SpecBuild | undefined; set: QuestionSet | undefined };
 const isSame = (a: Shown | undefined, b: Shown) => a !== undefined && a.build === b.build && a.set === b.set;
 
-function useSpecActivity({ build, result, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
+function useSpecActivity({ build, plan, result, work }: SpecBuildState, actions: BuildHandOver, onHandOver: () => void): { now: BuildActivity; actions: BuildHandOver } {
   const [downloaded, setDownloaded] = useState<Shown>();
   const [sent, setSent] = useState<{ shown: Shown; bundleId: string }>();
   const shown: Shown = { build, set: result?.build.set };
@@ -418,8 +451,9 @@ function useSpecActivity({ build, result, work }: SpecBuildState, actions: Build
   const running = isBuilding(work);
   const sections = build?.pages.reduce((sum, page) => sum + page.sections.filter(({ state }) => state === "built" || state === "not-built").length, 0) ?? 0;
   const hasResults = build !== undefined && !isSame(downloaded, shown) && sections > 0;
+  const hasPlan = plan !== undefined && sections === 0;
   const bundleId = isSame(sent?.shown, shown) ? sent?.bundleId : undefined;
-  const now = useMemo<BuildActivity>(() => ({ running, ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasResults, bundleId, sections]);
+  const now = useMemo<BuildActivity>(() => ({ running, ...(hasPlan ? { plan: true } : {}), ...(hasResults ? { results: { bundleId, sections } } : {}) }), [running, hasPlan, hasResults, bundleId, sections]);
   return {
     now,
     actions: {

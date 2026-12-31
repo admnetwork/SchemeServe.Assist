@@ -159,11 +159,36 @@ The report gives these lists:
 - The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
 - The missed cases, and the cases that the build asks already. The line of the found cases also gives the number of the second ones.
 - The text of the specification for each found case and for each other suggestion. It has the whole paragraph, the row with its header, or the item with its parents. It has all of a short section, or the title of a long one, its first paragraph, and the paragraph before the quote. Above it are the titles of the sections that it is in, with their text. The sign […] shows each place where the report leaves out text. Code does not judge if another line changes the rule, so read the section too.
+- Each rule that needs a suggestion. One suggestion can have the words of many rules. "Not used" gives the words of the model that name no rule. A saved run from before 2026-12-31 has one rule for each suggestion.
 - The other suggestions, for a person to judge. Code cannot say if one is useful.
-- The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification, or the question that has the same words.
+- The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification. For a repeat, it gives the question of the build that has the same words.
 - The notes about questions of the build.
 
 The report gives the time of each call, their sum, and the time that the person waits. The saved score adds the time that the person waits to the time of the build for the 15-minute mark. The person can use the build before these calls end.
+
+## The ratings
+
+The ratings run reads the rate tables of the specification with the questions of a finished build (slice 12 Part B Task 19). It makes the calls of the product (`src/ui/build/rating-run.ts`) and saves each reply. It is not a score, because nobody approved the answer key of the ratings.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run. The runner has the guard of E4.
+3. Start the run in a second terminal: `pnpm eval:e4:ratings --build e4-2026-12-26-tablesN1 --effort high`.
+4. Start it again with `--effort max` after the first run ends.
+
+- `--build` takes the folder of a complete run of E4 with the `tables` specification. Code makes the question set again from the saved calls and keeps it in the folder of the ratings run.
+- `--effort` takes `max` or `high`. The product sends no effort for this call, and the default of the model is then `max`.
+- `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-ratings-<effort>`. For a second run on the same day, give another name. The same name goes on with a run that stopped, and calls only the groups that are not complete.
+- A folder with no "/" is in `inputs/eval-runs/` of the primary checkout, also when the runner starts in a worktree.
+
+Code sends 129 of the 379 units, in 4 groups. A run makes 4 calls, and at most one more for each group with a fault. A call with no sign gets one more try.
+
+The output folder gets three files:
+
+- `e4-ratings.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
+- `e4-ratings-set.json` holds the question set.
+- `e4-ratings-summary.json` holds the report. It has the state of each unit of section 6, and the items with their cells and faults. It has the amounts that no item uses, and the open decisions. It also says if a rating builds from the items, and what is not in the rating. It gives the prices of the draft key (T1, T2, T4, and T8) for the items.
+
+After a change of the code, read the saved replies again with `pnpm eval:e4:ratings --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report.
 
 ## A specification with no heading
 
@@ -371,6 +396,31 @@ If a run stops, start it again with the same folder. The runner reads the build 
 When the Worker refuses the input of a section, such as a page title that is too long, the section fails and the run continues. A second run does not call that section again.
 
 One folder holds one build. To measure a second build, or to replace a plan that code refused, give a new `--out` folder. Each line has a hash of the prompts and the inputs. So the runner refuses a folder of another prompt, such as the folders of runs 1 and 2, which have one call for each page.
+
+## The rules
+
+The rules run matches each unit of the specification with the questions of a finished build (slice 18 Task 6). It makes the calls of the product (`src/ui/build/match-run.ts`) and saves each reply. It is not a score, because no answer key of the rules is approved. `rules-key-draft.md` is a draft of that key for the underwriter.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run. The runner has the guard of E4.
+3. Start the run in a second terminal: `pnpm eval:e4:rules --build <folder> --effort high`.
+
+- `--build` takes the folder of a complete run of E4 with the `tables` specification. That run did not save its question set. So code makes the set again from the saved calls, with no new call, and keeps it in the folder of the rules run.
+- `--effort` takes `max` or `high`. The product sends no effort for this call, and the default of the model is then `max`.
+- `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-rules-<effort>`. For a second run on the same day, give another name. The same name goes on with a run that stopped, and calls only the groups that are not complete. It does not call a group that is too large for one call again.
+- A folder with no "/" is in `inputs/eval-runs/` of the primary checkout, also when the runner starts in a worktree.
+
+The specification has 379 units in 12 groups. A run makes 12 calls, and one more for each group with a fault. When the same fault comes again, small calls with at most 5 units ask it a last time. Their case ids end with `~last`, `~last-2`, and so on. A call with no sign gets one more try.
+
+The output folder gets three files:
+
+- `e4-rules.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
+- `e4-rules-set.json` holds the question set.
+- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words. In the five tables, only a row with the state `done` counts as a row with a result. The text names each other row. A row with a number that Assist proposes does not count, because the person must accept the number. A narrower rule that is fully inside a wider one is no item. The text names it beside the wider rule.
+
+The report also counts the choices of the person, with a group as one choice. It names the single questions and each remark. Read each remark, because a wrong one hides a decision. The report has no suggested questions, so each rule with a missing question is a single one.
+
+After a change of the code, read the saved replies again with `pnpm eval:e4:rules --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report. When the change gives other units or groups, the replies do not fit, and a new run is necessary.
 
 ## The report
 

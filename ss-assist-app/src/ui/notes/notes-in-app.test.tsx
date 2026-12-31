@@ -15,7 +15,7 @@ import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
 import { SPEC_TEXT } from "../scheme-doc/SpecificationPanel";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT } from "./save-note";
+import { SAVE_NOTE_TEXT } from "../../jobs/notes/save-note";
 
 // Slice 13 Task 28: the notes in the whole page, on a fake SchemeServe. All data is made up.
 
@@ -83,6 +83,7 @@ async function openScheme({ name, schemeId } = SCHEME) {
   const change = screen.queryByRole("button", { name: "Change scheme" });
   if (change) fireEvent.click(change);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${schemeId}` }));
   await screen.findByRole("button", { name: /^(Add a note to|Open the note on) the scheme$/ });
@@ -195,6 +196,7 @@ describe("the notes in the page", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
     expect(await context().findByText(/^Assist could not read all the notes\./)).toBeTruthy();

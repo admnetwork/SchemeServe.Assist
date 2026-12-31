@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import { ConfirmBox } from "../parts/ConfirmBox";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { useUnloadAsk } from "../notes/useUnloadAsk";
 import { LOOKUP_ROW_TEXT } from "../../jobs/submission/add-lookup-row";
 import { useAddLookupValue, type LookupWrite } from "../../jobs/submission/useAddLookupValue";
@@ -66,9 +68,12 @@ export function AddLookupValue({ write, lookupId, name, label, seed }: Props) {
               </button>
             )}
             {file !== null && (
-              <button type="button" className="small-button" onClick={() => void downloadFile(file.name, file.bytes, file.type)}>
-                {LOOKUP_ROW_TEXT.download}
-              </button>
+              <>
+                <button type="button" className="small-button" onClick={() => void downloadFile(file.name, file.bytes, file.type)}>
+                  {LOOKUP_ROW_TEXT.download}
+                </button>
+                <ViewButton label={FILE_VIEWER_TEXT.view} file={() => fileDocument({ name: file.name, type: file.type, content: file.bytes, place: "lookup-copy" })} />
+              </>
             )}
             <button
               type="button"

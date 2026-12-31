@@ -1,3 +1,15 @@
+import { test as given } from "../../../test/rule-result";
+import { adds, decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
+import { builtBundle as builtBundleOf, builtContent } from "../../domain/build/built-bundle";
+import { specEndorsements } from "../../domain/build/rules/endorsement-record";
+import { withParts } from "../../domain/build/built-parts";
+import { rulesParts } from "../../domain/build/rules/hand-over-rules";
+import { matchedUnits } from "../../domain/build/rules/match";
+import { buildReview } from "../../domain/build/rules/review";
+import { decide, NO_CHOICES } from "../../domain/build/rules/review-choice";
+import { decideGroup, decisionGroups } from "../../domain/build/rules/decision-groups";
+import { age, datedSet } from "../../../test/rule-dates";
+import { specSections } from "../../domain/build/spec-sections";
 import { describe, expect, it } from "vitest";
 import { fakeCore, guid, type Row } from "../../../test/fake-core";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -12,7 +24,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
+import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
@@ -2108,6 +2120,62 @@ describe("importRuns: a built bundle", () => {
     const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
     expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
     expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  // Slice 18 Task 9: the rules and the endorsements of a specification build.
+  it("creates the endorsements before the rules, on the new scheme, and reads each rule back", async () => {
+    const spec = `${listSpec("A rule", "C rule", "T rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
+    const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
+    const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")], "- T": [adds("T rule", "K-01", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] }, set), set);
+    const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
+    const build = withParts({ set, lookups: [] }, rulesParts({ ...review, toMake: 0 }));
+    const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
+    const records = bundleRecords(bundle.files, bundle.manifest);
+    // The person gives the category in the mapping review. The fixture maps category 4.
+    const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap("b-rules-1", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
+    const schemeId = entryOf(map, mappingKey("scheme", "b-rules-1"))?.targetId;
+    const paths = core.posts.map(({ path }) => path);
+    expect(paths.findIndex((path) => path.includes("endorsement"))).toBeLessThan(paths.indexOf("/rules/"));
+    const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body);
+    // Two rules remove the endorsement: from the case, and from each kennel. The trigger adds it last.
+    const endorsement = (actionTypeId: number) => ({ actions: [{ actionTypeId, parameters: [{ name: "EndorsementValue", value: "K-01" }] }] });
+    const common = { schemeId, insurerId: 0, enabled: true };
+    const [remove, add] = [70, 3].map((id) => endorsement(id));
+    expect(rules).toMatchObject([{ ...common, ...remove }, { ...common, ...remove }, common, common, { ...common, ...add }]);
+    expect(rules.map((rule) => (rule as { priority: number }).priority)).toEqual([1, 2, 3, 4, 5]);
+    expect(JSON.stringify(core.posts)).not.toContain("b-rules-1");
+  });
+
+  // Slice 18: a rule on an age, and an endorsement whose wording the person typed.
+  it("sends the date test of an age, and the typed wording with its rule, after one answer about the date", async () => {
+    const quotes = ["Decline a keeper under 18", "Refer a keeper under 21"] as const;
+    const spec = listSpec(...quotes, "Add the Vet clause for a thatch roof");
+    const [sections, set] = [specSections(spec), withoutInsurer(datedSet())];
+    const replies = { "- D": [decline(quotes[0], "VetYN", { anyOf: [[age("less-than", 18, "not-said")]] })], "- R": [refer(quotes[1], "VetYN", { anyOf: [[age("less-than", 21, "not-said")]] })], "- A": [adds("Add the Vet clause for a thatch roof", "Vet clause", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] };
+    const units = matchedUnits(runMatch(sections, replies, set), set);
+    const reviewOf = (choices = NO_CHOICES) => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
+    const toMake = (choices = NO_CHOICES) => decisionGroups(reviewOf(choices), () => []).toMake;
+    const buildOf = (choices = NO_CHOICES) => withParts({ set, lookups: [] }, rulesParts({ ...reviewOf(choices), toMake: toMake(choices) }));
+    expect(toMake()).toBe(2);
+    expect(buildOf().added.reasons).toHaveLength(1);
+    const rule = reviewOf().items.find(({ can }) => can.wording)!;
+    const typed = decide(NO_CHOICES, reviewOf(), { do: "wording", id: rule.id, wording: { identifier: "VET-1", title: "Vet clause", text: "The vet must visit each month." } });
+    expect(toMake(typed)).toBe(1);
+    const dates = decisionGroups(reviewOf(typed), () => []).groups.find(({ kind }) => kind === "measured-at")!;
+    const all = decideGroup(typed, reviewOf(typed), dates, "at-start-all");
+    expect(buildOf(all).added.reasons).toEqual([]);
+    const bundle = await builtBundleOf(builtContent({ build: buildOf(all), file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-2", builtAt: "2026-12-31T10:00:00.000Z" });
+    const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
+    const core = fakeCore();
+    const { result } = await run(core, setup({ leftOutUnits: [], publish: true }, bundleRecords(bundle.files, bundle.manifest), manifest), emptyImportMap("b-rules-2", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
+    const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body));
+    for (const years of [18, 21]) expect(rules.filter((one) => one.includes(JSON.stringify(`[Policy.InceptionDate].AddYears(-${years}).AddDays(1).ToString("yyyy-MM-dd")`)))).toHaveLength(1);
+    expect(rules.at(-1)).toContain('"VET-1"');
+    expect(JSON.stringify(core.posts.filter(({ path }) => path.includes("endorsement")))).toContain("The vet must visit each month.");
   });
 
   // Slice 11 Task 15: the hand-over step shows the settings of the reference scheme before the import.

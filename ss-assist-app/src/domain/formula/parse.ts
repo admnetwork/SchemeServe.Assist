@@ -24,6 +24,8 @@ export type Reference =
   | { kind: "row"; name: string; row: number; column: string }
   // [Name] with no suffix of the subset. The corpus says a bare name usually fails or reads the wrong value.
   | { kind: "bare"; name: string }
+  // [Name_RowCount]: the count of the rows of a table or a multi-page that are not deleted. Reading ROW_COUNT_REFERENCE.
+  | { kind: "row-count"; name: string }
   // [Record.<Field>], where <Field> is a field of the case record (rule-test/record-fields.ts).
   // Status comes from the test inputs. Each other field comes from the case record.
   | { kind: "record"; field: RecordField }
@@ -68,10 +70,10 @@ export type ParseResult = { ok: true; tree: FormulaNode } | { ok: false; refusal
 
 // Suffixes from the grounding corpus that the subset does not hold. A name with one of them is refused, not
 // read as a bare question reference.
-const SUFFIXES_NOT_IN_SUBSET = ["_Fee", "_CoverBefore", "_RowCount"] as const;
+const SUFFIXES_NOT_IN_SUBSET = ["_Fee", "_CoverBefore"] as const;
 // Every suffix that the parser knows. A name that ends with one of them in another case is refused, because
 // no source says whether the platform ignores the case of a suffix.
-const KNOWN_SUFFIXES = ["_DateValue", "_Value", "_Cover", "_Result", "_Rate", ...SUFFIXES_NOT_IN_SUBSET].map((item) => item.toLowerCase());
+const KNOWN_SUFFIXES = ["_DateValue", "_Value", "_Cover", "_Result", "_Rate", "_RowCount", ...SUFFIXES_NOT_IN_SUBSET].map((item) => item.toLowerCase());
 
 // A Map, so that a name of the JavaScript object prototype, such as constructor, is not a function.
 const ARGUMENTS: ReadonlyMap<string, { min: number; max: number; text: string }> = new Map(Object.entries({
@@ -131,6 +133,8 @@ export function readReference(text: string, position: number): Reference {
     if (kind === "Value" || kind === "DateValue") return { kind: "answer", name, date: kind === "DateValue" };
     return { kind: "matrix", name, value: kind as "Cover" | "Result" | "Rate" };
   }
+  const count = /^(.+)_RowCount$/.exec(text);
+  if (count) return { kind: "row-count", name: count[1] };
   if (SUFFIXES_NOT_IN_SUBSET.some((item) => text.endsWith(item))) {
     refused(position, "suffix", "This reference suffix is not in the formula subset.");
   }

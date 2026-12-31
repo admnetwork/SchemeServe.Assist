@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { PLAN, REPLIES, SPEC, planReply, sectionReply, type ActBody } from "../../../test/spec-build";
+import { PLAN, REPLIES, SPEC, planReply, questionsReply, sectionReply, type ActBody } from "../../../test/spec-build";
 import { addDoneBatch, addEntry, emptyImportMap, saveImportMap, withTotal, type ImportMap } from "../../domain/bundle/import-map";
 import { mappingKey } from "../../domain/bundle/mapping";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
@@ -12,6 +13,7 @@ import { App } from "../App";
 import { MAP_FILE_TEXT } from "../../jobs/import/useImportRun";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { RULES_TEXT } from "./rules-review-text";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
@@ -43,7 +45,7 @@ const isBuildThere = () => panel().queryByRole("listitem", { name: "1. Proposer"
 // Holds each request of an import run while it has a value.
 const importHold: { wait?: Promise<Response> } = {};
 
-type Hold = { plan?: Promise<Response>; section?: Promise<Response> };
+type Hold = { plan?: Promise<Response>; section?: Promise<Response>; rules?: Promise<Response> };
 
 function send(text: string) {
   const message = screen.getByLabelText("Message to Assist");
@@ -70,6 +72,12 @@ async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: {
     const body = JSON.parse(String(init.body)) as ActBody;
     if (body.task === "build-plan") return hold.plan ?? planReply(PLAN);
     if (body.task === "build-page") return hold.section ?? sectionReply(REPLIES[body.section.title]);
+    if (hold.rules !== undefined) {
+      if (body.task === "build-rules") return hold.rules;
+      if (body.task === "build-correct") return sectionReply({ questions: [], remove: [], operations: [], conditions: [], reasons: [] });
+      if (body.task === "build-checklist") return questionsReply([]);
+      if (body.task === "build-suggest") return sectionReply({ suggestions: [], notes: [] });
+    }
     return json(400, { error: "bad_request" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ AccessGroup: accessGroup })}`, hostname: "acme.dev.schemeserve.com" }} />);
@@ -77,6 +85,7 @@ async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: {
   if (first) {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Hello, id 71616" }));
     await screen.findByRole("button", { name: "History, 1 proposal" });
@@ -97,6 +106,7 @@ async function toPlan(options?: Parameters<typeof openBuild>[0]) {
 async function toBuild(options?: Parameters<typeof openBuild>[0]) {
   const api = await toPlan(options);
   fireEvent.click(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  importWithNoRules();
   return api;
 }
 
@@ -147,7 +157,7 @@ describe("the controls that close the build view", () => {
   });
 
   // The review: the question must not close the import panel while the import writes.
-  it.each(["Start", "Open or find"])("%s: a run of the import closes the question, and the control stays off until the run ends", async (name) => {
+  it.each(["Start"])("%s: a run of the import closes the question, and the control stays off until the run ends", async (name) => {
     await toBuild();
     await finished();
     await toImport("synth");
@@ -176,7 +186,6 @@ describe("the controls that close the build view", () => {
 
   const CONTROLS: [string, () => void, () => Promise<unknown>][] = [
     ["Start", () => press("Start"), () => screen.findByRole("heading", { name: "What must happen?" })],
-    ["Open or find", () => press("Open or find"), () => screen.findByLabelText("Scheme name or id")],
     [
       "a pick in History",
       () => {
@@ -206,6 +215,22 @@ describe("the controls that close the build view", () => {
     expect(isBuildThere()).toBe(false);
   });
 
+  // Slice 19 Task 30: the search opens over the build, so only a pick asks.
+  it("Open or find keeps a build with results, and asks before a pick drops it", async () => {
+    await toBuild({ first: true });
+    await finished();
+    await pressWhenOn("Open or find");
+    expect(asked()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
+    press("Find");
+    fireEvent.click(await screen.findByRole("button", { name: "Open Hello, id 71616" }));
+    expect(asked()).toBeTruthy();
+    expect(isBuildThere()).toBe(true);
+    press("Yes, leave it");
+    await waitFor(() => expect(isBuildThere()).toBe(false));
+  });
+
   // Slice 14 Task 16: the Usage entry of an AdmSuperUser follows the same guard.
   it("Usage is off during a call of the build, then asks before it drops a build with results", async () => {
     const wait = deferred<Response>();
@@ -223,6 +248,36 @@ describe("the controls that close the build view", () => {
     fireEvent.click(within(asked()!).getByRole("button", { name: "Yes, leave it" }));
     const heading = await panel().findByRole("heading", { level: 1, name: "Usage" });
     expect(document.activeElement).toBe(heading);
+    expect(isBuildThere()).toBe(false);
+  });
+
+  it("asks before a control drops a page plan with no build", async () => {
+    await toPlan({ first: true });
+    await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    await waitFor(() => expect(button("Start").disabled).toBe(false));
+    press("Start");
+    const box = screen.getByRole("alertdialog", { name: "You have a page plan that you did not build. Leave it?" });
+    fireEvent.click(within(box).getByRole("button", { name: "Stay here" }));
+    expect(panel().getByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeTruthy();
+  });
+
+  // Slice 18 Task 8b: the reading of the rules holds no control, and the question protects it, as for the calls that suggest questions.
+  it("stay on while Assist reads the rules, and ask before the reading goes", async () => {
+    const wait = deferred<Response>();
+    await toBuild({ hold: { rules: wait.promise }, first: true, accessGroup: "AdmSuperUsers" });
+    await finished();
+    await waitFor(() => expect(panel().getByRole<HTMLButtonElement>("button", { name: RULES_TEXT.start }).disabled).toBe(false));
+    fireEvent.click(panel().getByRole("button", { name: RULES_TEXT.start }));
+    await panel().findByRole("button", { name: RULES_TEXT.stop });
+    expect([...CONTROL_NAMES, "Usage"].map((name) => button(name).disabled)).toEqual([false, false, false, false]);
+    press("Start");
+    const box = screen.getByRole("alertdialog");
+    expect(box.textContent).toMatch(/^You have a build with \d+ sections and rules that Assist reads now\. Leave them\?/);
+    fireEvent.click(within(box).getByRole("button", { name: "Stay here" }));
+    expect(isBuildThere()).toBe(true);
+    press("Usage");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, leave them" }));
+    await panel().findByRole("heading", { level: 1, name: "Usage" });
     expect(isBuildThere()).toBe(false);
   });
 

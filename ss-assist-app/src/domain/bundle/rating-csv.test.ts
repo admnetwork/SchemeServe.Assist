@@ -64,16 +64,18 @@ function csvOf(rating: RatingBody): string {
 }
 
 describe("ratingCsv", () => {
-  it("builds the form of Core's file: a quoted header per table and a line of 80 # between the tables", () => {
+  it("builds the form of Core's file: a quoted header per table and an empty line after each table, and a line of 80 # between them", () => {
     const hashes = "#".repeat(80);
     expect(csvOf(body())).toBe(
       [
         '"Answer:Years","SetRate:Basic_19501","SetValue:Total"',
         '"1-5","1.5","[Years] * 2"',
         '"6-10","2.5","[Years] * 3"',
+        "",
         hashes,
         '"Answer:Area","Refer"',
         '"North","Area check"',
+        "",
         "",
       ].join("\r\n"),
     );

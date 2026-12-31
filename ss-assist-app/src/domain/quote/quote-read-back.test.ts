@@ -10,6 +10,7 @@ import { proposedClient } from "./proposed-client";
 import { parseInitialise, quoteAnswers, type QuoteAnswer, type QuoteDraft } from "./quote-answers";
 import {
   compareAnswers,
+  comparedAnswers,
   compareClient,
   ADJUSTMENT_TEXT,
   compareQuote,
@@ -200,6 +201,21 @@ describe("compareQuote", () => {
       kind: "held",
       differences: [{ questionName: "UnitType", sent: "House", stored: "Flat" }],
     });
+  });
+});
+
+describe("comparedAnswers", () => {
+  it("gives each sent answer with its match, in the order of the send, and an unread name as no match", () => {
+    const sent = [
+      { questionName: "TP_Excess_Row#0", value: "2500" },
+      { questionName: "PolicyholderType", value: "Limited company" },
+      { questionName: "NotOnTheRecord", value: "Yes" },
+      { questionName: "NotOnTheRecordEmpty", value: "" },
+    ];
+    const compared = comparedAnswers(sent, stored(), TODAY);
+    expect(compared.map(({ questionName, matches }) => [questionName, matches])).toEqual([["TP_Excess_Row#0", false], ["PolicyholderType", true], ["NotOnTheRecord", false], ["NotOnTheRecordEmpty", true]]);
+    expect(compared[2]).toEqual({ questionName: "NotOnTheRecord", sent: "Yes", stored: null, matches: false });
+    expect(compareAnswers(sent, stored(), TODAY).map(({ questionName }) => questionName)).toEqual(["TP_Excess_Row#0", "NotOnTheRecord"]);
   });
 });
 

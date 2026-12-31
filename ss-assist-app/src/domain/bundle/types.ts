@@ -113,7 +113,7 @@ export type BuiltFileKind = (typeof BUILT_FILE_KINDS)[number];
 // reference bundle. `reference.schemeId` is its scheme id, so that the write check can refuse it (write-check.ts).
 // Absent means that the person built with no reference scheme (slice 11 Task 15).
 // `bundleId` of a built bundle is new for each build. It is the source id of the scheme in the import map (origin.ts).
-// A built bundle holds the question set and lookups only (slice 11 spec, assumption 2). An endorsement, a rule,
+// A built bundle holds the question set, the lookups, and the parts of a specification (build/built-parts.ts). An endorsement, a rule,
 // or a template copied from the reference bundle holds the scheme id of the reference in its slot. That id has no
 // mapping, so the import plan blocks the unit.
 export type BuiltOrigin = {
@@ -123,6 +123,10 @@ export type BuiltOrigin = {
   schemeName: string;
   reference?: { bundleId: string; schemeId: SourceId };
   builtAt: string;
+  // Slice 18 Task 9: the person chose to import with no rules of the specification.
+  withoutRules?: true;
+  // Slice 12 Part B Task 21: the person chose to import with no ratings of the specification.
+  withoutRatings?: true;
 };
 
 // Each bundle has one of the two: an export has `source`, and a built bundle has `origin`.

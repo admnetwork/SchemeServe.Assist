@@ -17,9 +17,9 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
-import { INGEST_TEXT } from "./useIngest";
+import { INGEST_TEXT } from "../../jobs/submission/submission-state";
 import { visionHeader } from "../../domain/ingest/page-vision";
-import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
+import { VISION_NOTE_TEXT } from "../../jobs/submission/vision-words";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
 // image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option
@@ -27,13 +27,13 @@ import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
 const vision = vi.hoisted(() => ({ readThrows: false }));
 // The automatic retry of a failed unit waits 5 s (Task 9o). The tests here run with no wait: runMapping gets the waits 0
 // through its input. unit-retry.test.ts tests the real waits with fake timers.
-vi.mock("./mapping-run", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./mapping-run")>();
+vi.mock("../../jobs/submission/mapping-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/mapping-run")>();
   return { ...actual, runMapping: (input: Parameters<typeof actual.runMapping>[0]) => actual.runMapping({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 } }) };
 });
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
-vi.mock("./page-render", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./page-render")>();
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/page-render", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/page-render")>();
   return {
     ...actual,
     openPageImages: async (file: Blob) => {
@@ -303,6 +303,7 @@ async function drop<T extends ReturnType<typeof routes>>(api: T, page = PAGE): P
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -355,7 +356,8 @@ describe("the model in the UI", () => {
     // A long list gets no Clef call, and the row says why in fixed text.
     expect(row("D3 TradeCode").getByText("The list has more than 255 options, so Clef gives no proposal. Choose the option.")).toBeTruthy();
 
-    // Every page is covered.
+    // Every page is covered, so the pages fold to one line.
+    expect(coverage().getByText("4 pages covered").closest("details")!.open).toBe(false);
     expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
     expect(coverage().getByText("Extra details: covered")).toBeTruthy();
     // The extract step reports the fact that it dropped.
@@ -400,6 +402,8 @@ describe("the model in the UI", () => {
     await settle(50);
     expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
     expect(proposalPanel().getByText("Mapping the facts: 1 of 2 units done.")).toBeTruthy();
+    // The person can read the submission while the model works.
+    expect(contextPanel().getByRole("region", { name: "Submission text" }).textContent).toContain("Larchmont Lettings Ltd");
     expect(actBodies(api, "choose-option")).toHaveLength(0);
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
@@ -619,7 +623,9 @@ describe("the model in the UI", () => {
     }
     expect(lines).not.toContain(TRADE_LINE);
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    // The card of the submission shows its text on the page. No Source holds it.
+    const text = sources.getByRole("region", { name: "Submission text" });
+    expect(sources.getAllByText(/Larchmont/).every((element) => text.contains(element))).toBe(true);
     expect(sources.getByText(FILE_NAME)).toBeTruthy();
   });
 
@@ -754,6 +760,7 @@ describe("the model in the UI", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -1048,6 +1055,7 @@ describe("the vision model for the pages not read", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -1153,6 +1161,7 @@ describe("the vision model for the pages not read", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -1200,6 +1209,7 @@ describe("the vision model for the pages not read", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

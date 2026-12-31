@@ -18,7 +18,7 @@ import { startOnLive } from "../../test/live-sessions";
 import { PANEL_SIZES_KEY } from "./Workspace";
 import { pickProposal } from "../../test/history";
 import { PREVIOUS_LIMITS } from "../domain/change/context";
-import { previousSubject } from "./useSchemeEdit";
+import { previousSubject } from "../jobs/scheme/useSchemeEdit";
 
 // The scheme-edit proposal in the UI. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop" and "Contracts".
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 8. All names and values are synthetic.
@@ -118,6 +118,7 @@ async function openScheme(version: "Saved" | "Published" = "Saved") {
   const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
   if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
@@ -325,6 +326,11 @@ describe("the scheme-edit proposal", () => {
     fireEvent.submit(screen.getByLabelText("Message to Assist").closest("form") as HTMLFormElement);
     expect(actCalls(api)).toEqual([]);
     expect(lookupListCalls(api)).toEqual([]);
+    // One press opens the Saved version. The text of the person stays, and the edit starts from the Saved set.
+    fireEvent.click(screen.getByRole("button", { name: "Open the Saved version" }));
+    await waitFor(() => expect(lookupListCalls(api)).not.toEqual([]));
+    expect(screen.queryByRole("button", { name: "Open the Saved version" })).toBeNull();
+    expect((screen.getByLabelText("Message to Assist") as HTMLTextAreaElement).value).toBe(REQUEST);
   });
 
   it("blocks step 1 when the risk groups were not read", async () => {
@@ -613,6 +619,7 @@ describe("the scheme-edit proposal", () => {
     const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
     if (changeScheme) fireEvent.click(changeScheme);
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
@@ -863,6 +870,7 @@ describe("the coverage of a request kind", () => {
     const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
     if (changeScheme) fireEvent.click(changeScheme);
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${OTHER_NAME}, id ${OTHER_ID}` }));
     leaveWork();

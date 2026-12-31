@@ -29,7 +29,7 @@ export const OUTCOME_TEXT = {
   failedLead: "A row that failed blocks the import. You can mark it as not built, with a reason.",
   answerRows: (count: number) => `It has ${plural(count, "answer row", "answer rows")}.`,
   triggers: (count: number) => `Assist builds no trigger. This row has ${plural(count, "trigger", "triggers")}.`,
-  buildAgain: "Set back",
+  buildAgain: "Undo my answer",
 } as const;
 
 const KIND_NAMES: Readonly<Record<CoverageKind, string>> = { question: "Question rows", answer: "Answer rows of long lists", trigger: "Triggers" };

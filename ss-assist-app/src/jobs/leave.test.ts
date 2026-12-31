@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
+import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, referenceQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
 
 // The question before a click drops work in progress (slice 19 Task 24).
 
@@ -21,11 +21,25 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["specification", { specification: true }, "panel", "a product specification that you did not download"],
   ["tables", { tables: true }, "panel", "export tables that you did not download"],
   ["build", { build: { sections: 3, changes: 0 } }, "view", "a build with 3 sections"],
+  ["build", { build: { sections: 0, changes: 0, plan: true } }, "view", "a page plan that you did not build"],
+  ["build", { build: { sections: 0, changes: 0, plan: true, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
+  ["rules", { rules: { decisions: 2 } }, "view", "a review of the rules with 2 decisions"],
+  ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
+  ["rules", { rules: { decisions: 2, drafts: 1 } }, "view", "a review of the rules with 2 decisions and 1 wording that you did not use"],
+  ["rules", { rules: { decisions: 0, drafts: 2 } }, "view", "a review of the rules with 2 wordings that you did not use"],
+  ["rules", { rules: { decisions: 0, questions: 1 } }, "view", "a review of the rules with 1 question that you did not add"],
+  ["rules", { rules: { decisions: 2, drafts: 1, questions: 2 } }, "view", "a review of the rules with 2 decisions, 1 wording that you did not use and 2 questions that you did not add"],
+  ["rules", { rules: { decisions: 0, questions: 1, running: true } }, "view", "a review of the rules with 1 question that you did not add"],
+  ["rules", { rules: { decisions: 0, running: true } }, "view", "rules that Assist reads now"],
+  ["rules", { rules: { decisions: 2, running: true } }, "view", "a review of the rules with 2 decisions"],
+  ["documents", { documents: 2 }, "view", "2 changes to the documents"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
+  ["submission", { submission: { form: false, answers: 0, isEdited: true } }, "scheme", "a submission with your edits"],
+  ["ratingFileEdits", { ratingFileEdits: 1 }, "panel", "1 rating file that you edited"],
   ["note", { note: "text" }, "page", "a note that you did not save"],
   ["notesFile", { notesFile: true }, "page", "a file of notes that you did not download"],
   ["message", { message: true }, "page", "a message that you did not send"],
@@ -96,6 +110,31 @@ describe("the words", () => {
     expect(leaveQuestion("view", { build: { sections: 0, changes: 1 } })!.title).toBe("You have a build with 1 change. Leave it?");
   });
 
+  it("say how to keep the rules of the review, and that a new file drops it", () => {
+    expect(leaveQuestion("view", { rules: { decisions: 1 } })!.lines[0]).toMatch(/To keep the rules that are ready to build, finish the import of the build, or download its bundle/);
+    expect(dropQuestion("replace", { rules: { decisions: 1 } })!.title).toBe("You have a review of the rules with 1 decision. Replace it?");
+  });
+
+  it("say that a typed question goes, and how to keep it", () => {
+    const [line] = leaveQuestion("view", { rules: { decisions: 0, questions: 1 } })!.lines;
+    expect(line).toMatch(/To keep a question that you typed, add it first\. No bundle has a question that you did not add\.$/);
+    expect(line).not.toMatch(/wording/);
+  });
+
+  it("do not say that the build stops when only the reading of the rules stops", () => {
+    const { lines } = leaveQuestion("view", { rules: { decisions: 0, running: true } })!;
+    expect(lines[0]).toMatch(/^The reading stops/);
+    expect(lines[0]).not.toMatch(/build stops/);
+  });
+
+  it("say that another reference scheme, or none, drops the build", () => {
+    const work = { build: { sections: 3, changes: 0 }, rules: { decisions: 1 } };
+    expect(referenceQuestion("change", work)).toMatchObject({ title: "You have a build with 3 sections and a review of the rules with 1 decision. Change the reference scheme?", stay: "Stay here", leave: "Yes, change the reference scheme" });
+    expect(referenceQuestion("remove", work)).toMatchObject({ title: expect.stringMatching(/ Remove the reference scheme\?$/), leave: "Yes, remove the reference scheme" });
+    expect(referenceQuestion("remove", work)!.lines).toHaveLength(2);
+    expect(referenceQuestion("change", { build: { sections: 0, changes: 0 } })).toBeUndefined();
+  });
+
   it("name what a close and a removal do", () => {
     expect(closeImportQuestion({ choices: 0, notKept: [] }, "Lead.")).toBeUndefined();
     expect(closeImportQuestion({ choices: 1, notKept: [] }, "Lead.")).toEqual({ title: "You have an import with 1 choice. Close this import?", lines: ["Lead."], stay: "Stay here", leave: "Yes, close this import" });
@@ -104,6 +143,9 @@ describe("the words", () => {
     expect(files.title).toBe("You have the result of an import and 2 rating files that you did not download. Close this import?");
     expect(files.lines).toHaveLength(2);
     expect(removeSubmissionQuestion({ form: false, answers: 0 })).toBeUndefined();
+    // Slice 19 Task 26: the edits of the file viewer are work of the person too.
+    expect(removeSubmissionQuestion({ form: false, answers: 0, isEdited: true })).toMatchObject({ title: "You have a submission with your edits. Remove it?", lines: ["The submission and your edits go. Assist keeps no copy."] });
+    expect(removeSubmissionQuestion({ form: false, answers: 2, isEdited: true })).toMatchObject({ title: "You have a submission with your edits and 2 answers. Remove it?", lines: ["The submission, your edits, and your answers go. Assist keeps no copy."] });
     expect(removeSubmissionQuestion({ form: true, answers: 1 })).toMatchObject({ title: "You have a quote form with 1 answer. Remove it?", leave: "Yes, remove the form" });
   });
 });
@@ -144,5 +186,14 @@ describe("the words of a load and of a form", () => {
   it("names what the open form of an endorsement holds", () => {
     expect(dropFormQuestion("edit")).toMatchObject({ title: "You have an edit that you did not apply. Remove it?", leave: "Yes, remove it" });
     expect(dropFormQuestion("leave").title).toBe("You have a reason that you did not use. Remove it?");
+  });
+});
+
+describe("The changes of a rating (slice 12 Part B Task 20)", () => {
+  it("ask before a click that closes the build, and not before the import opens over it", () => {
+    expect(leaveQuestion("panel", { ratingEdits: 3 })).toBeUndefined();
+    expect(leaveQuestion("view", { ratingEdits: 0 })).toBeUndefined();
+    expect(leaveQuestion("view", { ratingEdits: 3 })).toMatchObject({ title: "You have a rating with 3 changes. Leave it?", lines: ["Your changes to the rating go. Assist does not keep them."] });
+    expect(dropQuestion("remove", { ratingEdits: 1 })).toMatchObject({ title: "You have a rating with 1 change. Remove it?" });
   });
 });

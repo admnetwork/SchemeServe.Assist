@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { e3ProposalPdf, E3_PROPOSAL } from "../../test/pdf-fixture";
-import { readPdf, type PdfJsLib } from "../../src/ui/ingest/pdf-text";
+import { readPdf, type PdfJsLib } from "../../src/jobs/submission/pdf-text";
 import submission from "./submissions/s7-pdf-transcript-proposal.md?raw";
 
 // The E3 case s7 (T18b, Nic 2026-11-27): its submission is the transcript of the synthetic PDF page of

@@ -798,6 +798,10 @@ One generator serves every use. Code picks the answers, and the model only write
 
 The names and companies come from a made-up list. Emails use `example.com`. Phone numbers use the ranges that Ofcom keeps for drama.
 
+A question with an email and a password gets a made-up password from the seed (slice 19). Only the check with SchemeServe sends it. The page shows "Made up, hidden" in its place. The chat and the document do not get it.
+
+A clean set needs each rule that can refer or decline to be evaluated. When Assist cannot evaluate one, the page says "Outcome not sure", and it names the rule.
+
 | Use | Output |
 |---|---|
 | End-to-end test | The document goes into the ingestion flow. Assist compares the mapped answers with the known ones, with the E3 scorer. |

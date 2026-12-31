@@ -5,6 +5,7 @@ import type { BrokenCause, MappingReview, MappingState, ReviewedMapping } from "
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
 import { RISK_GROUP_TEXT } from "../../domain/bundle/risk-group-map";
 import type { RatingRouteCounts } from "../../domain/bundle/rating-plan";
+import { lookupSizeText } from "../../domain/bundle/large-lookups";
 import type { CheckResult } from "../../domain/checks/types";
 import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
@@ -19,6 +20,7 @@ import type { ImportProgress, MissingItem } from "./import-steps";
 import { lookupText } from "./problem-words";
 import { expectedRouteCounts } from "./ratings-words";
 import type { RunStepState } from "./run-progress";
+import type { ImportRunState } from "./useImportRun";
 import { STEP_STATE_TEXT } from "../step-state";
 import type { ImportChecked } from "./useImport";
 
@@ -46,6 +48,31 @@ export const IMPORT_RESULT_TEXT = {
   closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
   closeOff: "Close is off while a run is going.",
 } as const;
+
+export const IMPORT_TITLE_TEXT = {
+  none: "Import a bundle: no proposal open",
+  open: "Import a bundle: proposal open",
+  running: "Import a bundle: run in progress",
+  finished: "Import a bundle: run finished",
+  stopped: "Import a bundle: run stopped",
+} as const;
+
+export const RUN_END_TEXT = { finished: "run finished", stopped: "run stopped" } as const;
+
+// How a run ended: "finished" only when each included step is done. Undefined when no run ended.
+export function runEnd(state: ImportRunState | undefined): keyof typeof RUN_END_TEXT | undefined {
+  if (state?.status !== "finished") return undefined;
+  const { plan, run } = state;
+  const results = new Map(run.result.steps.map((step) => [step.n, step.state]));
+  return plan?.steps.every(({ n, included }) => !included || results.get(n) === "done") ? "finished" : "stopped";
+}
+
+// The title of the import. A run of an earlier plan does not name the proposal that is open now.
+export function importTitle(state: ImportRunState | undefined, isOpen: boolean, isRunOfProposal: boolean): string {
+  if (state?.status === "running") return IMPORT_TITLE_TEXT.running;
+  if (!isOpen) return IMPORT_TITLE_TEXT.none;
+  return IMPORT_TITLE_TEXT[(isRunOfProposal ? runEnd(state) : undefined) ?? "open"];
+}
 
 // Where the bundle comes from, inside a sentence: the source environment, or the file of a built bundle.
 function fromText({ source, origin }: Manifest): string {
@@ -136,7 +163,9 @@ export const MAPPING_STATE_TEXT: Readonly<Record<MappingState, string>> = {
 };
 
 // Slice 11 Task 15: the import does not compare the rows of a target lookup that it uses again.
-export function reusedLookupText(environment: EnvironmentName): string {
+// tooLarge: Assist cannot send the rows, so a create from the bundle gives a second lookup with no rows (slice 19 Task 28).
+export function reusedLookupText(environment: EnvironmentName, tooLarge = false): string {
+  if (tooLarge) return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. It is too large for Assist to send its rows. To use the rows of the bundle, upload them in SchemeServe.`;
   return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
 }
 
@@ -188,8 +217,9 @@ const BROKEN_CAUSE_TEXT: Readonly<Record<BrokenCause, string>> = {
   "other-insurer": "only under another insurer on the source",
 };
 
+// `group` is the text that counts a note with others, when its own text has a value of the item.
 // `isCaution` marks a note that the folded line of the review counts, because the person can need it before Confirm.
-export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true };
+export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true; group?: string };
 
 // Why an item has no target, in a few words. Each text is true for its reason (the reasons of mapping.ts, risk-group-map.ts,
 // and endorsement-update.ts). Undefined when the row is open and its full text says more.
@@ -233,6 +263,10 @@ export function mappingNote(mapping: ReviewedMapping, environment: EnvironmentNa
     return isReusedLookup(mapping, inMap) ? { text: "reused, rows not compared", tone: "quiet", isCaution: true } : undefined;
   }
   if (state === "create") {
+    if (create?.kind === "empty-lookup" && create.manual) {
+      const size = lookupSizeText({ rows: mapping.rowCount ?? 0, bytes: mapping.tooLarge?.bytes ?? 0 });
+      return { text: `too large to send (${size}): created empty, you upload the rows`, group: "too large to send: created empty, you upload the rows", tone: "warning", isCaution: true };
+    }
     if (create?.kind === "empty-lookup") return { text: "empty, with no rows", tone: "warning", isCaution: true };
     if (mapping.sameName && mapping.sameName.length > 0) return { text: "a second insurer with this name", tone: "warning", isCaution: true };
     if (create?.kind === "insurer" && create.fields.name !== mapping.name) return { text: `with the name ${create.fields.name}`, tone: "quiet" };
@@ -250,7 +284,7 @@ export function isReusedLookup(mapping: ReviewedMapping, inMap?: ReadonlySet<str
 // The notes of many items, each with its count.
 function countNotes(notes: readonly MappingNote[]): string[] {
   const counts = new Map<string, number>();
-  for (const { text } of notes) counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const { text, group = text } of notes) counts.set(group, (counts.get(group) ?? 0) + 1);
   return [...counts].map(([text, count]) => `${count} ${text}`);
 }
 
@@ -333,6 +367,9 @@ export const TARGET_RESULT_TEXT = {
   noPublishedNoRules: "The scheme has no published question set.",
   fixed: (id: number, environment: string) =>
     `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
+  continues: (name: string, id: number) => `Continues with ${name} (${id}).`,
+  continuesNote:
+    'An earlier run of this import created this scheme. Assist does not create again an item that the import map names. To start from the beginning, press "Start a new import map" under Import map.',
 } as const;
 
 // What the folded line of the proposal says.
@@ -436,7 +473,8 @@ export const NOT_MOVED_TEXT = {
 } as const;
 
 // What the folded line of the target says (slice 19 Task 8).
-export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined): string {
+export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined, continued?: { name: string; schemeId: number }): string {
+  if (continued) return TARGET_RESULT_TEXT.continues(continued.name, continued.schemeId);
   if (!target) return "A new scheme.";
   return `The existing scheme ${target.name} (id ${target.schemeId}).${target.published === null ? " It has no published question set." : ""}`;
 }
@@ -508,6 +546,8 @@ export const PROPOSAL_RESULT_TEXT = {
   nothingLeft: "The run finished each included step, so a Confirm has nothing left to write. An edit of the proposal gives the button back.",
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
+  readingScheme: (id: number) => `Assist is reading scheme ${id}.`,
+  confirmWaits: (id: number) => `Confirm is off until Assist ends the read of scheme ${id}.`,
   // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
   readyWithRatings: "Ready. Every id that a kept unit needs has a mapping.",
   // The counts agree with the count line of the ratings review. A part for pending ratings shows only when one is pending.
@@ -545,7 +585,14 @@ export const PROPOSAL_RESULT_TEXT = {
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
   forgetFiles: (count: number) => ` A new import map also drops the ${plural(count, "rating file", "rating files")} that you did not download. This page has the only copy.`,
+  forgetProposal: " It also closes the open proposal, so you build the proposal again.",
 } as const;
+
+// The question of "Start a new import map": what the new map drops.
+export function newMapQuestion(waitingFiles: number | undefined, isProposalOpen: boolean): string {
+  const { forget, forgetFiles, forgetProposal } = PROPOSAL_RESULT_TEXT;
+  return `${forget}${isProposalOpen ? forgetProposal : ""}${waitingFiles ? forgetFiles(waitingFiles) : ""}`;
+}
 
 // The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).
 export function readyText(plan: ImportPlan): string {

@@ -12,10 +12,10 @@ import { sessionLog } from "../../client/session-log";
 import { writeCount } from "../../client/write-count";
 import { NOTES_LOOKUP, type ChatPorts, type ChatReads, type ChatState, type ChatViews, type LookupRows, type ReadResult, type SchemeNotes, type SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
-import { loadNotes } from "../notes/save-note";
-import { loadRules } from "../rules/useRules";
+import { loadNotes } from "../../jobs/notes/save-note";
+import { loadRules } from "../../jobs/rules/useRules";
 import { pageWork } from "../synthetic/page-work";
-import { isOtherAccount, schemeInsurerIds } from "../useOpenScheme";
+import { isOtherAccount, schemeInsurerIds } from "../../jobs/scheme/useOpenScheme";
 
 // The reads of the chat tools (slice 13 Task 13): the reads of read-client.ts, and the reads that use code of the views.
 // Each one goes through a client that refuses a write. read-client.test.ts checks that no read of this file reaches a write.

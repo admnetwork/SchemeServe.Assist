@@ -1,10 +1,10 @@
 # Differences between V1 and the artboards
 
-Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, the import, the submission, and the quote. Later tasks add the other panels.
+Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, the import, the submission, the quote, the build, the rules, the cases, and the scheme edit. Later tasks add the other panels.
 
 ## How to mark
 
-1. Read the 6 questions at the top of "Submission". They need your decision. The 8 questions below have an answer.
+1. Read the 4 questions at the top of "Build from a specification". Then read the 5 questions at the top of "Rules, rule test, cases, and scheme edit". They need your decision. The questions of the other parts have an answer.
 2. For all other rows, an empty decision means that you agree with the proposal.
 3. To change a row, write **fix**, **keep**, or **V2** in its last column, with the date.
 
@@ -19,11 +19,16 @@ No row removes a function.
 | Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
-| Submission | 15 | 5 | 0 | 20 |
-| Quote, adjustment, and renewal | 10 | 3 | 1 | 14 |
+| Submission | 14 | 6 | 0 | 20 |
+| Quote, adjustment, and renewal | 9 | 4 | 1 | 14 |
+| Build from a specification | 13 | 2 | 3 | 18 |
+| Rules | 7 | 4 | 1 | 12 |
+| Rule test | 8 | 1 | 2 | 11 |
+| Cases | 8 | 3 | 2 | 13 |
+| Scheme edit | 8 | 3 | 4 | 15 |
 | Problems of the recordings | 17 | 0 | 4 | 21 |
 | Problems of the submission recordings | 7 | 0 | 2 | 9 |
-| Total | 90 | 13 | 9 | 112 |
+| Total | 132 | 28 | 21 | 181 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -115,7 +120,14 @@ Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
 ### The rows of Task 10 that need your decision
 
-These rows cover the submission and the quote. An empty decision on each other row means that you agree.
+These rows cover the submission and the quote. Nic answered them on 2026-12-31:
+
+- **P22, Q2, N2:** fix, as proposed.
+- **N1:** keep. The result of the check stays below the decisions, because the work of the person comes first.
+- **Q1:** keep. The `Confirm` box shows only when the check is Valid.
+- **P26:** V2, as proposed.
+
+An empty decision on each other row means that Nic agrees.
 
 | Id | Question | Proposed |
 |---|---|---|
@@ -130,21 +142,21 @@ These rows cover the submission and the quote. An empty decision on each other r
 
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
-| N1 | `S05`, `S06` | The result of the check is first in Action. It has a coloured border and an icon. | The result is last, below the decisions, the facts, the coverage, and the model calls. It has no coloured border. | **fix**. The person must see first what stops the quote. | |
-| N2 | `S02` | A progress bar with a percentage, and one row with a state for each unit. | One line, such as "3 of 4 units done", and the time. | **fix**. The wait was 4 to 5 minutes in the recordings. Stop stays out, as for `E02`. | |
-| N3 | `S01`, `S04`, `S11` | The chosen purpose and the chosen option are light purple with a purple border and dark text. | Both are solid purple with dark text. The words are almost impossible to read in the light theme. | **fix**. `ingest.css` uses `--selected`, a line colour, as the background. | |
-| N4 | `S02` to `S11` | The title names the proposal and its kind, with its state: "Proposal 1: new business from a submission". | The title is always "Quote from a submission: no proposal open", also when a proposal is ready or complete. | **fix** | |
-| N5 | `S05`, `S06`, `S09` | The strip shows the true state: "2 invalid questions" in red, or "Valid, 2 changes drafted". Apply shows a block in red. | Act shows "0 decisions open" in green, also when the check is Invalid. Apply is grey for held and failed. | **fix**. See P22 and P27. | |
-| N6 | `S03`, `S04` | The quote of the submission is in a cream box with a line at its left. Two quotes that conflict are side by side. | Quotes are plain text, one below the other. | **fix** | |
-| N7 | `S03`, `S04` | "Needs you" is amber with an icon. "Clef chose" is purple with an icon. Rows have space between them. | Both are bold black text. Each open row has a thick purple line, and rows touch the groups below them. | **fix** | |
-| N8 | `S04`, `S05` | A message of the platform shows the question text, then the form name. The link to the decision is at the end of the row. | The message shows the form name only. The link is in the middle of the line. | **fix** | |
-| N9 | `S01` | A drop zone with an icon, one line about the file kinds, and a clear button. | No icon, a long text about the file kinds, and a small button. | **fix**. Keep the full text behind a control. | |
-| N10 | `S01` | The reason why Adjustment or Renewal is off is inside its button. | The reasons are loose lines below. The first line does not say which button it is for. | **fix** | |
-| N11 | `S03` to `S06` | The submission is one open card in Context, with its text inside. | The source row and the text are apart. The text is a box below all the sources. | **fix**. The line locator stays. | |
-| N12 | `S02` | The text of the submission shows in Context during the mapping. | The text shows only after the mapping. | **fix**. The person can read during the wait. | |
-| N13 | `S14a`, `S14b` | Below 1000 px, Context folds to a thin rail. | Context keeps its width. F8 covers only the export and the import. | **fix**. Use the same rail. | |
-| N14 | `S03`, `S05` | `Accept the N choices` is a clear button. `Remove the submission` is a small control. | The accept button is small. `Remove the submission` fills the full width, and the button to view the file is apart from its source. | **fix**. Change the look only. | |
-| N15 | `S15a`, `S15b` | The dark pages use the same shapes. | The dark pages have the differences of N1 to N8. | **fix**. F14 has the shared parts. | |
+| N1 | `S05`, `S06` | The result of the check is first in Action. It has a coloured border and an icon. | The result is last, below the decisions, the facts, the coverage, and the model calls. It has no coloured border. | **fix**. The person must see first what stops the quote. | **keep**. The result stays below the decisions (Nic, 2026-12-31) |
+| N2 | `S02` | A progress bar with a percentage, and one row with a state for each unit. | One line, such as "3 of 4 units done", and the time. | **fix**. The wait was 4 to 5 minutes in the recordings. Stop stays out, as for `E02`. | **fix** (Nic, 2026-12-31). Done in Task 12 |
+| N3 | `S01`, `S04`, `S11` | The chosen purpose and the chosen option are light purple with a purple border and dark text. | Both are solid purple with dark text. The words are almost impossible to read in the light theme. | **fix**. `ingest.css` uses `--selected`, a line colour, as the background. | **fix** (2026-12-31). Done in Task 12 |
+| N4 | `S02` to `S11` | The title names the proposal and its kind, with its state: "Proposal 1: new business from a submission". | The title is always "Quote from a submission: no proposal open", also when a proposal is ready or complete. | **fix** | **fix** (2026-12-31). Done in Task 12 |
+| N5 | `S05`, `S06`, `S09` | The strip shows the true state: "2 invalid questions" in red, or "Valid, 2 changes drafted". Apply shows a block in red. | Act shows "0 decisions open" in green, also when the check is Invalid. Apply is grey for held and failed. | **fix**. See P22 and P27. | **fix** (2026-12-31). Done in Task 12 |
+| N6 | `S03`, `S04` | The quote of the submission is in a cream box with a line at its left. Two quotes that conflict are side by side. | Quotes are plain text, one below the other. | **fix** | **fix** (2026-12-31). Done in Task 12 |
+| N7 | `S03`, `S04` | "Needs you" is amber with an icon. "Clef chose" is purple with an icon. Rows have space between them. | Both are bold black text. Each open row has a thick purple line, and rows touch the groups below them. | **fix** | **fix** (2026-12-31). Done in Task 12 |
+| N8 | `S04`, `S05` | A message of the platform shows the question text, then the form name. The link to the decision is at the end of the row. | The message shows the form name only. The link is in the middle of the line. | **fix** | **fix** (2026-12-31). Done in Task 12 |
+| N9 | `S01` | A drop zone with an icon, one line about the file kinds, and a clear button. | No icon, a long text about the file kinds, and a small button. | **fix**. Keep the full text behind a control. | **fix** (2026-12-31). Done in Task 12 |
+| N10 | `S01` | The reason why Adjustment or Renewal is off is inside its button. | The reasons are loose lines below. The first line does not say which button it is for. | **fix** | **fix** (2026-12-31). Done in Task 12 |
+| N11 | `S03` to `S06` | The submission is one open card in Context, with its text inside. | The source row and the text are apart. The text is a box below all the sources. | **fix**. The line locator stays. | **fix** (2026-12-31). Done in Task 12 |
+| N12 | `S02` | The text of the submission shows in Context during the mapping. | The text shows only after the mapping. | **fix**. The person can read during the wait. | **fix** (2026-12-31). Done in Task 12 |
+| N13 | `S14a`, `S14b` | Below 1000 px, Context folds to a thin rail. | Context keeps its width. F8 covers only the export and the import. | **fix**. Use the same rail. | **fix** (2026-12-31). Done in Task 12 |
+| N14 | `S03`, `S05` | `Accept the N choices` is a clear button. `Remove the submission` is a small control. | The accept button is small. `Remove the submission` fills the full width, and the button to view the file is apart from its source. | **fix**. Change the look only. | **fix** (2026-12-31). Done in Task 12 |
+| N15 | `S15a`, `S15b` | The dark pages use the same shapes. | The dark pages have the differences of N1 to N8. | **fix**. F14 has the shared parts. | **fix** (2026-12-31). Done in Task 12 |
 | N16 | `S01` | A drop zone and a text box only. | V1 adds "How Assist reads", a sample, a request body, emails, and several files. | **keep**. These are real functions. | |
 | N17 | `S03`, `S04` | Three groups of facts. An accepted decision stays in its place. | More groups, a Done group, a copy control, and a search in Context. | **keep**. These are decisions of slice 5. | |
 | N18 | `S12` | A page that is only an image is refused. | The vision model reads the page, and the fact says so. | **keep**. The artboard is out of date. | |
@@ -155,24 +167,212 @@ These rows cover the submission and the quote. An empty decision on each other r
 
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
-| Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | |
-| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | |
-| Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | |
-| Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | |
-| Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | |
-| Q6 | `S06`, `S10` | Each step shows what is there before and after, in two boxes. | Plain lines with bullets. | **fix** | |
-| Q7 | `S10`, `A07` | The table of changes has the question text, the quote, and the values before and after. | The table has form names only. | **fix**. The values before come from the record. | |
-| Q8 | `S10` | The proposal gives the policy period, says if the date is inside it, and counts the answers that stay. | A date control only. | **fix**. Code has these values. | |
-| Q9 | `S06`, `S07` | A step has one switch. | A step has a check box and also a pill that says "Included". | **fix**. Use the switch of I8. | |
-| Q10 | `S06` | The client and the changes show only when the check is Valid. | The client card shows in part 3 before the check is Valid. | **keep**. The person can pick the client during the review. | |
-| Q11 | `S08` | The table shows each answer that was sent and read back. | The table shows only the differences. | **fix**. Put the matches behind a control, as in I9. | |
-| Q12 | `S11` | The drop happens first. Then the page says that a renewal is not possible. | `Renewal` is off before the drop, with the reason. | **keep**. The person learns it before the wait. | |
-| Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | |
-| Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | |
+| Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | **keep** (Nic, 2026-12-31) |
+| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31). Done in Task 13. One difference is intended: the banner is amber when the record differs from what Assist sent. `S08` shows green |
+| Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | **fix** (Nic, 2026-12-31). Done in Task 13. The source in Context is V2 |
+| Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q6 | `S06`, `S10` | Each step shows what is there before and after, in two boxes. | Plain lines with bullets. | **fix** | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q7 | `S10`, `A07` | The table of changes has the question text, the quote, and the values before and after. | The table has form names only. | **fix**. The values before come from the record. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q8 | `S10` | The proposal gives the policy period, says if the date is inside it, and counts the answers that stay. | A date control only. | **fix**. Code has these values. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q9 | `S06`, `S07` | A step has one switch. | A step has a check box and also a pill that says "Included". | **fix**. Use the switch of I8. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q10 | `S06` | The client and the changes show only when the check is Valid. | The client card shows in part 3 before the check is Valid. | **keep**. The person can pick the client during the review. | **keep** (Nic, 2026-12-31) |
+| Q11 | `S08` | The table shows each answer that was sent and read back. | The table shows only the differences. | **fix**. Put the matches behind a control, as in I9. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q12 | `S11` | The drop happens first. Then the page says that a renewal is not possible. | `Renewal` is off before the drop, with the reason. | **keep**. The person learns it before the wait. | **keep** (Nic, 2026-12-31) |
+| Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | **keep** (Nic, 2026-12-31) |
+| Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | **V2** (Nic, 2026-12-31) |
+
+## Build from a specification
+
+Date: 2026-12-31, slice 19 Task 14. Only `A03`, `A04`, and `A13a` show a build. They are from 2026-11-25, before the build existed.
+
+In the design, the build writes each change into an open scheme. In V1, the build makes a bundle, and the import writes it.
+So part of the artboards does not apply. The rows below compare the rest.
+
+**Slice 18** changes the same pages now (`SpecBuild.tsx`, `HandOverStep.tsx`, `BuildPanel.tsx`). It adds parts for the rules, the ratings, and the documents. The mark "18" in a row says that this work can change the row. Do these fixes after slice 18 is on `main`.
+
+### The build rows that need your decision
+
+| Id | Question | Proposed |
+|---|---|---|
+| BU1 | Can the build show one line for each page, with its sections behind it? This is the largest change of this list. | fix |
+| BU2 | Does the build get the numbered parts 2 Action and 3 Change, as the import has? | fix |
+| BU3 | Does the text of the specification move to Context, so that it is beside the build? | fix |
+| BU4 | Does "Accept" and "Leave out" for a page that is built wait for V2? | V2 |
+
+For BU5 to BU14, one answer is enough: "agree with the fixes of the build". They follow decisions that you made for the import and the submission.
+
+### The build rows
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| BU1 | `A03`, `A04` | One line for each page: an arrow, the counts, and one state. The person opens a page to see its content. | Each section is an open card with two stacked buttons. "Sections" and "Built question set" list the same pages two times. With 41 sections, the page is very long. | **fix**. Show one line for each page. Its sections and its questions are behind it. A page with a problem starts open. Slice 18 adds more parts below, so the length matters more (18). | |
+| BU2 | `A03`, `A04` | Part 2 is Action, with the sections and what is not covered. Part 3 is Change, with the result to check. | Up to 10 cards in one list, with no numbers. | **fix**. Action has the plan, the sections, and the checks. Change has the built question set and `Import as a new scheme`. Part 4 stays in the import, because only the import writes (18). | |
+| BU3 | `A03`, `A04` | The specification is the first source in Context, with its sections and the text of the open one. | Context has no source. It says only "Assist reads the source file only". The text is behind a button on each section. | **fix**. This follows N11 and N12. The person can then read a section beside its result. `Open the text` shows the text in Context. | |
+| BU4 | `A03`, `A04` | Each page has `Accept group`, `Leave out`, and `Undo`. Each question has a switch and a comment. There is a search, with filters by state. | The person can give a reason not to build a section, but only when the section failed or gave no question. A page that is built always goes into the bundle. | **V2**. It is a new function, and code must know which questions depend on a page that is left out. | |
+| BU5 | `A03`, `A04` | Only the current step fills the page. | The reference scheme, the drop zone, and "What the specification holds" stay open at full size. The drop zone is below the import button. | **fix**. Fold each finished step to one line that opens again, as in I2 (18). | |
+| BU6 | `A03` | A progress bar with a percentage, and a small box with a state for each section. | One line, such as "building 6 of 7", and a timer. | **fix**. Use the bar and the rows of N2. Below them, one line gives the count of each state. | |
+| BU7 | `A03`, `A13a` | The box of a running build has no fault. | A solid black square shows before the text while the model works. In the dark theme it is white. It is the place of an icon that has no picture. | **fix**. This is a fault of `.spec-status--working`, which has no icon. Add the working icon. | |
+| BU8 | `A03`, `A04` | The title names the scheme and the job, and the strip shows the true state. | The title is always "Build from a source: no proposal open". The strip says "nothing to apply" when the build is ready. | **fix**. Name the file and the state, as in N4. Apply says "ready to import" or "blocked" (18). | |
+| BU9 | `A04` | "Specification items the build did not cover" is near the top. Each item has the quote, the reason, and an amber mark. | The same facts are in 4 places: the section, "Sections on no page", "What to check", and the notes of the import. The status is green when a part is missing. | **fix**. Put one list first in Action, with a link to each place. The status is amber when a part is missing. Slice 18 moves rules out of this list (18). | |
+| BU10 | `A04` | Large counts of pages, questions, and triggers. | No total. The person must add the counts of each page. | **fix**. Show the pages, the questions, the conditions, and the open points in one row. Code has these values (18). | |
+| BU11 | `A03` | A failed section says what is wrong and what Assist does next. | A failed section shows `Open the text`, `Run again`, a note, and a box for a reason. The page below it has a second box "Reason" with no name for what it covers. | **fix**. Put the buttons in one row. Show the box for the reason only after `Do not build`. The box of a page says "Do not build these 2 sections". | |
+| BU12 | `A03` | A button `Stop build`, with the words "Stopping keeps every finished section". | `Stop` is small, below a note that says what the person can lose. It does not say that the results stay. | **fix**. Use the words of the artboard. `Go on with the build` is there already. | |
+| BU13 | None | Not drawn: the plan. | `Confirm the plan and build` is below all sections on no page. Many of these cards say almost the same. In the build recording, the person needed about 40 seconds to find the button. | **fix**. Fold the sections on no page to one line with their count. A section that asks for something stays open. The button is then near the plan (18). | |
+| BU14 | `A03`, `A04`, `A13a` | Buttons side by side, one colour for each state, and short notes. | Small differences of look: stacked buttons, a purple line beside an amber mark, and plain lists. The drop zone and the reference scheme have long texts. The dark theme has the same ones. | **fix**. Change the look only. Put each long text behind a control, as in N9. | |
+| BU15 | `A03`, `A04` | The build changes the scheme that is open, and has its own `Confirm`, then `Publish`. | The build makes a new scheme through the import. | **keep**. Slice 11 decided this. One write path is safer. | |
+| BU16 | `A03`, `A04` | A box with before and after for each question. | A list of the questions of each page. | **keep**. Everything is new, so "before" is always empty. | |
+| BU17 | `A03`, `A04` | The chat starts the build, leaves out a page, and reports the progress. The list of the session has the running build. | The start card or the build panel starts it. The chat has no message about it. | **V2**. I10 made the same decision for the import. | |
+| BU18 | `A04` | The page says which model made the build, and how long it took. | No model name and no total time. | **V2**. The person does not need it to decide. The usage page has the calls. | |
+
+### Parts of the build with no artboard
+
+These parts have only the shared cards and buttons as their design. No row above removes one of them.
+
+| Part | Where it shows |
+|---|---|
+| The drop zone and the two file kinds | First page of the build |
+| Reading the pages of a PDF as pictures | After the drop of a PDF with pages that have no text |
+| The reference scheme | Above the build |
+| The sections that the model finds in a text with no headings | "What the specification holds" |
+| The page plan, its warnings, and its button | Before the build |
+| "Compare with the specification": corrections, faults that stay, and options that the person gives | After the sections |
+| "Questions that the specification needs but does not ask for" | After the compare |
+| "What to check": tables, columns, conditions, and rules of SchemeServe | After the suggestions |
+| The name of the scheme, the limits, and the notes before the import | Last card |
+| "Compare with a finished scheme" | End of the page |
+| The whole build of an Acturis workbook: failed rows, choices, page split, and `MultiPage` settings | After the drop of a workbook |
+| The load of an endorsement file, with its own `Confirm` | Button of an open scheme |
+| All of slice 18: the review of the rules, the ratings, and the documents | On a branch, not on `main` yet |
+
+- With pictures of V1: the drop, the plan, a running build, a failed section, a complete build, and the dark theme.
+- With the code only: the PDF pages, the suggestions, the faults that stay, the Acturis workbook, and the endorsement load.
+
+## Rules, rule test, cases, and scheme edit
+
+Date: 2026-12-31, slice 19 Task 17. There is no recording of these panels. We compared the artboards with pictures of V1 with made-up data.
+
+`C01`, `C02`, and `C10a` show the old find panel. Task 30 replaced it on 2026-12-31, so they are not in this list.
+The rows F1 to F18 apply here also, and this list does not repeat them.
+
+### The rows of Task 17 that need your decision
+
+| Id | Question | Proposed |
+|---|---|---|
+| RU1 | Can the `Warnings` tab show one card for each check, with one sentence and the ids of all its rules? The full text of each warning then stays in the open rule. | fix |
+| RU2 | Does each warning stay a "Note"? The design calls some of them a "Problem". | keep |
+| SE1 | Does a request with several changes keep one proposal for each change? The design has all changes in one proposal, each with a switch. | V2 |
+| SE2 | Does one `Confirm` still save and publish? The design has a second button for the publish. | keep |
+| SE3 | Does the change of many rules from a table wait for V2? V1 has no such function. | V2 |
+
+For the other rows with **fix**, one answer is enough: "agree with the fixes of Task 17". RT1, CA1, and SE4 are faults, so do them first.
+
+### Rules
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| RU1 | `R03` | One card for each of the 6 checks. It has a number, a state, a count, a source, one sentence, and the rule ids in one line. | One block of text for each warning. The same sentence shows again for each rule, and one pair of rules shows two times. On a real scheme, this list is very long. | **fix**. Group the warnings by check. A press on an id opens the rule, which has the full text. Show a pair one time. | |
+| RU2 | `R02`, `R03` | A warning is a "Problem" or a "Note". | Each warning is a "Note". | **keep**. The checks read conventions. Code cannot know that a rule is wrong. | |
+| RU3 | `R03` | A search and filters by state. | No search and no filter. Passed checks are behind "Show the 3 checks that passed". | **keep**. With RU1 there are 6 cards at most, so a filter has little use. | |
+| RU4 | `R03` | Bars show the number of rules for each insurer, and "Far fewer rules" marks an outlier. | No bars and no mark. The insurer groups of the `Rules` tab have the counts. | **V2**. It is a new view. | |
+| RU5 | `R01`, `R09a` | One line of counts, then the search. | Three bold lines of counts, below a large gap. | **fix**. Use one line. Put the formula count behind a control, as in N9. The link to the warnings stays. | |
+| RU6 | `R01`, `R02` | The open rule has a purple border. The warning mark is at the right, with an icon. "3 more rules" is a purple link. | The open rule has a grey border. The warning mark is beside "On". "3 more rules" is a small box. The arrow has a box of its own. | **fix**. Change the look only. | |
+| RU7 | `R02` | The values of an action have names, such as "Message:" and "Endorsement:". | The values have no names: `Refer`, a text, and `2`. | **fix**. Show the name of each parameter. The rule data has the names. | |
+| RU8 | `R01`, `R02` | Numbers have separators, such as 1,000,000. | "over 1000000". | **fix**. Change the sentences only. The raw values stay as SchemeServe has them. | |
+| RU9 | `R02` | A rule that is off has a dashed "Off" and the words "Switched off: does not run." | A grey "Off", and "-" for the position. | **fix**. Add the words. | |
+| RU10 | `R01` | "Not read" in Context names the lookups and the rating file. | Context does not say that they were not read. | **fix**. Add the box, as the other panels have. | |
+| RU11 | `R01` | A note says that the order of rules with the same priority is not certain. | No such note. | **keep**. The order by rule id is now known. | |
+| RU12 | `R08` | The live view says "read only". | The live view has no such tag. | **keep**. This is the same as F17. | |
+
+V1 also has `Raw form`, "Assumption", `Add a note`, and the search of the sources. No artboard shows them, and no row removes them.
+
+### Rule test
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| RT1 | `R05` to `R07` | Two switches with a label beside each: "Switched-off rules at this status" and "One rule you choose". | The two labels are on top of each other and of the switches. You cannot read them. | **fix**. This is a fault. `import.css` and `rule-test.css` both use the class `.switch`, and the import wins. Give one of them a new name. | |
+| RT2 | `R06`, `R09b` | The result title is first. The case, the status, the insurer, and the main button are in one card. | The box for the case id and a long text are first. `Run the test` is a small white button below the card. | **fix**. Put the button in the card, as the main button. After the read, fold the case box to one line. | |
+| RT3 | `R05` to `R07` | The title is "Rule test on CAS-790312". | The title stays "Rules of Harbour Property Owners". | **fix**. Name the case, as in N4. | |
+| RT4 | `R06` | One line for each reason: "Buildings sum insured is 620000, which is not over 1,000,000". | Two lines that say the same: "is 4: true" and "is 4, which is 4". For a formula, the second line is only "The formula gives false". | **fix**. Show one line, with the value of the case. For a formula, name each value that it read. | |
+| RT5 | `R06` | "Changes the risk band from Standard to Enhanced. Rule 48217 below now fires because of this." | "Rule 48217 below reads a value that this rule changed." | **fix**. Add the old value and the new value. Do not say "because", unless code ran the test without the change. | |
+| RT6 | `R06` | The combined result uses plain words, an icon for each line, and the rule id at the right. | Raw names: `Set Answer`, `QuestionName`, `Harbour4_4`, `AnswerValue`. | **fix**. Use the words of the rule view. The raw names stay in Debug. | |
+| RT7 | `R05` | A question has buttons: "Agent", "Not an agent", and "Test both". | A text box and `Use this answer`. | **V2**. Code does not know the possible values, and "Test both" is a new function. | |
+| RT8 | `R05` | No trace before the answer. | The trace and the coverage show at once, for the rules that need no answer. | **keep**. The person sees more, and the coverage says what is missing. | |
+| RT9 | `R06` | The case is first in Context, with the answers that the rules read. | The case is one line in Context, with no answers. | **fix**. The test already has these answers. | |
+| RT10 | `R06` | A search in the trace. | Filters by state, and no search. | **V2**. It is a new function. | |
+| RT11 | `R05` to `R10b` | "Assist's reading" is a light purple outline. Each pill has a dot. | "Assist's reading" is a filled blue block, and shows three times. The pills have no dot. | **fix**. This follows F5, F6, and N7. | |
+
+### Cases
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| CA1 | `C04`, `C06`, `C07` | The strip says "4 sources read". For a held case, Apply is red: "held at Quotation". | The strip says "0 sources read" beside a full Context. For a held case, Apply says "done". | **fix**. Both texts are wrong. Show the true count and the true state. | |
+| CA2 | `C06`, `C07` | A banner gives the result first: green for "Done", amber for "Held". | A small pill and plain text. | **fix**. Use the banner of Q3. | |
+| CA3 | `C04` to `C07` | Only the latest record is open in Context when a proposal is open. | The history, the answers, and the referrals are open also. Context is much longer than the proposal. | **fix**. Fold them when a proposal opens. One press opens each one. | |
+| CA4 | `C04`, `C05` | A consequence is plain: "Email Quote to agent, from rule 48305", with an icon and a state. | Raw names: `Generate Document`, `DocumentTemplate`, `501`. The same reason shows for each line. | **fix**. Use plain words, with the name of the template when Assist read it. Show a reason that is the same one time. | |
+| CA5 | `C04`, `C05` | `Open template` beside a document. | No such button. | **V2**. It is a new function. | |
+| CA6 | `C04`, `C05` | The notes are below the change, beside `Confirm`. Each note names the rule and its source. | The notes are in Action, above the change. "Some consequences may run. Assist cannot say." names no rule. | **fix**. Move the notes to the change, and name the rules. | |
+| CA7 | `C04` | A question from Assist, such as "Is the user an agent?", with an answer that you can change. | No question. The line says "May run". | **V2**. The rule test has the question. A second place for it is a new function. | |
+| CA8 | `C06`, `C07` | The result names the person who pressed `Confirm`, with the time and the environment. | No name and no time. | **fix**. This follows Q4. | |
+| CA9 | `C07` | The referral reasons close up to their list. | An empty space is below the reasons. "Referrals" in Context has an empty box when there are none. | **fix**. Remove the empty space. | |
+| CA10 | `C04` | Before and after are two boxes, and the step has a switch. | Before and after are two small marks. The step has no switch. | **keep**. The one value is easy to read. A switch has no use with one step. | |
+| CA11 | `C03` | Client, question set, and documents are not in Context. | V1 has all three, with a wide `Show` button on two of them. | **fix**. Keep the three sources. Use the row of F7 in place of the button. | |
+| CA12 | `C08` | After a typed "yes", Assist says that only `Confirm` writes. | A typed "yes" writes nothing in V1 also, and the help line says so. | **keep**. | |
+| CA13 | `C09` | A live case is read only. | A live case can change. | **keep**. This is the same as F17. | |
+
+### Scheme edit
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| SE1 | `A02` | All changes are in one proposal. Each has a switch, and "Depends on change 1" where it applies. | One proposal for each change. "Planned changes" lists the rest, and the next one opens after the save. | **V2**. You decided "one proposal, one change" on 2026-11-26. | |
+| SE2 | `A02` | The publish has its own button after the save. | The publish is a check box beside `Confirm`, and it is on. | **keep**. Slice 2 decided this. The person can leave it out. | |
+| SE3 | `A05` | A person drops a table, and Assist proposes a change for many rules. | No such function. | **V2**. | |
+| SE4 | `A09` | After a failure, the strip says in red "stopped at change 3". | The strip says "Apply done" with a tick, but the save failed. | **fix**. This is a fault. Show the true state. | |
+| SE5 | `A09`, `A10` | A banner gives the result first: red for a stop, amber for an unknown result, green for done. | Small pills and plain text. | **fix**. Use the banner of Q3. | |
+| SE6 | `A02` | The title is short: "add a question and a trigger". | The title is the text of the request, cut at the end of the line. | **fix**. Name the change, as in N4. For example, "Add question Do you work at height". | |
+| SE7 | `A02` | The page that changes is open and marked "change lands here". | Context shows all pages closed, with no mark. | **fix**. Open the page and mark it. | |
+| SE8 | `A02` | One card for each change. | The same change shows in "Planned changes", in three count boxes, and in the step. With one change, the boxes say 1, 1, and 1. | **fix**. Hide the counts for one change. Fold "Planned changes" to one line, with the list behind it. | |
+| SE9 | `A02` | A new question has a box with one line for each field. | One long sentence has all the fields. | **fix**. Use the box that V1 has for a change of a question. | |
+| SE10 | `A10` | A table compares each field: intended, read back, and "Matches" or "Differs". | "Read-back: matches", with no fields. A difference shows its values. | **keep**. When all fields match, the table adds length and no fact. | |
+| SE11 | `A09`, `A10` | `Check`, `Propose again from change 3`, `Keep the platform value`, and `Propose a correction`. | For a publish that failed, a button opens the published set. For the rest, the person types a new request. | **V2**. These are new functions. | |
+| SE12 | `A09`, `A10` | The result names the person who pressed `Confirm`, with the time and the environment. | No name and no time. | **fix**. This follows Q4. | |
+| SE13 | `A02` | A box for a comment on each change. | The person types in the chat. | **V2**. This follows Q14. | |
+| SE14 | `A10` | Buttons have the width of their text. | `Get quote` fills the full width, with its text at the left. | **fix**. Change the look only. | |
+| SE15 | `A11` | A live scheme is read only. | A live scheme can change. | **keep**. This is the same as F17. | |
+
+`A09` and `A10` show a case. We used them for the look of a failure and of a result only.
+
+### New parts of the test checklist
+
+The checklist on Sch-9288 has no part for these panels. These are the new parts. Each write uses a scheme or a case that is for tests, on dev.
+
+**Part 16: rules and the rule test.** It writes nothing.
+
+1. Open a test scheme on dev, and press `Rules`.
+2. Search for a question, and open one rule that matches.
+3. Open `Warnings`, and go from one warning to its rule.
+4. Open `Test on a case`, and read a test case of this scheme.
+5. Run the test. Then turn on "Switched-off rules at this status", and run it again.
+
+**Part 17: cases.** It writes to a test case on dev.
+
+1. Open a test case with `Open or find`. Use a case with no real client.
+2. Read the history, the answers, and the referrals in Context.
+3. Pick a status, and read the consequences before `Confirm`.
+4. Press `Confirm`. Compare the result with the case screen of SchemeServe.
+5. Set the case back to its first status.
+
+**Part 18: scheme edit.** It writes to a test scheme on dev.
+
+1. Open a test scheme on dev at "Saved".
+2. In the chat, ask for one new question on a page.
+3. Clear the check box of the publish, and press `Confirm`.
+4. Ask for two changes in one request. Press `Confirm` for the first one, and look at the second one.
+5. Ask Assist to remove the new question. Then press `Confirm` with the publish on.
 
 ## Problems of the recordings that no artboard solves
 
-These come from the export and import recordings of 2026-12-30. The build recording belongs to step 4 of the slice.
+These come from the export and import recordings of 2026-12-30. BU13 has the main problem of the build recording.
 
 | Id | What the recording showed | The artboards | Proposed | Decision |
 |---|---|---|---|---|
@@ -215,15 +415,15 @@ These rows come from two recordings of 2026-12-30: one DOCX and one PDF. "Open" 
 
 | Id | What the recording showed | The artboards | Proposed | Decision |
 |---|---|---|---|---|
-| P22 | Open. SchemeServe refused an answer, but its decision stayed in Done. The page said "0 decisions open" in green, and the check was Invalid. | `S05` puts the invalid questions first and open. | **fix**. The decision opens again, with the message, and counts as open. | |
-| P23 | Open. A refused answer also got a second decision with a new number. Done had the same question two times. | `S05` has one row for each question. | **fix**. Use the first decision, and add the message to it. | |
-| P24 | Open. A number box takes any text. SchemeServe refused the text only at the check, after the last decision. | Not drawn. | **fix**. Check a number or a date in the row, before the decision closes. | |
-| P25 | Open in part. `Go to D<n>` opens the row, but no control goes to the next refused answer or back to the check. The person searched a list of 36 closed decisions. | Not drawn. | **fix**. Add "Next" and "Back to the check" to a refused row. | |
-| P26 | Open. The DOCX gave 32 open decisions, and the PDF gave 22. All are open at full height, and the list moves each time that one closes. | `S03` draws 6 decisions. | **V2**. Show one decision at a time, with groups. Slice 5 Tasks 30 to 32 can make the list shorter now. | |
-| P27 | Open. Facts with an issue and facts with no question also block `Confirm`. The strip does not count them. | Not drawn. | **fix**. Count them in the strip, with a link to each group. | |
-| P28 | Open. The coverage list has one line for each page, all "covered". It pushes the check far down. | Not drawn. | **fix**. Show one line, such as "19 pages covered". List only the pages that are not covered. | |
+| P22 | Open. SchemeServe refused an answer, but its decision stayed in Done. The page said "0 decisions open" in green, and the check was Invalid. | `S05` puts the invalid questions first and open. | **fix**. The decision opens again, with the message, and counts as open. | **fix** (Nic, 2026-12-31). Done in Task 12 |
+| P23 | Open. A refused answer also got a second decision with a new number. Done had the same question two times. | `S05` has one row for each question. | **fix**. Use the first decision, and add the message to it. | **fix** (2026-12-31). Done in Task 12 |
+| P24 | Open. A number box takes any text. SchemeServe refused the text only at the check, after the last decision. | Not drawn. | **fix**. Check a number or a date in the row, before the decision closes. | **fix** (2026-12-31). Done in Task 12 |
+| P25 | Open in part. `Go to D<n>` opens the row, but no control goes to the next refused answer or back to the check. The person searched a list of 36 closed decisions. | Not drawn. | **fix**. Add "Next" and "Back to the check" to a refused row. | **fix** (2026-12-31). Done in Task 12 |
+| P26 | Open. The DOCX gave 32 open decisions, and the PDF gave 22. All are open at full height, and the list moves each time that one closes. | `S03` draws 6 decisions. | **V2**. Show one decision at a time, with groups. Slice 5 Tasks 30 to 32 can make the list shorter now. | **V2** (Nic, 2026-12-31) |
+| P27 | Open. Facts with an issue and facts with no question also block `Confirm`. The strip does not count them. | Not drawn. | **fix**. Count them in the strip, with a link to each group. | **fix** (2026-12-31). Done in Task 12 |
+| P28 | Open. The coverage list has one line for each page, all "covered". It pushes the check far down. | Not drawn. | **fix**. Show one line, such as "19 pages covered". List only the pages that are not covered. | **fix** (2026-12-31). Done in Task 12 |
 | P29 | Open. A required question with no fact says only that the submission has no fact. The person typed a dot to continue. | Not drawn. | **V2**. A clear way to say "not known" needs a rule for what Assist sends. | |
-| P30 | Open. Parts of an address show form names with no question text. Some notes about a value repeat, in technical words. | Not drawn. | **fix**. Use the question text, and show each note one time. | |
+| P30 | Open. Parts of an address show form names with no question text. Some notes about a value repeat, in technical words. | Not drawn. | **fix**. Use the question text, and show each note one time. | **fix** (2026-12-31). Done in Task 12 |
 
 One recorded problem is fixed. A question for a date or a number offered only a list of choices, so the person could not finish.
 Commit `59b8751d` ignores the old list for these types. Unit tests prove it, but it has no test in the UI on the real scheme.
@@ -351,8 +551,8 @@ Some rows describe an early task of slice 7, and V1 now does more. These parts a
 | `C04` | An "Open template" button on a document line. | No button. Assist does not open a document template in this slice. |
 | `C04` | Consequences lines from the rules at the target status only, with no group mark. | The block also runs the rules filed under On Save Questions, because the platform runs them when the status change is written (Nic, 2026-11-27). Each line shows its group mark: "at <target>" or "on save questions". The target status lines come first, then the On Save Questions lines, each in run order. In the On Save Questions group, `[Record.Status]` reads the target status. The rules filed under Referral never show. The heading says "what the rules would give when the status change to <target> is written". The label of each line for a screen reader also names its group mark. Reading `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE`. |
 | None | An insurer choice for the consequences. | The block uses the one insurer of the case's matrix. The test can need an insurer when the matrix names none or more than one. The block then shows the refusal of the rule test, with no insurer picker. |
-| `C01` | Find with a scheme open only. | With no scheme open, "Open or find" shows the scheme search and the find panel together, so that the Case id tab stays reachable. C01 does not draw this state. |
-| `C01`, `canvas.json` | The note `findpanel`: the find panel takes the column when no case is open. | With a case open, "Open or find" also shows the find panel in place of the case view. The case chip in the subject bar shows the case again. |
+| `C01` | Find with a scheme open only. | "Open or find" opens one search for schemes and cases over the page, with or without an open scheme (Nic, 2026-12-31). C01 does not draw this state. The panel of C01 shows with "List the cases of this scheme". |
+| `C01`, `canvas.json` | The note `findpanel`: the find panel takes the column when no case is open. | With a case open, "List the cases of this scheme" also shows the find panel in place of the case view. The case chip in the subject bar shows the case again. |
 | `C01` | One value for each filter, such as "Status: Quotation". | The status and type filters take more than one value, as check boxes, so that a typed request can set them. The status filter offers all 12 statuses that a record can have. The status proposal offers the 10 target statuses only. |
 | `C02` | A client row with no mark. | A client with `badClient` set shows the badge "Marked as a bad client". |
 | `C03` | A table cell in "row 1". | Show "row 0". Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:112`). |
@@ -391,7 +591,7 @@ Some rows describe an early task of slice 7, and V1 now does more. These parts a
 | `S12` | "PDF converted" on the platform. | The browser reads a PDF with pdf.js and writes a transcript in layout mode, with each tick box as `[x]` or `[ ]`. A page that code cannot place is not read (Task 18b). An image of each such page goes to the vision model, also inside a bundle. A fact quoted from such a page shows "read from an image". A vision page that code cannot check against a known state of each box shows "Not checked" (Tasks 18c and 18g). DOCX still converts on the platform. |
 | `S02` | Each unit as its own row, with its state. | "Model calls" folds to one summary line, with the counts of calls, retried units, and failed units, and the model time. It starts open only when a unit failed for good (Task 9ae). A unit that fails with the kind `unavailable`, `rate-limited`, `failed`, or `bad-reply` gets one more call by itself. The kinds `session-ended`, `forbidden`, and `too-large` get none. Its failure line adds "platform error <code>" when the platform gives a code (Task 9o). |
 | `S03` | The groups: decisions, mapped facts by page, then not relevant and replaced. | Three more groups. The first is "Facts with an issue". The second is "No question in this scheme takes these facts", with "Mark all as not needed" (Task 9n). The third is "Facts that a failed unit may take". Each fact with an issue has "Mark as not needed" and "Undo". An open fact blocks `Confirm`. Each group folds, with its counts in the header, and starts open only when it holds an open fact (Task 9ac). |
-| `S03`, `S04` | An accepted decision stays in its place in the list. | Closed decisions move to a group "Done" at the end of the decisions, folded, one line each, with the same number. A fact whose value came from a closed decision shows one line, "<label>: <value>, from D<n>" (Task 9z). |
+| `S03`, `S04` | An accepted decision stays in its place in the list. | Closed decisions move to a group "Done" at the end of the decisions, folded, one line each, with the same number. When SchemeServe refuses the answer, the decision opens again (P22). A fact whose value came from a closed decision shows one line, "<label>: <value>, from D<n>" (Task 9z). |
 | `S03` | No copy control. | "Copy the review as text" copies each fact, decision, source, and dropped fact as plain text, from memory only (Tasks 9q and 9ad). |
 | `S04` | A Required decision with no reason. | A Required or Invalid decision shows "Shown because <question> (<name>) is <value>". It gives the source of that answer: a fact, the scheme default, the person, or Clef (Task 9s). |
 | `S04` | Clef is the only source of a prefilled choice. | A scheme convention can prefill a decision with no answer. It shows a dashed option marked "Convention" and its basis, and is never sent until the person accepts it. "Accept the N conventions" is separate from "Accept the N choices Clef made" (Task 9u). |

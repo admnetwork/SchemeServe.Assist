@@ -1,0 +1,94 @@
+/* A table that a person edits in place (EditTable.tsx). The box and the lines of the table are those of .export-table. */
+
+.edit-table td {
+  border-left: 1px solid var(--border-soft);
+}
+
+/* A long head and a long last cell go on the next line, so that each column is in view in a narrow window. */
+.edit-table.export-table thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.edit-table.export-table td:last-child {
+  min-width: 110px;
+}
+
+/* The name of a row is a head for a screen reader, and it looks like a cell. */
+.edit-table tbody th {
+  border-bottom: 0;
+  border-left: 1px solid var(--border-soft);
+  border-top: 1px solid var(--border-soft);
+  vertical-align: top;
+  color: var(--text);
+}
+
+.edit-table .edit-table__count {
+  width: 1%;
+  border-left: 0;
+  background: var(--subtle);
+  color: var(--muted);
+  text-align: right;
+}
+
+.edit-table [data-edit] {
+  cursor: cell;
+}
+
+.edit-table [data-edit]:hover {
+  background: var(--accent-soft);
+}
+
+.edit-table [data-column]:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.edit-table [data-changed] {
+  background: var(--accent-soft);
+}
+
+.edit-table td.edit-table__quiet {
+  color: var(--muted);
+}
+
+.edit-table__note {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.edit-table__change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.export-table__number .edit-table__change {
+  justify-content: flex-end;
+}
+
+.edit-table__box {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 90px;
+  padding: 3px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-input);
+  color: var(--text-strong);
+  font: inherit;
+  text-align: inherit;
+}
+
+.edit-table__error {
+  display: block;
+  max-width: 260px;
+  margin-top: 4px;
+  text-align: left;
+  white-space: normal;
+}

@@ -5,7 +5,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { INGEST_TEXT } from "./useIngest";
+import { INGEST_TEXT } from "../../jobs/submission/submission-state";
 
 // Slice 5 Task 24: "Run again" on the result of a quote from a quote request. It keeps the draft, the left-out items,
 // and the picks. It reads :initialise again, runs the check with the new requestId, and shows the proposal again. Only
@@ -213,6 +213,7 @@ async function openDrop(api: Api) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });

@@ -95,7 +95,7 @@ Nic's answers of 2026-11-27:
 | Model | None. Export, mapping, and import are deterministic code. |
 | Slice order | Approved as written in [Changes to the slice order](#changes-to-the-slice-order). |
 | Zip library | Add `fflate`. |
-| Size limits | Set by Nic on 2026-11-29: the working defaults stay. 500 rules or 20 MB in a batch, 250,000 rows in a lookup part, and a zip below 50 MB. The person can change the batch limits in the panel. The labs measures in [Measures](#measures) are enough; no live measure is needed. |
+| Size limits | Set by Nic on 2026-11-29: the working defaults stay. 500 rules or 20 MB in a batch, 250,000 rows in a lookup part. On 2026-12-31 the zip limit changed from 50 MB to 512 MB of unzipped files, which is the limit of the import (`ZIP_READ_MAX_BYTES`). An export of 280 MB gave 31 separate downloads, and Nic asked for one zip. The person can change the batch limits in the panel. The labs measures in [Measures](#measures) are enough; no live measure is needed. |
 | Historic items | Added by Nic on 2026-11-28. After Read, code finds historic items by fixed signals and leaves them out by default. The person can put each group back. Each item left out goes in `unmoved` with its reason. See [Historic items](#historic-items). |
 | Reference-only lookups | Added by Nic on 2026-11-28. The person can export a large lookup as a reference only: its name and columns, with no rows. Import must find it on the target by exact name and the same columns. Every excluded lookup is a reference only. The reference holds `lookup`: the columns and the row count at export. |
 | Missing insurer | Import offers to create it on the target as a step behind Confirm. The person can instead pick an existing target insurer. |
@@ -221,8 +221,8 @@ The three shapes:
 
 | Shape | Contents | Fits |
 |---|---|---|
-| Zip | One `.zip` with the manifest and every batch file. | Most cuts. One download, nothing lost. |
-| Separate files | The manifest and each batch file as its own `.json` download. Assist makes, checks, and gives one batch file at a time. | Very large cuts, where one zip is too large to build in browser memory, and cuts that a person wants to read or edit. |
+| Zip | One `.zip` with the manifest and every batch file. | Every cut up to 512 MB of manifest and batch files. One download, nothing lost. |
+| Separate files | The manifest and each batch file as its own `.json` download. Assist makes, checks, and gives one batch file at a time. | Cuts above 512 MB, because the import cannot load a zip above that size, and cuts that a person wants to read or edit. |
 | With summary | Either shape above, plus `summary.md`: the cut, the counts, the references, and the unmoved list in words. | A cut that an underwriter reviews before import. |
 
 Assist recommends a shape from the total size. The person can choose another.
@@ -231,7 +231,7 @@ Memory of each shape:
 
 - Both shapes keep the records of the reads in memory, and the bytes of the manifest. No shape keeps the bytes of every batch after the plan is built.
 - Separate files: Assist makes one batch file, checks its hash, and gives it, before it makes the next. The browser keeps each given file until it revokes the download URL, 60 seconds after the click.
-- Zip: fflate builds the zip in memory. It needs the bytes of every batch file and the whole zip at the same time.
+- Zip: Assist makes one batch file, checks its hash, compresses it, and drops it, before it makes the next. Only the compressed parts stay in memory until the download. The import unzips all the files into memory at once.
 
 ## Cuts and batches
 

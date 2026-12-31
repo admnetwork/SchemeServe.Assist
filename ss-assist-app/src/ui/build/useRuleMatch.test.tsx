@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { given, kennelSections, replyFor } from "../../../test/rule-match";
@@ -17,6 +17,8 @@ vi.mock("../../domain/build/spec-schedule", async (original) => ({ ...(await ori
 
 // The calls that match the units of a specification with the questions of a build (slice 18 Task 6). Synthetic values only.
 
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ reactStrictMode: true });
 afterEach(cleanup);
 
 const set = kennelRuleSet();
@@ -66,14 +68,13 @@ it("runs the groups at the same time, with the limit of the section calls, and c
   expect(now()).toMatchObject({ canGoOn: false, stopped: undefined });
 });
 
-it("sends only the wrong and the missing units again, one time", async () => {
+it("sends only the wrong and the missing units again, and only the same fault a last time", async () => {
   const wrong = [given("A kennel in the East", { anyOf: [[test("Cats", "is", "Yes")]] })];
   const { api, now, start, idle } = open((body) => good(body, { "- A kennel": wrong, "| K2": null }), kennelSections());
   start();
   await waitFor(() => expect(now().units.length).toBeGreaterThan(0));
   await idle();
-  expect(bodies(api)).toHaveLength(2);
-  expect(bodies(api)[1]!.units.map(({ text }) => text.slice(0, 4))).toEqual(["- A ", "| K2"]);
+  expect(bodies(api).slice(1).map(({ units }) => units.map(({ text }) => text.slice(0, 4)))).toEqual([["- A ", "| K2"], ["- A "]]);
   expect(matchCounts(now().units)).toMatchObject({ notBuilt: 2, failed: 0, waiting: 0 });
 });
 

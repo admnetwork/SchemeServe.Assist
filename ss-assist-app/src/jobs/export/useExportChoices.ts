@@ -64,13 +64,19 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const [refusedLimits, setRefusedLimits] = useState(0);
   // Slice 10 Task 17: the text of each rating file that the person gave, in memory only, and the picked lookups.
   const [ratingFiles, setRatingFiles] = useState<string[]>([]);
+  // Their names, in the same order, for the viewer.
+  const [ratingNames, setRatingNames] = useState<readonly string[]>([]);
+  // The first text of each rating file, before the edits of the file viewer.
+  const [firstFiles, setFirstFiles] = useState<readonly string[]>([]);
   // The rating files of the last read. The same array as ratingFiles means that the read used them.
   const [readFiles, setReadFiles] = useState<string[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   // The count of file choices. Only the text of the last choice goes in ratingFiles.
   const ratingChoice = useRef(0);
 
-  const busy = off || state.status === "reading";
+  // A download in progress uses the plan, so the choices stay as they are until it ends.
+  const making = state.status === "ready" ? state.making : undefined;
+  const busy = off || state.status === "reading" || making !== undefined;
   // The plan shows only for the version and the kinds that it read.
   const ready = state.status === "ready" && state.plan.version === chosen && sameKinds(state.plan.kinds, kinds) ? state : undefined;
   const plan = ready?.plan;
@@ -78,7 +84,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const readOff = busy || kinds.length === 0;
   // The limits and the download need a complete plan.
   const limitsOff = plan === undefined || busy || building;
-  const downloadOff = limitsOff;
+  // The button stays on while Assist makes the files, because a button that goes off loses the focus. A click then does nothing.
+  const downloadOff = plan === undefined || off || building;
   const shown = plan && (shape ?? plan.recommended);
 
   // The fields show the limits of each new plan. A layout effect, so that no draw shows the old text as a typed limit.
@@ -119,6 +126,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (!next.has("lookups")) {
       ratingChoice.current += 1;
       setRatingFiles([]);
+      setFirstFiles([]);
     }
     setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
   };
@@ -128,10 +136,23 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   // It has no check of busy: the file picker of the browser can stay open while another run starts.
   const takeRatingFiles = (files: Iterable<File>) => {
     const choice = ++ratingChoice.current;
+    const list = [...files];
     const keep = (texts: string[]) => {
-      if (choice === ratingChoice.current) setRatingFiles(texts);
+      if (choice !== ratingChoice.current) return;
+      setRatingFiles(texts);
+      setFirstFiles(texts);
+      setRatingNames(list.map(({ name }) => name));
     };
-    void Promise.all([...files].map((file) => file.text())).then(keep, () => keep([]));
+    void Promise.all(list.map((file) => file.text())).then(keep, () => keep([]));
+  };
+
+  // The edited text of one rating file takes the place of the first text. The next read then checks it as a new file. It gives
+  // false while a run uses the files.
+  const editRatingFile = (index: number, text: string): boolean => {
+    if (busy || ratingFiles[index] === undefined) return false;
+    ratingChoice.current += 1;
+    setRatingFiles(ratingFiles.map((old, at) => (at === index ? text : old)));
+    return true;
   };
 
   // Pick a lookup of the account for the next read.
@@ -224,7 +245,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   };
 
   const download = () => {
-    if (downloadOff || !shown) return;
+    if (downloadOff || making || !shown) return;
     onDownload(shown, summary);
   };
 
@@ -237,7 +258,9 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     plan,
     // The files of the last download of this plan.
     done: ready?.done,
-    // busy: a read or another run is in progress. building: the plan builds again after a change of the cut.
+    // The batch in progress while Assist makes the files of a download.
+    making,
+    // busy: a read, a download, or another run is in progress. building: the plan builds again after a change of the cut.
     busy,
     building,
     readOff,
@@ -273,6 +296,11 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     chooseVersion,
     holdKind,
     takeRatingFiles,
+    // The names and the texts of the rating files, for the viewer.
+    ratingFiles: ratingFiles.map((text, index) => ({ name: ratingNames[index] ?? `rating-${index + 1}.csv`, text })),
+    editRatingFile,
+    // The count of the edited rating files. A UI asks before a click drops them.
+    editedFileCount: ratingFiles.filter((text, at) => text !== firstFiles[at]).length,
     holdPick,
     read,
     holdRiskGroup,

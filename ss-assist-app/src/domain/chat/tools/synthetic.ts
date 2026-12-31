@@ -1,4 +1,5 @@
 import { rowCountNames } from "../../build/names";
+import { storedParts } from "../../question-set/control-types";
 import { conditionQuestions, knownNames } from "../../checks/rules/missing-reference";
 import { parameterValue } from "../../checks/rules/types";
 import type { QuoteType } from "../../ingest/set-behaviour";
@@ -66,7 +67,9 @@ const HELD = "withheld";
 function isAnswerOf(set: GeneratorData["set"]): (name: string) => boolean {
   const index = buildNameIndex(set);
   const tables = index.entries.filter(({ kind, multiRow }) => kind === "question" && multiRow).map(({ name }) => name);
-  const known = new Set([...knownNames(index), ...tables.flatMap((name) => [...rowCountNames(name), `${name}_DeletedTableRow`])]);
+  // The set does not name the parts of an email and password question, but the case has them.
+  const parts = set.questionPages.flatMap(({ questions }) => questions.flatMap(({ formName, controlType }) => storedParts(controlType).map((part) => `${formName}_${part}`)));
+  const known = new Set([...knownNames(index), ...parts, ...tables.flatMap((name) => [...rowCountNames(name), `${name}_DeletedTableRow`])]);
   return (name) => known.has(name) || known.has(name.replace(/_Row#\d+$/, ""));
 }
 

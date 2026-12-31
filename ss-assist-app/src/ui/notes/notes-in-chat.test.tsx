@@ -13,7 +13,7 @@ import type { Note, NoteItem } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT } from "./save-note";
+import { SAVE_NOTE_TEXT } from "../../jobs/notes/save-note";
 
 // Slice 13 Task 29: the notes in the chat, in the whole page, on a fake SchemeServe. All data is made up.
 
@@ -63,6 +63,7 @@ async function start(api: ReturnType<typeof server>) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
   await screen.findByRole("button", { name: /^(Add a note to|Open the note on) the scheme$/ });

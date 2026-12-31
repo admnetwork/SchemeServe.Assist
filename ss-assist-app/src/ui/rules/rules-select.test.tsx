@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rule, RuleAction } from "../../domain/rules/types";
 import { RulesColumn } from "./RulesColumn";
-import type { RulesData } from "./useRules";
+import type { RulesData } from "../../jobs/rules/useRules";
 
 // A rule selected from a finding on the Warnings tab, with the group by, the filters, and the search of Task 5.
 // Synthetic rules. No value comes from inputs/.

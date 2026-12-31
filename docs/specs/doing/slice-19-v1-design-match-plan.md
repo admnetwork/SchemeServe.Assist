@@ -154,9 +154,9 @@ Match the proposal, the progress, and the result to `E12` to `E16`.
 
 - [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
 - [x] The run shows each step and what is complete.
-- [ ] Nic imports one bundle on dev.
+- [x] Nic imports one bundle on dev.
 
-**State, 2026-12-30:** built on `feat/s19-import-result`, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
+**State, 2026-12-30:** on `main` since 2026-12-31, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 8. **Size:** M.
 
@@ -194,13 +194,40 @@ Nic asked for this on 2026-12-30. Bring over all the functions of the viewer of 
 One function decides who can edit, from the access group and the place of the file. The default is that `Administrators` and `AdmSuperUsers` can edit (Nic, 2026-12-30). Only these two groups can open Assist. The table can limit a place to `AdmSuperUsers`, or to no one.
 
 - [ ] Each kind opens from each place where Assist makes or loads such a file.
-- [ ] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
-- [ ] `Use edits` runs the same checks as a new file.
-- [ ] A close with edits asks first.
-- [ ] A clean copy of a document stays read only, because an edit can put personal data back.
-- [ ] One table in the code lists each place, and who can edit there. A test covers each row.
-- [ ] A CSV above 5,000 rows is read only. A long text shows its first part. The download is always whole.
-- [ ] A list for Nic names each place, with a proposed answer for who can edit.
+- [x] An edit changes only the copy in the viewer. The download and `Use edits` take the edited text. The viewer never writes to SchemeServe.
+- [x] `Use edits` runs the same checks as a new file.
+- [x] A close with edits asks first.
+- [x] A clean copy of a document stays read only, because an edit can put personal data back.
+- [x] One table in the code lists each place, and who can edit there. A test covers each row.
+- [x] A CSV above 5,000 rows is read only. A long text shows its first part. The download is always whole.
+- [x] A list for Nic names each place, with a proposed answer for who can edit.
+
+**State, 2026-12-31:** built on `feat/s19-file-viewer`, with tests. The first box is open for three reasons:
+
+- The zip of the lookups above 25 MB has no `View`. Assist writes it as a stream.
+- The files of "Build a scheme" have the `View` of Task 25 only. They have no `Use edits`, and some loaded files there have no `View`. Another builder had that folder.
+- "Sanitise data" shows the text of a PDF or a Word file, and not the original. Assist does not keep the original there.
+
+`pnpm designs` gives a picture of each kind in Chromium, in light and in dark: `ViewMarkdown`, `ViewCsv`, `ViewJson`, `ViewPdf`, and the same names with `Dark`. Assist draws a PDF with pdf.js, because the security policy of the page does not let a frame show a file. When a PDF does not hold its Wingdings font, Assist draws each box that the glyph map knows, ticked or empty. Another sign of that font still shows as a letter.
+
+`Use edits` is on a submission, on a document of "Sanitise data", and on a rating file of an export. A submission with an unread page, or with more than one file, does not have it. The marks of such a submission hold places in the text.
+
+The case gets the original of an edited submission, and not the edits. The proposal says so. Used edits count as work of the person, so a click that drops them asks first. An edit of a CSV changes only the bytes of that cell. A CSV above 100 columns is read only.
+
+**Question for Nic: who can edit in each place?** The code has the default now. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
+
+| Place | Now | Proposal |
+|---|---|---|
+| Submission, document of "Sanitise data", rating file for an export | Both groups | Both groups |
+| Build specification, loaded endorsements | Both groups | Both groups |
+| Product specification, list of what the build cannot take | Both groups | Both groups. An edit has no second check for the name of another insurer |
+| Exported endorsements, made-up submission, chat report | Both groups | Both groups |
+| Rating files after an import | Both groups | Both groups |
+| Export summary, build summary, import result | Both groups | No one, because they are records of a run |
+| Usage report | Both groups | No one, because it is a record |
+| Notes file, copy of the lookup rows | Both groups | No one, because a person restores the rows from them |
+| Clean copy | No one | No one |
+| Bundle files, import map, Excel tables, original of a submission | No one | No one. The viewer cannot edit these kinds |
 
 **Dependencies:** Task 24, Task 25. **Size:** L.
 
@@ -208,12 +235,84 @@ One function decides who can edit, from the access group and the place of the fi
 
 Assist makes and loads no QSD or HTML file today. It lists the names of the document templates only. Nic agreed on 2026-12-30 to do this as its own task, after Task 26.
 
-- [ ] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
-- [ ] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
-- [ ] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
-- [ ] The read of the file is proven from Core, with the file and the line, before the build starts.
+- [x] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
+- [x] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
+- [x] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
+- [x] The read of the file is proven from Core, with the file and the line, before the build starts.
+
+**State, 2026-12-31:** built on `feat/s19-template-view`, with tests. It is not on `main`.
+
+**Proof of the read, from Core at `e08358c00`** (`SchemeServe.DocumentTemplatesApi/`):
+
+- `GET /documenttemplates/{id}` gives one template (`Controllers/DocumentTemplateController.cs:75`). It gives 404 for no template, and 403 when the user has no access.
+- The answer has `FileUrl` (`Models/DocumentTemplate.cs:152`).
+- Core sets `FileUrl` to a signed link, only when the file is in storage (`DAL/DocumentTemplateData.cs:81-85`).
+- The types are PDF, DOC, DOCX, and QSD (`Models/DocumentTemplate.cs:44-50`). Core has no HTML type for a template.
+
+The code is `readTemplate` in `src/client/library.ts`, which the export uses too. No real template proved the view yet.
+
+**Where `View` is:** the templates of the export, the picked template of an import, and the two template cards of Context. Those two cards show only in debug (Nic, 2026-12-02). The product specification and the warnings of a scheme edit name templates in their text, and have no `View`.
+
+**The page view** (`src/ui/parts/template-page.ts`):
+
+- Assist makes new HTML from a list of known tags. The list has no link, image, style, or script.
+- The frame has an empty `sandbox`, and its own policy refuses each load. The security policy of the page did not change, and it lets the frame show.
+- That policy refuses the styles of a template too. So the page shows the words, the tables, and the tokens, but not the look of the document. One line says so.
+- Clarity records each attribute that it finds, and does not mask the one that holds the page. So the frame is in a closed shadow root.
+- `scripts/template-page.test.mjs` opens a hostile template in Chromium with the real policy.
+
+**Limit:** after a press inside the page, `Escape` does not close the viewer until the focus leaves the frame. `Close` works.
+
+A QSD file that is not UTF-8 is read only. The boards `ViewTemplate`, `ViewTemplateSource`, and `TemplateList` show the result.
+
+**Question for Nic:** must the list of document templates in Context show without debug?
 
 **Dependencies:** Task 26. **Size:** M.
+
+#### Task 28: Leave the rows of a too large lookup to the person
+
+On 2026-12-31, an import into dev stopped at three lookups of 1.77 to 2.55 million rows. Each create from a file gave a 500 ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)), and the question set, the rules, and the ratings did not run. Nic: "drop on an import anything too big that we know is going to 500". The rest of the import must still run, and then Assist must "point out and go, these 3 files need uploading manually, please."
+
+A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES` in `src/domain/bundle/large-lookups.ts`). The mapping measures it one time, so the review, the plan, and the run agree. This replaces the file route of slice 10 Task 10 in the import.
+
+- [ ] Assist creates such a lookup empty, with its columns. The rules, the questions, and the ratings get its target id, and each other step runs.
+- [ ] Before the run, the review and the proposal name each such lookup, with its rows and size. It is a warning, not a block.
+- [ ] The result says "These 3 lookups need a manual upload". Each line gives the name, the id, the expected row count, and what uses it.
+- [ ] The lookups are in one place with the rating files. The downloaded result has the same list.
+- [ ] The result tells the person to upload one file at a time. After a timeout of the page, the person looks at the row count first.
+- [ ] One download has a CSV file for each lookup and a list. Assist makes it at the click, one lookup at a time.
+- [ ] A later run with the same import map does not create the lookup again and does not change its rows. The list is there until the target has all of the rows.
+- [ ] The list has a matched large lookup too, when its row count differs from the bundle or is not known. It does not have one that the person mapped to another lookup.
+- [ ] When the batches of the lookup are not loaded, the list names the batches to load. The manifest gives no size for one lookup. So the list then has only a lookup of the import map with no row, or with an unknown count.
+- [ ] Nic uploads one of the CSV files in SchemeServe on dev, and the row count agrees. Until then, Assist says that nobody tested the upload.
+
+**Dependencies:** Task 9. **Size:** M.
+
+#### Task 29: Make a clean answer set for a real scheme
+
+Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not valid" and "Outcome not reached".
+
+- [x] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
+- [x] A rule that one plain answer stops, such as `Yes` to building works, does not stop a clean set.
+- [x] A condition with a `TestValueHidden` value that is the same as its test value is evaluated. A different value is still not evaluated. Evidence: 62 of 62 uses in one real bundle have the same value.
+- [x] The set avoids an answer that makes a rule impossible to evaluate, when another valid answer exists.
+- [x] "What stopped it" groups the rules by reason, names each rule in words, and starts with what the person can do.
+- [ ] Nic makes one clean set for the imported scheme on dev.
+
+**Dependencies:** none. **Size:** L.
+
+#### Task 30: Find a scheme or a case in one place
+
+Nic asked for this on 2026-12-31. No new design is necessary.
+
+- [x] "Open or find" fills the area below the subject bar, with the search at the front and centre. The other columns come back with their state after a close.
+- [x] One search finds a scheme by name or id. It finds a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
+- [x] A result opens the right place. The chat finds the same things.
+- [x] A person who can open only a part sees only that part. For now that is each administrator.
+- [x] A scheme opens at Published by default (Nic, 2026-12-31). A scheme with no published set opens at Saved, and the page says so. An edit still starts from the saved set.
+- [ ] Nic finds one scheme and one case.
+
+**Dependencies:** none. **Size:** M.
 
 ## Phase 3: Submission and quote
 
@@ -222,7 +321,7 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
 - [x] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
-- [ ] Nic marks each row.
+- [x] Nic marks each row (2026-12-31).
 
 **Dependencies:** Task 1. **Size:** S.
 
@@ -230,8 +329,10 @@ Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings 
 
 Move `useIngest`, the mapping run, the facts review, and `useQuoteWrite` to `src/jobs/submission/`.
 
-- [ ] A test takes a text from the drop to a quote proposal with the hooks only.
-- [ ] The existing tests pass with the same checks.
+- [x] A test takes a text from the drop to a quote proposal with the hooks only.
+- [x] The existing tests pass with the same checks.
+
+Status: built on 2026-12-31. The merge to `main` is open.
 
 **Dependencies:** Task 4. **Size:** L.
 
@@ -240,6 +341,8 @@ Move `useIngest`, the mapping run, the facts review, and `useQuoteWrite` to `src
 Match these views to `S01` to `S05` and `S12`.
 
 - [ ] The pictures of these artboards, `S13a` to `S14a`, and `S15a` agree with the marked list.
+
+Status: built on 2026-12-31. The merge to `main` is open. The pictures of `S01` to `S05`, `S14a`, and `S15a` agree with the marked list. `S12`, `S13a`, and `S13b` have no picture, so the box stays open. `S12` needs a made-up PDF with scanned pages. `S13a` and `S13b` need the read-only login on live.
 
 **Dependencies:** Task 3, Task 10, Task 11. **Size:** M.
 
@@ -250,6 +353,12 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 - [ ] The pictures of these artboards, `S14b`, and `S15b` agree with the marked list.
 - [ ] Nic gets one quote on dev.
 
+Status: done, on `main` since 2026-12-31. The views match the rows Q2 to Q9 and Q11 of the marked list. Nic also asked for three changes, and the branch has them:
+
+- A line with `Change` shows for the last answered decision.
+- The quotes are more neutral in the dark theme.
+- The result shows the case id first.
+
 **Dependencies:** Task 12. **Size:** M.
 
 ## Phase 4: Build from a specification
@@ -258,7 +367,7 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 
 Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
-- [ ] The list says which parts of the build have no artboard.
+- [x] The list says which parts of the build have no artboard.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
@@ -291,7 +400,7 @@ Make only the fixes that Nic marks for V1.
 
 The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
-- [ ] Each part uses a dev test scheme or a dev test case for its writes.
+- [x] Each part uses a dev test scheme or a dev test case for its writes.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.

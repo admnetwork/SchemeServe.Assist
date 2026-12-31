@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { EnvironmentName } from "../../src/domain/environments";
 import type { FetchHandler } from "../fake-fetch";
 
@@ -12,10 +13,13 @@ export type BoardState = {
   at: string;
   // The answers of SchemeServe, by method and path, such as "GET /insurers/".
   answers: Record<string, FetchHandler>;
+  // A view that no page of the app has yet. The picture shows it alone, in the frame of a panel.
+  view?: () => ReactElement;
   // A SchemeServe that stores what the import writes. It answers each call that `answers` does not have. Each show of the
   // board makes a new one.
   target?: () => FetchHandler;
-  // True for a board that runs the import of the large bundle. jsdom needs up to a minute for it, so only
+  // True for a board that runs the import of the large bundle, or that draws a PDF. jsdom needs up to a minute for the first, and
+  // cannot do the second, so only
   // `pnpm designs` opens it. That command makes the same checks in a browser.
   isLargeRun?: boolean;
   // What the person does before the picture, in order. Each step waits for its result. Boards share the steps, so that a

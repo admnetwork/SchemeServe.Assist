@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LAYER_TEXT } from "../../domain/scheme-doc/document";
 import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
 import { coverageTexts, DECISION_TEXT, endorsementDetails, exclusionsText, GROUPS_LEAD, groupTitle, inputTexts, markText, noGroupText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText, type Titles } from "../../domain/scheme-doc/summary-section";
-import type { UnitFailureKind } from "../ingest/mapping-run";
+import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { ShowAll, showAllText, useShowAll } from "./show-all";

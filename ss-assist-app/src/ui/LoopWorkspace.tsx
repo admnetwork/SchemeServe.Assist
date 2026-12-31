@@ -1,5 +1,7 @@
+import { DEFAULT_VERSION } from "../domain/scheme-version";
+import { OpenSavedContext, type OpenSaved } from "./open-saved";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { markCurrentSaved } from "./planned-changes";
+import { markCurrentSaved } from "../jobs/scheme/planned-changes";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
@@ -9,6 +11,7 @@ import { sessionLog } from "../client/session-log";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import {
   bulkCheckOffReason,
+  editConfirmOffReason,
   getQuoteOffReason,
   isBuildHeld,
   isCompareOff,
@@ -24,36 +27,45 @@ import {
   isSubmissionOff,
   isUsageOff,
   specificationOff,
+  statusConfirmOffReason,
   statusOffReason,
   versionOffReason,
   type OffFacts,
 } from "../jobs/off";
-import type { SchemeChoice } from "./FindScheme";
+import type { FindKind, FindPurpose } from "../jobs/find/kinds";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
+import type { FoundCase } from "../jobs/find/search";
+import { useFind } from "../jobs/find/useFind";
+import { FIND_WORDS } from "../jobs/find/words";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
-import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
-import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
-import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
-import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./case/useOpenCase";
+import { caseSourceCount } from "../jobs/case/case-view";
+import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
+import { FindCase, FindContext } from "./case/FindCase";
+import { findContextCounts, type FindTab } from "../jobs/case/find-view";
+import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
+import { caseListContext, listFilters, useCaseList } from "../jobs/case/useCaseList";
+import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "../jobs/case/useOpenCase";
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
-import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "./case/useStatusChange";
-import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
-import type { OpenCase } from "./case/useOpenCase";
+import { confirmTail, STATUS_TEXT } from "../jobs/case/status-step";
+import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "../jobs/case/useStatusChange";
+import { useCaseRequest } from "../jobs/case/useCaseRequest";
+import { CASE_REQUEST_TEXT, proposeReply } from "../jobs/case/case-request-text";
+import type { OpenCase } from "../jobs/case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
 import type { JobOutcome } from "../domain/usage/event";
-import { useConsequences } from "./case/useConsequences";
+import { useConsequences } from "../jobs/case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
+import { FindDialog } from "./find/FindDialog";
+import { FindLayer } from "./find/FindLayer";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
-import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { dropQuestion, leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
 import { useLeave } from "../jobs/useLeave";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
@@ -62,14 +74,16 @@ import { mappingKey } from "../domain/bundle/mapping";
 import { EndorsementLoad, endorsementLoadEntry, runWork } from "./build/EndorsementLoad";
 import { useEndorsementLoad } from "./build/useEndorsementLoad";
 import { useEndorsementWrite } from "./build/useEndorsementWrite";
-import { CLEAN_TEXT } from "./ingest/clean-rule";
+import { CLEAN_TEXT } from "../jobs/submission/clean-rule";
 import { CleanSubmission } from "./privacy/CleanSubmission";
 import { IngestColumn } from "./ingest/IngestColumn";
-import { adjustmentOffer } from "./ingest/adjustment-offer";
-import { renewalOffer } from "./ingest/renewal-offer";
+import { adjustmentOffer } from "../jobs/submission/adjustment-offer";
+import { renewalOffer } from "../jobs/submission/renewal-offer";
+import { SUBMISSION_SOURCE_ID } from "../domain/ingest/submission";
 import { SubmissionSource } from "./ingest/SubmissionSource";
-import { INGEST_TEXT, useIngest } from "./ingest/useIngest";
-import { isQuoteWritten, useQuoteWrite } from "./ingest/useQuoteWrite";
+import { useIngest } from "../jobs/submission/useIngest";
+import { INGEST_TEXT } from "../jobs/submission/submission-state";
+import { isQuoteWritten, useQuoteWrite } from "../jobs/submission/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
@@ -91,18 +105,19 @@ import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import type { UseEdits } from "./parts/FileViewer";
 import { LeaveBox } from "./parts/LeaveBox";
 import { focusTitle } from "./parts/PanelHeader";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
-import { readBackFieldLabel } from "./plain-read-back";
+import { readBackFieldLabel } from "../jobs/scheme/plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { plainText } from "./plain-text";
-import { MOVE_NOTES_TEXT } from "./notes/move-notes";
+import { MOVE_NOTES_TEXT } from "../jobs/notes/move-notes";
 import { DecisionNeeded, NoteDecision } from "./notes/NoteDecision";
 import { NoteEditor } from "./notes/NoteEditor";
 import { oldNoteWarnings } from "./notes/note-text";
@@ -112,28 +127,29 @@ import { useNotes, type NotesScheme } from "./notes/useNotes";
 import { WhyChange } from "./notes/WhyChange";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
-import { useRules, type RulesData } from "./rules/useRules";
-import { testChoices } from "./rules/rules-request";
-import { useRulesRequest } from "./rules/useRulesRequest";
-import { testReply } from "./rules/test-text";
-import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
+import { useRules, type RulesData } from "../jobs/rules/useRules";
+import { testChoices } from "../jobs/rules/rules-request";
+import { useRulesRequest } from "../jobs/rules/useRulesRequest";
+import { testReply } from "../jobs/rules/test-text";
+import { useRequestedRun, type RequestedRun } from "../jobs/rules/useRequestedRun";
+import { useRuleTest, type TestChoices } from "../jobs/rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
 import { buildIds } from "../domain/build/built-bundle";
-import { START_BUSY, SubjectBar } from "./SubjectBar";
-import { SAVE_TEXT } from "./save-step";
-import { isStepIncluded } from "./scheme-edit-proposal";
-import { useCompareVersions } from "./useCompareVersions";
+import { FIND_ID, START_BUSY, SubjectBar } from "./SubjectBar";
+import { SAVE_TEXT } from "../jobs/scheme/save-step";
+import { isStepIncluded } from "../jobs/scheme/scheme-edit-proposal";
+import { useCompareVersions } from "../jobs/scheme/useCompareVersions";
 import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
 import { useConfirm } from "../jobs/useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
-import { useOpenScheme } from "./useOpenScheme";
-import { useSchemeEdit } from "./useSchemeEdit";
-import { useWriteResume } from "./useWriteResume";
+import { useOpenScheme } from "../jobs/scheme/useOpenScheme";
+import { useSchemeEdit } from "../jobs/scheme/useSchemeEdit";
+import { useWriteResume } from "../jobs/scheme/useWriteResume";
 import { WriteResume } from "./WriteResume";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 import { notesWait, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
-import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
+import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "../jobs/scheme/not-scheme-edit";
 import { useJobs } from "../jobs/usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { FindPersonal } from "./privacy/FindPersonal";
@@ -160,11 +176,13 @@ type PanelName = "compare" | "ingest" | "export" | "synthetic" | "specification"
 
 // A control that leaves the view. It can drop work in progress, so the page asks first (slice 19 Task 24).
 type Leave =
-  | { to: "start" | "find" | "case" | "usage" | "personal" }
+  | { to: "start" | "cases" | "case" | "usage" | "personal" }
   | { to: "proposal"; id: string }
   | { to: "panel"; panel: PanelName }
   | { to: "rules"; scheme: OpenSchemeRef }
   | { to: "open"; choice: SchemeChoice; purpose: FindPurpose }
+  // A case of the search.
+  | { to: "found"; found: FoundCase; kind: FindKind }
   | { to: "scheme-rules"; schemeId: number; name: string | null }
   | { to: "version"; version: QuestionSetVersion }
   // The Saved or the Published set of the scheme of a proposal. loaded is that proposal, when its button then goes.
@@ -172,8 +190,6 @@ type Leave =
   // A change in words, from a page with no chat.
   | { to: "edit"; text: string }
   | { to: "sign-out"; go: () => void };
-
-type FindPurpose = "open" | "rules" | "submission";
 
 type Unsent = { has: boolean; count?: number };
 const NOTHING_UNSENT: Unsent = { has: false };
@@ -329,7 +345,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     onNotSchemeEdit: (reason, { token, method }) => {
       const route = notSchemeEditRoute(reason, scheme.subject !== undefined);
       if (route.kind === "open-drop" && loop.showIngest(token)) {
-        setFinding(false);
+        closeFind();
         loop.say("assist", route.text, undefined, method);
         return;
       }
@@ -352,7 +368,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const confirmer = withBulkCheck(stepRunner, bulkCheck);
   // An open find panel closes, because another scheme drops the sets and the result.
   const startCheck = () => {
-    setFinding(false);
+    closeFind();
     bulkCheck.start();
   };
   // The proposals whose Load again the person used. Part 4 then hides it.
@@ -382,7 +398,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   });
   // A request in words on the rules view. It acts only while the rules view shows.
   // A test request fills the inputs, reads the case, and asks for a run. The run starts when the case is loaded.
-  const pendingRun = useRef<{ openId: string; caseId: number } | null>(null);
+  const pendingRun = useRef<RequestedRun | null>(null);
   const requests = useRulesRequest({
     session,
     fetch,
@@ -448,7 +464,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
   // A "Continue" of a stopped write can publish, so Confirm waits for it too.
-  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest, userName });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
   // The import of a bundle (slice 7 Task 6). It is offered only in a session that can write, with no scheme open. The
@@ -494,8 +510,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
   // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
-  // first answers. These reasons are not in that module yet: what blocks Confirm (waitReason, slice 19 Task 20), what blocks a
-  // status change (Task 19), and what blocks the chat and the microphone (Task 21).
+  // first answers. These reasons are not in that module yet: what blocks the chat and the microphone (slice 19 Task 21).
   const runFacts = {
     editBusy: edit.busy,
     confirming: confirmer.running,
@@ -504,7 +519,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     viewRunning: loop.view.kind === "running",
     buildOpen,
     buildRunning: activity.running,
-    buildHasResults: activity.results !== undefined,
+    buildHasResults: activity.results !== undefined || activity.rules !== undefined || activity.ratings !== undefined || activity.documents !== undefined,
   };
   const importOff = isImportOff(runFacts);
   const writes = stepRunner.running || importRun.running || endorsementWriter.running || resume.continuing;
@@ -522,10 +537,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const importWork = useRef<ImportWork>();
   const reportImport = useCallback((work: ImportWork | undefined) => void (importWork.current = work), []);
   function workNow(): InProgress {
-    const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
+    const { submission, exports, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
     const isOpen = ({ has, count }: Unsent) => has && count !== 0;
     const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
-    const { results, changes } = activity;
+    const { results, changes, rules, ratings, documents } = activity;
     // A proposal that Confirm can still run. A new open of the scheme ends that.
     const waits = readOnly ? undefined : loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id) && !confirmer.runs.has(id)).at(-1);
     const { state: generated } = generator;
@@ -534,7 +549,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const isCleaning = ingest.state.kind === "cleaning";
     return {
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
-      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
+      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, plan: buildOpen && activity.plan, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
+      rules: built(rules) ? rules : undefined,
+      ratingEdits: built(ratings) ? ratings?.count : undefined,
+      documents: built(documents) ? documents?.count : undefined,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
       endorsementRun: endorsementRun(),
@@ -542,8 +560,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       answerSets: generated.status === "ready" ? (generated.run?.sets.length ?? 0) : 0,
       submissionInput: !isCleaning && isOpen(submission),
       cleanCopy: isCleaning && isOpen(submission),
-      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers },
+      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers, isEdited: ingest.isEdited },
       personal: isOpen(personal),
+      ratingFileEdits: exports.has ? (exports.count ?? 0) : 0,
       specification: isOpen(specification),
       tables: isOpen(tables),
       proposal: waits?.number,
@@ -580,8 +599,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         if (view.kind === leave.panel) return undefined;
         return leave.panel === "import" || leave.panel === "build" ? "panel" : "view";
       }
-      case "find":
+      case "cases":
         return view.kind === "find" || findKeepsPanel ? undefined : "view";
+      case "found":
+        return leave.found.row.schemeId !== scheme.subject?.schemeId ? "scheme" : view.kind === "case" ? undefined : "view";
       case "case":
       case "usage":
       case "personal":
@@ -591,10 +612,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     }
   }
   // Each control that leaves a view uses this. It asks one time when the click drops work, and else it goes at once.
-  function askLeaveTo(leave: Leave) {
+  function askLeaveTo(leave: Leave, onGo?: () => void) {
     const exit = exitOf(leave);
     if (buildHeld && exit !== "page" && exit !== "panel" && exit !== undefined) return;
-    leaving.ask(exit && leaveQuestion(exit, workNow()), () => leaveToNow.current(leave));
+    leaving.ask(exit && leaveQuestion(exit, workNow()), () => {
+      onGo?.();
+      leaveToNow.current(leave);
+    });
   }
   // The question holds the name of the control, not a function. So the answer uses the state of the page at the answer, not
   // at the question.
@@ -604,28 +628,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const leaveToNow = useRef(leaveTo);
   leaveToNow.current = leaveTo;
   function leaveTo(leave: Leave) {
+    // The click shows another part of the page, so the search over the page closes.
+    if (leave.to !== "sign-out") closeFind();
     switch (leave.to) {
       case "start":
         if (startOff || !loop.showStart()) return;
-        setFinding(false);
         closeCase();
         scheme.clear();
         return;
-      case "find": {
-        findPurpose.current = "open";
-        const found = !findKeepsPanel && loop.showFind();
-        if (found && scheme.subject) return;
-        setFinding(true);
+      case "cases":
+        setFindTab("scheme");
+        if (!findKeepsPanel) loop.showFind();
         return;
-      }
+      case "found":
+        void openFound(leave.found, leave.kind);
+        return;
       case "case":
         if (!showCaseOff) loop.showCase();
         return;
       case "usage":
-        if (!usageOff && loop.showUsage()) setFinding(false);
+        if (!usageOff) loop.showUsage();
         return;
       case "personal":
-        if (!usageOff && loop.showPersonal()) setFinding(false);
+        if (!usageOff) loop.showPersonal();
         return;
       case "proposal":
         select(leave.id);
@@ -648,7 +673,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       case "read-again": {
         const { loaded } = leave;
         if (loaded !== undefined) setLoadedAgain((current) => new Set(current).add(loaded));
-        void scheme.open({ ...leave.scheme, version: leave.version });
+        void scheme.open({ ...leave.scheme, version: leave.version }, undefined, { exact: true });
         return;
       }
       case "edit":
@@ -677,61 +702,51 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
   const [findTab, setFindTab] = useState<FindTab>("scheme");
-  // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
-  // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
-  const [finding, setFinding] = useState(false);
-  const findPurpose = useRef<FindPurpose>("open");
-  // "Open or find", from artboard C01 and the canvas note "findpanel":
-  // - With a scheme open, it shows the find panel in the proposal column, with no scheme search over it.
-  // - With no scheme open, it opens the scheme search as before. The find panel shows too, for its Case id tab.
-  // While a loop or a Confirm runs, the proposal column stays. "Open or find" then opens the scheme search only.
-  function onFinding(open: boolean) {
-    if (!open) {
-      setFinding(false);
-      return;
-    }
-    askLeaveTo({ to: "find" });
-  }
-  // "Change scheme" in the find panel opens the scheme search of the subject bar.
-  function changeScheme() {
-    findPurpose.current = "open";
-    setFinding(true);
-  }
-  function findForRules() {
-    findPurpose.current = "rules";
-    setFinding(true);
-  }
+  // "Open or find" (slice 19 Task 30): one search for schemes and cases, over the page. The page below keeps its state, so the
+  // open and the close of it ask nothing. The "Update rules" starting point opens it with the purpose "rules": the pick then
+  // opens the scheme as usual and shows its rules view.
+  const find = useFind({ session, fetch, onSessionEnded });
+  const [finding, setFinding] = useState<{ purpose: FindPurpose; byChat: boolean } | undefined>(undefined);
+  const findButton = useRef<HTMLButtonElement>(null);
+  const findPicked = useRef(false);
+  const openFind = (purpose: FindPurpose, byChat = false) => setFinding((now) => (now?.purpose === purpose ? now : { purpose, byChat }));
+  const closeFind = () => setFinding(undefined);
   // The "Quote a case from a submission" starting point. With a scheme open, it opens the submission drop, as "Add a
-  // submission" in the subject bar does. With no scheme open, it opens the find panel, and the pick opens the drop.
+  // submission" in the subject bar does. With no scheme open, it opens the search, and the pick opens the drop.
   function findForSubmission() {
     if (scheme.subject) {
-      setFinding(false);
+      closeFind();
       loop.showIngest();
       return;
     }
-    findPurpose.current = "submission";
-    setFinding(true);
+    openFind("submission");
   }
   async function openChoice(choice: SchemeChoice, purpose: FindPurpose) {
     const opened = await scheme.open(choice);
     if (purpose === "rules" && opened) await rules.open(opened);
-    if (purpose === "submission" && opened) {
-      setFinding(false);
-      loop.showIngest();
-    }
+    if (purpose === "submission" && opened) loop.showIngest();
+  }
+  // A case opens at its latest record, because a change of status works on that one. So the page says when the person looked for an
+  // earlier record. The question before this open covered the scheme of the case.
+  async function openFound({ row }: FoundCase, kind: FindKind) {
+    const opened = await openCaseById(row.caseId, { agreed: row.schemeId });
+    if (kind !== "record" || opened === undefined || !("record" in opened)) return;
+    const latest = opened.record.caseRecordId;
+    if (latest !== row.caseRecordId) loop.say("assist", FIND_WORDS.earlierRecord(row.caseRecordId, latest));
   }
   // The control of a refused case: open the case's scheme by the open path of the subject bar, then read its rules.
   async function openSchemeRules(schemeId: number, name: string | null) {
-    const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
+    const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? DEFAULT_VERSION });
     if (opened) await rules.open(opened);
   }
   // Opens a case that the person asked for. Only the read shows the scheme of the case, so the question comes after the read and
   // before the case replaces the open one. A failed read keeps an open case that has a status proposal. statusHeld says so during the read.
-  async function openCaseAsking(caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> {
+  // agreed is the scheme that the person already agreed to open.
+  async function openCaseAsking(caseId: number, options: OpenOptions, client?: ApiClient, agreed?: number): Promise<OpenCaseResult> {
     const held = statusOpen() === undefined && statusHeld.current === undefined ? undefined : {};
     statusHeld.current = held;
     const agrees = (otherScheme: OtherScheme | null) =>
-      new Promise<boolean>((resolve) => leaving.ask(otherScheme ? leaveQuestion("scheme", latestWork.current()) : undefined, () => resolve(true), () => resolve(false)));
+      new Promise<boolean>((resolve) => leaving.ask(otherScheme && otherScheme.schemeId !== agreed ? leaveQuestion("scheme", latestWork.current()) : undefined, () => resolve(true), () => resolve(false)));
     try {
       return await cases.open(caseId, { agrees, keepOnFailure: held !== undefined, ...options }, client);
     } finally {
@@ -746,11 +761,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,
-    options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean } = {},
+    options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean; agreed?: number; focus?: boolean } = {},
   ): Promise<OpenCase | { failed: string } | { stayed: true } | undefined> {
+    // With focus, the button that opened the case goes away. So the focus goes to the heading, and again when the heading of the
+    // open case replaces it. It does not move when the person put it in another place.
+    const focusCase = () => {
+      const { activeElement } = document;
+      if (options.focus && (activeElement === null || activeElement === document.body || activeElement === headingInView())) focusHeading.current = true;
+    };
+    if (options.focus) focusHeading.current = true;
     loop.showCase();
     const open = options.byChat ? cases.open : openCaseAsking;
-    const result = await open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
+    const result = await open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client, options.agreed);
     // The person stays. The case that was open shows again. With none, the find panel does.
     if (result.kind === "declined") {
       const isBack = cases.stateNow().kind === "open";
@@ -759,15 +781,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       return { stayed: true };
     }
     if (result.kind === "failed") {
+      focusCase();
       if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
       return { failed: result.text };
     }
     if (result.kind !== "open") return undefined;
     const { otherScheme } = result;
-    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" }, options.client);
+    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: DEFAULT_VERSION }, options.client);
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
+    focusCase();
     loop.showCase(openCaseReply(result.openCase, readOnly), options.method);
     return result.openCase;
   }
@@ -844,7 +868,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         loop.say("assist", reply, undefined, method);
       },
       open: async (caseId, method, job) => {
-        setFinding(false);
+        closeFind();
         const result = await openCaseById(caseId, { method, client: caseJobs.clientOf(job) });
         caseJobs.end(job, result && "failed" in result ? "failed" : "not-confirmed");
       },
@@ -897,7 +921,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
   const showScore = () => {
     if (!loop.showIngest()) return false;
-    setFinding(false);
+    closeFind();
     focusHeading.current = true;
     return true;
   };
@@ -988,9 +1012,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     return added ? oldNoteWarnings(loadedNotes, added.names, added.set) : [];
   }, [proposalOfShown, loadedNotes, newQuestions]);
 
-  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
+  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme, at Saved or Published. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
-  const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
+  const openRef = view.kind === "rules" ? undefined : subjectRef;
   const rulesOff = isRulesOff(runFacts);
   const askNow = useRef(askLeaveTo);
   askNow.current = askLeaveTo;
@@ -1181,6 +1205,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     openScheme: async (choice, client, signal) => {
       // The person can start other work while the tool reads the scheme record.
       if (signal.aborted || chatBlockNow.current() !== undefined || sources.now().scheme === 0) return false;
+      chatPage.current?.closeFind();
       return sources.byTool(async () => {
         const opening = scheme.open(choice, client);
         const count = scheme.openCount();
@@ -1193,7 +1218,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         signal.removeEventListener("abort", cancel);
         // The next call reads the state of the page, so let the page render the open scheme first.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        return opened !== undefined;
+        if (opened === undefined) return false;
+        return scheme.openChoice()?.version === choice.version ? true : "saved";
       });
     },
     viewsFor: (client, signal, isCurrent, used) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent, used),
@@ -1201,7 +1227,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // Open a case for a tool of the chat. The sources take it as an open by a tool, so "Open case" stays off.
   async function openCaseByChat(caseId: number, client: ApiClient, signal: AbortSignal) {
     if (signal.aborted || chatBlockNow.current() !== undefined || cases.stateNow().kind === "reading") return undefined;
-    setFinding(false);
+    closeFind();
     return sources.byTool(async () => {
       const cancel = () => {
         cases.close();
@@ -1320,27 +1346,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
-  // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
-  // Test tab shows why.
-  const ruleTestView = ruleTest.view;
-  const runRuleTest = ruleTest.run;
-  const sayLine = loop.say;
-  const rulesData = rules.data;
-  const rulesShown = view.kind === "rules";
-  useEffect(() => {
-    const pending = pendingRun.current;
-    if (!pending) return;
-    // The run belongs to the rules view of that open. When the person leaves the view, the run is dropped.
-    if (!rulesShown || !rulesData || rulesData.scheme.openId !== pending.openId) {
-      pendingRun.current = null;
-      return;
-    }
-    if (ruleTestView.kind === "none" || ruleTestView.kind === "reading") return;
-    pendingRun.current = null;
-    if (ruleTestView.kind !== "loaded" || ruleTestView.caseId !== pending.caseId || ruleTestView.result !== null) return;
-    const result = runRuleTest(rulesData);
-    if (result) sayLine("assist", testReply(result));
-  }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
+  useRequestedRun({ pending: pendingRun, view: ruleTest.view, run: ruleTest.run, say: loop.say, data: rules.data, shown: view.kind === "rules" });
   // The import entry: only in a session that can write, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly;
@@ -1348,7 +1354,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     canImport && !scheme.subject
       ? () => {
           if (importOff) return;
-          setFinding(false);
+          closeFind();
           loop.showImport();
         }
       : undefined;
@@ -1358,7 +1364,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     canImport && !scheme.subject
       ? () => {
           if (importOff) return;
-          setFinding(false);
+          closeFind();
           if (loop.showBuild()) setBuildOpen(true);
         }
       : undefined;
@@ -1373,12 +1379,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       const made = map && entryOf(map, mappingKey("scheme", bundleId));
       return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
     },
-    onImport: ({ files }) => {
+    onImport: ({ files, manifest }) => {
       // The build view gives the bundle some time after the click. When the person left the view in that time, the bundle is
       // dropped, so that it does not replace a bundle that the person loaded since.
       if (importOff || !buildShown || !loop.showImport()) return;
-      importJob.loadBuilt(files);
+      importJob.loadBuilt(files, manifest.bundleId);
     },
+    ...(importShown ? { onStale: importJob.dropBuilt } : {}),
   };
   // Each fact of this render, for the other rules of src/jobs/off.ts.
   const offFacts: OffFacts = {
@@ -1404,14 +1411,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       ? undefined
       : () => {
           if (endorsementLoadOff) return;
-          setFinding(false);
+          closeFind();
           loop.showEndorsementLoad();
         };
   const onSubmission =
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          setFinding(false);
+          closeFind();
           loop.showIngest();
         }
       : undefined;
@@ -1419,7 +1426,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          setFinding(false);
+          closeFind();
           loop.showExport();
         }
       : undefined;
@@ -1427,7 +1434,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          setFinding(false);
+          closeFind();
           loop.showSynthetic();
         }
       : undefined;
@@ -1435,7 +1442,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          setFinding(false);
+          closeFind();
           loop.showSpecification();
         }
       : undefined;
@@ -1443,7 +1450,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     compareSchemeId !== undefined
       ? () => {
           if (compareOff) return;
-          setFinding(false);
+          closeFind();
           loop.showTables();
         }
       : undefined;
@@ -1494,11 +1501,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     ruleTest,
     versions,
     caseList,
-    clientSearch,
     showFind: (tab) => {
-      setFinding(false);
+      closeFind();
       setFindTab(tab);
       return loop.showFind();
+    },
+    // The search over the page, for a tool of the chat. The person picks the result.
+    findFor: (text, client) => {
+      openFind("open", true);
+      return find.start(text, "open", client);
+    },
+    closeFind: () => {
+      if (finding?.byChat) closeFind();
     },
     showCompare,
     openCaseById: openCaseByChat,
@@ -1533,8 +1547,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   }, [homeOff, onHome]);
   // The first page and the import with no bundle read nothing, so they have no Context (slice 19, F9).
   let context: ReactNode;
-  let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
-  // Below 1000 the Context of these views collapses to its rail first. The proposals, the case, and the submission keep Context
+  let proposal: ReactNode = <EmptyProposal onRules={() => openFind("rules")} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
+  // Below 1000 the Context of these views collapses to its rail first. The proposals and the case keep Context
   // above the panel, as in artboards A12a and A12b.
   let contextRail: { sources: number; notRead: number } | undefined;
   const showContext = (sources: readonly Source[], notRead: readonly string[]) => {
@@ -1581,8 +1595,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
         onFindAnother={() => {
-          // As for "Open or find", a run in progress keeps the proposal column.
-          if (!confirmer.running) loop.showFind();
+          // A run in progress keeps the proposal column. With no open scheme, there is no list of cases, so the search opens.
+          if (confirmer.running) return;
+          if (scheme.subject) loop.showFind();
+          else openFind("open");
         }}
       />
     );
@@ -1611,15 +1627,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onClearFilters={caseList.clearFilters}
         onReadNext={caseList.readNext}
         datesReversed={caseList.datesReversed}
-        onChangeScheme={scheme.subject ? changeScheme : undefined}
+        onChangeScheme={scheme.subject ? () => openFind("open") : undefined}
         clients={clientSearch.state}
         onSearchClients={clientSearch.search}
         onPickClient={clientSearch.pick}
         tab={findTab}
         onTab={setFindTab}
         onOpenCase={(caseId) => {
-          // The scheme search of the subject bar closes, as it does after a scheme pick.
-          setFinding(false);
           void openCaseById(caseId);
         }}
       />
@@ -1631,16 +1645,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       scheme.status === "opened" ? ([...loop.proposals].reverse().find((item) => item.scheme?.schemeId === ingestSchemeId)?.scheme?.renewable ?? null) : null;
     // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
     // its name and size, and the reads of the form by their counts.
-    context =
-      ingest.state.kind === "empty" ? (
-        <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
-      ) : (
-        <>
-          <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
-          {/* The facts review keeps the submission open in Context, with the selected quote marked (slice 5 Task 10). */}
-          {ingest.review !== null && ingest.state.kind === "ready" && ingest.state.submission !== null && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
-        </>
-      );
+    if (ingest.state.kind === "empty") showContext([], [TEXT.noSubmission]);
+    else {
+      showContext(ingest.sources, ingest.notRead);
+      const submission = "submission" in ingest.state ? ingest.state.submission : null;
+      const { takeEdits } = ingest;
+      const submissionEdits: UseEdits | undefined = takeEdits && {
+        use: ({ content }) => takeEdits(content as string),
+        question: () => (isQuoteWritten(quoteWrite) ? undefined : dropQuestion("replace", { cleanCopy: ingest.cleanToLose(), ...(ingest.ownAnswers > 0 ? { submission: { form: false, answers: ingest.ownAnswers } } : {}) })),
+      };
+      // The submission stays open in its card, from the drop on. The review marks the selected quote (slice 5 Task 10).
+      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} edits={submissionEdits} /> };
+      context = <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} inside={inside} />;
+    }
     proposal = (
       <IngestColumn
         ingest={ingest}
@@ -1650,9 +1667,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
+        onOpenCase={(caseId) => void openCaseById(caseId, { focus: true })}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
-        clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
+        clean={ingest.state.kind === "cleaning" && <CleanSubmission key={ingest.state.startNumber} submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
@@ -1663,15 +1681,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     else showContext([], [TEXT.notExported]);
     proposal = (
       <>
-        <ExportPanel
-          key={exportSubject.schemeId}
-          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-          version={exportSubject.version}
-          off={compareOff}
-          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          {...exporter.ofScheme(exportSubject.schemeId)}
-          onUnsent={reportUnsent.exports}
-        />
+        {/* The View of a template reads its file with the session of this page. */}
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ExportPanel
+            key={exportSubject.schemeId}
+            name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+            version={exportSubject.version}
+            off={compareOff}
+            settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+            {...exporter.ofScheme(exportSubject.schemeId)}
+            onUnsent={reportUnsent.exports}
+          />
+        </SourceReaderProvider>
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
             through the queue of the bundle export, and Read is off while a bundle read runs. */}
         <EndorsementExport
@@ -1761,16 +1782,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
               {BUILD_TEXT.back}
             </button>
             <span className="compare__note">{BUILD_TEXT.backNote}</span>
+            {importJob.isStale && <p role="alert">{BUILD_TEXT.staleBundle}</p>}
           </div>
         )}
-        <ImportPanel
-          {...importJob}
-          onClose={() => {
-            if (!importOff) importJob.onClose();
-          }}
-          closeOff={importOff}
-          onWork={reportImport}
-        />
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ImportPanel
+            {...importJob}
+            onClose={() => {
+              if (!importOff) importJob.onClose();
+            }}
+            closeOff={importOff}
+            onWork={reportImport}
+          />
+        </SourceReaderProvider>
       </>
     );
   } else if (view.kind === "build" && canImport) {
@@ -1837,7 +1861,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
+        sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -1896,28 +1921,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           });
         }
       : undefined;
-    // One run at a time. A proposal from an older base would undo a later save.
-    // A save with an unknown outcome retires its base, so no proposal from it can race that save.
-    // The notes step replaces the table that a save of the note editor also replaces.
     const movesNotes = shownProposal.change.steps.some((step) => step.operation === "notes.move");
     const noteDecision = edit.noteDecision(proposalId);
-    const waitReason = bulkCheck.running
-      ? BULK_TEXT.wait
-      : confirmer.running
-        ? SAVE_TEXT.wait
-        : !onConfirm
-          ? undefined
-          : edit.isRetired(proposalId)
-            ? SAVE_TEXT.reload
-            : !edit.isCurrent(proposalId)
-              ? SAVE_TEXT.olderBase
-              : edit.isBlockedByWrite(proposalId) || resume.continuing
-                ? WRITE_RESUME_TEXT.blocked
-                : noteDecision && !noteDecision.isDecided
-                  ? MOVE_NOTES_TEXT.decide
-                  : movesNotes && notes.isSaving
-                    ? MOVE_NOTES_TEXT.noteSaves
-                    : undefined;
+    const waitReason = editConfirmOffReason({
+      ...offFacts,
+      canApply: onConfirm !== undefined,
+      retired: edit.isRetired(proposalId),
+      current: edit.isCurrent(proposalId),
+      writeWaits: edit.isBlockedByWrite(proposalId),
+      notesUndecided: noteDecision !== undefined && !noteDecision.isDecided,
+      movesNotes,
+    });
     // After the save passed its read-back, the person can write the reason (slice 13 Task 29). The run saves the set in step 1.
     const ran = confirmer.runs.get(proposalId);
     // While the move of the notes waits, the note is still on the old system id, and a new note would stop the move.
@@ -1943,7 +1957,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
             offReason: quoteOffReason,
             open: () => {
               if (quoteOffReason !== undefined) return;
-              setFinding(false);
+              closeFind();
               if (!loop.showIngest()) return;
               // The button goes away, so the focus goes to the title of the form.
               focusHeading.current = true;
@@ -1955,6 +1969,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       <ProposalView
         // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
         proposal={withIssues(shownProposal, noteWarnings)}
+        sourceCount={shownSources.length}
         number={shown.number}
         session={items}
         onSelect={select}
@@ -2008,6 +2023,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       />
     ) : null;
 
+  // A pick asks first when it drops work. The search stays open for that question, so "Stay" goes back to the result.
+  const pickFound = (leave: Leave) => askLeaveTo(leave, () => (findPicked.current = true));
+  const findDialog = finding ? (
+    <FindDialog
+      id={FIND_ID}
+      find={find}
+      purpose={finding.purpose}
+      openSchemeId={scheme.subject?.schemeId}
+      casesOff={showCaseOff || findKeepsPanel}
+      onScheme={(choice) => pickFound({ to: "open", choice, purpose: finding.purpose })}
+      onCase={(found, kind) => pickFound({ to: "found", found, kind })}
+      onListCases={scheme.subject && finding.purpose === "open" ? () => pickFound({ to: "cases" }) : undefined}
+      onClose={closeFind}
+    />
+  ) : null;
+
+  // A change starts from the Saved set only. So a place that needs it has a button that opens the Saved version.
+  const openSaved: OpenSaved | undefined = scheme.subject?.version === "published" ? { open: () => askLeaveTo({ to: "version", version: "saved" }), off: versionOffReason(offFacts) } : undefined;
   return (
     <>
       {/* The chat says here when a reply starts and ends. The text of the reply is not live. */}
@@ -2017,8 +2050,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         </p>
       )}
       <SubjectBar
-        session={session}
-        fetch={fetch}
         current={view.kind}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
@@ -2028,11 +2059,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           if (!showCaseOff) askLeaveTo({ to: "case" });
         }}
         showCaseOff={showCaseOff}
-        onOpen={(choice) => {
-          const purpose = findPurpose.current;
-          findPurpose.current = "open";
-          askLeaveTo({ to: "open", choice, purpose });
-        }}
         onVersion={(version) => {
           if (version !== scheme.subject?.version || scheme.status === "failed") askLeaveTo({ to: "version", version });
         }}
@@ -2055,45 +2081,49 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         personalOff={usageOff}
         onUsage={onUsage}
         usageOff={usageOff}
-        onSessionEnded={onSessionEnded}
-        finding={finding}
-        onFinding={onFinding}
+        finding={finding !== undefined}
+        onFinding={(open) => (open ? openFind("open") : closeFind())}
+        findButton={findButton}
       />
       <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(headingInView())} />
       <NotesProvider value={notes.view}>
-        <Workspace
-          width={width}
-          storage={storage}
-          conversation={
-            <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
-          }
-          composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
-          lastReply={lastReply}
-          messageCount={1 + loop.messages.length}
-          context={context === undefined ? undefined : (
-            // Task 9af: a source card of Context reads its content with the session of this page, on demand.
-            <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
-              <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
-            </SourceReaderProvider>
-          )}
-          contextRail={contextRail}
-          viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
-          proposal={
-            <div ref={panel}>
-              {notes.editing && (
-                <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
+        <FindLayer button={findButton} picked={findPicked} dialog={findDialog}>
+          <OpenSavedContext.Provider value={openSaved}>
+            <Workspace
+              width={width}
+              storage={storage}
+              conversation={
+                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+              }
+              composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
+              lastReply={lastReply}
+              messageCount={1 + loop.messages.length}
+              context={context === undefined ? undefined : (
+                // Task 9af: a source card of Context reads its content with the session of this page, on demand.
+                <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+                  <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
+                </SourceReaderProvider>
               )}
-              {resumePanel}
-              <NotesFilePanel files={notesFiles} />
-              {buildOpen && canImport && (
-                <div hidden={!buildShown}>
-                  <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+              contextRail={contextRail}
+              viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
+              proposal={
+                <div ref={panel}>
+                  {notes.editing && (
+                    <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
+                  )}
+                  {resumePanel}
+                  <NotesFilePanel files={notesFiles} />
+                  {buildOpen && canImport && (
+                    <div hidden={!buildShown}>
+                      <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                    </div>
+                  )}
+                  {proposal}
                 </div>
-              )}
-              {proposal}
-            </div>
-          }
-        />
+              }
+            />
+          </OpenSavedContext.Provider>
+        </FindLayer>
       </NotesProvider>
     </>
   );

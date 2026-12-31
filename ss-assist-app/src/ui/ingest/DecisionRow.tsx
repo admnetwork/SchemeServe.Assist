@@ -1,16 +1,51 @@
-import { useId, type KeyboardEvent, type ReactNode } from "react";
-import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
-import type { ConventionView } from "../../domain/ingest/conventions";
-import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
-import { UNPROVEN_NOTE } from "../../domain/ingest/check-mapping";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { answerFormProblem, canBecomeForm, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
-import type { VisionMark } from "../../domain/ingest/page-vision";
-import { lineText, NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
+import { NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
 import { NOT_TICKED, TICKED } from "../../domain/ingest/tick-box";
+import {
+  becauseCondition,
+  becauseQuestion,
+  becauseState,
+  causeNames,
+  clefMark,
+  DECISION_TEXT,
+  factLine,
+  issueFactLines,
+  joiner,
+  KIND_LABEL,
+  manualRowView,
+  partProposal,
+  proposalOf,
+  readingLookupText,
+  rowLabel,
+  showsProposal,
+  statusText,
+  type BecauseCondition,
+  type DecisionView,
+  type IssueFactRef,
+  type LookupState,
+  type PickActions,
+  type PickRow,
+  type Proposal,
+} from "../../jobs/submission/decision-words";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
+import { ClefIcon, JobIcon, QuestionIcon, TickIcon, WarningIcon } from "../icons";
+
+// The icon of each status, artboard S04. The words say the same, so the icon has no name.
+const STATUS_ICON: Readonly<Record<DecisionView["status"], ReactNode>> = {
+  "needs-you": <QuestionIcon size={12} className="" />,
+  "clef-chose": <ClefIcon />,
+  "derived-chose": <QuestionIcon size={12} className="" />,
+  "convention-chose": <QuestionIcon size={12} className="" />,
+  answered: <JobIcon name="person" size={12} />,
+  accepted: <TickIcon />,
+  changed: <JobIcon name="person" size={12} />,
+  refused: <WarningIcon />,
+};
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -19,94 +54,14 @@ import { WorkingLine } from "../parts/WorkingLine";
 // removes the person's answer. Core's message for the row shows as plain text only.
 // Question text from the set can hold HTML. The row shows it as plain text only.
 
-// The state of the options of one data lookup.
-export type LookupState = { kind: "reading" } | { kind: "read"; options: string[] } | { kind: "failed"; text: string };
-
-// The status of a row: open and waiting for the person, Clef's option preselected and not accepted, the value that code
-// derived preselected and not accepted (T9f), closed by the person, Clef's or the derived option accepted, or the
-// person's option in place of Clef's or the derived one. convention-chose: a scheme convention prefills the row and the
-// person has not accepted it (Task 9u).
-export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "convention-chose" | "answered" | "accepted" | "changed";
-
-// One quote of the submission that the row settles. text is the span that code found in the submission. vision is
-// present only when the quote is on a page that the vision model read (Task 18c).
-export type RowQuote = { factId: string; text: string; locator: string | null; vision?: VisionMark; places?: number };
-
-// Where the answer of a condition came from (Task 9s). A fact names its label and the line of its quote.
-export type BecauseSource =
-  | { kind: "fact"; factId: string; label: string; line: number | null; file?: string }
-  | { kind: "default" }
-  | { kind: "case" }
-  | { kind: "person" }
-  | { kind: "clef" }
-  | { kind: "derived" }
-  | { kind: "convention" };
-
-// One true condition of the reason: the answer name, the question text, the value, and its source, or null.
-export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
-
-// A fact with an issue on the question of a Required or Invalid decision (Task 9ai): its id, label, line, and the
-// quote as code found it in the submission.
-export type IssueFactRef = { factId: string; label: string; line: number | null; file?: string; quote: string };
-
-// One answer of an "answers" decision (Task 9aa). value is the model's value, and given the accepted value, each with
-// the label of its option. parts are the parts of the question's control for the state "choose".
-export type PickRow = {
-  key: string;
-  name: string;
-  text: string | null;
-  formName: string | null;
-  value: string;
-  conversion: string | null;
-  state: "offer" | "choose" | "not-in-play" | "blocked";
-  issue: string | null;
-  done: "accepted" | "declined" | null;
-  given: string | null;
-  parts: RowPart[];
-};
-
-// The actions of the answers of an "answers" decision, by the key of the answer (Task 9aa).
-export type PickActions = { accept: (key: string) => void; decline: (key: string) => void; undo: (key: string) => void; acceptAll: () => void };
-
-// The one model of a decision row.
-export type DecisionView = {
-  // The answer name. The row's accessible name is "D<n> <name>".
-  name: string;
-  kind: DecisionKind;
-  text: string | null;
-  formName: string | null;
-  rowNumber: number | null;
-  parts: RowPart[];
-  // A DropDown or Radio with no options: no value can fit it, so the row offers no control.
-  noOptions: boolean;
-  // Core's message from the check, or null. Plain text only.
-  message: string | null;
-  // Fixed notes of the row, made by code.
-  notes: string[];
-  status: DecisionStatus;
-  open: boolean;
-  quotes: RowQuote[];
-  clef: ClefView | null;
-  // The value that code derived from a date of the submission, or null (T9f).
-  derived?: DerivedView | null;
-  // The scheme convention that prefills the row, or null (Task 9u).
-  convention?: ConventionView | null;
-  // The label of each option whose label differs from its value.
-  labels?: ReadonlyMap<string, string>;
-  // The options of a conflict: the values of the facts. They replace the control of the question.
-  choices?: string[];
-  // The answers that put the question in play (Task 9s), one list for each branch. Present only when code is certain.
-  because?: BecauseCondition[][];
-  // The answers of an "answers" decision (Task 9aa).
-  picks?: PickRow[];
-  // The facts with an issue on the question of a Required or Invalid decision (Task 9ai).
-  issueFacts?: IssueFactRef[];
-};
+export type RefusedNav = { next: number | null; onNext: () => void; onCheck: () => void };
 
 export type DecisionRowProps = {
   // The element id, so that the validation status can link to the row.
   id?: string;
   number: number;
+  // Opens a question that puts this one in play, to change its answer. Undefined for a question that no person answers.
+  onChangeAnswer?: (name: string) => (() => void) | undefined;
   // A manual row, or a view. A manual row becomes a view with manualRowView.
   row?: ManualRow;
   view?: DecisionView;
@@ -127,151 +82,37 @@ export type DecisionRowProps = {
   onShowFact?: (factId: string) => void;
   // The facts review: the actions of the answers of an "answers" decision (Task 9aa).
   onPicks?: PickActions;
+  // A row whose answer the check refused: the way to the next one, and back to the check (P25 of slice 19).
+  refused?: RefusedNav;
   // "Add a value to this list", for a question whose options come from a data lookup. It shows for a row with one control.
   addValue?: (label: string) => ReactNode;
 };
 
-export const DECISION_TEXT = {
-  kind: "Required",
-  invalidKind: "Invalid",
-  messageLabel: "Message from the platform",
-  needsYou: "Needs you",
-  answered: "Answered by you",
-  answerHere: "The scheme requires an answer to this question. Answer here.",
-  possibly: "Possibly in play. Assist cannot work out a trigger of this question. The check decides.",
-  noLookupId: "The question names no data lookup that Assist can read. Type the answer.",
-  choose: "Choose an option",
-  requiredPart: "Required part",
-  optionalPart: "Optional",
-  tick: "Tick for yes",
-  ticked: "Ticked",
-  misfit: "Misfit",
-  gate: "Gate",
-  conflict: "Conflict",
-  clefChose: "Clef chose. Not accepted yet.",
-  derive: "Derived",
-  // Task 9w: a number answer that the "of which" check blocked.
-  ofWhich: "Of which",
-  noOfWhichPart: 'Code found no "of which" part to take out. Enter the value.',
-  derivedChose: "Worked out by code. Not accepted yet.",
-  derivedMark: "Derived",
-  derivedHad: (value: string) => `Code had worked out ${value}.`,
-  acceptDerived: (value: string) => `Accept the value that code worked out, ${value}`,
-  // Task 9v: the model's value of a tick box whose column code cannot prove.
-  modelChose: "The model read the tick box. Code cannot prove it. Not accepted yet.",
-  modelMark: "Model",
-  acceptModel: (value: string) => `Accept the model's reading, ${value}`,
-  // Task 9l: a value with a conversion that code cannot prove.
-  conversionKind: "Conversion",
-  unprovenChose: UNPROVEN_NOTE,
-  acceptUnproven: (value: string) => `Accept the model's value, ${value}`,
-  acceptUnprovenParts: (value: string) => `Accept the model's values, ${value}`,
-  // Re-review of Task 9l: the Accept keeps a part that holds the person's answer.
-  acceptUnprovenOtherParts: (value: string) => `Accept the model's values for the other parts, ${value}`,
-  conventionChose: "Convention. Not accepted yet.",
-  conventionMark: "Convention",
-  conventionNote: (value: string, basis: string) => `Convention: ${value}. Basis: ${basis}`,
-  acceptConvention: (value: string) => `Accept the convention ${value}`,
-  accepted: "Accepted",
-  changed: "Changed by you",
-  clef: "Clef",
-  noFact: "No fact in the submission for this question.",
-  underThreshold: (percent: number) => `Clef's score is under the ${percent}% threshold, so nothing is selected.`,
-  clefHad: (option: string) => `Clef had chosen ${option}.`,
-  accept: "Accept",
-  acceptClef: (option: string) => `Accept Clef's choice ${option}`,
-  // A long list gets no Clef call (Nic, 2026-11-27). The row says this when no call with the full list goes out. MAX_LISTED_OPTIONS in long-lists.ts holds the 255.
-  longList: "The list has more than 255 options, so Clef gives no proposal. Choose the option.",
-  // Slice 13 Task 49: with "Use real data", the model gets the full list and the value.
-  listMark: "Model",
-  listChose: "The model suggests this option of the list. Not accepted yet.",
-  acceptList: (value: string) => `Accept the suggestion of the model, ${value}`,
-  listReason: (reason: string) => (reason === "" ? "The model gave no reason." : `Reason of the model: ${reason}`),
-  listHad: (value: string) => `The model had suggested ${value}.`,
-  listAsking: "The model reads the full list for an option that fits. You can choose the option now.",
-  listNone: (reason: string) => `The model found no option in the list that fits.${reason === "" ? "" : ` Reason of the model: ${reason}`} Choose the option.`,
-  listRefused: "The model gave a text that is not an option of the list, so Assist shows no suggestion. Choose the option.",
-  listFailed: "The model call for the list failed, so this decision has no suggestion. Choose the option.",
-  listTooLarge: "One option of the list, or the value, is too large for a model call, so this decision has no suggestion. Choose the option.",
-  listParts: (parts: number) => `The list does not fit in one model call, so it went in ${parts} parts.`,
-  listMissed: (missed: number) => `The model gave no answer for ${missed} of the parts, so the list can have a better option.`,
-  // Task 9t: a value of tick marks only gets no Clef call.
-  tickMarks: "The value is only tick marks, so Clef gives no proposal. Choose the option that the marked box stands for.",
-  // Task 9s: the line that says which answers put the question in play.
-  shownBecause: "Shown because",
-  alsoShownBecause: "Also shown because",
-  showFact: (label: string) => `Show the fact ${label}`,
-  // Task 9ai: a fact for the question of a Required or Invalid decision has an issue.
-  issueFact: "A fact for this question has an issue:",
-  // Task 9aa: the answers of a fact with more than one answer.
-  answers: "Answers",
-  pickGroup: (name: string) => `Answer to ${name}`,
-  modelValue: (value: string) => `Value from the model: ${value}.`,
-  conversion: (text: string) => `Conversion: ${text}`,
-  acceptPick: (name: string) => `Accept the answer to ${name}`,
-  notThis: "Not this",
-  declinePick: (name: string) => `Not this answer to ${name}`,
-  undoPick: (name: string) => `Undo the answer to ${name}`,
-  undo: "Undo",
-  acceptAll: "Accept all",
-  acceptAllPicks: (count: number) => `Accept all ${count} ${count === 1 ? "answer" : "answers"}`,
-  pickAccepted: (value: string) => `Accepted: ${value}`,
-  pickNotInPlay: "Not in play",
-  pickNotInPlayNote: "The question is not in play for these answers, so Assist cannot send this answer.",
-} as const;
-
-// The source of an answer of the reason line, after a comma. A fact has its own form, so that the row can link it.
-const SOURCE_TEXT: Record<Exclude<BecauseSource["kind"], "fact">, string> = {
-  default: "from the scheme default",
-  case: "from the case",
-  person: "from your answer",
-  clef: "from Clef's choice",
-  derived: "worked out by code",
-  convention: "from a scheme convention",
-};
-
-// "Question text (Name)", or the name alone when the set has no text.
-function becauseQuestion(condition: BecauseCondition): string {
-  const text = plainText(condition.text);
-  return text === "" ? condition.name : `${text} (${condition.name})`;
-}
-
-function becauseState(condition: BecauseCondition): string {
-  return condition.value === "" ? "has no answer" : `is ${condition.value}`;
-}
-
-// The line of the fact, with the name of its file in a bundle (Task 18f).
-function factLine(line: number | null, file?: string): string {
-  return line === null ? "" : ` (${lineText({ line, ...(file === undefined ? {} : { file }) })})`;
-}
-
-function becauseCondition(condition: BecauseCondition): string {
-  const { source } = condition;
-  let text = `${becauseQuestion(condition)} ${becauseState(condition)}`;
-  if (source?.kind === "fact") text += `, from the fact ${source.label}${factLine(source.line, source.file)}`;
-  else if (source !== null && source !== undefined) text += `, ${SOURCE_TEXT[source.kind]}`;
-  return text;
-}
-
-// The word before a condition of a branch. After a source, a comma ends the source first.
-function joiner(branch: readonly BecauseCondition[], index: number): string {
-  if (index === 0) return "";
-  const before = branch[index - 1]?.source;
-  return before === null || before === undefined ? " and " : ", and ";
-}
-
-// The reason line of each branch as plain text, for the row and for "Copy the review as text".
-export function becauseLines(because: readonly (readonly BecauseCondition[])[]): string[] {
-  return because.map(
-    (branch, index) =>
-      `${index === 0 ? DECISION_TEXT.shownBecause : DECISION_TEXT.alsoShownBecause} ${branch.map((condition, at) => joiner(branch, at) + becauseCondition(condition)).join("")}.`,
+// One link for each question that puts this one in play, so that the person can correct a wrong answer there.
+function ChangeCauses({ because = [], onChange }: { because?: readonly (readonly BecauseCondition[])[]; onChange: (name: string) => (() => void) | undefined }) {
+  const links = causeNames(because).flatMap((name) => {
+    const open = onChange(name);
+    return open === undefined ? [] : [{ name, open }];
+  });
+  if (links.length === 0) return null;
+  return (
+    <div className="review-decisions__bar">
+      {links.map(({ name, open }) => (
+        <button
+          key={name}
+          type="button"
+          className="check-status__link"
+          onClick={(event) => {
+            // The row's own click selects the facts of the decision.
+            event.stopPropagation();
+            open();
+          }}
+        >
+          {DECISION_TEXT.changeCause(name)}
+        </button>
+      ))}
+    </div>
   );
-}
-
-// The line of each fact with an issue of a Required or Invalid decision as plain text (Task 9ai), for the row and for
-// "Copy the review as text".
-export function issueFactLines(facts: readonly IssueFactRef[]): string[] {
-  return facts.map((fact) => `${DECISION_TEXT.issueFact} ${fact.label}${factLine(fact.line, fact.file)}.`);
 }
 
 // The line of one fact with an issue (Task 9ai). The label is a link to the fact row when the review gives onShowFact.
@@ -331,102 +172,8 @@ function BecauseLine({ branch, first, onShowFact }: { branch: readonly BecauseCo
   );
 }
 
-export const KIND_LABEL: Record<DecisionKind, string> = {
-  required: DECISION_TEXT.kind,
-  invalid: DECISION_TEXT.invalidKind,
-  misfit: DECISION_TEXT.misfit,
-  gate: DECISION_TEXT.gate,
-  conflict: DECISION_TEXT.conflict,
-  derive: DECISION_TEXT.derive,
-  "of-which": DECISION_TEXT.ofWhich,
-  answers: DECISION_TEXT.answers,
-  conversion: DECISION_TEXT.conversionKind,
-};
-
-export const STATUS_TEXT: Record<DecisionStatus, string> = {
-  "needs-you": DECISION_TEXT.needsYou,
-  "clef-chose": DECISION_TEXT.clefChose,
-  "derived-chose": DECISION_TEXT.derivedChose,
-  "convention-chose": DECISION_TEXT.conventionChose,
-  answered: DECISION_TEXT.answered,
-  accepted: DECISION_TEXT.accepted,
-  changed: DECISION_TEXT.changed,
-};
-
-// The status text of a row. The model's value that code cannot prove has its own text (Task 9v, Task 9l).
-export function statusText(row: Pick<DecisionView, "status" | "kind" | "derived">): string {
-  if (row.status === "derived-chose" && row.derived?.by === "list") return DECISION_TEXT.listChose;
-  if (row.status !== "derived-chose" || row.derived?.by !== "model") return STATUS_TEXT[row.status];
-  return row.kind === "conversion" ? DECISION_TEXT.unprovenChose : DECISION_TEXT.modelChose;
-}
-
-// The view of a manual row.
-export function manualRowView(row: ManualRow): DecisionView {
-  const notes: string[] = [];
-  if (row.missing.length > 0) notes.push(DECISION_TEXT.answerHere);
-  if (row.inPlay === "possibly") notes.push(DECISION_TEXT.possibly);
-  return {
-    name: row.name,
-    kind: row.kind,
-    text: row.text,
-    formName: row.formName,
-    rowNumber: row.rowNumber,
-    parts: row.parts,
-    noOptions: false,
-    message: row.message,
-    notes,
-    status: row.open ? "needs-you" : "answered",
-    open: row.open,
-    quotes: [],
-    clef: null,
-    derived: null,
-  };
-}
-
-// "Clef 91%".
-export function clefMark(score: number): string {
-  return `${DECISION_TEXT.clef} ${Math.round(score * 100)}%`;
-}
-
-// The option that a row proposes: the value that code derived, else Clef's option (T9f). mark is the text beside it,
-// and accept is the accessible name of its Accept button.
-type Proposal = { option: string; preselected: boolean; mark: string; accept: (shown: string) => string };
-
-function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
-  if (row.derived?.by === "model" && row.kind === "conversion") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
-  if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
-  if (row.derived?.by === "list") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.listMark, accept: DECISION_TEXT.acceptList };
-  if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };
-  if (row.clef !== null) return { option: row.clef.option, preselected: row.clef.preselected, mark: clefMark(row.clef.score), accept: DECISION_TEXT.acceptClef };
-  // A convention shows like a preselected Clef option (Task 9u). It is not an answer until the person accepts it.
-  if (row.convention) return { option: row.convention.value, preselected: true, mark: DECISION_TEXT.conventionMark, accept: DECISION_TEXT.acceptConvention };
-  return null;
-}
-
-// The model's value of one part of a composite question that code cannot prove (review of Task 9l), or null.
-function partProposal(row: DecisionView, part: RowPart): Proposal | null {
-  if (row.kind !== "conversion" || row.status !== "derived-chose") return null;
-  const given = row.derived?.parts?.find((item) => item.name === part.name);
-  return given === undefined ? null : { option: given.value, preselected: true, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
-}
-
-// True when the control of the part shows a proposal itself: an option list, or the read options of a data lookup.
-function showsProposal(part: RowPart, lookup: LookupState | undefined): boolean {
-  return part.control.kind === "options" || (part.control.kind === "tick" && !part.required) || (part.control.kind === "lookup" && part.control.lookupId !== null && lookup?.kind === "read");
-}
-
 // More options than this show as a drop-down, not as buttons.
 const MAX_BUTTONS = 6;
-
-export function readingLookupText(lookupId: number): string {
-  return `Reading the options of data lookup ${lookupId}.`;
-}
-
-// The label of a row: its question text, else its form name, and its row.
-function rowLabel(row: DecisionView): string {
-  const text = plainText(row.text) || row.formName || row.name;
-  return row.rowNumber === null ? text : `${text}, row ${row.rowNumber}`;
-}
 
 type OptionProps = {
   label: string;
@@ -499,29 +246,50 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
 // A text control. proposal is a value that code worked out (Task 9x) or the model's value (Task 9l). While the person has
 // not answered, the box shows it dashed with its mark and Accept. The answer stays empty. An edit is the person's value.
 function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
+  const noteId = useId();
+  // True from an edit until the focus leaves the box.
+  const [typing, setTyping] = useState(false);
+  const change = (next: string) => {
+    setTyping(true);
+    onAnswer(name, next);
+  };
   const dashed = proposal !== null && value === "";
+  const found = kind === "number" || kind === "date" ? answerFormProblem({ kind }, value) : null;
+  // "-" can become a number, so the row says nothing until the person leaves the box.
+  const problem = found !== null && typing && canBecomeForm({ kind: found }, value) ? null : found;
+  const error = problem === null ? {} : { "aria-invalid": true, "aria-describedby": noteId };
+  const leave = () => setTyping(false);
   const box = dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input";
   const input = kind === "multiline" ? (
-    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => onAnswer(name, event.target.value)} />
+    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => change(event.target.value)} />
   ) : (
     <input
       className={box}
       aria-label={label}
       type={kind === "date" ? "date" : "text"}
+      // With no max, the browser takes a year of five or six digits.
+      max={kind === "date" ? "9999-12-31" : undefined}
       inputMode={kind === "number" ? "decimal" : undefined}
       value={dashed ? proposal.option : value}
-      onChange={(event) => onAnswer(name, event.target.value)}
+      onChange={(event) => change(event.target.value)}
+      onBlur={leave}
+      {...error}
     />
   );
-  if (!dashed) return input;
+  // The box keeps its place in each state, so it keeps the focus while the person types.
   return (
-    <span className="decision-option__item">
+    <span className="decision-option__item decision-row__box">
       {input}
-      <span className="clef-mark">{proposal.mark}</span>
-      {onAccept !== undefined && (
+      {dashed && <span className="clef-mark">{proposal.mark}</span>}
+      {dashed && onAccept !== undefined && (
         <button type="button" className="small-button" aria-label={proposal.accept(proposal.option)} onClick={onAccept}>
           {DECISION_TEXT.accept}
         </button>
+      )}
+      {problem !== null && (
+        <span id={noteId} className="decision-row__bad-form" role="status">
+          <WarningIcon /> {DECISION_TEXT.badForm[problem]}
+        </span>
       )}
     </span>
   );
@@ -580,11 +348,25 @@ type PartProps = {
   // Present in the facts review: true when the person or a proposal answered the row. A tick box that is not required
   // then shows its two states. The platform refuses a required box with no tick, so that box shows the tick only.
   answered?: boolean;
+  // True when SchemeServe refused the answer of the row.
+  isRefused?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
+export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered, isRefused = false }: PartProps) {
   const { control } = part;
-  if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
+  // The person can give another value than those of the facts, after SchemeServe refused one of them. The box then stays, also while
+  // its text is equal to one of the values.
+  const ownValue = choices !== undefined && (isRefused || (value !== "" && !choices.includes(value)));
+  const [hasOwn, setHasOwn] = useState(ownValue);
+  if (ownValue && !hasOwn) setHasOwn(true);
+  if (choices !== undefined) {
+    return (
+      <>
+        <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />
+        {(ownValue || hasOwn) && <PartControl part={part} label={DECISION_TEXT.otherValue(label)} value={value} lookup={lookup} onAnswer={onAnswer} labels={labels} answered={answered} />}
+      </>
+    );
+  }
   if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
@@ -687,7 +469,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
   );
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer, refused }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -721,24 +503,46 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </span>
         {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{statusText(row)}</span>
+        <span className={`decision-row__status decision-row__status--${row.status}`}>
+          {STATUS_ICON[row.status]}
+          {statusText(row)}
+        </span>
       </div>
-      {row.quotes.map((quote) => (
-        <p key={quote.factId} className="decision-row__quote">
-          {/* The quote is the text that code found in the submission. Plain text only. */}
-          <q>{quote.text}</q>
-          {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
-          <QuotePlaces places={quote.places} />
-          <VisionMarks mark={quote.vision} />
-        </p>
-      ))}
+      {row.quotes.length > 0 && (
+        // The quotes of a conflict are side by side, so that the person can compare them.
+        <div className={row.quotes.length > 1 ? "decision-row__quotes decision-row__quotes--pair" : "decision-row__quotes"}>
+          {row.quotes.map((quote) => (
+            <p key={quote.factId} className="decision-row__quote">
+              {/* The quote is the text that code found in the submission. Plain text only. */}
+              <q>{quote.text}</q>
+              {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+              <QuotePlaces places={quote.places} />
+              <VisionMarks mark={quote.vision} />
+            </p>
+          ))}
+        </div>
+      )}
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
           {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
       )}
+      {refused !== undefined && (
+        // The row's own click selects its facts, so the links stop there.
+        <div className="review-decisions__bar" onClick={(event) => event.stopPropagation()}>
+          {refused.next !== null && (
+            <button type="button" className="small-button" onClick={refused.onNext}>
+              {DECISION_TEXT.nextRefused(refused.next)}
+            </button>
+          )}
+          <button type="button" className="small-button" onClick={refused.onCheck}>
+            {DECISION_TEXT.backToCheck}
+          </button>
+        </div>
+      )}
       {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
+      {onChangeAnswer !== undefined && <ChangeCauses because={row.because} onChange={onChangeAnswer} />}
       {row.issueFacts?.map((fact) => <IssueFactLine key={fact.factId} fact={fact} onShowFact={onShowFact} />)}
       {row.notes.map((note) => (
         <p key={note} className="decision-row__note">
@@ -762,7 +566,8 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
-                answered={review ? !open : undefined}
+                isRefused={row.status === "refused"}
+                answered={review ? !open || row.status === "refused" : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);

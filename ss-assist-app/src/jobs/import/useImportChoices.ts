@@ -2,10 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { importComplete, questionNamesFit } from "../../domain/bundle/import-choices";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
-import { laterScheme } from "../../domain/bundle/later-batch";
+import { manualLookupsOf, type ManualLookup } from "../../domain/bundle/large-lookups";
+import { createdScheme, laterScheme } from "../../domain/bundle/later-batch";
 import { bundleRecords, type MappingChoice, type MappingReview } from "../../domain/bundle/mapping";
 import { settingsChoiceNeeded } from "../../domain/bundle/settings-access";
-import { isExistingTarget } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import { validateProposal } from "../../domain/validate-proposal";
 import type { ImportWork } from "../leave";
@@ -13,9 +13,10 @@ import { countEdits, withUnitsBack } from "./edits";
 import type { MissingItem } from "./import-steps";
 import type { ImportState } from "./useImport";
 import { useImportReview, type ImportTarget } from "./useImportReview";
-import type { ImportRunner, ImportRunState, ResultFile } from "./useImportRun";
+import { useLookupFiles, type LookupFilesState } from "./useLookupFiles";
+import { latestRows, type ImportRunner, type ImportRunState, type ResultFile } from "./useImportRun";
 import type { MappingRead } from "./useMapping";
-import { buildOffReason, isPlanOfRun } from "./words";
+import { buildOffReason, isPlanOfRun, runEnd } from "./words";
 
 // The choices of an import and the proposal that they give (slice 19 Task 7): the target, the batches, the settings, the
 // edits, the plan, and Confirm. useImportJob gives the input. The state of this hook lives as long as the panel that calls
@@ -40,14 +41,14 @@ export type ImportChoicesInput = {
   earlierLeftOut?: readonly string[];
   // The account of the session, for the destination of each step.
   accountId?: number | string;
-  // Called once each time the person builds the proposal.
+  // Called once each time the person builds the proposal, after the reads that the plan needs end.
   onBuilt?: (plan: ImportPlan) => void;
   // True when the user is an AdmSuperUser, who can read back the scheme settings (Task 10a). Without it, a bundle with
   // settings blocks Confirm unless the person leaves out the scheme step.
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "resultFile" | "missingBundleId" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "resultFile" | "lookupRows" | "missingBundleId" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -57,12 +58,17 @@ export type ImportChoicesInput = {
 };
 
 // The run of the proposal: its state, the import map, and the actions of the person.
+// One rating file of the zip, for the viewer.
+export type ViewedRatingFile = Readonly<{ name: string; bytes: Uint8Array }>;
+
 export type ImportRunView = {
   state: ImportRunState;
   // True when the proposal is still the one of the last run.
   isPlanOfRun?: boolean;
   // True when a Confirm has nothing left to write (isRunComplete).
   isComplete?: boolean;
+  // The scheme of the earlier run that Assist reads now. Confirm is off until the read ends.
+  readingScheme?: number;
   map: ImportMap | undefined;
   saved: boolean;
   onConfirm: () => void;
@@ -78,8 +84,11 @@ export type ImportRunView = {
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
+  ratingFiles?: { files: number; parts?: readonly ViewedRatingFile[]; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
   onDownloadRatingFiles?: () => void;
+  // Slice 19 Task 28: the lookups of the loaded bundle whose rows the person uploads, and the download of their files. The list
+  // comes from the import map, so it is here again in a later session, before any run.
+  lookupFiles?: { lookups: readonly ManualLookup[]; state: LookupFilesState; onDownload: () => void };
 };
 
 // The units that the person left out in an earlier session, and the action that puts them all back.
@@ -91,9 +100,7 @@ const NO_MISSING: readonly MissingItem[] = [];
 // True when a run wrote all of its plan, so another Confirm has nothing left to write. A step that is left out does not count.
 // A run that created one missing item again did not write the rest of the plan.
 function isRunComplete({ state, missing }: Pick<ImportRunner, "state" | "missing">): boolean {
-  if (state.status !== "finished" || !state.plan || state.isOneItem || missing.length > 0) return false;
-  const results = new Map(state.run.result.steps.map((step) => [step.n, step]));
-  return state.plan.steps.every(({ n, included }) => !included || results.get(n)?.state === "done");
+  return state.status === "finished" && !state.isOneItem && missing.length === 0 && runEnd(state) === "finished";
 }
 
 export function useImportChoices({
@@ -117,6 +124,8 @@ export function useImportChoices({
   // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both, and takes
   // the kept edits of the bundle (slice 2a Task 13). Each edit goes to onEdits, so that browser storage keeps it.
   const [built, setBuilt] = useState(false);
+  // True from the press of "Build the proposal" until onBuilt gets the plan.
+  const [replyDue, setReplyDue] = useState(false);
   const [edits, setEditsState] = useState<ImportEdits>(keptEdits ?? NO_EDITS);
   const kept = useRef(keptEdits);
   kept.current = keptEdits;
@@ -157,7 +166,8 @@ export function useImportChoices({
   const records = useMemo(() => (files && manifest ? bundleRecords(files, manifest) : []), [files, manifest]);
   const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
 
-  const reviewed = useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map: runner?.map, planMap });
+  const running = runner?.state.status === "running";
+  const reviewed = useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map: runner?.map, planMap, running });
   const { targetMode, fixedId, existingMode, targetScheme, review, ownMap } = reviewed;
   const targetRead = target?.read;
   const buildOff = buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady: targetScheme !== undefined, targetReading: targetRead?.status === "reading" });
@@ -166,18 +176,22 @@ export function useImportChoices({
   const readRules = target?.readRules;
   // Review R3: a later batch keeps the insurers of the scheme of the map, which the runner reads from the target. In
   // existing mode the target read gives them.
-  const laterEntry = manifest && planMap ? laterScheme(manifest, planMap) : undefined;
-  const laterId = laterEntry && !isExistingTarget(laterEntry) ? laterEntry.targetId : undefined;
   const laterRead = runner?.later;
-  const schemeInsurers = laterRead?.status === "ready" && laterRead.schemeId === laterId ? laterRead.insurers : undefined;
+  // The scheme that an earlier run created, also when no batch is done. For a bundle with ratings, Assist reads its live
+  // ratings too, because the person can have uploaded a rating file after that run.
+  const createdId = manifest && planMap ? createdScheme(manifest, planMap)?.targetId : undefined;
+  const createdRead = laterRead?.schemeId === createdId ? laterRead : undefined;
+  const schemeInsurers = createdRead?.status === "ready" ? createdRead.insurers : undefined;
+  const schemeRatings = useMemo(
+    () => (createdRead?.status === "ready" ? createdRead.ratings : createdRead?.status === "failed" ? { ok: false as const, reason: createdRead.reason } : undefined),
+    [createdRead],
+  );
+  const hasRatings = records.some(({ unit }) => unit.kind === "rating");
   const readLater = runner?.readLater;
   // Slice 10 Task 3: the role claim decides this message only. A later batch runs no scheme step, so it needs no choice.
   const settingsCount = manifest ? settingsChoiceNeeded({ manifest, settingsReadable, existing: existingMode, later: laterScheme(manifest, runner?.map) !== undefined }) : 0;
   // The choice counts only while the message shows. An import map that makes the load a later batch drops it (review).
   const settingsChosen = withoutSettings && settingsCount > 0;
-  useEffect(() => {
-    if (built && laterId !== undefined && readLater) void readLater(laterId);
-  }, [built, laterId, readLater]);
   // In existing mode the plan waits for the read of the target scheme.
   const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
     manifest && review && targetInsurers && (!existingMode || targetScheme)
@@ -192,13 +206,14 @@ export function useImportChoices({
           settingsReadable,
           ...(map ? { map } : {}),
           ...(schemeInsurers ? { schemeInsurers } : {}),
+          ...(schemeRatings ? { schemeRatings } : {}),
           ...(targetScheme ? { targetScheme } : {}),
           ...(ruleReads ? { ruleReads: ruleReads.read } : {}),
         })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, earlierLeftOut, manifest, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
+    [built, edits, earlierLeftOut, manifest, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, schemeRatings, existingMode, targetScheme, ruleReads],
   );
   // The units that are still left out from an earlier session. With a proposal, only the units that it leaves out because
   // of that choice. A unit that it does not list, such as one of a batch that is not loaded, stays left out. A page that
@@ -220,6 +235,17 @@ export function useImportChoices({
     if (unverified && unverified.length > 0 && readRules && targetSchemeId !== undefined) void readRules(targetSchemeId, unverified);
     // unverifiedKey stands for the list, so that a new plan with the same ids does not read again.
   }, [unverifiedKey, readRules, targetSchemeId]);
+  // A read that is still going is not a block, so the message waits for its end. A failed read ends the wait.
+  const readingScheme = built && createdRead?.status === "reading" ? createdRead.schemeId : undefined;
+  const isReading = readingScheme !== undefined || (readRules !== undefined && (unverified ?? []).some((id) => !ruleReads?.failed.some((item) => item.id === id)));
+  useEffect(() => {
+    if (!replyDue) return;
+    // The person dropped the proposal, or confirmed it already.
+    if (!built || running) return setReplyDue(false);
+    if (!plan || isReading) return;
+    setReplyDue(false);
+    onBuilt?.(plan);
+  }, [replyDue, built, running, plan, isReading, onBuilt]);
   const proposal = useMemo(() => (plan && manifest ? importProposal(plan, { manifest, accountId, sources: [], notRead: [] }) : undefined), [plan, manifest, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal, { readOnly }) : []), [proposal, readOnly]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
@@ -230,7 +256,6 @@ export function useImportChoices({
   }, [show, bundleId, environment]);
 
   const ready = plan !== undefined && plan.ready && issues.length === 0;
-  const running = runner?.state.status === "running";
   // What the person can change. A run changes the import map, and the review of an existing scheme follows the map. So the plan
   // is still the one of the run when nothing here changed.
   const inputs = [edits, choices, manifest, environment, planMap, onlyLoaded, settingsChosen, targetScheme];
@@ -243,18 +268,24 @@ export function useImportChoices({
     return (last !== undefined && last.plan === ran && last.inputs.every((input, index) => input === inputs[index])) || isPlanOfRun(plan, ran);
   }, [plan, isRunEnded, ran, ...inputs]);
   const isComplete = isSamePlan && runner !== undefined && isRunComplete(runner);
-  const confirmOff = !ready || !runner || running || isComplete;
+  // Before the end of the read, the plan has no live rating, so a Confirm would post nothing.
+  const confirmOff = !ready || !runner || running || isComplete || readingScheme !== undefined;
   const confirm = () => {
     if (confirmOff || !plan || !proposal || !manifest || !review || mapping.status !== "ready") return;
     confirmed.current = { plan, inputs };
-    void runner.start({ plan, proposal, manifest, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } });
+    void runner.start({ plan, proposal, manifest, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups, ...(mapping.target.lookupRows ? { lookupRows: mapping.target.lookupRows } : {}) } });
   };
+  const runRows = runner?.lookupRows;
+  const targetRows = mapping.status === "ready" ? mapping.target.lookupRows : undefined;
+  const manualLookups = useMemo(() => (review ? manualLookupsOf(review.mappings, ownMap, latestRows(runRows, targetRows)) : []), [review, ownMap, runRows, targetRows]);
+  const lookupFiles = useLookupFiles({ lookups: manualLookups, records, environment, bundleId: manifest?.bundleId });
   const run: ImportRunView | undefined =
     runner && manifest && review && proposal && mapping.status === "ready"
       ? {
           state: runner.state,
           isPlanOfRun: isSamePlan,
           isComplete,
+          ...(readingScheme === undefined ? {} : { readingScheme }),
           map: runner.map,
           saved: runner.saved,
           missing: runner.missingBundleId === undefined || runner.missingBundleId === manifest.bundleId ? runner.missing : NO_MISSING,
@@ -263,8 +294,9 @@ export function useImportChoices({
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
           ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
-          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
-          onForget: runner.forget,
+          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, parts: (runner.ratingFiles.parts ?? []).map(({ entry, bytes }) => ({ name: entry.fileName, bytes })), ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
+          ...(manualLookups.length > 0 ? { lookupFiles: { lookups: manualLookups, state: lookupFiles.state, onDownload: lookupFiles.download } } : {}),
+          onForget: () => startNewMap(),
         }
       : undefined;
   const build = () => {
@@ -272,13 +304,15 @@ export function useImportChoices({
     const map = runner?.map;
     setBuilt(true);
     setPlanMap(map);
-    const next = planFor(edits, map);
-    if (next) onBuilt?.(next);
+    // Each build reads the scheme of the map again, so that the proposal shows a rating file that the person uploaded.
+    const created = createdScheme(manifest, map);
+    if (created && (hasRatings || laterScheme(manifest, map))) void readLater?.(created.targetId, hasRatings);
+    setReplyDue(true);
   };
 
   // The scheme that the import map names is not on the target. The page offers a new import map with the message, so the
   // section of the map does not offer it again.
-  const laterFailed = built && laterRead?.status === "failed" && laterRead.schemeId === laterId ? laterRead : undefined;
+  const laterFailed = built && createdRead?.status === "failed" ? createdRead : undefined;
   const targetGone = fixedId !== undefined && targetRead?.status === "failed" && targetRead.schemeId === fixedId && targetRead.gone === true;
   const schemeGone: { id: number; existing: boolean } | undefined =
     laterFailed?.gone || targetGone ? (fixedId !== undefined ? { id: fixedId, existing: true } : { id: laterRead?.schemeId ?? 0, existing: false }) : undefined;
@@ -321,6 +355,8 @@ export function useImportChoices({
     // The loaded bundle. The manifest is undefined while a problem blocks the bundle.
     checked,
     manifest,
+    records,
+    targetSet: targetScheme?.sets?.published,
     notLoaded,
     onlyLoaded,
     chooseOnlyLoaded: setOnlyLoaded,
@@ -346,8 +382,8 @@ export function useImportChoices({
     // runner until the next run or close, and its Start a new import map must not show under another bundle.
     shownMap: ownMap && ownMap.entries.length > 0 ? ownMap : undefined,
     schemeGone,
-    // A failed read of the scheme of a later batch, when the scheme is not gone.
-    laterFailed: laterFailed && !laterFailed.gone ? { reason: laterFailed.reason, readAgain: readLater ? () => void readLater(laterFailed.schemeId) : undefined } : undefined,
+    // A failed read of the scheme of an earlier run, when the scheme is not gone.
+    laterFailed: laterFailed && !laterFailed.gone ? { reason: laterFailed.reason, readAgain: readLater ? () => void readLater(laterFailed.schemeId, hasRatings) : undefined } : undefined,
     startNewMap,
     // Close. The page asks first when the person has work in the import (src/jobs/leave.ts).
     canClose: onClose !== undefined && (state.status === "checked" || state.status === "refused"),

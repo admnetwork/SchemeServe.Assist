@@ -9,7 +9,6 @@ import { checkBundle } from "../bundle/check";
 import { addDoneBatch, addEntry, emptyImportMap } from "../bundle/import-map";
 import { mappingKey } from "../bundle/mapping";
 import { readBundleFiles } from "../bundle/read";
-import { ZIP_MAX_BYTES } from "../bundle/shape";
 import { bundleSummary } from "../bundle/summary";
 import { acturisResult } from "./acturis-result";
 import { buildIds, builtBundle, builtContent, contentKey } from "./built-bundle";
@@ -152,6 +151,6 @@ describe.each([
 
     // The limits of the export and of the import. The set is far below each one.
     expect(bundle.manifest.batches.some((batch) => batchOverLimit(batch, DEFAULT_BATCH_LIMITS))).toBe(false);
-    expect(bundle.manifest.batches.reduce((sum, batch) => sum + batch.bytes, 0)).toBeLessThan(ZIP_MAX_BYTES / 10);
+    expect(bundle.manifest.batches.reduce((sum, batch) => sum + batch.bytes, 0)).toBeLessThan(5 * 1024 * 1024);
   });
 });

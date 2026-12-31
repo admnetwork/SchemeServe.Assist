@@ -47,6 +47,10 @@ import { buildSuggestRequest } from "../src/worker/prompts/build-suggest";
 import type { SuggestInput } from "../src/domain/build/spec-suggest";
 import { buildPageRequest } from "../src/worker/prompts/build-page";
 import { buildPlanRequest } from "../src/worker/prompts/build-plan";
+import { startMatch } from "../src/domain/build/rules/match";
+import { buildRulesRequest } from "../src/worker/prompts/build-rules";
+import { startRead } from "../src/domain/build/ratings/read";
+import { buildRatingsRequest } from "../src/worker/prompts/build-ratings";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
 // The name of the tool for the tools method, and of the schema for the response_format method.
@@ -281,6 +285,36 @@ export async function e4DividedPromptHash(): Promise<string> {
 // request, so an eval Worker with old code stops the run also for a specification with no heading. The lines have e4InputHash.
 export const e4BuildWorkerHash = async (): Promise<string> => sha256Hex([await e4PromptHash(), await e4GeneralPromptHash(), await e4DividedPromptHash()].join("\n"));
 export const e4ListWorkerHash = async (): Promise<string> => sha256Hex([await e4ChecklistPromptHash(), await e4GeneralPromptHash()].join("\n"));
+
+// The SHA-256, as hex, of the request that matches the units of a specification with the questions (slice 18 Task 6). It covers the
+// fixed part, the form of the user message, and the form of the schema.
+export async function e4RulesPromptHash(): Promise<string> {
+  const unit = { id: "unit-0000000a", sectionTitle: "Title", above: ["Above"], before: "Before", header: ["Header"], text: "Text" };
+  const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
+  const shownWhen = [{ name: "Name", action: "show" as const, anyOf: [[{ question: "Name", test: "is", answer: "Yes" }]] }];
+  return sha256Hex(JSON.stringify(buildRulesRequest({ units: [unit, { ...unit, id: "unit-0000000b", earlier: { done: [], wrong: [] } }], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }], shownWhen })));
+}
+
+// The hash of the inputs of one run of the rules: the prompt, the sections, the question set, and the effort. A changed size of the groups
+// changes the calls too, so the hash has the units of each group.
+export async function e4RulesInputHash(sections: readonly SpecSection[], set: QuestionSet, effort: ReasoningEffort): Promise<string> {
+  return sha256Hex(`${await e4RulesPromptHash()}\n${JSON.stringify([sections, set, startMatch(sections).groups.map(({ unitIds }) => unitIds)])}\neffort ${effort}`);
+}
+
+// The SHA-256, as hex, of the request that reads the rate tables (slice 12 Part B Task 19). It covers the fixed part, the form of the user
+// message, and the form of the schema.
+export async function e4RatingsPromptHash(): Promise<string> {
+  const unit = { id: "unit-0000000a", sectionTitle: "Title", above: ["Above"], before: "Before", header: ["Header"], text: "Text" };
+  const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
+  const shownWhen = [{ name: "Name", action: "show" as const, anyOf: [[{ question: "Name", test: "is", answer: "Yes" }]] }];
+  const pages = [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }];
+  return sha256Hex(JSON.stringify([buildRatingsRequest({ units: [unit], pages, shownWhen }), buildRatingsRequest({ units: [unit], pages, shownWhen, earlier: { covers: [], done: ["Label"], wrong: [] } })]));
+}
+
+// The hash of the inputs of one run of the ratings: the prompt, the sections, the question set, the units of each group, and the effort.
+export async function e4RatingsInputHash(sections: readonly SpecSection[], set: QuestionSet, effort: ReasoningEffort): Promise<string> {
+  return sha256Hex(`${await e4RatingsPromptHash()}\n${JSON.stringify([sections, set, startRead(sections).groups.map(({ unitIds }) => unitIds)])}\neffort ${effort}`);
+}
 
 // The effort of each kind of call in a run of E4: the calls that find the sections, that list the questions in a text, that suggest
 // questions, that plan the pages, that build a section, and that correct one. An absent one sends no effort.

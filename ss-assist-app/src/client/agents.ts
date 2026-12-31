@@ -1,6 +1,6 @@
 import type { ApiClient, ApiResult } from "./api";
 import { escapeLike } from "./clients";
-import { isId } from "./schemes";
+import { encodeQuery, isId } from "./schemes";
 
 // The agent picker of a new business quote (slice 5 Task 14, spec A2). GET only. Source: ../SchemeServe.Core.
 // AG is SchemeServe.AgentsApi.
@@ -26,7 +26,7 @@ export type AgentPage = { agents: AgentRow[]; more: boolean };
 // The path of the first page. Blank text asks for every agent that the user may see.
 export function agentsPath(text: string): string {
   const search = text.trim();
-  const query = search === "" ? "" : `search=${encodeURIComponent(escapeLike(search))}&`;
+  const query = search === "" ? "" : `search=${encodeQuery(escapeLike(search))}&`;
   return `/agents/?${query}Size=${AGENT_PAGE_SIZE}&Skip=0`;
 }
 

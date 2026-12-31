@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpecPlan } from "../../domain/build/spec-plan";
 import { specSections } from "../../domain/build/spec-sections";
+import { RULES_TEXT } from "./rules-review-text";
 import { NotUsed, SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The sections on no page, and the parts that Assist does not build yet (slice 18 Task 2). Synthetic values only.
@@ -33,11 +34,29 @@ describe.each([
   const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} asks={[]} closed={closed} />);
   const openList = () => void (closed && fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" })));
 
-  it("come after the parts that Assist does not build yet, with their counts", () => {
+  it("come after the parts that the rules part reads, with their counts", () => {
     show();
-    expect(itemsOf(SPEC_PLAN_TEXT.notBuiltYet)).toEqual(["Referral rules: 2 rows, not built yet", "Decline rules: 1 list item, not built yet", "Warnings: not built yet", "Endorsements: 1 row, not built yet"]);
-    expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent)).toEqual([SPEC_PLAN_TEXT.notBuiltYet, `${SPEC_PLAN_TEXT.notUsed}: 6`]);
-    expect(screen.getByText('4 of these sections are in "Not built yet".')).toBeTruthy();
+    expect(itemsOf(SPEC_PLAN_TEXT.rulesParts)).toEqual(["Referral rules: 2 rows", "Decline rules: 1 list item", "Warnings", "Endorsements: 1 row"]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent)).toEqual([SPEC_PLAN_TEXT.rulesParts, `${SPEC_PLAN_TEXT.notUsed}: 6`]);
+    expect(screen.getByText(SPEC_PLAN_TEXT.notUsedAbove(4))).toBeTruthy();
+  });
+
+  it("say where Assist reads the parts, and what it does not build", () => {
+    show();
+    const lead = screen.getByText(SPEC_PLAN_TEXT.rulesPartsLead).textContent;
+    expect(lead).toContain(`"${RULES_TEXT.title}"`);
+    expect(lead).toMatch(/First Premium rating from the rates in "Rating".*"Documents"/);
+    expect(document.body.textContent).not.toMatch(/not built yet/i);
+  });
+
+  it("have a button to the rules only when the build has them", () => {
+    const onRules = vi.fn();
+    render(<NotUsed plan={planWith("section-2")} sections={SECTIONS} asks={[]} closed={closed} onRules={onRules} />);
+    fireEvent.click(screen.getByRole("button", { name: SPEC_PLAN_TEXT.toRules }));
+    expect(onRules).toHaveBeenCalledTimes(1);
+    cleanup();
+    show();
+    expect(screen.queryByRole("button", { name: SPEC_PLAN_TEXT.toRules })).toBeNull();
   });
 
   it("give the section and the words of each part", () => {
@@ -48,14 +67,14 @@ describe.each([
     expect(part.getByText(/Refer a wolf/)).toBeTruthy();
   });
 
-  it("keep the reason of the plan for a section in a part", () => {
+  it("do not say in a part that its section asks no question, because the rules part reads it", () => {
     show();
-    expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).getByText("No question in section-4.")).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).queryByText("No question in section-4.")).toBeNull();
   });
 
   it("do not tell the person to make the plan again for a part that a new plan cannot build", () => {
     show();
-    expect(SPEC_PLAN_TEXT.notBuiltYetLead).not.toContain("make the plan again");
+    expect(SPEC_PLAN_TEXT.rulesPartsLead).not.toContain("make the plan again");
     openList();
     expect(itemsOf(SPEC_PLAN_TEXT.notUsed)).toEqual(["3. Overview"]);
     expect(screen.getByText("No question in section-3.")).toBeTruthy();
@@ -73,7 +92,7 @@ describe.each([
 
   it("keep a part on the list when the plan put its section on a page, because Assist does not build the rules there", () => {
     show(planWith(...SECTIONS.map(({ id }) => id)));
-    expect(itemsOf(SPEC_PLAN_TEXT.notBuiltYet)).toHaveLength(4);
+    expect(itemsOf(SPEC_PLAN_TEXT.rulesParts)).toHaveLength(4);
     expect(screen.getByText(SPEC_PLAN_TEXT.allUsed)).toBeTruthy();
   });
 

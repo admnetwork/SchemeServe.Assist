@@ -6,7 +6,7 @@ import { isFirstPremium, RATING_POST_RULE_TEXT, type PlannedRating } from "../..
 import { stripKey } from "../../domain/bundle/rating-strip";
 import type { TargetRating } from "../../domain/bundle/target-scheme";
 import type { SourceId } from "../../domain/bundle/types";
-import { parseRatingRead, sameRatingContent, type RatingBody } from "../../domain/change/rating-names";
+import { parseRatingRead, readsAsPosted, type RatingBody } from "../../domain/change/rating-names";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { RatingResults } from "./rating-files-step";
 import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target-read";
@@ -23,11 +23,13 @@ import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target
 //    rating files when a file can hold it. A warning, such as an empty item (Task 10c), does not stop the post.
 // 3. Assist reads the live ratings of the scheme again, with the owner check of Task 6 (readLiveRatings). The live
 //    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
-//    Else Assist does not post the rating, and it goes in the rating files with the reason. So a run again after a
-//    manual upload posts nothing that would delete the upload. One exception: when the newest live rating is a First
-//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it.
+//    Else Assist does not post the rating, and it goes in the rating files with the reason. A proposal
+//    that is built again has the live ratings of that time. For the scheme of an earlier run, a live rating that
+//    the import map does not name gives a file (notOfImport in rating-plan.ts), so a manual upload stays. One
+//    exception: when the newest live rating is a First Premium rating with the same content, an earlier post with
+//    an unknown outcome wrote it. The map records it. The same applies when the proposal has that rating, because Assist read the live ratings after the failed post.
 // 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
-//    once, then reads the new rating back and compares it with sameRatingContent.
+//    once, then reads the new rating back and compares it with readsAsPosted.
 // 5. A 400 from the post means that Core wrote nothing and deleted nothing: Core runs ValidateRating before the write and
 //    the delete (RA/BLL/RatingsService.cs:31-33, then :35-58), and a BadRequestException gives 400
 //    (BaseApi/Middleware/BadRequestExceptionWriter.cs). So the step names the refusal with Core's messages, and it goes on
@@ -77,6 +79,7 @@ export const RATING_POST_TEXT = {
     `${label} (rating ${stale}) is not live after the last post, but rating ${id} of its insurer and risk group has the same content. Assist added rating ${id} to the import map.`,
   found: (label: string, id: number) =>
     `${label}: the newest live rating of its group, rating ${id}, has the same content. An earlier post wrote it, so Assist did not post the rating again. Assist added rating ${id} to the import map.`,
+  live: (label: string, id: number) => `${label} is on the target already as rating ${id}, with the same content. So Assist did not post it again. Assist added rating ${id} to the import map.`,
   notPosted: (label: string, reason: string) => `${label} goes in the rating files. ${reason}`,
   groupChanged: (label: string, live: readonly TargetRating[]) =>
     `${label} goes in the rating files. The live ratings of its insurer and risk group changed after the proposal. They are now: ${
@@ -118,6 +121,8 @@ export type RatingPostInput = {
   postedId: (sourceId: SourceId) => number | undefined;
   // Review O1: the source rating of a rating that the import posted, from the import map, or undefined.
   postedFor: (ratingId: number) => SourceId | undefined;
+  // True when the import created the scheme. The step then never posts over a rating that the import map does not name.
+  isOwnScheme: boolean;
   // Records the new rating in the import map. False when the browser did not save the map. Task 10g: `stale` is the id
   // that the map holds for the source rating and that is not live. The new id replaces it.
   record: (sourceId: SourceId, id: number, stale?: number) => boolean;
@@ -200,7 +205,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
         continue;
       }
       const newest = body ? groupOf(mapRead.list, body).at(0) : undefined;
-      if (body && newest && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body) && freeFor(newest.id, rating.sourceId)) {
+      if (body && newest && isFirstPremium(newest.recordType) && newest.read && readsAsPosted(newest.read, body) && freeFor(newest.id, rating.sourceId)) {
         if (!input.record(rating.sourceId, newest.id, mapId)) return stop("failed", RATING_POST_TEXT.mapNotSaved(rating.label, newest.id));
         posted.set(rating.key, { label: rating.label, id: newest.id, sourceId: rating.sourceId, body });
         lines.push(RATING_POST_TEXT.relinked(rating.label, mapId, newest.id));
@@ -262,13 +267,26 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       continue;
     }
     if (!sameIds(group.map(({ id }) => id), expected)) {
-      if (newest && !expected.includes(newest.id) && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body)) {
+      if (newest && !expected.includes(newest.id) && isFirstPremium(newest.recordType) && newest.read && readsAsPosted(newest.read, body)) {
         if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
         posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
         skip(RATING_POST_TEXT.found(label, newest.id));
         continue;
       }
       skip(RATING_POST_TEXT.groupChanged(label, group));
+      continue;
+    }
+    // The proposal can hold the rating of an earlier post with no clear answer. A second post would only replace it with itself.
+    if (newest && isFirstPremium(newest.recordType) && newest.read && readsAsPosted(newest.read, body)) {
+      if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
+      posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
+      skip(RATING_POST_TEXT.live(label, newest.id));
+      continue;
+    }
+    // A person can have uploaded or changed a rating that the import map does not name.
+    const other = input.isOwnScheme ? group.find(({ id }) => input.postedFor(id) === undefined) : undefined;
+    if (other) {
+      skip(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.notOfImport(other.id)));
       continue;
     }
     if (newest && !isFirstPremium(newest.recordType)) {
@@ -302,10 +320,10 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
     const back = await getRating(input.reads, id);
     const parsed = back.ok ? parseRatingRead(back.data) : undefined;
     if (!parsed || parsed.ratingId !== id) return stop("outcome unknown", RATING_POST_TEXT.readBackFailed(label, id));
-    const matches = sameRatingContent(body, parsed.body);
+    const matches = readsAsPosted(parsed, body);
     rows.push({ field: `${label} (rating ${id})`, intended: ratingShape(body), readBack: ratingShape(parsed.body), matches });
     if (!matches) return stop("failed", RATING_POST_TEXT.differs(label, id));
-    known.set(id, { id, insurerId: parsed.body.insurerId, riskGroupId: parsed.body.riskGroupId, recordType: parsed.body.recordType, body: parsed.body });
+    known.set(id, { id, insurerId: parsed.body.insurerId, riskGroupId: parsed.body.riskGroupId, recordType: parsed.body.recordType, read: parsed });
     const stripped = rating.mapping.state === "mapped" ? rating.mapping.strip : undefined;
     // Task 10f: a table with an IndexLevel name and an unknown name is in both lists. The line names it once, with each name.
     const choices = new Map<number, string[]>();
@@ -329,7 +347,7 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       for (const [key, entry] of gone) {
         const { label, id, sourceId, body } = entry;
         const match =
-          again?.ok && body ? groupOf(again.list, body).find((other) => other.body !== undefined && sameRatingContent(other.body, body) && freeFor(other.id, sourceId)) : undefined;
+          again?.ok && body ? groupOf(again.list, body).find((other) => other.read !== undefined && readsAsPosted(other.read, body) && freeFor(other.id, sourceId)) : undefined;
         if (!match) {
           unsure.add(key);
           state = "failed";

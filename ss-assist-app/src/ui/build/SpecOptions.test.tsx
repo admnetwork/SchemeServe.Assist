@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
 import { json } from "../../../test/fake-fetch";
 import { addPage, planReply, sectionReply, specAct, type ActBody } from "../../../test/spec-build";
@@ -35,6 +36,7 @@ async function build({ section = (body) => sectionReply(body.section.title.start
   fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([TEXT], "synth.txt")] } });
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
   fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  importWithNoRules();
   return { api, onImport };
 }
 const statusBox = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel });

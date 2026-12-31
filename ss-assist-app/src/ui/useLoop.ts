@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "../client/session";
-import type { Issue, Method, Proposal, Source } from "../domain/proposal";
-import type { QuestionSet } from "../domain/question-set/types";
+import type { Issue, Method, Source } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
-import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
-import type { PlannedChanges } from "./planned-changes";
+import type { LoopStage } from "../jobs/loop";
+import type { OtherProposal, SessionProposal } from "../jobs/scheme/session-proposal";
 import type { ChatReply } from "./chat/chat-reply";
 import { clockTime } from "./clock";
 
@@ -13,16 +12,9 @@ import { clockTime } from "./clock";
 // Workspace mounts the composer again when the width crosses 1100, so the draft lives here and not in the composer.
 
 export { ACT_ROUTE } from "../domain/act-stream";
-
-// A field with another name stays out of the summary of a read.
-const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
-
-const TEXT = {
-  loadFailed: "Load failed",
-  actFailed: "Act failed",
-} as const;
-
-export type LoopStage = "Load" | "Act";
+// These parts are in src/jobs/loop.ts, because a job file imports nothing from src/ui. The views take them from here.
+export { fieldNames, loopIssue, type FromChat, type LoopStage, type OpenSchemeRef } from "../jobs/loop";
+export type { OtherProposal, SessionProposal } from "../jobs/scheme/session-proposal";
 
 export type Message = {
   id: number;
@@ -44,45 +36,6 @@ export type Message = {
   // holds its own text, so that a part of a reply does not render the workspace. The field text is then empty.
   chat?: "you" | ChatReply;
 };
-
-// The sources are the summaries that the browser read. Part 1 shows them, not the copy in the Worker reply.
-// An open-scheme proposal also keeps its parsed question set, in memory only. The tree of Task 4 reads it.
-// riskGroupsRead is false when Core did not give the risk groups, so a risk-group check cannot be evaluated.
-export type SessionProposal = {
-  number: number;
-  proposal: Proposal;
-  sources: Source[];
-  questionSet?: QuestionSet;
-  riskGroupsRead?: boolean;
-  // The open scheme, for the one scheme row in part 1. Open-scheme and scheme-edit proposals have it.
-  scheme?: OpenSchemeRef;
-  // Plain lines for part 1 that the proposal contract has no field for, such as the lookup shortlist count.
-  contextNotes?: string[];
-  // The plain words of a scheme edit for parts 2 to 4. In memory only.
-  plain?: PlainEdit;
-  // The coverage of the request kind of a scheme edit, in plain words. In memory only.
-  coverage?: PlainCoverage;
-  // The list of planned changes of a scheme edit with more than one change. In memory only.
-  planned?: PlannedChanges;
-  // Present when a tool of the chat made the proposal (slice 13 Task 16). In memory only.
-  fromChat?: FromChat;
-};
-
-// What the person must see above Confirm: the messages of the person that made the change, and each source with personal data
-// that the chat used in the conversation. answered is the reply of the chat with the question that the last message answers.
-// notNamed has the title of each page that gets a new question, and that these texts do not name. kind is absent for a scheme edit.
-export type FromChat = Readonly<{ words: readonly string[]; answered?: string; notNamed?: readonly string[]; used: readonly ("case" | "submission")[]; kind?: "status" }>;
-
-// The open scheme of an open-scheme proposal, or of the open that a scheme edit used. insurerIds holds the insurers list of the scheme record
-// (SchemesApi/Models/Schemes/Scheme.cs:104), or null when the record has no valid list. Ids only, no names.
-// openId is the id of the open-scheme proposal. Each open gives a new id, so the rules view reads the rules again.
-// renewable is the Renewable flag of the scheme record (SchemesApi/Models/Schemes/Scheme.cs:75), or null when the record
-// has no boolean flag. A ref with no renewable field is the same as null (slice 5 Task 17). hidden is the Disabled flag
-// of the scheme record (slice 15 Task 14), or null when it is not a boolean.
-export type OpenSchemeRef = { schemeId: number; name: string; insurerIds: readonly number[] | null; openId: string; renewable?: boolean | null; hidden?: boolean | null; otherAccount?: boolean };
-
-// A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
-export type OtherProposal = Omit<SessionProposal, "number">;
 
 export type LoopView =
   | { kind: "empty" }
@@ -122,16 +75,6 @@ export type LoopView =
   | { kind: "personal" };
 
 type LoopOptions = { session: Session };
-
-// The blocking issue of a loop that stopped at a stage.
-export function loopIssue(stage: LoopStage, reason: string): Issue {
-  return { id: `loop:${stage.toLowerCase()}`, title: stage === "Load" ? TEXT.loadFailed : TEXT.actFailed, reason, blocking: true };
-}
-
-// The names of the fields of a record that the Worker accepts. Names only, never values.
-export function fieldNames(record: Record<string, unknown>): string[] {
-  return Object.keys(record).filter((field) => FIELD_NAME.test(field));
-}
 
 export function useLoop({ session }: LoopOptions) {
   const [messages, setMessages] = useState<Message[]>([]);

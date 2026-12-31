@@ -4,8 +4,8 @@ import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { HISTORIC_SIGNALS, type HistoricItem, type HistoricSignal } from "../../domain/bundle/historic";
 import type { ExclusionChoice } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, type BundleShape } from "../../domain/bundle/shape";
-import { markdownDocument } from "../../domain/office/file-document";
-import type { BundleKind } from "../../domain/bundle/types";
+import { fileDocument, markdownDocument } from "../../domain/office/file-document";
+import { MANIFEST_FILE, type BundleKind } from "../../domain/bundle/types";
 import { EXPORT_KINDS, type ExportDone, type ExportState } from "../../jobs/export/useExport";
 import { SMALLEST_MEGABYTES, useExportChoices, type ExportChoicesOptions } from "../../jobs/export/useExportChoices";
 import {
@@ -15,6 +15,7 @@ import {
   doneText,
   EXPORT_RESULT_TEXT,
   LOOKUP_FILE_MEGABYTES,
+  makingText,
   manyBatchesText,
   overText,
   partsText,
@@ -30,7 +31,11 @@ import { useDebug } from "../debug";
 import { Chevron, JobIcon, LockIcon, StageIcon, WarningIcon } from "../icons";
 import { plural } from "../text";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
-import { ViewButton } from "../parts/FileViewer";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { ViewButton, ViewFiles } from "../parts/FileViewer";
+import { TemplateView } from "../parts/TemplateView";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -107,7 +112,7 @@ export const EXPORT_PANEL_TEXT = {
   itemsNote: "Clear an item to leave it out of the bundle. A cleared lookup goes as a reference only.",
   itemsMoreTitle: "More about the lookups",
   // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
-  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
+  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB empty, and you upload its rows in SchemeServe. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   building: "Assist is building the cut.",
   limits: "Batch limits",
@@ -120,6 +125,7 @@ export const EXPORT_PANEL_TEXT = {
   summary: `Add ${SUMMARY_FILE}`,
   files: "Save each export in its own folder. The browser renames a second manifest.json, and it can ask you to allow more than one download.",
   download: "Download",
+  filesInUse: "A run uses the files now. Wait for its end, then press Use edits again.",
   viewSummary: "View summary",
   // Slice 10 Task 17.
   ratingFile: "Rating CSV files (optional)",
@@ -251,6 +257,17 @@ const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label
   );
 });
 
+// An item with View beside it, when it is a template of the scheme.
+function WithView({ item: { kind, sourceId, name }, children }: { item: { kind: string; sourceId: string | number; name?: string }; children: ReactNode }) {
+  if (kind !== "template" || typeof sourceId !== "number") return children;
+  return (
+    <div className="export-grid__viewed">
+      {children}
+      <TemplateView id={sourceId} name={name} />
+    </div>
+  );
+}
+
 // A list that opens under its own line. The items stay on the page when the list is closed, so a tick is not lost.
 function Fold({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -293,8 +310,11 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
-  const { state, plan, done, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
-  useUnsent(choices.hasUnsent, onUnsent);
+  const { state, plan, done, making, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
+  // Only the edits of a rating file need a question before a leave. The other choices are quick to do again.
+  const edited = choices.editedFileCount;
+  useUnsent(choices.hasUnsent, onUnsent, edited);
+  const leaving = useLeave();
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -352,6 +372,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
         </h1>
         <LoopStrip stages={stagesOf(state)} />
       </PanelHeader>
+      <LeaveBox leaving={leaving} />
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
       <div className="export-flags">
         <span className="export-flags__item">
@@ -393,7 +414,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           <div className="export-choices">
             {EXPORT_KINDS.map((kind) => (
               <label key={kind} className="export-grid__item">
-                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => choices.holdKind(kind, event.target.checked)} />
+                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={({ target }) => {
+                    const on = target.checked;
+                    // A clear of Lookups drops the rating files.
+                    leaving.ask(kind === "lookups" && !on ? dropQuestion("remove", { ratingFileEdits: edited }) : undefined, () => choices.holdKind(kind, on));
+                  }} />
                 <span>{KIND_LABELS[kind]}</span>
               </label>
             ))}
@@ -411,9 +436,21 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               accept=".csv,text/csv"
               multiple
               disabled={busy}
-              onChange={(event) => choices.takeRatingFiles(event.target.files ?? [])}
+              onChange={({ target }) => {
+                const files = [...(target.files ?? [])];
+                // After "Stay here", the control must not name the files that Assist did not take.
+                leaving.ask(dropQuestion("replace", { ratingFileEdits: edited }), () => choices.takeRatingFiles(files), () => (target.value = ""));
+              }}
             />
             {choices.ratingFileCount > 0 && <p className="compare__note">{`${plural(choices.ratingFileCount, "rating file", "rating files")} read.`}</p>}
+            <ViewFiles
+              names={choices.ratingFiles.map(({ name }) => name)}
+              open={(name) => {
+                const file = choices.ratingFiles.find((one) => one.name === name);
+                return file && fileDocument({ name, type: "text/csv", content: file.text, place: "rating-upload" });
+              }}
+              editsOf={(name) => ({ use: ({ content }) => (choices.editRatingFile(choices.ratingFiles.findIndex((one) => one.name === name), content as string) ? undefined : EXPORT_PANEL_TEXT.filesInUse) })}
+            />
             <p className="compare__note">{EXPORT_PANEL_TEXT.ratingFileNote}</p>
           </div>
         )}
@@ -545,10 +582,12 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                         <Fold label={`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}>
                           <div className="export-grid">
                             {items.map((item) => (
-                              <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-                                <input type="checkbox" checked={!item.leftOut} disabled={busy} onChange={(event) => choices.holdHistoricItem(item, event.target.checked)} />
-                                <span>{labels.get(item)}</span>
-                              </label>
+                              <WithView key={`${item.kind}-${String(item.sourceId)}`} item={item}>
+                                <label className="export-grid__item">
+                                  <input type="checkbox" checked={!item.leftOut} disabled={busy} onChange={(event) => choices.holdHistoricItem(item, event.target.checked)} />
+                                  <span>{labels.get(item)}</span>
+                                </label>
+                              </WithView>
                             ))}
                           </div>
                         </Fold>
@@ -573,7 +612,13 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               )}
               {templates.length > 0 && (
                 <Fold label={templatesText(templates)}>
-                  <div className="export-grid">{templates.map(itemBox)}</div>
+                  <div className="export-grid">
+                    {templates.map((item) => (
+                      <WithView key={String(item.sourceId)} item={item}>
+                        {itemBox(item)}
+                      </WithView>
+                    ))}
+                  </div>
                 </Fold>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>
@@ -732,13 +777,23 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   type="button"
                   className="primary-button"
                   disabled={downloadOff}
-                  aria-disabled={downloadOff}
+                  aria-disabled={downloadOff || making !== undefined}
                   onClick={choices.download}
                 >
                   {EXPORT_PANEL_TEXT.download}
                 </button>
                 {done?.summaryText !== undefined && <ViewButton label={EXPORT_PANEL_TEXT.viewSummary} file={() => markdownDocument(SUMMARY_FILE, done.summaryText!, "export-summary")} />}
               </div>
+              {options.onViewFile && !building && (
+                <ViewFiles
+                  names={[MANIFEST_FILE, ...plan.batchList.map(({ file }) => file)]}
+                  open={async (name) => {
+                    const content = await options.onViewFile?.(name);
+                    return content && fileDocument({ name, type: "application/json", content, place: "export-bundle" });
+                  }}
+                />
+              )}
+              {making && <WorkingLine text={makingText(making)} className="compare__note" />}
               {done && (
                 <div role="status" className="banner banner--all-done">
                   <strong className="banner__title">{doneText(done, plan)}</strong>

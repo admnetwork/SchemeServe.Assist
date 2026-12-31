@@ -14,11 +14,14 @@ const runsOf = (text: string): Set<string> => {
   const parts = text.split(/[.!?:;](?=\s|$)|["|\n]/).map((part) => part.toLowerCase().match(/[a-z0-9]+/g) ?? []);
   return new Set(parts.flatMap((words) => words.slice(SIZE - 1).map((_, index) => words.slice(index, index + SIZE).join(" "))));
 };
-const SPECIFICATION = runsOf(readFileSync(new URL("specification.txt", import.meta.url), "utf8"));
+const wordsIn = (name: string) => runsOf(readFileSync(new URL(name, import.meta.url), "utf8"));
+const SPECIFICATION = wordsIn("specification.txt");
+const KEY = wordsIn("rules-key-draft.md");
 
-it("has no words of the test specification in its prompt", () => {
+it("has no words of the test specification or of the draft key in its prompt", () => {
   expect(SPECIFICATION.size).toBeGreaterThan(500);
-  expect([...runsOf(`${buildRulesFixedPart()}\n${JSON.stringify(rulesReplySchema(["unit-0000000a"]))}`)].filter((run) => SPECIFICATION.has(run))).toEqual([]);
+  expect(KEY.size).toBeGreaterThan(300);
+  expect([...runsOf(`${buildRulesFixedPart()}\n${JSON.stringify(rulesReplySchema(["unit-0000000a"]))}`)].filter((run) => SPECIFICATION.has(run) || KEY.has(run))).toEqual([]);
   expect(buildRulesFixedPart()).not.toMatch(/flat roof|storey|unoccup|demoli|subsidence|listed building|ireland|HMO|valuation|sprinkler/i);
 });
 

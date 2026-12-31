@@ -44,6 +44,14 @@ export function earlierBatchProblems(manifest: Manifest, loaded: readonly string
   return problems;
 }
 
+// The entry of the scheme that an earlier run of the bundle created, also when no batch is done. The import then goes on
+// in that scheme, and the person can have changed it after the run. So its content is never known without a read.
+export function createdScheme(manifest: Manifest, map: ImportMap | undefined): ImportMapEntry | undefined {
+  if (!map || map.bundleId !== manifest.bundleId) return undefined;
+  const entry = entryOf(map, mappingKey("scheme", sourceSchemeId(manifest)));
+  return entry?.how === "created" ? entry : undefined;
+}
+
 // The entry of the scheme of the bundle in the map, when an earlier run created it and a batch with a unit of the
 // scheme is done. A unit of the scheme (an endorsement, a template, the question set, a rule) runs only after the
 // scheme step succeeded, so such a done batch proves that the scheme is in place. A batch of lookups alone does not.

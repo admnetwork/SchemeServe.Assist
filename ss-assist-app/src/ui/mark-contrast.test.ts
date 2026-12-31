@@ -27,3 +27,12 @@ it.each([
     expect(contrast(colourOf("background"), colourOf("color"))).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+// The quotes of the submission and its text (Nic, 2026-12-31: cream in the light theme, and near to the neutral surface in the dark one).
+it.each([":root", ':root[data-theme="dark"]', '  :root:not([data-theme="light"])'])("the quote colours in %s are readable", (theme) => {
+  const colour = (name: string) => valueOf(blockOf(tokens, theme.trim()), name)!;
+  for (const text of ["--quote-text", "--muted"]) expect(contrast(colour("--quote-surface"), colour(text))).toBeGreaterThanOrEqual(4.5);
+  if (theme === ":root") return;
+  const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  for (const name of ["--quote-surface", "--quote-border"]) expect(Math.max(...channels(colour(name))) - Math.min(...channels(colour(name)))).toBeLessThanOrEqual(4);
+});

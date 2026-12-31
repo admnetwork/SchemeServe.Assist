@@ -5,7 +5,7 @@ import { buildImportPlan, IMPORT_OPERATION, NO_EDITS, PLAN_TEXT, planUnitKey, ty
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "./mapping";
 import { RATING_LIMIT_TEXT } from "../change/rating-names";
 import { RATING_IMPORT_TEXT } from "./rating-import";
-import { RATING_PLAN_TEXT } from "./rating-plan";
+import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, ratingRoute } from "./rating-plan";
 import { RATING_STRIP_TEXT } from "./rating-strip";
 import { ratingRecord } from "./ratings";
 import { riskGroupItems } from "./risk-group-map";
@@ -254,6 +254,16 @@ describe("buildImportPlan: the ratings step of an existing scheme", () => {
     expect(kept?.kept).toBe(true);
     expect(kept?.mapping).toMatchObject({ state: "mapped", warnings: [RATING_IMPORT_TEXT.missingQuestion("Roof", SET)] });
     expect(kept?.post).toEqual({ post: false, reason: RATING_STRIP_TEXT.kept });
+  });
+
+  // Slice 12 Part B Task 21: the person takes the file and uploads it, in place of the post.
+  it("sends a rating to the rating files when the person chose the file, also in a new scheme", () => {
+    const rating = planned(planOf([R1], { fileRatings: [key(6101)] }, () => [], TARGET_SCHEME), 6101);
+    expect(rating).toMatchObject({ asFile: true, post: { post: false, reason: RATING_POST_RULE_TEXT.asFile } });
+    expect(ratingRoute(rating!)).toEqual({ route: "files", reason: RATING_POST_RULE_TEXT.asFile });
+    const fresh = planned(planOf([R1], { fileRatings: [key(6101)] }), 6101);
+    expect(fresh?.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.asFile });
+    expect(planned(existing([R1]), 6101)?.post).toEqual({ post: true });
   });
 
   it("blocks a rating whose insurer is not on the target scheme", () => {

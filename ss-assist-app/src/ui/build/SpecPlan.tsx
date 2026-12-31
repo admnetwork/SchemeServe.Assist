@@ -12,6 +12,8 @@ import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
+import { RATING_READ_TEXT } from "./rating-read-text";
+import { RULES_TEXT } from "./rules-review-text";
 import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "./spec-read";
 import { PictureList, PictureNote } from "./SpecPictures";
@@ -35,18 +37,19 @@ export const SPEC_PLAN_TEXT = {
   newPage: "New page",
   oldPage: "A page of the base question set",
   notUsed: "Sections on no page",
-  notUsedLead: "Assist builds questions only. When one of these sections has questions that you need, make the plan again.",
+  notUsedLead: "The pages have questions only. When one of these sections has questions that you need, make the plan again.",
   // After the Confirm, the panel has no button for a new plan. A new load of the file starts again.
-  notUsedLeadBuild: "Assist builds questions only. When one of these sections has questions that you need, load the specification again and make a new plan.",
-  notUsedAbove: (count: number) => `${count} of these sections ${count === 1 ? "is" : "are"} in "Not built yet".`,
+  notUsedLeadBuild: "The pages have questions only. When one of these sections has questions that you need, load the specification again and make a new plan.",
+  notUsedAbove: (count: number) => `${count} of these sections ${count === 1 ? "is" : "are"} in "${SPEC_PLAN_TEXT.rulesParts}".`,
   noBuild: "Sections that probably need no build",
   noBuildLabel: (count: number) => `the sections that probably need no build (${count})`,
-  notBuiltYet: "Not built yet",
-  notBuiltYetLead: "Assist builds questions only. It does not build these parts yet, and a new plan does not change that.",
+  rulesParts: "Parts with rules, warnings, and endorsements",
+  rulesPartsLead: `The pages do not have these parts, and a new plan does not change that. After the build, Assist reads them in "${RULES_TEXT.title}", and the import creates the ones that are ready to build. Assist makes a First Premium rating from the rates in "${RATING_READ_TEXT.title}". The Statement of Fact and the Policy Schedule are in "Documents", after the build.`,
+  toRules: "Go to the rules",
   kinds: { referral: "Referral rules", decline: "Decline rules", warning: "Warnings", endorsement: "Endorsements" } satisfies Record<PartKind, string>,
   part: ({ kinds, rows, items }: NotBuiltPart) => {
     const count = [...(rows === 0 ? [] : [plural(rows, "row", "rows")]), ...(items === 0 ? [] : [plural(items, "list item", "list items")])].join(" and ");
-    return `${kinds.map((kind) => SPEC_PLAN_TEXT.kinds[kind]).join(" and ")}: ${count === "" ? "" : `${count}, `}not built yet`;
+    return `${kinds.map((kind) => SPEC_PLAN_TEXT.kinds[kind]).join(" and ")}${count === "" ? "" : `: ${count}`}`;
   },
   allUsed: "Each section is on a page.",
   confirm: "Confirm the plan and build",
@@ -216,17 +219,16 @@ export function PlanStep({ plan, sections, base, asks, against, noAsk, readsLeft
   );
 }
 
-// The parts that Assist does not build yet, and then the sections that no page reads. The plan shows the sections open, because
+// The parts that the review of the rules reads (RulesReview.tsx), and then the sections that no page reads. The plan shows the sections open, because
 // the person confirms that the build leaves them out. The build shows their count, with the list closed: a specification can
 // have many, and the built sections must stay near. The parts are open in both, and they do not depend on the plan. built has the sections that built
-// something. The questions that code left out are open for each other section, because a lost question then has no other sign.
-export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed = [], unclearItems = [], built, closed = false }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; against?: readonly AskedAgainst[]; noAsk?: readonly NoAsk[]; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; built?: ReadonlySet<string>; closed?: boolean }) {
+// something. onRules goes to that review. The questions that code left out are open for each other section, because a lost question then has no other sign.
+export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed = [], unclearItems = [], built, closed = false, onRules }: { plan: SpecPlan; sections: readonly SpecSection[]; asks: readonly LeftOutAsks[]; against?: readonly AskedAgainst[]; noAsk?: readonly NoAsk[]; placed?: readonly PlacedSection[]; unclearItems?: readonly UnclearItems[]; built?: ReadonlySet<string>; closed?: boolean; onRules?: () => void }) {
   const { parts, noBuild } = useMemo(() => notBuilt(sections), [sections]);
   const byId = new Map(sections.map((section) => [section.id, section]));
   // Before the build, a part on a page can still build something.
   const hasBuilt = (sectionId: string) => (built === undefined ? !plan.notUsed.some((one) => one.sectionId === sectionId) : built.has(sectionId));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
-  const reasons = new Map(plan.notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
   const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
   const listOf = (label: string, items: SpecPlan["notUsed"]) => (
@@ -305,11 +307,18 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
       )}
       {parts.length > 0 && (
         <>
-          <h3 className="export-card__label">{SPEC_PLAN_TEXT.notBuiltYet}</h3>
-          <p className="compare__note">{SPEC_PLAN_TEXT.notBuiltYetLead}</p>
-          <ul className="build-list" aria-label={SPEC_PLAN_TEXT.notBuiltYet}>
+          <h3 className="export-card__label">{SPEC_PLAN_TEXT.rulesParts}</h3>
+          <p className="compare__note">{SPEC_PLAN_TEXT.rulesPartsLead}</p>
+          {onRules && (
+            <div className="export-row">
+              <button type="button" className="small-button" onClick={onRules}>
+                {SPEC_PLAN_TEXT.toRules}
+              </button>
+            </div>
+          )}
+          <ul className="build-list" aria-label={SPEC_PLAN_TEXT.rulesParts}>
             {parts.map((part) => (
-              <PartRow key={part.kinds.join()} part={part} byId={byId} reasons={reasons} />
+              <PartRow key={part.kinds.join()} part={part} byId={byId} />
             ))}
           </ul>
         </>
@@ -334,8 +343,8 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
   );
 }
 
-// reasons has the reason of the plan for each section on no page.
-function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection>; reasons: ReadonlyMap<string, string> }) {
+// It does not show the reason of the plan, which is only that the section asks no question.
+function PartRow({ part, byId }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection> }) {
   const name = SPEC_PLAN_TEXT.part(part);
   return (
     <li className="build-item" aria-label={name}>
@@ -343,17 +352,11 @@ function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMa
       <div className="build-open">
         {part.sectionIds.map((sectionId) => {
           const section = byId.get(sectionId);
-          const reason = reasons.get(sectionId);
           return (
             section && (
               <div key={sectionId} className="build-item">
                 <span className="mapping-row__source">{section.title}</span>
                 <SectionText section={section} />
-                {reason !== undefined && (
-                  <div className="build-open">
-                    <AssistSays text={reason} />
-                  </div>
-                )}
               </div>
             )
           );
