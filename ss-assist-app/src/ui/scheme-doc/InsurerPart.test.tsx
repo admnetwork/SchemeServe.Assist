@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewFile, viewWords } from "../../../test/file-viewer";
+import { leaveWork } from "../../../test/leave-work";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule } from "../../../test/chat-reads";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -797,15 +798,25 @@ describe("the use of the page", () => {
     expect(screen.queryByLabelText(SUMMARY_TEXT.text)).toBeNull();
   });
 
+  it("asks before a new read that drops the decisions for one insurer", async () => {
+    await openFor({ rules: [by(5101, "Ask Quillon first")] });
+    choose(INSURER_TEXT.values.no);
+    press(SPEC_TEXT.again);
+    expect(screen.getByRole("alertdialog").textContent).toContain("You have decisions for one insurer. Read the scheme again?");
+    press("Stay here");
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(true);
+  });
+
   it("gives the focus back after the question of a new read", async () => {
     await open();
     await write();
     edit();
+    screen.getByRole("button", { name: SPEC_TEXT.again }).focus();
     press(SPEC_TEXT.again);
-    press(SPEC_TEXT.askKeep);
+    press("Stay here");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: SPEC_TEXT.again }));
     press(SPEC_TEXT.again);
-    press(SPEC_TEXT.askRead);
+    leaveWork();
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
     await screen.findByRole("button", { name: SPEC_TEXT.markdown }, { timeout: 5_000 });
   });

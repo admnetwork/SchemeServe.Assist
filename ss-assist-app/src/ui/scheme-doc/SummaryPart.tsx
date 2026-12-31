@@ -3,6 +3,7 @@ import { LAYER_TEXT } from "../../domain/scheme-doc/document";
 import { DECISIONS, OTHER_SUBJECT, SUMMARY_PARTS, type SummaryGroup, type SummaryItem, type SummarySentence } from "../../domain/scheme-doc/summary";
 import { coverageTexts, DECISION_TEXT, endorsementDetails, exclusionsText, GROUPS_LEAD, groupTitle, inputTexts, markText, noGroupText, NO_SENTENCE, PART_TITLE, ruleDetails, summaryItemDetails, summaryItemWords, UNNAMED_LEAD, unnamedEndorsements, unitWords, warningText, type Titles } from "../../domain/scheme-doc/summary-section";
 import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
+import { Chevron } from "../icons";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { ShowAll, showAllText, useShowAll } from "./show-all";
@@ -175,6 +176,7 @@ function Group({ group, onGo }: { group: SummaryGroup; onGo: OnGo }) {
     <div>
       <h4>
         <button type="button" className="spec__toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => setIsOpen(!isOpen)}>
+          <Chevron open={isOpen} />
           {groupTitle(group)}
         </button>
       </h4>

@@ -274,6 +274,25 @@ export const readRatesAgainQuestion = (count: number): LeaveQuestion | undefined
         leave: "Yes, read them again",
       };
 
+// "Read again" of the product specification and of the export tables. A new read starts with no summary and no choice for an insurer.
+// summary: there is an answer of the model, or the run goes now. decisions: the person made a choice for one insurer.
+export function readSchemeAgainQuestion({ summary, decisions = false }: Readonly<{ summary?: Readonly<{ edits: number; running: boolean }>; decisions?: boolean }>): LeaveQuestion | undefined {
+  if (summary === undefined && !decisions) return undefined;
+  const edits = summary === undefined || summary.edits === 0 ? undefined : plural(summary.edits, "edit", "edits");
+  const names = [...(summary ? [`a summary${edits ? ` with ${edits}` : ""}`] : []), ...(decisions ? ["decisions for one insurer"] : [])];
+  return {
+    title: `You have ${listOf(names)}. Read the scheme again?`,
+    lines: [
+      ...(summary?.running ? ["The summary runs now. A new read stops it and drops the answers that came."] : []),
+      ...(edits ? [`A new read drops the summary and your ${edits}. To keep them, download the document first.`] : []),
+      ...(summary && !summary.running && !edits ? ["A new read drops the summary. To keep it, download the document first."] : []),
+      ...(decisions ? ["A new read drops your answers and decisions for this insurer, and the notes that you picked."] : []),
+    ],
+    stay: STAY,
+    leave: "Yes, read the scheme again",
+  };
+}
+
 // A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
 export const leaveOutQuestion = (label: string): LeaveQuestion => ({
   title: `You have a value that the rating does not have yet. Leave out ${label}?`,

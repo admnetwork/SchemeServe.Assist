@@ -1,4 +1,4 @@
-import { fireEvent } from "@testing-library/dom";
+import { fireEvent, screen } from "@testing-library/dom";
 import { json, type FetchHandler } from "../fake-fetch";
 import { MUTUAL } from "../three-insurers";
 import type { BoardState } from "./board";
@@ -61,7 +61,7 @@ const readAgain = async () => {
   await press("Edit: sentence 1", proposal());
   await type("Text of the sentence", "The product covers small made-up shops.", proposal());
   await press("Read again", proposal());
-  await proposal().findByRole("button", { name: "Keep the summary" });
+  await screen.findByRole("alertdialog");
 };
 const download = async () => {
   keepFiles();

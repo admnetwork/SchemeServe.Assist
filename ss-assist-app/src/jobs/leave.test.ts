@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, referenceQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
+import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, readSchemeAgainQuestion, referenceQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
 
 // The question before a click drops work in progress (slice 19 Task 24).
 
@@ -195,5 +195,37 @@ describe("The changes of a rating (slice 12 Part B Task 20)", () => {
     expect(leaveQuestion("view", { ratingEdits: 0 })).toBeUndefined();
     expect(leaveQuestion("view", { ratingEdits: 3 })).toMatchObject({ title: "You have a rating with 3 changes. Leave it?", lines: ["Your changes to the rating go. Assist does not keep them."] });
     expect(dropQuestion("remove", { ratingEdits: 1 })).toMatchObject({ title: "You have a rating with 1 change. Remove it?" });
+  });
+});
+
+describe("A new read of the scheme for a document or for the tables (slice 19)", () => {
+  it("asks only when the read drops something", () => {
+    expect(readSchemeAgainQuestion({})).toBeUndefined();
+    expect(readSchemeAgainQuestion({ summary: undefined, decisions: false })).toBeUndefined();
+  });
+
+  it("names the summary, its edits, and the run", () => {
+    expect(readSchemeAgainQuestion({ summary: { edits: 0, running: false } })).toEqual({
+      title: "You have a summary. Read the scheme again?",
+      lines: ["A new read drops the summary. To keep it, download the document first."],
+      stay: "Stay here",
+      leave: "Yes, read the scheme again",
+    });
+    expect(readSchemeAgainQuestion({ summary: { edits: 2, running: false } })).toMatchObject({
+      title: "You have a summary with 2 edits. Read the scheme again?",
+      lines: ["A new read drops the summary and your 2 edits. To keep them, download the document first."],
+    });
+    expect(readSchemeAgainQuestion({ summary: { edits: 1, running: true } })?.lines).toEqual([
+      "The summary runs now. A new read stops it and drops the answers that came.",
+      "A new read drops the summary and your 1 edit. To keep them, download the document first.",
+    ]);
+  });
+
+  it("names the decisions for one insurer", () => {
+    expect(readSchemeAgainQuestion({ decisions: true })).toMatchObject({
+      title: "You have decisions for one insurer. Read the scheme again?",
+      lines: ["A new read drops your answers and decisions for this insurer, and the notes that you picked."],
+    });
+    expect(readSchemeAgainQuestion({ summary: { edits: 0, running: false }, decisions: true })?.title).toBe("You have a summary and decisions for one insurer. Read the scheme again?");
   });
 });

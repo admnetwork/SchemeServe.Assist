@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { boundSession } from "../../../test/bound-session";
 import { rawRule, validSet } from "../../../test/chat-reads";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
@@ -74,6 +75,7 @@ afterEach(() => {
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const part = () => within(screen.getByRole("region", { name: SUMMARY_TEXT.title }));
+const question = () => screen.getByRole("alertdialog");
 const partText = () => screen.getByRole("region", { name: SUMMARY_TEXT.title }).textContent!;
 const ready = () => screen.findByRole("button", { name: SPEC_TEXT.markdown }, { timeout: 5_000 });
 const written = () => part().findByRole("heading", { name: SUMMARY_TEXT.missing }, { timeout: 5_000 });
@@ -334,22 +336,15 @@ describe("the edits and the files", () => {
     await waitFor(() => expect(acts(api)).toHaveLength(1));
     const before = api.calls.length;
     press(SPEC_TEXT.again);
-    expect(screen.getByRole("alert").textContent).toContain(SPEC_TEXT.askRun);
+    expect(question().textContent).toContain("The summary runs now. A new read stops it");
     expect(api.calls).toHaveLength(before);
-    // The run ends, so nothing is left to ask about.
+    press("Stay here");
+    // The run ends with no answer, so nothing is left to ask about.
     press(SUMMARY_TEXT.stop);
-    expect(screen.queryByRole("alert")).toBeNull();
-    held.resolve(reply([]));
-  });
-
-  it("asks only after a press, also when the person undoes an edit and makes a new one", async () => {
-    await openWritten(server());
-    change("My own words.");
     press(SPEC_TEXT.again);
-    expect(screen.getByRole("alert")).toBeTruthy();
-    press(`${SUMMARY_TEXT.undo}: sentence 1`);
-    fireEvent.change(screen.getByLabelText(SUMMARY_TEXT.text), { target: { value: "Other words." } });
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    held.resolve(reply([]));
+    await ready();
   });
 
   it("asks before a read that drops an edit", async () => {
@@ -358,23 +353,37 @@ describe("the edits and the files", () => {
     change("My own words.");
     const before = api.calls.length;
     press(SPEC_TEXT.again);
-    expect(screen.getByRole("alert").textContent).toContain(SPEC_TEXT.ask(1));
+    expect(question().textContent).toContain("A new read drops the summary and your 1 edit.");
     expect(api.calls).toHaveLength(before);
-    press(SPEC_TEXT.askKeep);
-    expect(screen.queryByRole("alert")).toBeNull();
+    press("Stay here");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect((screen.getByLabelText(SUMMARY_TEXT.text) as HTMLTextAreaElement).value).toBe("My own words.");
     press(SPEC_TEXT.again);
-    press(SPEC_TEXT.askRead);
+    leaveWork();
     await ready();
     expect(partText()).not.toContain("My own words.");
     expect(part().getByRole("button", { name: SUMMARY_TEXT.start })).toBeTruthy();
     expect(await markdown()).not.toContain("## Summary");
   });
 
-  it("drops a summary with no edit at a new read, and says so before", async () => {
-    await openWritten(server());
+  // Slice 19: a finished summary cost time and money, so a read asks also when it has no edit.
+  it("asks before a read that drops a finished summary with no edit, and Escape keeps it", async () => {
+    const api = server();
+    await openWritten(api);
     expect(partText()).toContain(SUMMARY_TEXT.drops);
+    const before = api.calls.length;
+    const again = screen.getByRole("button", { name: SPEC_TEXT.again });
+    again.focus();
     press(SPEC_TEXT.again);
+    expect(within(question()).getByRole("heading").textContent).toBe("You have a summary. Read the scheme again?");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Stay here" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(again);
+    expect(api.calls).toHaveLength(before);
+    expect(partText()).toContain("The product covers synthetic shops.");
+    press(SPEC_TEXT.again);
+    leaveWork();
     await ready();
     expect(partText()).not.toContain("The product covers synthetic shops.");
   });
