@@ -21,6 +21,8 @@ export const ASKED_TWICE_TEXT = {
   waits: (place: string, texts: readonly string[], isKept: boolean) => `${said(texts)} ${texts.length === 1 ? "comes" : "come"} before the question ${place} and ${texts.length === 1 ? "needs" : "need"} its answer. ${isKept ? "The broker then goes back to an earlier page." : "If you keep that question, the broker goes back to an earlier page."}`,
   keep: (place: string) => `Keep the one ${place}`,
   keepBoth: "Keep both",
+  keepAll: "Keep both for all",
+  keepAllNote: "This answers only the open lines. You can change each line after it.",
   onPage: (page: string) => `on page "${page}"`,
   ofSection: (title: string) => `of the section "${title}"`,
   shows: (place: string, text: string, shows: string | null) => `The one ${place}: "${text}" ${shows === null ? "always shows" : `shows when ${shows}`}.`,
@@ -44,12 +46,25 @@ export function SpecAskedTwice({ groups, sections, off, isRead, onKeep }: Props)
   const leaving = useLeave();
   if (groups.length === 0) return null;
   const T = ASKED_TWICE_TEXT;
-  const isOpen = groups.some(({ state }) => state === "open");
+  const open = groups.filter(({ state }) => state === "open");
+  // Both questions are there before the answer too, so this takes nothing out.
+  const keepAll = () => {
+    for (const { id } of open) onKeep(id, { keep: "both" });
+    document.getElementById(title)?.focus();
+  };
   return (
     <section className="export-card" aria-labelledby={title}>
-      <h2 id={title} className="export-card__title" tabIndex={-1} {...(isOpen ? { "data-to-decide": "" } : {})}>
+      <h2 id={title} className="export-card__title" tabIndex={-1} {...(open.length > 0 ? { "data-to-decide": "" } : {})}>
         {T.title}
       </h2>
+      {open.length > 1 && (
+        <div className="export-row">
+          <button type="button" className="small-button" disabled={off} onClick={keepAll}>
+            {T.keepAll}
+          </button>
+          <span className="mapping-row__source">{T.keepAllNote}</span>
+        </div>
+      )}
       <ul className="build-limits">
         {groups.map(({ id, state, kept, differs, sides, questions }) => {
           const pages = sides.map(({ page }) => page);
@@ -61,7 +76,7 @@ export function SpecAskedTwice({ groups, sections, off, isRead, onKeep }: Props)
           const titleOf = (sectionId: string) => sections.find((one) => one.id === sectionId)?.title ?? "";
           const words = questions.flatMap(({ later, copies }) => (later === null ? copies.map((one) => T.words(titleOf(one.sectionId), one.words)) : [T.later(copies.map((one) => titleOf(one.sectionId)), later)]));
           const line = state === "both" ? T.both : kept === null ? T.open(count, sides.length) : T.kept(placeOf(kept), count);
-          const choose = (keep: string) => leaving.ask(T.ask(isRead), () => onKeep(id, { keep }));
+          const choose = (keep: string) => leaving.ask(kept === null && keep === "both" ? undefined : T.ask(isRead), () => onKeep(id, { keep }));
           return (
             <li key={id}>
               {said(questions.map(({ text }) => text))}. {line}

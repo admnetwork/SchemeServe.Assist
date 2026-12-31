@@ -1247,6 +1247,8 @@ The page calls do not see each other. When a later sentence of the specification
 - Code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" All these questions are in one list. The page shows the words of the specification for each question. The question is in the open decisions, and the import can continue.
 - Sometimes a later sentence is the only text that asks for the question. The page then shows that sentence. The first button keeps the question of the section that holds the sentence. If that section built none, the first button keeps the first question.
 - Tick boxes that are answers of one question get no line. All other pairs get one, also "Full name" of the owner and of the driver. No simple rule separates that pair from "of the proposer" and "of the client", which can be one person.
+- "Keep both for all" answers each open line with "Keep both". It changes no choice that the person made.
+- A choice is for the pair that the person saw. When a section runs again, its question can get another text, type, option, page, or condition. The pair is then open again.
 - The person can keep one of them, or both. The page gives no button for a question that would then wait for its own answer. It names the earlier questions and pages that would wait for a later answer.
 - The one that stays is required when one of the two was required. A page that then has only titles goes.
 - When Assist already read the rules or the rates, the page asks first and says what Assist must read again. A button reads the rates with the old question again. It asks first when a change or a typed text of the person can go.

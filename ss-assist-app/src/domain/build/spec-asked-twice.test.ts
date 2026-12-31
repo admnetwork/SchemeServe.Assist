@@ -56,6 +56,22 @@ describe("a question that two calls built", () => {
     expect(nothingGoes(keeping("both", [first, second], { changes: later }))).toMatchObject([{ state: "both", kept: null }]);
   });
 
+  // A section can run again after the choice, and SchemeServe names stay the same then.
+  it("asks again when a question of the pair is not the one that the person saw", () => {
+    const old = run([first, second]);
+    const choices = { [old.groups[0]!.id]: { keep: "section-2" } };
+    const stateOf = (...replies: Reply[]) => run(replies, { choices }).groups.map(({ state }) => state);
+    expect(stateOf(first, second)).toEqual(["kept"]);
+    const pond = onYard("HasPondYN", "Is there a pond?", "YesNo");
+    // A question that is not of the pair changes nothing.
+    expect(stateOf(first, { ...second, operations: [...second.operations!, pond] })).toEqual(["kept"]);
+    expect(nothingGoes(run([first, { operations: [...second.operations!, pond], conditions: [...second.conditions!, when("HasPondYN", ["Yes"], "HasGeeseYN")] }], { choices })).map(({ state }) => state)).toEqual(["open"]);
+    const typed = (add: typeof onYard, name: string) => add(name, HAS, "Radio", list("Yes", "No"));
+    expect(stateOf({ ...first, operations: [typed(q as typeof onYard, "GeeseYN"), first.operations![1]!] }, { ...second, operations: [YARD, typed(onYard, "HasGeeseYN"), second.operations![2]!] })).toEqual(["open"]);
+    // The same names in another section.
+    expect(stateOf(first, { operations: [q("DogName", "Name of the dog")] }, second)).toEqual(["open"]);
+  });
+
   it("points each condition of another question and of a page to the one that stays", () => {
     const more: Reply = { ...second, operations: [...second.operations!, onYard("GooseFence", "Is the goose fence high?", "YesNo"), addPage("PagePond", "Pond"), addQuestion("PagePond", "PondDepth", { text: "Depth of the pond", controlType: "Number" })], conditions: [...second.conditions!, when("HasGeeseYN", ["Yes"], "GooseFence")] };
     const build = kennel(first, more);

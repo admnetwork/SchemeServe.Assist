@@ -8,11 +8,12 @@ import { importWithNoRules } from "../../../test/no-rules";
 import { given, replyFor } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { addQuestion, REPLIES, sectionReply, SPEC, specAct } from "../../../test/spec-build";
+import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { RULES_TEXT } from "./rules-review-text";
-import { ASKED_TWICE_TEXT } from "./SpecAskedTwice";
+import { ASKED_TWICE_TEXT, SpecAskedTwice } from "./SpecAskedTwice";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 import { CORRECTION_TEXT } from "./SpecCorrection";
@@ -110,4 +111,41 @@ it("asks when the conditions differ, counts it as a decision, and does not block
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
   fireEvent.click(button(ASKED_TWICE_TEXT.keepBoth));
   expect(decide()).toBeNull();
+});
+
+it("asks again after Run again when the question that stays has a new condition", async () => {
+  const yard = addQuestion("PagePremises", "HasYardYN", { text: "Is there a yard?", controlType: "YesNo" });
+  const fence = (controlType: string) => addQuestion("PagePremises", "FenceKind", { text: "Which fence?", controlType });
+  let runs = 0;
+  await build((title) => {
+    const reply = twice(title);
+    if (!title.startsWith("2.")) return reply;
+    runs += 1;
+    const operations = [...reply.operations, yard, fence(runs === 1 ? "NoSuchType" : "Text")];
+    return runs === 1 ? { ...reply, operations } : { ...reply, operations, conditions: [{ show: ["HasGeeseYN"], question: "HasYardYN", test: "is", answers: ["Yes"] }] };
+  });
+  fireEvent.click(button('Keep the one on page "Premises"'));
+  expect(list().getByText(/You kept the one on page "Premises"/)).toBeTruthy();
+  fireEvent.click(button(/Run again: 2/));
+  await waitFor(() => expect(runs).toBe(2));
+  expect(await screen.findByText(/Do they ask for the same thing\?/)).toBeTruthy();
+  expect(list().getByText(/The one on page "Premises": .* shows when "Is there a yard\?" is Yes\./)).toBeTruthy();
+});
+
+it("keeps both for each open pair with one button, and changes no choice of the person", () => {
+  const side = (sectionId: string, page: string) => ({ sectionId, page, canKeep: true, waits: [] });
+  const group = (id: string, state: TwiceGroup["state"], kept: string | null = null): TwiceGroup => ({ id, state, kept, differs: false, sides: [side("a", "Barn"), side("b", "Yard")], questions: [{ text: `Text ${id}`, later: null, copies: [] }] });
+  const onKeep = vi.fn();
+  const show = (...groups: TwiceGroup[]) => <SpecAskedTwice groups={groups} sections={[]} off={false} isRead={{ rules: true, rates: true }} onKeep={onKeep} />;
+  const { rerender } = render(show(group("1", "open"), group("2", "kept", "a"), group("3", "open")));
+  fireEvent.click(button(ASKED_TWICE_TEXT.keepAll));
+  // Nothing goes, so there is no question after the reading.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onKeep.mock.calls).toEqual([["1", { keep: "both" }], ["3", { keep: "both" }]]);
+  rerender(show(group("1", "both"), group("2", "kept", "a"), group("3", "both")));
+  expect(document.activeElement?.textContent).toBe(ASKED_TWICE_TEXT.title);
+  expect(screen.queryByRole("button", { name: /for all/ })).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: 'Keep the one on page "Yard"' })[0]!);
+  fireEvent.click(button("Yes, change the question"));
+  expect(onKeep).toHaveBeenLastCalledWith("1", { keep: "b" });
 });

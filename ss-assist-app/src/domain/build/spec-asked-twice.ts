@@ -247,7 +247,10 @@ export function askedTwice(input: Input): AskedTwice {
       const first = copies.find(({ sectionId }) => sectionId === id);
       return first === undefined ? [] : [sideOf(id, first.page)];
     });
-    const id = JSON.stringify([...inGroup].sort());
+    const showsOf = ({ built }: Copy) => conditionWords(records.filter(({ target }) => target === built.name), (name) => texts.get(name) ?? "");
+    // All that the person saw. The key has the text, the type, and the options. When a section runs again and one of these changes, the choice
+    // is not for this pair, so the person gets the question again.
+    const id = JSON.stringify(group.map(({ key, copies: all }) => [key, all.map((copy) => [copy.sectionId, copy.built.name, set.questionPages[copy.page]?.pageTitle ?? "", whenOf(set, copy, (name) => name), showsOf(copy)])]));
     const canKeep = (sectionId: string | undefined) => sides.some((side) => side.sectionId === sectionId && side.canKeep);
     const later = group.map((one) => laterOf(one, from));
     const holder = later.flatMap((one) => (one === undefined ? [] : sections.filter(({ start, end }) => start <= one.start && one.start < end))).find((one) => canKeep(one.id));
@@ -269,7 +272,7 @@ export function askedTwice(input: Input): AskedTwice {
       questions: group.map((one, index) => ({
         text: one.copies[0]!.built.text,
         later: later[index] === undefined ? null : shownWords(later[index]!.text),
-        copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, shows: conditionWords(records.filter(({ target }) => target === copy.built.name), (name) => texts.get(name) ?? ""), words: wordsOf(copy, from) })),
+        copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, shows: showsOf(copy), words: wordsOf(copy, from) })),
       })),
     };
   });
