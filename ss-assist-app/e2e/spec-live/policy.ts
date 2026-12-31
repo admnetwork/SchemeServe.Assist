@@ -1,4 +1,4 @@
-import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } from "./page-state";
+import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageSuggestion } from "./page-state";
 
 // The choices of the start-to-end run. Each policy is fixed, so that two runs can be compared. It says nothing about the right answer for a
 // real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here.
@@ -22,8 +22,9 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 //   each choice with all the questions. When the page does not show which question the rule has, the run stops.
 //
 // careful, the default, acts as a careful person:
-// - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
-//   reading, it adds a question that comes from the text of a rule, and Assist reads that text again.
+// - It accepts each suggested question before the reading of the rules. After the reading, it adds a question that comes from the text of a
+//   rule, and Assist reads that text again. When the page asks if a question of the build gives the same fact, it uses the question of the
+//   build. A rule that still has no fact then goes out or loses a part, and the run writes no question for it. The choices have both texts.
 // - Before it leaves out a group with a rule that declines, it opens the group and adds the suggested question of that rule.
 // - When no suggested question solves a decline, it writes a Yes/No question from the text of that rule, and Assist reads the text again. The
 //   referrals and the declines that lack the same fact get the question too, when the page shows the same words for it. Each decline
@@ -96,8 +97,9 @@ const pressOf = (decision: PageDecision, button: PageButton | undefined): Move |
 // What the run did before, for the careful policy. accepted: the questions that were in the build before the reading. asked: the decisions
 // that added a question. askedTexts: the titles of the groups that did. wordings: the identifiers with a test wording. written: the questions
 // that the run wrote, each with the text that gave it. problem: why the build did not take it.
-export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[] };
-export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [] });
+// repeats: the suggested questions that the run did not add, because the build asks for the same fact.
+export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[]; repeats: string[] };
+export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [], repeats: [] });
 export const memoryKey = ({ kind, key }: Pick<PageDecision, "kind" | "key">) => `${kind} ${key}`;
 
 // A Yes/No question that asks for the fact in a text, with no word about the decision.
@@ -155,7 +157,7 @@ function amountMove(decision: PageDecision, open: () => Move | undefined): Move 
 
 // The move of the careful policy, "wait" for a group whose rules are open one by one, or undefined when the first answer is right.
 function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | undefined {
-  const { accepted, asked, askedTexts, wordings, written } = memory;
+  const { accepted, asked, askedTexts, wordings, written, repeats } = memory;
   const { kind, buttons, text, question, sides = [] } = decision;
   const opening = (name: RegExp): Move | undefined => {
     const move = pressOf(decision, buttons.find((one) => one.isToggle && !one.isOpen && !one.isOff && name.test(one.name)));
@@ -172,7 +174,8 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   if (eachRow !== undefined) return eachRow;
   // The title of a group has its question.
   const inBuild = [...accepted, ...written.map((one) => one.question)];
-  const isNew = !asked.has(memoryKey(decision)) && (kind === "group" ? !inBuild.some((one) => text.includes(one)) : question !== null && !inBuild.includes(question) && !askedTexts.some((one) => one.includes(question)));
+  const isRepeat = repeats.some((one) => (kind === "group" ? text.includes(one) : question === one));
+  const isNew = !isRepeat && !asked.has(memoryKey(decision)) && (kind === "group" ? !inBuild.some((one) => text.includes(one)) : question !== null && !inBuild.includes(question) && !askedTexts.some((one) => one.includes(question)));
   const add = isNew ? pressOf(decision, buttons.find((one) => ADD.test(one.name) && !one.isOff)) : undefined;
   if (add !== undefined) return { ...add, adds: true };
   if (kind === "group" && decision.key === FACT_GROUP) {
@@ -196,7 +199,7 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   if (eachAlone !== undefined && !isTotal) return eachAlone;
   const addForm = opening(/^(Add a question|Their total: add a question)/);
   if (addForm !== undefined) return addForm;
-  const write = decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined, isTotal) : undefined;
+  const write = !isRepeat && decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined, isTotal) : undefined;
   if (write !== undefined) return write;
   const isInPart = eachAlone !== undefined || buttons.some(({ name }) => IN_PART.test(name));
   if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
@@ -289,7 +292,23 @@ export function unknownButtons(decisions: readonly PageDecision[], policy: Polic
 }
 
 // The next suggested question to accept. After each one, the page says which other ones can now be the same.
-export const nextSuggestion = (suggestions: readonly PageSuggestion[]): PageSuggestion | undefined => suggestions.find(({ isAsked, button }) => !isAsked && !button.isOff);
+// repeats: the suggestions that stay out. Two suggestions can have the same words, so each one counts for one suggestion.
+export function nextSuggestion(suggestions: readonly PageSuggestion[], repeats: readonly string[] = []): PageSuggestion | undefined {
+  const left = [...repeats];
+  return suggestions.find(({ text, button }) => {
+    const at = left.indexOf(text);
+    if (at !== -1) left.splice(at, 1);
+    return at === -1 && !button.isOff;
+  });
+}
+
+// The one dialog that the script can answer, before a suggested question that can repeat a question of the build.
+export const USE_BUILD = "Use the question of the build";
+const REPEAT = /^The build asks "(.+)"\. Does its answer give this fact\?$/;
+export const repeatOf = (dialog: PageDialog): { asks: string; button: PageButton } | undefined => {
+  const [asks, button] = [REPEAT.exec(dialog.title)?.[1], dialog.buttons.find(({ name }) => name === USE_BUILD)];
+  return asks === undefined || button === undefined ? undefined : { asks, button };
+};
 
 // The next choice for an item of the mapping review: a value of its list, else a target that Assist found, else the list of the environment.
 export function nextMapping(mappings: readonly PageMapping[]): { name: string; words: string; choose?: { at: number; value: string }; toggle?: number } | undefined {

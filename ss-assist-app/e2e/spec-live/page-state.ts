@@ -5,8 +5,13 @@
 export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean };
 // isOff: the person cannot change it, such as a step that the import needs.
 export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: boolean };
-// A suggested question that the person did not accept. isAsked: the build has a question that can be the same.
-export type PageSuggestion = { text: string; isAsked: boolean; button: PageButton };
+// A suggested question that the person did not accept. asks: the question of the build that can be the same, or null. sections: the sections of
+// the specification that need it.
+export type PageSuggestion = { text: string; asks: string | null; sections: string[]; button: PageButton };
+// A question that covers the page. The rest of the page waits for its answer.
+export type PageDialog = { title: string; buttons: PageButton[] };
+// Two or more questions that sections built with the same words, or nearly the same. words: what the specification says. isOpen: no answer yet.
+export type PagePair = { text: string; words: string[]; isOpen: boolean; keepBoth: PageButton | null };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
 // - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
 // - losesPriceOf: the page can only leave out this table for the decision, and the table gives the price of a cover.
@@ -32,6 +37,10 @@ export type PageState = {
   buttons: PageButton[];
   switches: PageSwitch[];
   suggestions: PageSuggestion[];
+  dialog: PageDialog | null;
+  pairs: PagePair[];
+  // One button that keeps both for each open pair.
+  keepAllPairs: PageButton | null;
   // The titles of the sections that need a reason, each with its field and its button.
   leftSections: { title: string; fieldAt: number; button: PageButton }[];
   decisions: PageDecision[];
@@ -185,6 +194,12 @@ export function readPage(): PageState {
     ...shown(".mapping-row--choice, .mapping-row--unresolved, .map-row--unresolved").map((one) => ({ place: placeOf(one), text: rowText(one) || short(one.textContent) })),
     ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
   ].filter(({ text }) => text !== "");
+  const [dialogBox] = shown('[role="alertdialog"], dialog[open]');
+  const pairBox = shown("section h2").find((one) => clean(one.textContent) === "Questions that can be the same")?.closest("section");
+  const samePairs = [...(pairBox?.querySelectorAll(":scope > ul > li") ?? [])].map((one): PagePair => {
+    const text = clean([...one.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(""));
+    return { text, words: [...one.querySelectorAll("p")].map((line) => clean(line.textContent)), isOpen: !/ You kept (both|the ones? .+)\.$/.test(text), keepBoth: buttonsIn(one).find(({ name }) => name === "Keep both") ?? null };
+  });
   const labelOf = (one: HTMLInputElement) => clean(one.getAttribute("aria-label") ?? one.labels?.[0]?.textContent);
   return {
     ratings,
@@ -219,8 +234,13 @@ export function readPage(): PageState {
     switches: allInputs.flatMap((one, index) => (one.type === "checkbox" && isShown(one) ? [{ index, name: labelOf(one), isOn: one.checked, isOff: one.disabled }] : [])),
     suggestions: shown("section:has([data-suggestions]) .mapping-list > li").flatMap((row) => {
       const button = buttonsIn(row).find(({ name }) => name.startsWith("Accept: "));
-      return button === undefined ? [] : [{ text: nameOf(row), isAsked: clean(row.textContent).includes('The build asks "'), button }];
+      const notes = [...row.querySelectorAll("p")].map((one) => clean(one.textContent));
+      const found = (pattern: RegExp) => [...new Set(notes.flatMap((one) => pattern.exec(one)?.[1] ?? []))];
+      return button === undefined ? [] : [{ text: nameOf(row), asks: found(/^The build asks "(.+)"\. Compare /)[0] ?? null, sections: found(/^From the specification, section "(.*)":$/), button }];
     }),
+    dialog: dialogBox === undefined ? null : { title: clean(dialogBox.querySelector("h1, h2, h3")?.textContent) || clean(dialogBox.textContent).slice(0, 200), buttons: buttonsIn(dialogBox) },
+    pairs: samePairs,
+    keepAllPairs: pairBox == null ? null : (buttonsIn(pairBox).find(({ name }) => name === "Keep both for all") ?? null),
     leftSections: shown('input[aria-label^="Reason not to build "]').flatMap((field) => {
       const button = field.closest("form")?.querySelector("button");
       return button ? [{ title: nameOf(field).slice("Reason not to build ".length), fieldAt: allInputs.indexOf(field as HTMLInputElement), button: buttonOf(button) }] : [];

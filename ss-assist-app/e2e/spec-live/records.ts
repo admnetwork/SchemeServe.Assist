@@ -53,6 +53,37 @@ export function ruleLines(posts: readonly Post[]): string[] {
     });
 }
 
+// The names that a condition of a rule reads. A column has the name of its table before it.
+const namesInCondition = ({ parameters }: Row): string[] => {
+  const given = new Map(listOf(parameters).map(({ name, value }) => [String(name), String(value)]));
+  const [question, column] = [given.get("QuestionName"), given.get("ColumnName")];
+  return question === undefined ? [...given.values()] : [column === undefined ? question : `${question}_${column}`];
+};
+// A condition with the value NOT_USED fits each answer. A formula has the name of a sum with "_Cover" after it.
+const namesInRating = ({ tables }: Row): string[] =>
+  listOf(tables).flatMap(({ rows }) => listOf(rows)).flatMap(({ conditions, actions }) => [
+    ...listOf(conditions).filter(({ value }) => value !== "NOT_USED").map(({ parameter }) => String(parameter ?? "")),
+    ...listOf(actions).flatMap(({ value }) => String(value ?? "").match(/[A-Za-z]\w*/g) ?? []).map((name) => name.replace(/_Cover$/, "")),
+  ]);
+
+// One line for each optional question or column that a rule or a rating of the import reads. With no answer, the rule can stay quiet and the
+// price can be too low.
+export function optionalQuestionsRead(posts: readonly Post[]): string[] {
+  const own = (path: string) => posts.filter((one) => one.path === path).map(({ body }) => body);
+  const readers = [
+    ...own("/rules/").sort((a, b) => Number(a.priority) - Number(b.priority)).map((rule) => ({ by: `rule ${String(rule.priority)}`, names: listOf(rule.conditions).flatMap(namesInCondition) })),
+    ...own("/ratings/").map((rating) => ({ by: `the rating ${String(rating.recordType)}`, names: namesInRating(rating) })),
+  ];
+  const asked = listOf(savedSet(posts)?.questionPages).flatMap((page) => listOf(page.questions)).flatMap((one) => [
+    { name: String(one.formName), text: String(one.text), one },
+    ...listOf(one.columns).map((column) => ({ name: `${String(one.formName)}_${String(column.formName)}`, text: `${String(column.text)}, in "${String(one.text)}"`, one: column })),
+  ]);
+  return asked.filter(({ one }) => one.required !== true && one.controlType !== "Total").flatMap(({ name, text }) => {
+    const by = [...new Set(readers.filter(({ names }) => names.includes(name)).map((reader) => reader.by))];
+    return by.length === 0 ? [] : [`${text} (${name}): ${by.join(", ")}`];
+  });
+}
+
 const words = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const optionsText = ({ options }: Row) => (listOf(options).length === 0 ? "" : ` [${listOf(options).map(({ key, value }) => words(value ?? key)).join(" / ")}]`);
 const questionText = (one: Row) => `${words(one.text) || words(one.formName)} (${words(one.formName)}), ${words(one.controlType)}${one.required === true ? ", required" : ""}${optionsText(one)}`;

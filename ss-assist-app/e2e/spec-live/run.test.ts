@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanup, configure, fireEvent, render, screen as page } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRating, getRating, listRatings } from "../../src/client/ratings";
 import { fakeCore } from "../../test/fake-core";
@@ -12,6 +12,9 @@ import { listSpec } from "../../test/rules-review";
 import { FULL, open as openRules } from "../../test/rules-review-view";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
+import { repeatQuestion } from "../../src/ui/build/repeat-question";
+import { ASKED_TWICE_TEXT, SpecAskedTwice } from "../../src/ui/build/SpecAskedTwice";
+import type { TwiceGroup } from "../../src/domain/build/spec-asked-twice";
 import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
 import { agreeText, RATING_TEXT, VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
 import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
@@ -20,8 +23,8 @@ import { test as tests } from "../../test/rule-result";
 import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, TEST_WORDING } from "./policy";
-import { ruleLines } from "./records";
+import { newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, USE_BUILD } from "./policy";
+import { optionalQuestionsRead, ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { choicesOf, exampleLines, STEPS, stepsOf, type Screen, type Step } from "./steps";
 
@@ -132,7 +135,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // The defaults of the documents are in use, and each preview has a picture.
   expect(notes["pressed the defaults of the documents"]).toBe(false);
   expect(pictures).toHaveLength(STEPS.length + 2);
-  expect(pictures).toEqual(expect.arrayContaining(["09-read-the-documents-preview-of-Statement-of-Fact.png", "09-read-the-documents-preview-of-Policy-Schedule.png"]));
+  expect(pictures).toEqual(expect.arrayContaining(["10-read-the-documents-preview-of-Statement-of-Fact.png", "10-read-the-documents-preview-of-Policy-Schedule.png"]));
   expect(saved.get("document-Policy-Schedule.html")).toContain("Wording needed");
   // The person still sees the decisions of the documents after the hand over, and the notes about the import.
   const open = report.stillOpen.map(({ step, place, text }) => `${step} | ${place} | ${text}`).join("\n");
@@ -140,7 +143,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(open).toMatch(/hand over \| What to know before the import \| .*no category, no insurer/);
   expect(reportText(report)).toContain("What the person still sees as open or missing:");
   expect(pictures[0]).toBe("01-sign-in.png");
-  expect(saved.get("07-make-the-choices.txt")).toContain("No decision is open");
+  expect(saved.get("08-make-the-choices.txt")).toContain("No decision is open");
   // The specification has no rate, so there is no reading and no rating.
   expect(notes.rating).toBe("The specification has no rate.");
   expect(notes["how Assist made the sections"]).toBe("Assist used the text as it is.");
@@ -152,7 +155,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // The set is published for a rating.
   expect(notes["published question sets"]).toBe(1);
   // The closed lists are in the text, and the page after it has them closed again.
-  expect(saved.get("07-make-the-choices.txt")).toContain("Warn the broker to ask again about the vet");
+  expect(saved.get("08-make-the-choices.txt")).toContain("Warn the broker to ask again about the vet");
   expect(readPage().buttons.filter(({ name, isToggle, isOpen }) => isToggle && isOpen && name.startsWith("Close the list"))).toEqual([]);
   const rules = saved.get("rules.txt")!.trimEnd().split("\n");
   expect(rules).toHaveLength(11);
@@ -477,6 +480,81 @@ it("knows the new answers of the rating about slices, a number of things, and th
   document.body.innerHTML = "";
 });
 
+// The suggested question has nearly the words of a question that the build has.
+const ROOF = ["What is the material of the roof?", "What is the material of the roof now?"] as const;
+const repeatingModel: typeof pathModel = (url, init) =>
+  (JSON.parse(String(init.body)) as ActBody).task === "build-suggest"
+    ? sectionReply({ suggestions: [{ quotes: ["Refer a thatch roof, after a talk with the client"], question: ROOF[1], controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs the roof." }], notes: [] })
+    : pathModel(url, init);
+it.each([
+  ["before the reading of the rules", STEPS, "accept the suggested questions"],
+  ["at its rule", STEPS.filter(({ name }) => name !== "accept the suggested questions"), "make the choices"],
+] as const)("uses the question of the build when a suggested question can repeat it %s", async (_name, steps, at) => {
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, repeatingModel));
+  const report = await runSteps(steps, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const choices = report.steps.flatMap(({ step: name, notes }) => ((notes.choices as { choice: string; entries?: string[] }[]) ?? []).map((one) => ({ name, ...one })));
+  const [repeat, ...others] = choices.filter(({ choice }) => choice === USE_BUILD);
+  expect(others).toEqual([]);
+  expect(repeat).toMatchObject({ name: at, decision: `The build asks "${ROOF[0]}". Does its answer give this fact?`, entries: expect.arrayContaining([`Not added: "${ROOF[1]}"`, `The build asks: "${ROOF[0]}"`, expect.stringMatching(/^Section: ".+"$/)]) });
+  // The run adds no question, and it writes none for the same rule.
+  expect(notesOf(report)["questions that the run wrote"]).toEqual([]);
+  expect(notesOf(report).records).toMatchObject({ questionsByPage: { Kennel: 6 } });
+  const overview = saved.get("overview.txt")!;
+  expect(overview.slice(overview.indexOf("THE CHOICES OF THE RUN"))).toContain(`${USE_BUILD} <- The build asks "${ROOF[0]}". Does its answer give this fact?\n    Not added: "${ROOF[1]}"\n    The build asks: "${ROOF[0]}"\n    Section: "`);
+  expect(overview).toContain("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS");
+}, 90_000);
+
+it.each([[1, "Keep both"], [2, "Keep both for all"]] as const)("keeps both of the questions that two sections built, for %i of them", async (count, choice) => {
+  const group = (at: number): TwiceGroup => {
+    const text = `Is there a pond ${at}?`;
+    const side = (sectionId: string, page: string) => ({ sectionId, page, canKeep: true, waits: [] });
+    const copy = (sectionId: string, name: string) => ({ sectionId, name, text, words: `words of ${name}`, shows: null });
+    return { id: `g${at}`, state: "open", kept: null, differs: false, sides: [side("s1", "Yard"), side("s2", "Garden")], questions: [{ text, later: null, copies: [copy("s1", `A${at}`), copy("s2", `B${at}`)] }] } as unknown as TwiceGroup;
+  };
+  const Card = () => {
+    const [groups, setGroups] = useState(Array.from({ length: count }, (_, at) => group(at)));
+    return createElement(SpecAskedTwice, { groups, sections: [], off: false, isRead: { rules: false, rates: false }, onKeep: (id) => setGroups((old) => old.map((one) => (one.id === id ? { ...one, state: "both" } : one))) });
+  };
+  render(createElement(Card));
+  const screen = { read: async () => readPage(), press: async ({ index }: { index: number }) => void fireEvent.click(document.querySelectorAll("button")[index]!) } as unknown as Screen;
+  const report = await runSteps(STEPS.filter(({ name }) => name === "keep the questions that can be the same"), deps(specCore(), screen).own);
+  expect(report).toMatchObject({ ok: true });
+  expect(report.steps[0]!.notes.choices).toEqual(Array.from({ length: count }, (_, at) => ({ kind: "pair", choice, decision: expect.stringMatching(new RegExp(`^"Is there a pond ${at}\\?"\\. These two questions have the same words`)), entries: [expect.stringContaining(`words of A${at}`), expect.stringContaining(`words of B${at}`)] })));
+  expect(readPage().pairs.map(({ isOpen }) => isOpen)).toEqual(Array.from({ length: count }, () => false));
+});
+
+it("stops at a dialog that it does not know, and names its buttons", async () => {
+  document.body.innerHTML = '<div inert><section class="rating-editor"></section></div><div role="alertdialog"><h2>Do you want to go?</h2><button>Stay</button><button>Go</button></div>';
+  const screen = { read: async () => readPage(), press: async () => {} } as unknown as Screen;
+  for (const name of ["keep the questions that can be the same", "accept the suggested questions", "make the choices", "make the rating", "hand over"]) {
+    const report = await runSteps(STEPS.filter((one) => one.name === name), deps(specCore(), screen).own);
+    expect(report.steps[0]!.error).toBe('The page asks a question that the script does not know: "Do you want to go?" The buttons are: "Stay", "Go".');
+  }
+  document.body.innerHTML = "";
+});
+
+it("knows the words of the dialog and of the card about questions that can be the same", () => {
+  const { title, stay, leave } = repeatQuestion("A?")!;
+  const button = { index: 0, name: stay, isOff: false, isToggle: false, isOpen: false };
+  expect(repeatOf({ title, buttons: [button, { ...button, name: leave }] })).toEqual({ asks: "A?", button });
+  expect([ASKED_TWICE_TEXT.title, ASKED_TWICE_TEXT.keepBoth, ASKED_TWICE_TEXT.keepAll, ASKED_TWICE_TEXT.both, ASKED_TWICE_TEXT.kept("P", 2)]).toEqual(["Questions that can be the same", "Keep both", "Keep both for all", "You kept both.", "You kept the ones P."]);
+});
+
+it("names each optional question that a rule or a price reads", () => {
+  const ask = (formName: string, more: object = {}) => ({ formName, text: `${formName}?`, controlType: "Number", ...more });
+  const set = { questionPages: [{ questions: [ask("Dogs"), ask("Cats", { required: true }), ask("Birds"), ask("Net", { controlType: "Total" }), ask("Fish"), ask("Homes", { required: true, columns: [ask("Sum"), ask("Kind")] })] }] };
+  const rule = { priority: 3, conditions: ["Dogs", "Cats", "Net"].map((value) => ({ parameters: [{ name: "QuestionName", value }] })) };
+  const inTable = { priority: 2, conditions: [{ parameters: [{ name: "QuestionName", value: "Homes" }, { name: "ColumnName", value: "Kind" }] }] };
+  const rating = { recordType: "FirstPremium", tables: [{ rows: [{ conditions: [{ name: "Answer", parameter: "Dogs", value: "1-5" }, { name: "Answer", parameter: "Birds", value: "NOT_USED" }], actions: [{ name: "SetCover", parameter: "X", value: "[Homes_Sum_Cover]" }] }] }] };
+  expect(optionalQuestionsRead([{ path: "/questionsets/scheme/1/", body: set }, { path: "/rules/", body: rule }, { path: "/rules/", body: inTable }, { path: "/ratings/", body: rating }])).toEqual([
+    "Dogs? (Dogs): rule 3, the rating FirstPremium",
+    'Sum?, in "Homes?" (Homes_Sum): the rating FirstPremium',
+    'Kind?, in "Homes?" (Homes_Kind): rule 2',
+  ]);
+});
+
 it("asks the suggested question of a rule that declines before its group goes out", () => {
   const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });
   const group = (isOpen: boolean, hasDecline = true): PageDecision => ({ kind: "group", key: "underwriter-decision", text: "Do you leave out 2 rules?", list: null, question: null, hasDecline, buttons: [button("Leave all out: rules", 0), button(isOpen ? "Close the single rules: rules" : "Decide each rule: rules", 1, true, isOpen)] });
@@ -615,6 +693,11 @@ it("lists the price of each example case, and says that a normal case has a pric
   const { own, saved } = deps(core, appScreen(core, pathModel, RATED_SPEC));
   expect((await runSteps(STEPS, own)).ok).toBe(true);
   expect(saved.get("overview.txt")!).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case does not refer because of its price\. .+\n  One property, Buildings only: £\d+\.\d\d\. Premium £/);
+  // The names come from the records that the import wrote.
+  const optional = saved.get("overview.txt")!.split("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS\n")[1]!.split("\n\n")[0]!;
+  expect(optional).toMatch(/\(Dogs\): rule \d+/);
+  expect(optional).toMatch(/^  Sum insured of the buildings, in "Properties" \(MP_BuildingsSI\): .*the rating First Premium$/m);
+  expect(optional).toMatch(/^  Roof of the property, in "Properties" \(MP_Roof\): rule \d+, the rating First Premium$/m);
 }, 90_000);
 
 it("imports with no ratings when the run asks for it", async () => {
@@ -811,7 +894,14 @@ it("acts as a careful person, and takes the first answer only when the run asks 
   expect(nextMove([asking], "careful", { ...newMemory(), asked: new Set(["item k"]) })?.words).toBe("Leave out: A");
   expect(next({ text: "Refers when the roof is flat" })).toBe("Build it without that part: A");
   const button = { index: 1, name: "Accept: A", isOff: false, isToggle: false, isOpen: false };
-  expect(nextSuggestion([{ text: "A", isAsked: true, button }, { text: "B", isAsked: false, button }])?.text).toBe("B");
+  expect(nextSuggestion(["A", "A", "B"].map((text) => ({ text, asks: null, sections: [], button })), ["A", "A"])?.text).toBe("B");
+  // The build asks for the same fact, so the run writes no question for the rule. The rule then gets its other answer.
+  const form = { textAt: 0, typeAt: 0, placeAt: 0, places: ["page:P"], send: button, problem: "" };
+  const rule = { name: "Declines when A is Yes", quote: "Decline A", does: "declines" as const, fact: "A", isDecided: false };
+  const lacking: PageDecision = { kind: "item", key: "k", text: rule.name, question: "Is A true?", list: null, form, rules: [rule], buttons: [{ ...button, name: "Leave out: A" }] };
+  const memory = { ...newMemory(), asked: new Set(["item k"]) };
+  expect(nextMove([lacking], "careful", memory)?.words).toMatch(/^Write a question: /);
+  expect(nextMove([lacking], "careful", { ...memory, repeats: ["Is A true?"] })?.words).toBe("Leave out: A");
 });
 
 it("writes a rule with a column of a table, an empty value, and a type with no words", () => {

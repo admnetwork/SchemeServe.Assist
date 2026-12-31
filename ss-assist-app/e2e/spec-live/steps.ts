@@ -1,6 +1,6 @@
 import type { SpecCore } from "./core";
-import type { PageState, PageSwitch } from "./page-state";
-import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons, REFER_COVER } from "./policy";
+import type { PageState, PageSuggestion, PageSwitch } from "./page-state";
+import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons, REFER_COVER, repeatOf, USE_BUILD } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
@@ -59,12 +59,24 @@ const buttonOf = (state: PageState, name: string | RegExp) => state.buttons.filt
 const canPress = (state: PageState, name: string | RegExp) => buttonOf(state, name)?.isOff === false;
 
 // Looks at the page until isDone. It has no limit for the full time: it fails when nothing changes for quietMs.
+// A dialog covers the page, so each later step would wait for nothing.
+function stopAtDialog({ dialog }: PageState): void {
+  if (dialog != null) throw new Error(`The page asks a question that the script does not know: "${dialog.title}" The buttons are: ${dialog.buttons.map(({ name }) => `"${name}"`).join(", ")}.`);
+}
+
+// Reads the page, and stops at a dialog.
+async function look({ screen }: StepContext): Promise<PageState> {
+  const state = await screen.read();
+  stopAtDialog(state);
+  return state;
+}
+
 async function waitFor(context: StepContext, what: string, isDone: (state: PageState) => boolean, quietMs = context.quietMs): Promise<PageState> {
-  const { screen, signs, check, now, pause } = context;
+  const { signs, check, now, pause } = context;
   let [last, since] = ["", now()];
   for (;;) {
     check();
-    const state = await screen.read();
+    const state = await look(context);
     if (isDone(state)) return state;
     const sign = `${signs()} ${withoutClock(state.text)}`;
     if (sign !== last) [last, since] = [sign, now()];
@@ -166,23 +178,46 @@ const buildPages: Step = {
 };
 
 // Only for the careful policy. The questions are then in the build before the rules are read, so Assist reads each text one time.
+// Both questions are in the build before the answer too, so this takes nothing out.
+const keepPairs: Step = {
+  name: "keep the questions that can be the same",
+  run: async (context) => {
+    const { pairs, keepAllPairs } = await look(context);
+    const open = pairs.filter(({ isOpen }) => isOpen);
+    if (open.length === 0) return;
+    const button = keepAllPairs ?? (open.length === 1 ? open[0]!.keepBoth : null);
+    if (button === null) throw new Error(`The script finds no button that keeps both questions for: ${open.map(({ text }) => text).join(" / ")}`);
+    await press(context, button.name);
+    await waitFor(context, "the answer for each question that two sections built", (page) => !page.pairs.some(({ isOpen }) => isOpen), SHORT_MS);
+    context.note("choices", open.map(({ text, words }): Choice => ({ kind: "pair", decision: text, choice: button.name, entries: words })));
+  },
+};
 const acceptQuestions: Step = {
   name: "accept the suggested questions",
   run: async (context) => {
-    const { accepted } = context.memory;
+    const { accepted, repeats } = context.memory;
+    const choices: Choice[] = [];
     context.note("accepted questions", accepted);
+    context.note("choices", choices);
     for (;;) {
       context.check();
-      const { suggestions } = await context.screen.read();
-      const next = nextSuggestion(suggestions);
+      const { suggestions } = await look(context);
+      const next = nextSuggestion(suggestions, repeats);
       if (next === undefined) {
-        context.note("questions that can repeat another one", suggestions.map(({ text }) => text));
-        context.note(LEFT_OUT, pointsOf("Suggested questions that can repeat another one", suggestions.map(({ text }) => text)));
+        context.note("questions that can repeat another one", [...repeats]);
+        context.note(LEFT_OUT, pointsOf("Suggested questions that can repeat another one", repeats));
         return;
       }
       if (accepted.includes(next.text) || accepted.length > MOST_MOVES) throw new Error(`The accept has no effect: "${next.text}".`);
-      accepted.push(next.text);
       await context.screen.press(next.button);
+      const repeat = await answerRepeat(context, (text) => text === next.text, [next]);
+      if (repeat !== undefined) {
+        choices.push(repeat);
+        continue;
+      }
+      accepted.push(next.text);
+      // The page says that the two can be the same, but it asks nothing.
+      if (next.asks !== null) choices.push({ kind: "question", decision: `The page says that "${next.text}" can repeat "${next.asks}".`, choice: "Accept", entries: [`Section: ${next.sections.map((title) => `"${title}"`).join(", ")}`] });
     }
   },
 };
@@ -207,7 +242,8 @@ const readRules: Step = {
   },
 };
 
-async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move): Promise<void> {
+// Gives another choice when the page asks about the question that the move adds, and the question then stays out.
+async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move, suggestions: readonly PageSuggestion[] = []): Promise<Choice | undefined> {
   const { screen, pause, memory } = context;
   if (write !== undefined) {
     memory.written.push({ from: write.from, question: write.question });
@@ -221,7 +257,7 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
     const problem = formOf(await screen.read())?.problem ?? "";
     if (problem !== "") {
       memory.written.at(-1)!.problem = problem;
-      return;
+      return undefined;
     }
   }
   if (choose !== undefined) await screen.choose(choose.at, choose.value);
@@ -231,7 +267,9 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
     if (!memory.wordings.includes(wording.identifier)) memory.wordings.push(wording.identifier);
   }
   if (button !== undefined) await screen.press(button);
-  if (adds !== true && write === undefined) return;
+  if (adds !== true && write === undefined) return undefined;
+  const repeat = await answerRepeat(context, (text) => (decision.kind === "group" ? decision.text.includes(text) : decision.question === text), suggestions);
+  if (repeat !== undefined) return { ...repeat, entries: [...repeat.entries!, `For: ${decision.text}`] };
   if (adds === true) {
     memory.asked.add(memoryKey(decision));
     if (decision.kind === "group") memory.askedTexts.push(decision.text);
@@ -240,6 +278,7 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
   await pause(POLL_MS);
   await finish(context, { ...RULES_JOB, isDone: () => true });
   await settle(context);
+  return undefined;
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
@@ -252,6 +291,24 @@ const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place
 const coverOf = (line: string) => line.split(": ")[0]!;
 const REFERS = /\brefers (to an underwriter|a case)/;
 
+// Answers the dialog about a suggested question that can repeat a question of the build. Undefined: the page did not ask. suggestions: the ones
+// of the page before the press, because the dialog hides the rest of the page.
+async function answerRepeat(context: StepContext, isQuestion: (text: string) => boolean, suggestions: readonly PageSuggestion[]): Promise<Choice | undefined> {
+  const state = await context.screen.read();
+  const repeat = state.dialog === null ? undefined : repeatOf(state.dialog);
+  if (repeat === undefined) {
+    stopAtDialog(state);
+    return undefined;
+  }
+  const suggestion = suggestions.find(({ text }) => isQuestion(text));
+  if (suggestion === undefined) throw new Error(`The page asks "${state.dialog!.title}", and the script does not know for which suggested question.`);
+  await context.screen.press(repeat.button);
+  await waitFor(context, "the end of the dialog", () => true, SHORT_MS);
+  context.memory.repeats.push(suggestion.text);
+  const sections = suggestion.sections.map((title) => `"${title}"`).join(", ") || "not known";
+  return { kind: "question", decision: state.dialog!.title, choice: USE_BUILD, entries: [`Not added: "${suggestion.text}"`, `The build asks: "${repeat.asks}"`, `Section: ${sections}`] };
+}
+
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
 async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<Choice[]> {
   const moves: Choice[] = [];
@@ -260,11 +317,11 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
   context.note("choices", moves);
   for (;;) {
     context.check();
-    const state = await context.screen.read();
+    const state = await look(context);
     const move = nextMove(decisionsOf(state), context.policy, context.memory);
     if (move === undefined) {
       if (!(await more(state))) return moves;
-      const next = decisionsOf(await context.screen.read());
+      const next = decisionsOf(await look(context));
       if (nextMove(next, context.policy, context.memory) !== undefined) continue;
       const unknown = unknownButtons(next, context.policy, context.memory);
       throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}${unknown === undefined ? "" : `. ${unknown}`}`);
@@ -277,13 +334,14 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     if (move.opens === true) opened.push(id);
     else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
-    await makeMove(context, move);
+    const repeat = await makeMove(context, move, state.suggestions);
+    if (repeat !== undefined) moves.splice(-1, 1, repeat);
     const type = REFER_COVER.exec(move.words)?.[1];
     if (type !== undefined || move.decision.losesPriceOf !== undefined) {
       // A new policy keeps its price when the choice is for one other type, so only the cells of that type refer.
       const referredIn = ({ noPrice, referCells }: PageState) => (type === "adjustment" || type === "renewal" ? referCells : noPrice.map(coverOf));
       const before = new Set(referredIn(state));
-      moves.at(-1)!.covers = referredIn(await context.screen.read()).filter((one) => !before.has(one));
+      moves.at(-1)!.covers = referredIn(await look(context)).filter((one) => !before.has(one));
     }
     // A reading can close the forms again, and a new question is no repeat.
     if (move.adds === true || move.write !== undefined) for (const one of opened.splice(0)) seen.delete(one);
@@ -296,7 +354,7 @@ export const choicesOf = (moves: readonly Choice[]) => choicePoints("Rules that 
 const makeChoices: Step = {
   name: "make the choices",
   run: async (context) => {
-    const start = await context.screen.read();
+    const start = await look(context);
     context.note("decisions at the start", count(start.text, /(\d+) decisions? (?:is|are) open\./g));
     // The button puts the open decisions in the list again, also from a list that was closed.
     const moves = await makeAll(
@@ -321,7 +379,7 @@ const makeChoices: Step = {
 const readDocuments: Step = {
   name: "read the documents",
   run: async (context) => {
-    let state = await context.screen.read();
+    let state = await look(context);
     const useDefaults = "Use the defaults of Assist";
     // The button shows only after a change. With no button, the defaults are in use.
     context.note("pressed the defaults of the documents", canPress(state, useDefaults));
@@ -337,7 +395,7 @@ const readDocuments: Step = {
       await waitFor(context, "the preview", (page) => buttonOf(page, name) === undefined, SHORT_MS);
       await context.picture(name.replace(preview, "preview of "));
     }
-    state = await context.screen.read();
+    state = await look(context);
     const lost = state.buttons.find(({ name }) => /^Open the \d+ items? that Assist did not build$/.test(name));
     if (lost !== undefined) await context.screen.press(lost);
     context.note("state of the documents", /\d+ decisions?, \d+ texts? to write, and \d+ match(?:es)? to check\./.exec(state.text)?.[0] ?? "");
@@ -351,7 +409,7 @@ const RATES_READ = /Assist read \d+ texts? about rates\.|Assist found no rate th
 // Chooses to import with no ratings, and gives the reasons of the rating that blocked the import. With isTry, the switch goes back.
 async function leaveOutRating(context: StepContext, isTry = false): Promise<string[]> {
   const { screen } = context;
-  const before = await screen.read();
+  const before = await look(context);
   const without = ({ name }: PageSwitch) => name === "Import with no ratings";
   const choice = before.switches.find(without);
   if (before.blocks.length === 0 || choice === undefined) return [];
@@ -387,7 +445,7 @@ const makeRatings: Step = {
     await press(context, "Read the rates");
     await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
     const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
-    state = await context.screen.read();
+    state = await look(context);
     const { ratings, noPrice, notInRating, referCells, noRateOptions, examples } = state;
     context.note(EXAMPLES, exampleLines(examples, noPrice));
     context.note("cells that refer", referCells);
@@ -403,6 +461,7 @@ const makeRatings: Step = {
     const lost = moves.flatMap(({ decision, choice, covers }) => (covers === undefined || (covers.length > 0 && covers.every(refers)) ? [] : [`"${decision}" The answer "${choice}" removes a price, and the page shows no referral for the cover.`]));
     if (lost.length > 0) throw new Error(`The rating needs a person: ${lost.join(" ")} ${advice}`);
     const unknown = unknownButtons(ratings, context.policy, context.memory);
+    if (problems.length === 0 && unknown !== undefined) throw new Error(`${unknown} ${advice}`);
     if (problems.length > 0) throw new Error(`The rating blocks the import: ${problems.join(" / ")}. ${unknown === undefined ? "" : `${unknown} `}${advice}`);
   },
 };
@@ -410,11 +469,13 @@ const makeRatings: Step = {
 const handOver: Step = {
   name: "hand over",
   run: async (context) => {
-    const state = await context.screen.read();
+    const state = await look(context);
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);
     context.note(STILL_OPEN, state.openPoints);
     context.note(LEFT_OUT, state.rulesLeftOut);
+    const again = state.pairs.filter(({ isOpen }) => isOpen).map(({ text }) => text);
+    if (again.length > 0) throw new Error(`The page asks again about questions that can be the same: ${again.join(" / ")}`);
     if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);
     await press(context, "Import as a new scheme");
     await waitFor(context, "the bundle", ({ headings }) => headings.some((one) => one.startsWith("Bundle of ")));
@@ -432,7 +493,7 @@ const mapToDev: Step = {
     const shared = /^Show \d+ .+, (Matched|Create|Broken)/;
     for (let times = 0; times < 20 && canPress(state, shared); times += 1) {
       await press(context, shared);
-      state = await context.screen.read();
+      state = await look(context);
     }
     // The fake SchemeServe takes each category.
     if (await context.screen.has("Category id on dev")) await context.screen.fill("Category id on dev", "4");
@@ -440,7 +501,7 @@ const mapToDev: Step = {
     context.note("mappings", targets);
     for (;;) {
       context.check();
-      const next = nextMapping((await context.screen.read()).mappings);
+      const next = nextMapping((await look(context)).mappings);
       if (next === undefined) break;
       targets.push({ item: next.name, choice: next.words });
       if (targets.length > MOST_MOVES || targets.filter(({ item, choice }) => item === next.name && choice === next.words).length > MOVES_EACH) throw new Error(`The same choice has no effect: "${next.words}" for "${next.name}".`);
@@ -472,7 +533,7 @@ const confirmImport: Step = {
   },
 };
 
-export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, acceptQuestions, readRules, makeChoices, makeRatings, readDocuments, handOver, mapToDev, confirmImport];
+export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, keepPairs, acceptQuestions, readRules, makeChoices, makeRatings, readDocuments, handOver, mapToDev, confirmImport];
 
 // With no ratings, the page must still get the choice, because rates that Assist did not read block the import.
 const skipRatings: Step = {
