@@ -72,16 +72,20 @@ function randomOf(seed: number) {
 
 describe("each open decision has a place on the page", () => {
   const SET = reviewSet();
-  const TEXTS = ["A rule", "B rule", "C rule", "D rule", "E rule"];
+  const TEXTS = ["A rule", "B rule", "C rule", "D rule", "E rule over 20", "F rule over 30"];
+  const asked = new Set<string>();
   const TEXT = `${listSpec(...TEXTS)}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
   const SECTIONS = specSections(TEXT);
   const limits = (name: string, low: string, high?: string) => refer(name, "VetYN", { anyOf: [[test("Dogs", "more-than", low), ...(high === undefined ? [] : [test("Dogs", "at-most", high)])]], authorityLevel: null });
   const results = (name: string): GivenResult[] => [
     refer(name, "VetYN", { authorityLevel: null }),
-    refer(name, "VetYN", { authorityLevel: 3 }),
+    ...[3, 3, 4, 4].map((authorityLevel) => refer(name, "VetYN", { authorityLevel })),
     decline(name, "VetYN"),
     decline(name, "Ghost"),
     limits(name, "5"),
+    // No number, so Assist takes the one of the text, and no endorsement.
+    ...[1, 2, 3].flatMap(() => [refer(name, "VetYN", { anyOf: [[test("Dogs", "more-than")]] }), adds(name, "K-01", { endorsement: null })]),
+    adds(name, "K-01", { endorsement: null, anyOf: [[test("FenceYN", "is", "No")]], untested: "exception", untestedKinds: ["exception"] }),
     limits(name, "5", "9"),
     ...UNTESTED_KINDS.flatMap((kind) => ["VetYN", "FenceYN", "AlarmYN"].flatMap((question) => [
       refer(name, question, { untested: kind, untestedKinds: [kind], authorityLevel: null }),
@@ -105,6 +109,7 @@ describe("each open decision has a place on the page", () => {
       const lists = besideGroups(entriesOf(rows, review.pairs), shown, remembered, decisions);
       const open = openIn(decisions, shown);
       expect(shown.filter(({ isOpen }) => isOpen).length + lists.reduce((sum, one) => sum + open(one), 0)).toBe(decisions.toMake);
+      for (const why of review.open.flatMap((one) => one.why)) asked.add(why);
       const act = next();
       if (act < 0.4 && decisions.groups.length > 0) {
         const one = pick(decisions.groups);
@@ -115,8 +120,12 @@ describe("each open decision has a place on the page", () => {
         choices = decide(choices, review, { do: "pair", pairId: one.id, keep: pick([...one.itemIds, "both"]) });
       } else if (review.items.length > 0) {
         const { id } = pick(review.items);
-        choices = decide(choices, review, pick([{ do: "accept", ids: [id] }, { do: "leave-out", ids: [id] }, { do: "level", ids: [id], level: 2 }, { do: "set-back", id }, { do: "divide", id }, { do: "join", id }]));
+        choices = decide(choices, review, pick([{ do: "accept", ids: [id] }, { do: "leave-out", ids: [id] }, { do: "level", ids: [id], level: 2 }, { do: "endorsement", id, identifier: "K-01" }, { do: "set-back", id }, { do: "divide", id }, { do: "join", id }]));
       }
     }
+  });
+
+  it("and the random reviews have each question", () => {
+    expect([...asked]).toEqual(expect.arrayContaining(["changed", "pair", "untested", "level", "levels", "number", "endorsement", "record"]));
   });
 });

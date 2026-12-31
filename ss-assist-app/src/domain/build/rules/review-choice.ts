@@ -12,9 +12,10 @@ import type { WarningAnswer } from "./warning-questions";
 // - isGroupLevel: the level came from one choice for a group. Another level for the group replaces only such a level.
 // - insurerId: absent for any insurer.
 // - answer: the kind of answer of the question of a warning. Absent for the one that the words of the warning need.
+// - endorsement: the identifier for a trigger whose text names no endorsement.
 // - isAlone: the person divided the item, so this source is an item of its own.
 // - isInPair: the person chose for a pair with this source. The pair has the choice.
-export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; isAlone?: true; isInPair?: true };
+export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; endorsement?: string; isAlone?: true; isInPair?: true };
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
 // at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
@@ -41,6 +42,7 @@ export type ReviewAction =
   | { do: "level"; ids: readonly string[]; level: number; isGroup?: boolean }
   | { do: "insurer"; id: string; insurerId: number }
   | { do: "answer"; id: string; answer: WarningAnswer }
+  | { do: "endorsement"; id: string; identifier: string }
   | { do: "pair"; pairId: string; keep: string };
 
 const isLevel = (level: number) => Number.isInteger(level) && level >= 1 && level <= 10;
@@ -106,13 +108,18 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       if (item?.can.answer) edit(deciding(item), (old) => ({ ...old, answer: action.answer }));
       break;
     }
+    case "endorsement": {
+      const item = byId(action.id);
+      if (item?.can.endorsement && item.endorsementChoices.includes(action.identifier)) edit(deciding(item), (old) => ({ ...old, endorsement: action.identifier }));
+      break;
+    }
     case "set-back": {
       const item = byId(action.id);
       if (item === undefined) break;
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
       // The insurer of a covered rule is a choice about that rule only.
-      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));
+      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));
       break;
     }
     case "pair": {

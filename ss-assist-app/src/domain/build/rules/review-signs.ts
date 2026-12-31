@@ -94,7 +94,9 @@ export function pagesOfSection({ start, end, text }: SpecSection, pictures: read
   return pictures.filter((one) => /\S/.test(text.slice(Math.max(one.start - start, 0), Math.max(Math.min(one.end, end) - start, 0)).replace(PAGE_LINES, ""))).map(({ page }) => page);
 }
 
-// The ids of the suggested questions (spec-suggest.ts) whose words are in a unit of the item.
-export function suggestionsFor({ sources }: Pick<ReviewItem, "sources">, suggestions: readonly Pick<Suggestion, "id" | "at">[]): string[] {
-  return suggestions.filter(({ at }) => sources.some(({ unit }) => unit.start <= at && at < unit.end)).map(({ id }) => id);
+// The ids of the suggested questions (spec-suggest.ts) with a rule in a unit of the item. One question can be for
+// many rules.
+export function suggestionsFor({ sources }: Pick<ReviewItem, "sources">, suggestions: readonly Pick<Suggestion, "id" | "at" | "more">[]): string[] {
+  const isIn = ({ at }: Pick<Suggestion, "at">) => sources.some(({ unit }) => unit.start <= at && at < unit.end);
+  return suggestions.filter((one) => isIn(one) || (one.more ?? []).some(isIn)).map(({ id }) => id);
 }

@@ -1,8 +1,8 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { Words } from "../../rules/words";
-import type { ComparedItem, ItemPair } from "./compare";
+import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
-import type { MatchedUnit } from "./match";
+import type { MatchedUnit, ProposedNumber } from "./match";
 import type { CheckedResult } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
@@ -35,8 +35,10 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - record: the endorsement of a trigger has no record in the hand over.
 // - place: the question of a warning has no place in the question set. warning.reason says why.
 // - together: the question of a warning does not fit in the question set with that of another warning. warning.notWith names the other one.
+// - number: Assist took the number of a condition from the text, because the model gave none. The person must accept it.
+// - endorsement: the text of the trigger names no endorsement, so the person must choose one.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
 export type ShownSource = ReviewSource & { words: (Words | null)[] };
@@ -49,11 +51,13 @@ export type ShownSource = ReviewSource & { words: (Words | null)[] };
 // - textId: the same for the items of one text with the same action, such as one item for each answer. The view shows them together. Null for
 //   an item whose text gives no other one.
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
+// - proposed: the numbers that Assist took from the text. Empty when another text of the item gives the same rule with its number.
+// - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
 // - warning: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
 //   number in the hand over, when two warnings have the same words.
-export type ReviewItem = Omit<Draft, "isMissing" | "sources"> & {
+export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near"> & {
   sources: ShownSource[];
   state: ItemState;
   open: OpenReason[];
@@ -65,10 +69,12 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources"> & {
   textId: string | null;
   hidden: { name: string; text: string }[];
   formulas: string[];
+  proposed: ProposedNumber[];
+  endorsementChoices: string[];
   choice: Choice;
   isMixed: boolean;
   warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
-  can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
+  can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; endorsement: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
 // chosen is the id of the item that the person kept, or "both".
@@ -79,12 +85,15 @@ export type OpenItem = { itemId: string; unitIds: string[]; why: OpenReason[] };
 // - items: in the order of the specification. inOrder gives the order of the list.
 // - noRule: the units with no item, for the closed list.
 // - open: each open decision blocks the hand over.
+// - notes: the paragraphs with no rule of a section that has rules, such as "These are declined, unless the scheme agrees". Such a text is
+//   about each rule of its section, so the view shows it one time for the section.
 // - accepted: the input of Task 9. ruleItems (record.ts) takes rules as they are, and withWarnings (warning-questions.ts) takes warnings.
 export type Review = {
   items: ReviewItem[];
   pairs: ReviewPair[];
   units: readonly MatchedUnit[];
   noRule: MatchedUnit[];
+  notes: { unitId: string; sectionId: string; sectionTitle: string; text: string }[];
   counts: ReviewCounts;
   open: OpenItem[];
   accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[]; warnings: AcceptedWarning[] };
@@ -117,11 +126,12 @@ function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<ty
   });
   const all = own.map(({ choice }) => choice);
   const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1 || unique(all.flatMap(({ answer }) => answer ?? [])).length > 1;
-  const { isAccepted, isLeftOut, level, insurerId } = all[0]!;
+  const { isAccepted, isLeftOut, level, insurerId, endorsement } = all[0]!;
   const answers = unique(all.flatMap(({ answer }) => answer ?? []));
   const agreed: Choice = {
     ...(isMixed ? {} : { isAccepted, isLeftOut }),
     ...(all.every((one) => one.level === level) ? { level } : {}),
+    ...(all.every((one) => one.endorsement === endorsement) ? { endorsement } : {}),
     ...(answers.length === 1 ? { answer: answers[0] } : {}),
     // The compare joins only the sources with the same insurer.
     insurerId,
@@ -240,13 +250,20 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
   const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
 
+  const identifiers = unique(chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [item.endorsement!.identifier] : [])));
+
   const alone = chosen.map((one): ReviewItem => {
-    const { isMissing, own, ...item } = one;
+    const { isMissing, own, near, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
     const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
     const warning = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
     const isBuildable = BUILDABLE.includes(kind) && (warning?.reason ?? null) === null;
-    const record = rule?.result.kind === "endorsement-trigger" ? recordFor(rule.result.endorsement) : undefined;
+    const canEndorse = isRule && isUnnamed(rule!.result);
+    const endorsement = canEndorse ? (choice.endorsement ?? null) : (rule?.result.endorsement ?? null);
+    const endorsementChoices = canEndorse ? unique([...near.flatMap((name) => identifiers.find((other) => sameIdentifier(name, other)) ?? []), ...identifiers]) : [];
+    const record = rule?.result.kind === "endorsement-trigger" ? recordFor(endorsement) : undefined;
+    const deciding = sources.filter(({ decides }) => decides);
+    const proposed = deciding.every((source) => source.proposed !== null) ? deciding.flatMap((source) => source.proposed ?? []) : [];
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
@@ -260,16 +277,18 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           // With no condition there is no rule, so an accept cannot settle it.
           [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
-          [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
+          [proposed.length > 0 && !choice.isAccepted, "number"],
+          [canEndorse && endorsement === null, "endorsement"],
+          [rule?.result.kind === "endorsement-trigger" && endorsement !== null && record === undefined, "record"],
           [warning !== undefined && !isBuildable, "place"],
           [isMissing, "missing"],
           [reason === "waiting" || reason === "failed", reason],
         ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
     const state: ItemState = isDone ? "left-out" : open.some((why) => why !== "waiting" && why !== "failed") ? "decision" : isBuildable ? "built" : "not-built";
-    const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
+    const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? endorsement };
     // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
     const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
-    const setBack = pairs.hasChoice(id) || hasOwn("insurerId") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
+    const setBack = pairs.hasChoice(id) || hasOwn("insurerId", "endorsement") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
     const words = needsRules ? resultWords(rule!, set, names) : [];
     const coverOf = (source: ReviewSource) => (source.isCovered ? rule!.covers.find((cover) => cover.id === source.id) : undefined);
     const shown = sources.map((source): ShownSource => {
@@ -291,12 +310,15 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       textId: (inText.get(textOf(one) ?? "") ?? 0) > 1 ? textOf(one) : null,
       hidden: needsRules ? hiddenIn(rule!.result) : [],
       formulas: needsRules ? formulaOptions(rule!.result) : [],
+      proposed,
+      endorsementChoices,
       can: {
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
         setBack,
         level: canLevel,
         insurer: isRule,
+        endorsement: canEndorse,
         answer: warning !== undefined && isBuildable,
         divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
         join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
@@ -316,12 +338,16 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const stateOf = (id: string): ItemState => (["decision", "not-built", "built", "left-out"] as const).find((state) => statesBy.get(id)?.includes(state)) ?? "not-built";
   const count = (state: ItemState) => units.filter(({ unit }) => stateOf(unit.id) === state).length;
   const noRule = units.filter(({ unit }) => !statesBy.has(unit.id));
+  // The sections with a result, a rule, or a record.
+  const withRule = new Set(items.flatMap(({ kind, sources }) => (kind === "unit" ? [] : sources.map(({ unit }) => unit.sectionId))));
+  const notes = units.flatMap(({ unit, state, results }) => (unit.source === "text" && state === "done" && results.length === 0 && withRule.has(unit.sectionId) ? [{ unitId: unit.id, sectionId: unit.sectionId, sectionTitle: unit.sectionTitle, text: unit.text }] : []));
   const built = items.filter(({ state }) => state === "built");
   return {
     items,
     pairs: pairs.list,
     units,
     noRule,
+    notes,
     counts: { built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built"), noRule: noRule.length, total: units.length },
     open: items.filter(({ open }) => open.length > 0).map(({ id, unitIds, open }) => ({ itemId: id, unitIds, why: open })),
     accepted: {

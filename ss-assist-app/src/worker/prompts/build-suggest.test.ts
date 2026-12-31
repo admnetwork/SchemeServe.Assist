@@ -36,10 +36,23 @@ describe("the fixed part", () => {
     expect(fixed).toContain("The sign […] shows a place where text is left out.");
   });
 
+  it("asks for each rule that needs the fact, in one question", () => {
+    expect(fixed).toMatch(/When two or more rules need the same fact, suggest one question, and give the words of each of these rules in "quotes"/);
+    expect(fixed).toMatch(/one item for each rule/);
+    expect(fixed).not.toMatch(/"quote"/);
+  });
+
+  it("says that a related answer is not sufficient", () => {
+    expect(fixed).toMatch(/A question gives a fact only when its answer says that same fact/);
+    expect(fixed).toMatch(/A related answer is not sufficient/);
+  });
+
   it("gives an example that the parser reads", () => {
     const examples = fixed.split("\n").filter((line) => line.startsWith("Example: ")).map((line) => JSON.parse(line.slice("Example: ".length)) as unknown);
     expect(examples).toHaveLength(1);
-    expect(parseSuggestReply(examples[0])).toMatchObject({ ok: true });
+    const read = parseSuggestReply(examples[0]);
+    expect(read).toMatchObject({ ok: true });
+    expect(read.ok && read.reply.suggestions.map(({ quotes }) => quotes.length)).toEqual([1, 2]);
   });
 });
 

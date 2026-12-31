@@ -2,7 +2,7 @@ import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
-import type { MatchedResult, MatchedUnit } from "./match";
+import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
 import { referenceOf, type RuleSource } from "./record";
 import type { CheckedResult, RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
@@ -29,6 +29,9 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - it has another limit of a number than the wider rule, or a pair, because the person then has a question
 // - it is a warning, because the person who types the answers reads its text.
 //
+// A trigger whose text names no endorsement goes under the one endorsement that has a trigger for each of its cases, also with another limit.
+// The person sees it there. With no such endorsement, or with two, the person chooses.
+//
 // Pairs that the person decides about. Code never leaves out one of the two:
 // - conflict: one refers and the other declines for the same answer, also when each one has a different condition on a controlling question.
 //   A decline with a stricter limit than the referral is not a conflict, such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
@@ -52,7 +55,7 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
 // quote is the place of the words in the text of the unit.
-export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number } };
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber };
 
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
@@ -66,7 +69,9 @@ export type ComparedItem = RuleSource & { id: string; insurerId: number; sources
 export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string]; isClosedInside: boolean };
 
 // units has each unit one time, also a unit with no result, so that the counts of the review add up.
-export type Comparison = { items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
+// near has the endorsements that a trigger with no endorsement can mean, by the id of its item: first the ones with a trigger for the same
+// answers, and then the ones with a trigger that a case can match together with it.
+export type Comparison = { near: ReadonlyMap<string, string[]>; items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
 
 // set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
@@ -279,7 +284,7 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
   const joined = new Map<string, ComparedUnit["results"][number]>();
   for (const [index, one] of results.entries()) {
     const { rules, reason, ...rest } = one.result;
-    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end]);
+    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed]);
     const same = joined.get(key);
     joined.set(key, same === undefined ? one : { ...same, result: { ...same.result, rules: [...same.result.rules, ...rules] } });
   }
@@ -289,17 +294,17 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
 export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
   const seen = new Map<string, number>();
   return units.flatMap(({ unit, results }) =>
-    joinResults(results).map(({ result, quote }) => {
+    joinResults(results).map(({ result, quote, proposed }) => {
       const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
       const count = (seen.get(id) ?? 0) + 1;
       seen.set(id, count);
-      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote };
+      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote, ...(proposed === undefined ? {} : { proposed }) };
     }),
   );
 }
 
 // A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
-export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote">[] };
+export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote" | "proposed">[] };
 
 const rowsIn = (parts: Parts) => [...parts.values()].flatMap(({ rowsOf }) => rowsOf ?? []);
 
@@ -313,6 +318,24 @@ const isInsideRule = (narrow: Parts, wide: Parts) =>
   });
 
 const isOnlyOption = ({ untestedKinds }: CheckedResult) => untestedKinds.length > 0 && untestedKinds.every((kind) => kind === "other-option");
+
+// True for a trigger whose text names no endorsement.
+export const isUnnamed = ({ kind, endorsement }: Pick<CheckedResult, "kind" | "endorsement">) => kind === "endorsement-trigger" && endorsement === null;
+
+const isFit = (narrow: Parts, wide: Parts) =>
+  rowsIn(narrow).every((table) => rowsIn(wide).includes(table)) && [...wide].every(([subject, { answers }]) => narrow.has(subject) && isInside(wholeAnswers(narrow.get(subject)!.answers), wholeAnswers(answers)));
+const canMeet = (a: Parts, b: Parts) => [...a.keys()].some((subject) => b.has(subject)) && [...a].every(([subject, { answers }]) => !b.has(subject) || overlaps(answers, b.get(subject)!.answers));
+
+// The items with a trigger that names an endorsement, for one that names none. same: each case of the unnamed one also gets the endorsement
+// of the item, also with another limit. meets: only some cases do.
+function namedFor({ rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
+  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null);
+  const same = named.filter((other) => rules.length > 0 && rules.every((one) => other.rules.some((wide) => isFit(one, wide))));
+  return { same, meets: named.filter((other) => !same.includes(other) && rules.some((one) => other.rules.some((wide) => canMeet(one, wide)))) };
+}
+
+const isOnlyRemark = ({ untested, untestedKinds }: CheckedResult) => untested === null || (untestedKinds.length > 0 && untestedKinds.every((kind) => kind === "remark"));
+const isWhole = ({ item }: Group) => item.sources.every(({ result }) => result.untested === null || isOnlyOption(result));
 
 function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
   if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
@@ -341,6 +364,13 @@ function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { not
   const wider = new Map<string, string>();
   for (const group of groups) {
     if (inPair.has(group.item.id) || hasOne(group, notCovered)) continue;
+    // A trigger with no endorsement goes to the one endorsement that has a trigger for each of its cases.
+    if (isUnnamed(group.item.result)) {
+      const { same } = namedFor(group, groups);
+      const home = same.find((other) => !hasOne(other, notWide) && isWhole(other));
+      if (home !== undefined && unique(same.map(({ item }) => item.result.endorsement)).length === 1 && group.item.sources.every(({ result }) => isOnlyRemark(result))) wider.set(group.item.id, home.item.id);
+      continue;
+    }
     // An item that is inside another one covers nothing. So two items that are inside each other do not both go away.
     const home = groups.find((other) => other !== group && !wider.has(other.item.id) && !hasOne(other, notWide) && isCovered(group, other));
     if (home !== undefined) wider.set(group.item.id, home.item.id);
@@ -380,7 +410,7 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
       const [refer, decline] = kinds[0] === "refer" ? [a, b] : [b, a];
       return refer.rules.some((first) => decline.rules.some((second) => isConflict(first, second, reader.isController) || (testsMore(first, second) && testsMore(second, first) && hasOtherController(first, second, short)))) ? "conflict" : null;
     }
-    if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement) return null;
+    if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement || isUnnamed(one.result)) return null;
     if (kinds[0] === "endorsement") return "maybe-same";
     if (!one.isCompared || !two.isCompared) return null;
     const [first, second] = [guesses.get(one.id)!, guesses.get(two.id)!];
@@ -405,8 +435,12 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
   const items = groups.flatMap(({ item }) => {
     if (wider.has(item.id)) return [];
     const covers = coversOf(item.id);
-    const untested = unique([...item.untested, ...covers.flatMap(({ result }) => result.untested ?? [])]);
-    return [{ ...item, covers, untested, needsDecision: item.needsDecision || untested.length > 0 || inPair.has(item.id) }];
+    const untested = unique([...item.untested, ...covers.flatMap(({ result }) => (isUnnamed(result) ? [] : (result.untested ?? [])))]);
+    return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || untested.length > 0 || inPair.has(item.id) }];
   });
-  return { items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
+  const near = new Map(groups.filter(({ item }) => isUnnamed(item.result)).map((group) => {
+    const { same, meets } = namedFor(group, groups);
+    return [group.item.id, unique([...same, ...meets].flatMap(({ item }) => item.result.endorsement ?? []))] as const;
+  }));
+  return { near, items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
 }

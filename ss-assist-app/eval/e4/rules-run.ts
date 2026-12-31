@@ -91,11 +91,12 @@ function buildOfRun({ build }: RulesArgs, outDir: string, io: RulesIo): { build:
   return { build: own, isNew: held === undefined };
 }
 
-// One call. The case id has the group and the pass, such as "group-3~again". A call with no sign has a second line with the same id.
+// One call. The case id has the group and the pass, such as "group-3~again". A group can have more than one last call, such as
+// "group-3~last" and "group-3~last-2". A call with no sign has a second line with the same id.
 // status is null when the connection broke. body is the body of the act route, so it holds the reply of the model or the error.
 export type RulesLine = CallUsage & Required<Pick<E1Line, "caseId" | "attemptDurationsMs">> & {
   groupId: string;
-  pass: "first" | "again";
+  pass: "first" | "again" | "last";
   unitIds: string[];
   promptHash: string;
   inputHash: string;
@@ -144,7 +145,7 @@ const TABLES: readonly { name: string; section: string; kind: ResultKind }[] = [
 ];
 
 // kinds has the kinds of the good results. why is empty for a row or a unit with nothing lost.
-export type UnitReport = { unitId: string; label: string; section: string; state: MatchedUnit["state"]; kinds: ResultKind[]; untested: string[]; why: string[] };
+export type UnitReport = { unitId: string; label: string; section: string; state: MatchedUnit["state"]; kinds: ResultKind[]; untested: string[]; why: string[]; hasProposed: boolean };
 // withUntested counts the rows with a result that names a fact that no question tests.
 export type TableReport = { name: string; withResult: number; withUntested: number; rows: UnitReport[] };
 // words has one text for each rule. covers has the narrower rules that are inside this one, and that are no item. levels is empty when the specification gives no authority level.
@@ -195,8 +196,10 @@ const FAILURE_TEXT = { "too-large": "The group is too large for one call.", unre
 function unitReport({ unit, state, results, wrong, problem, failure }: MatchedUnit): UnitReport {
   const failed = failure === null ? [] : [failureText(failure)];
   const faults = wrong.map(({ given, faults: own }) => `The model gave: ${givenText(given)}. ${own.map(({ text }) => text).join(" ")}`);
+  // The person must accept such a number, so the row does not count as a row with a result.
+  const proposed = results.flatMap((one) => (one.proposed === undefined ? [] : [`The model gave no number for ${one.proposed.question}. Assist proposes ${one.proposed.number}.`]));
   const why = state === "waiting" ? ["A call is still necessary."] : [...failed, ...(problem === null ? [] : [problem]), ...faults];
-  return { unitId: unit.id, label: labelOf(unit), section: unit.sectionTitle, state, kinds: unique(results.map(({ result }) => result.kind)), untested: results.flatMap(({ result }) => result.untested ?? []), why: state === "done" ? [] : why };
+  return { unitId: unit.id, label: labelOf(unit), section: unit.sectionTitle, state, kinds: unique(results.map(({ result }) => result.kind)), untested: results.flatMap(({ result }) => result.untested ?? []), why: state === "done" ? proposed : [...why, ...proposed], hasProposed: proposed.length > 0 };
 }
 
 function tableReport(units: readonly MatchedUnit[], { name, section, kind }: (typeof TABLES)[number]): TableReport {
@@ -208,8 +211,8 @@ function tableReport(units: readonly MatchedUnit[], { name, section, kind }: (ty
     return kind === "endorsement" && !kinds.includes("endorsement-trigger") ? ["The model gave an endorsement and no trigger."] : [];
   };
   // A row that is not done can have a good result too. It does not count, because a part of it is lost.
-  const counted = rows.filter(({ state, kinds }) => state === "done" && kinds.includes(kind));
-  return { name, withResult: counted.length, withUntested: counted.filter(({ untested }) => untested.length > 0).length, rows: rows.map((row) => (row.state === "done" ? { ...row, why: whyNot(row) } : row)) };
+  const counted = rows.filter(({ state, kinds, hasProposed }) => state === "done" && !hasProposed && kinds.includes(kind));
+  return { name, withResult: counted.length, withUntested: counted.filter(({ untested }) => untested.length > 0).length, rows: rows.map((row) => (row.state === "done" ? { ...row, why: [...row.why, ...whyNot(row)] } : row)) };
 }
 
 function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit[], set: QuestionSet): ItemReport[] {
@@ -378,7 +381,7 @@ export async function runRules(args: RulesArgs, outDir: string, io: RulesIo): Pr
   }
   await checkWorker(base, promptHash, io);
   if (isNew) io.write(inFolder(outDir, RULES_SET_FILE), JSON.stringify(build, null, 2));
-  io.progress(`Prompt: ${promptHash}. Groups to call: ${open.length} of ${match.groups.length}, with one more call for a group with a fault.`);
+  io.progress(`Prompt: ${promptHash}. Groups to call: ${open.length} of ${match.groups.length}, with one more call for a group with a fault, and small calls for the same fault again.`);
 
   const groupOf = new Map(match.groups.flatMap(({ id, unitIds }) => unitIds.map((unitId) => [unitId, id] as const)));
   const runAt = io.now();
@@ -386,13 +389,14 @@ export async function runRules(args: RulesArgs, outDir: string, io: RulesIo): Pr
   const send: FetchLike = async (url, init) => {
     const unitIds = (JSON.parse(String(init.body)) as RulesInput).units.map(({ id }) => id);
     const groupId = groupOf.get(unitIds[0]!)!;
-    const pass = lines.some((line) => line.groupId === groupId && hasReply(line)) ? "again" : "first";
+    const done = lines.filter((line) => line.groupId === groupId && hasReply(line)).length;
+    const pass = done === 0 ? "first" : done === 1 ? "again" : "last";
     const startMs = io.now() - runAt;
     let usage: CallUsage = { model: null };
     const save = (status: number | null, body: unknown) => {
       const endMs = io.now() - runAt;
       const model = usage.model ?? (isObject(body) && typeof body.model === "string" ? body.model : null);
-      const line: RulesLine = { caseId: `${groupId}~${pass}`, groupId, pass, unitIds, promptHash, inputHash, effort, ...usage, model, status, durationMs: endMs - startMs, attemptDurationsMs: [endMs - startMs], runAt, startMs, endMs, body };
+      const line: RulesLine = { caseId: `${groupId}~${pass}${done > 2 ? `-${done - 1}` : ""}`, groupId, pass, unitIds, promptHash, inputHash, effort, ...usage, model, status, durationMs: endMs - startMs, attemptDurationsMs: [endMs - startMs], runAt, startMs, endMs, body };
       lines.push(line);
       io.append(file, `${JSON.stringify(line)}\n`);
       const result = hasReply(line) ? "a reply" : `no reply (status ${status ?? "none"})`;

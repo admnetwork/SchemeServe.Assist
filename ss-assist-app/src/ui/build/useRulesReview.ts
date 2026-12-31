@@ -4,9 +4,10 @@ import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "..
 import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
-import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
+import { ruleTexts, suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import { plainText } from "../plain-text";
+import { withUnnamedWords } from "./rules-unnamed-words";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
 // The review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the match calls
@@ -18,7 +19,7 @@ import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 // - accepted: the ids of the accepted ones. added: the ones that are in the set, with their names there.
 // - canAccept: false while the calls of the build run.
 export type SuggestedQuestions = {
-  suggestions: readonly Pick<Suggestion, "id" | "at">[];
+  suggestions: readonly Pick<Suggestion, "id" | "at" | "more">[];
   accepted: readonly string[];
   added: readonly Pick<AcceptedQuestion, "id" | "name">[];
   canAccept: boolean;
@@ -34,7 +35,7 @@ type State = { sections: Options["sections"]; choices: ReviewChoices; asks: read
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
-  // In the order of the list. suggestionIds has the suggested questions whose words are in a unit of the item.
+  // In the order of the list. suggestionIds has the suggested questions with a rule in a unit of the item.
   items: (ReviewItem & { suggestionIds: string[] })[];
   // The set of the build with the questions of the accepted warnings, for the hand over. The set of the options never has them.
   withWarnings: WithWarnings;
@@ -48,6 +49,10 @@ export type RulesReview = Omit<Review, "items"> & {
   setInsurer: (id: string, insurerId: number) => void;
   // The kind of answer of the question of a warning.
   setAnswer: (id: string, answer: WarningAnswer) => void;
+  // The title of each endorsement of the specification, by its identifier.
+  titles: ReadonlyMap<string, string>;
+  // identifier is one of endorsementChoices of the item.
+  setEndorsement: (id: string, identifier: string) => void;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
   // sourceId takes out one covered rule only.
@@ -84,6 +89,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { units, work, askAgain } = match;
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
+  const titles = useMemo(() => new Map(endorsements.built.map(({ identifier, title }) => [identifier, title])), [endorsements]);
+  const names = useMemo(() => ruleTexts(set, plainText), [set]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -132,7 +139,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }, [asks, work, added, askAgain]);
 
   const { suggestions } = suggested;
-  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
+  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...withUnnamedWords(item, set, names), suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions, set, names]);
   const decisions = useMemo(() => decisionGroups(review, (item) => suggestionsFor(item, suggestions)), [review, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
@@ -146,11 +153,12 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
+      setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
       divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
     }),
     [act],
   );
-  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion, decisions, chooseGroup };
+  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion, decisions, chooseGroup, titles };
 }

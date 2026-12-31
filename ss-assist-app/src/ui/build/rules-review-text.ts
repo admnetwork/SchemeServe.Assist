@@ -99,7 +99,13 @@ export const RULES_TEXT = {
   remark: "A remark about this text, and not a part of the rule:",
   // A narrower rule inside the rule of the item.
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
+  // A text that says only "endorsement", at the trigger that Assist put it at.
+  unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
+  unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
   takeOut: "Take it out",
+  tookNumber: (numbers: readonly string[]) => `Assist took this number from the text: ${numbers.join(", ")}.`,
+  // The text can be about the full policy, and the rule tests each property alone.
+  allRows: "This rule also applies when only some of the properties match.",
   levels: (levels: readonly number[]) => `Which authority level? The texts give ${levels.join(" and ")}.`,
   hidden: (questions: readonly string[]) => `SchemeServe can hide ${questions.map((text) => `"${text}"`).join(" and ")}, and an old answer can then start this rule. Check when the question shows.`,
   formulas: (options: readonly string[]) => `SchemeServe can read ${options.map((option) => `"${option}"`).join(" and ")} as a calculation or a date. Test this rule on the first quote.`,
@@ -114,6 +120,8 @@ export const RULES_TEXT = {
     changed: "Do you still want this? The result or your choices are not the same as before.",
     pair: "Which rule do you keep? Another rule is about the same answers.",
     untested: "Do you build the rule without the part that no question tests?",
+    number: "Is the number in this rule correct? Compare it with the text.",
+    endorsement: "Which endorsement does this text mean?",
     level: "Which authority level? The specification gives none.",
     levels: "Which authority level?",
     record: "Do you leave out this rule? Its endorsement is not ready to build. You can also undo your answer for the endorsement.",
@@ -163,6 +171,8 @@ export const RULES_TEXT = {
 
   accept: "Accept",
   acceptWithout: "Build it without that part",
+  acceptNumber: "Accept the number",
+  acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
   acceptNotBuilt: "Continue without this rule",
   acceptRead: "I read this text, go on",
@@ -177,12 +187,19 @@ export const RULES_TEXT = {
   join: "Join the divided rules",
   levelLabel: "Authority level",
   noLevel: "Choose a level",
+  endorsementLabel: "Endorsement",
+  chooseEndorsement: "Choose an endorsement",
+  noEndorsements: "The specification has no endorsement that is ready to build. Leave the rule out, or add it in SchemeServe after the import.",
   insurerLabel: "Insurer",
   anyInsurer: "Any insurer",
   anyInsurerOnly: "Each rule applies to any insurer, because the build has no insurer to choose from.",
   addQuestion: "Add a question",
   askAgain: "Add it and read the text again",
   questionLabel: "Question to add",
+  // One suggested question can be for many rules of the specification.
+  questionFor: (count: number) => `One question for ${plural(count, "rule", "rules")}:`,
+  questionAlsoFor: (count: number) => `${plural(count, "other text", "other texts")} of the specification ${count === 1 ? "needs" : "need"} this answer. Assist does not read ${count === 1 ? "it" : "them"} again:`,
+  questionPlace: (section: string, words: string) => `From the section "${section}": “${words}”`,
   otherQuestions: "No suggested question comes from this text. These are all the suggestions:",
   noQuestions: "Assist has no suggested question to add here. Leave the rule out, or add it in SchemeServe after the import.",
   notAdded: "You accepted this question, but it is not in the build. See the list of suggested questions.",
@@ -198,8 +215,11 @@ export const RULES_TEXT = {
   // For a screen reader, because each pair has the same button.
   keepBothOf: (names: readonly string[]) => `Keep the two rules: ${names.join(", and ")}`,
 
+  notes: "Notes for a full section",
+  notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
   noRule: "Texts with no rule",
   noRuleNote: "The model found no rule in these texts. If one of them has a rule, add the rule in SchemeServe after the import.",
+  noRuleNotes: "The notes for a full section have a list of their own, above the rules.",
   openLines: "Lines that no rule uses",
   openLinesNote: "Another line of the same text has a rule. If one of these lines also has a rule, add that rule in SchemeServe after the import.",
 
@@ -208,6 +228,7 @@ export const RULES_TEXT = {
     leaveOut: (name: string) => `Left out: ${name}.`,
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,
+    endorsement: (endorsement: string, name: string) => `${endorsement}: ${name}.`,
     insurer: (insurer: string, name: string) => `${insurer}: ${name}.`,
     pair: (rule: string | null) => (rule === null ? "You kept the two rules." : `You kept: ${rule}.`),
     divide: (name: string) => `Divided: ${name}.`,

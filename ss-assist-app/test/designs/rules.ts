@@ -20,6 +20,10 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 
 ## 2. Referral rules
 
+These rules apply to each new policy, unless the owner of the scheme agrees in writing.
+
+A kennel in Scotland has its own form.
+
 | Ref | Rule | Level |
 | --- | --- | --- |
 | R1 | Refer more than 20 dogs | |
@@ -34,6 +38,8 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 | R7 | Refer an outdoor run with a low wall | 5 |
 | R8 | Refer a night guard with no radio | |
 | R9 | Refer a training school | |
+| R10 | Refer more than 12 cats | 5 |
+| R11 | Refer when the buildings are empty | 5 |
 
 ## 3. Unacceptable risks
 
@@ -60,11 +66,14 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 | ID | Title | Summary |
 | --- | --- | --- |
 | 0001 | Fence condition | The site must have a fence in 30 days. |
+| 0002 | Night guard | A person must be on the site each night. |
 
 ## 6. When to add an endorsement
 
 - Add 0001 when the site has no fence
 - Add 0001 when the underwriter accepted a site with no night guard
+- A site with no fence needs an endorsement
+- A kennel with a thatch roof needs an endorsement
 `;
 
 const more = (quote: string, limit: string) => given(quote, { anyOf: [[test("Dogs", "more-than", limit)]], reason: `More than ${limit} dogs`, authorityLevel: null });
@@ -74,6 +83,7 @@ const yes = (quote: string, name: string, reason: string, fields: Partial<GivenR
 const lacks = (untested: string, ...untestedKinds: UntestedKind[]) => ({ untested, untestedKinds });
 const limits = (quote: string, ...tests: ReturnType<typeof test>[]) => given(quote, { anyOf: [tests], reason: quote.replace("Refer ", ""), authorityLevel: 5 });
 const never = (quote: string, untested: string, kind: UntestedKind) => given(quote, { ...DECLINE, anyOf: [], reason: quote, ...lacks(untested, kind) });
+const UNNAMED = { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: null } as const;
 const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R1", more("Refer more than 20 dogs", "20")],
   ["| R2", more("Refer more than 30 dogs", "30")],
@@ -102,6 +112,11 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R7", yes("Refer an outdoor run with a low wall", "RunYN", "Low wall", lacks("The height of the wall", "missing-fact"))],
   ["| R8", yes("Refer a night guard with no radio", "GuardYN", "No radio", { authorityLevel: null, ...lacks("The scheme pays for the radio", "remark") })],
   ["| R9", yes("Refer a training school", "SchoolYN", "Training school", { authorityLevel: null })],
+  // The model gives no number, and two texts name no endorsement.
+  ["| R10", given("Refer more than 12 cats", { anyOf: [[test("Cats", "more-than")]], reason: "Many cats", authorityLevel: 5 })],
+  ["| R11", yes("Refer when the buildings are empty", "EmptyYN", "Empty buildings", lacks("If all the buildings are empty, or only some of them", "all-rows"))],
+  ["- A site with", no("A site with no fence needs an endorsement", "FenceYN", "", UNNAMED)],
+  ["- A kennel with a thatch", given("A kennel with a thatch roof needs an endorsement", { ...UNNAMED, anyOf: [[test("Roof", "is", "Thatch")]] })],
   ["- Add 0001 when the underwriter", no("Add 0001 when the underwriter accepted a site with no night guard", "GuardYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001", ...lacks("The underwriter accepted the site", "acceptance") })],
   ["- Warn", given("Warn the broker when the roof is flat", { kind: "warning", anyOf: [[test("Roof", "is", "Flat")]], reason: "Give the age of the flat roof", authorityLevel: null })],
   ["- Add 0001 when the site", no("Add 0001 when the site has no fence", "FenceYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001" })],
@@ -114,6 +129,8 @@ const BUILT = {
     question("Dogs", "How many dogs are there?", "Number"),
     question("VetYN", "Does a vet visit each month?", "YesNo"),
     question("FenceYN", "Does the site have a fence?", "YesNo"),
+    question("Cats", "How many cats are there?", "Number"),
+    question("EmptyYN", "Are the buildings empty?", "YesNo"),
     question("Runs", "How many runs are there?", "Number"),
     question("Workers", "How many workers are there?", "Number"),
     question("IllYN", "Are there pets that are ill?", "YesNo"),
@@ -129,7 +146,7 @@ const BUILT = {
   ],
   notBuilt: null,
 };
-const COUNTRY = { quote: "Decline a kennel outside England", question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Scotland", "Wales"], table: null, page: "PageKennel", reason: "The rule needs the country." };
+const COUNTRY = { quotes: ["Decline a kennel outside England", "A kennel in Scotland has its own form"], question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Scotland", "Wales"], table: null, page: "PageKennel", reason: "The rule needs the country." };
 
 // The model: one page with the first section of questions.
 const act: FetchHandler = (_url, init) => {
@@ -168,6 +185,7 @@ async function readRules() {
   fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules that apply at a step/ }));
   // The two rules of one text are ready to build, so their list is closed.
   fireEvent.click(proposal().getByRole("button", { name: "Open the list: Declines" }));
+  fireEvent.click(proposal().getByRole("button", { name: "Open the list: Rules that add an endorsement" }));
   // One item with its details open, for the row of a table.
   fireEvent.click(proposal().getAllByRole("button", { name: /^Open details/ })[0]!);
 }
