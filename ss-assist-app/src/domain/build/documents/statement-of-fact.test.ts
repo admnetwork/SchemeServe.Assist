@@ -7,6 +7,7 @@ import type { Question, QuestionPage, QuestionSet } from "../../question-set/typ
 import { checkFile } from "./check";
 import type { Row } from "./layout";
 import { statementOfFact } from "./statement-of-fact";
+import { caseToken } from "./tokens";
 import { WORDING_NEEDED, writeDocument } from "./write";
 
 // The Statement of Fact of a question set. All values are synthetic. The last tests use a correct build of the test specification.
@@ -34,11 +35,46 @@ describe("statementOfFact", () => {
   });
 
   it("has a block for each row of a multi-page, and prints a table with its own token", () => {
-    const set = setOf(page("Kennels", [q("Kennels", "MultiPage", { text: "Kennel", columns: [col("Site", "Address", { text: "Address" })] }), q("Claims", "TableControl", { columns: [col("Amount", "Money")] })]));
+    const set = setOf(page("Kennels", [q("Kennels", "MultiPage", { text: "Kennel", columns: [col("Site", "Address", { text: "Address" })] }), q("Claims", "TableControl", { text: "Claims in 5 years", columns: [col("Amount", "Money")] })]));
     expect(statementOfFact(set).layout.sections[1]!.blocks).toEqual([
       { kind: "each", table: "Kennels", heading: "Kennel", rows: [{ label: "Address", value: { kind: "answer", table: "Kennels", name: "Site", controlType: "Address" } }] },
-      { kind: "table", name: "Claims" },
+      { kind: "table", name: "Claims", heading: "Claims in 5 years" },
     ]);
+  });
+
+  it("has the facts of the case with their labels", () => {
+    const facts = statementOfFact(setOf()).layout.sections[0]!.blocks.flatMap((block) => (block.kind === "rows" ? block.rows : [])).map(({ label, value }) => [label, value.kind === "case" && caseToken(value.item)]);
+    expect(facts).toEqual([["Scheme", "[SchemeName]"], ["Reference", "[PolicyReference]"], ["Broker", "##[Agent.Name]##"], ["Broker reference", "##[Agent.AccountRef]##"], ["Cover starts", '##[Policy.InceptionDate].ToString("dd MMMM yyyy")##'], ["Cover ends", "[ExpiryDate]"], ["Date of this document", "[CurrentDate]"]]);
+  });
+
+  it("puts the name of one item above each block, when code knows it", () => {
+    const heading = (text: string) => statementOfFact(setOf(page("P", [q("T", "MultiPage", { text, columns: [col("A", "Text")] })]))).layout.sections[1]!.blocks[0];
+    for (const [many, one] of [["Properties", "Property"], ["Insured vehicles", "Insured vehicle"], ["Addresses", "Address"], ["Premises", "Premises"], ["Contents", "Contents"], ["Property schedule", "Property schedule"], ["Gas", "Gas"], ["Series", "Series"]]) expect(heading(many!)).toMatchObject({ heading: one });
+  });
+
+  it("leaves out a table with no columns, with a reason", () => {
+    expect(reasons(setOf(page("P", [q("T", "TableControl"), q("M", "MultiPage"), q("Z", "TableControl", off)])))).toEqual({ T: "no-columns", M: "no-columns", Z: "never-shows" });
+  });
+
+  it("names the columns of a table that never show, and leaves out a table with no other column", () => {
+    const set = setOf(page("P", [q("T", "TableControl", { columns: [col("A", "Text", off), col("B", "Text")] }), q("U", "TableControl", { columns: [col("C", "Text", off)] })]));
+    expect(reasons(set)).toEqual({ T_A: "never-shows", U_C: "never-shows" });
+    expect(statementOfFact(set).layout.sections[1]!.blocks).toMatchObject([{ kind: "table", name: "T" }]);
+  });
+
+  it.each(['X"><b>hi</b>', "A[InsurerFullName]", "A]", "A B", "Policy_Claims", "Excess_1_Fire"])("leaves out a table with the id %s, because SchemeServe reads it as another thing", (name) => {
+    const set = setOf(page("P", [q(name, "TableControl", { columns: [col("A", "Text")] })]));
+    expect(statementOfFact(set).leftOut).toEqual([{ name: `${name}_A`, table: name, page: "P", reason: "name" }]);
+    expect(writeDocument(statementOfFact(set).layout)).not.toContain(name);
+  });
+
+  it("leaves out a question when one of its rules never holds", () => {
+    const both = { ...show("Dogs", rule("Dogs", "EQUAL", "String", "Yes")), rules: [rule("Dogs", "EQUAL", "String", "Yes"), rule("Dogs", "EQUAL", "String", HIDDEN_TRIGGER_VALUE)] };
+    expect(reasons(setOf(page("P", [q("Dogs", "Text")], { questionTriggers: [both] })))).toEqual({ Dogs: "never-shows" });
+  });
+
+  it("has no block for a multi-page whose columns are all out", () => {
+    expect(statementOfFact(setOf(page("P", [q("M", "MultiPage", { columns: [col("A", "Title")] })]))).layout.sections.map(({ heading }) => heading)).toEqual(["Policy and broker", "Referral notes", "Important"]);
   });
 
   it("keeps the order of the questions around a table", () => {

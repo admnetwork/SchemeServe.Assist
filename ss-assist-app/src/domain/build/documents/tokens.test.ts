@@ -14,6 +14,14 @@ describe("the token of an answer", () => {
     ["DropDown", "##[Roof_Value]##"],
     ["YesNo", "##[Roof_Value]##"],
     ["Number", "##[Roof_Value]##"],
+    ["Radio", "##[Roof_Value]##"],
+    ["YesNoDropDown", "##[Roof_Value]##"],
+    ["FileLookup", "##[Roof_Value]##"],
+    ["Postcode", "##[Roof_Value]##"],
+    ["Client.CompanyName", "[Roof]"],
+    ["Client.Phone", "[Roof]"],
+    // The answer is "1-Year", and only the plain token prints "1 Year".
+    ["TermChoice", "[Roof]"],
     ["Percentage", "##[Roof_Value]##%"],
     ["Money", '##[Policy_Roof_Cover].ToString("C2")##'],
     ["DatePicker", '##[Roof_DateValue].ToString("dd MMMM yyyy")##'],
@@ -38,6 +46,10 @@ describe("the token of an answer", () => {
     );
   });
 
+  it.each(["Client.ContactName", "Standard.ContactName"] as const)("puts a space between the parts of %s", (controlType) => {
+    expect(printed("Who", controlType)).toMatch(/^##\[Who_\w+_Value\]##(##IF\(\[Who_\w+_Value\]='','',' '\+\[Who_\w+_Value\]\)##)+$/);
+  });
+
   it("does not hide the email address, because it comes from the client and not from an answer", () => {
     expect(answerToken(field("Email", "Client.Email"))).toEqual({ ok: true, print: "[Email]", emptyWhen: null });
   });
@@ -59,9 +71,47 @@ describe("the token of an answer", () => {
   });
 
   it("refuses a name that SchemeServe reads as another thing", () => {
-    expect(printed("Policy_Term", "DropDown")).toBe("name");
-    expect(printed("RiskGroup_1", "DropDown")).toBe("name");
+    for (const prefix of ["Policy", "Case", "MtaDiff", "PreviousAnswer", "RiskGroup"]) {
+      expect(printed(`${prefix}_Term`, "DropDown")).toBe("name");
+      expect(printed("Term", "DropDown", `${prefix}_Kennels`)).toBe("name");
+    }
     expect(printed("Roof]", "DropDown")).toBe("name");
+  });
+});
+
+describe("a name that gives a wrong value", () => {
+  it("refuses money when SchemeServe takes Policy_ out of the name", () => {
+    expect(printed("Limit", "Money", "ExistingPolicy")).toBe("name");
+    expect(printed("OldPolicy_Limit", "Money")).toBe("name");
+    // The token is "[Policy_OldPolicy_Cover]", so the name loses its end.
+    expect(printed("OldPolicy", "Money")).toBe("name");
+    // Only a token that starts with "Policy_" loses it, and only money has such a token.
+    expect(printed("Insurer", "Text", "ExistingPolicy")).toBe("##[ExistingPolicy_Insurer_Value]##");
+    expect(printed("OldPolicy", "YesNo")).toBe("##[OldPolicy_Value]##");
+  });
+
+  it("refuses a name that is a claim excess", () => {
+    expect(printed("Excess_1", "Money")).toBe("name");
+    expect(printed("Excess_1_Fire", "Text")).toBe("name");
+    expect(printed("MyExcess_2", "DropDown")).toBe("name");
+    expect(printed("1", "Money", "Excess")).toBe("name");
+    expect(printed("Excess", "Money")).toBe('##[Policy_Excess_Cover].ToString("C2")##');
+  });
+});
+
+describe("the facts of the case", () => {
+  it.each([
+    ["scheme", "[SchemeName]"],
+    ["reference", "[PolicyReference]"],
+    ["insurer", "[InsurerFullName]"],
+    ["broker", "##[Agent.Name]##"],
+    ["broker-reference", "##[Agent.AccountRef]##"],
+    ["start", '##[Policy.InceptionDate].ToString("dd MMMM yyyy")##'],
+    ["effective", "[InceptionDate]"],
+    ["end", "[ExpiryDate]"],
+    ["today", "[CurrentDate]"],
+  ] as const)("prints %s", (item, token) => {
+    expect(caseToken(item)).toBe(token);
   });
 });
 
@@ -87,10 +137,10 @@ describe("the reader of a file", () => {
     const html = `<p style="${showUnless(address.emptyWhen!)}">${address.print}</p>\n${eachRow("Kennels", `${rowNumber("Kennels")} ${money.print}`)}\n${wholeTable("Claims")} ${caseToken("broker")} ${escapeText("[a] ## b ##")}`;
     const { uses, faults } = readTokens(html);
     expect(faults).toEqual([]);
-    expect(uses).toContainEqual({ name: "Kennels_Value", form: "_Cover", block: "Kennels", source: '[Policy_Kennels_Value_Cover]' });
-    expect(uses).toContainEqual({ name: "Claims", form: "plain", block: null, source: "[Claims]" });
-    expect(uses).toContainEqual({ name: "Home_County", form: "_Value", block: null, source: "[Home_County_Value]" });
-    expect(uses).toContainEqual({ name: "Kennels", form: "_RowNumber", block: "Kennels", source: "[Kennels_RowNumber]" });
+    expect(uses).toContainEqual({ name: "Kennels_Value", form: "_Cover", block: "Kennels", source: "[Policy_Kennels_Value_Cover]", whole: '##[Policy_Kennels_Value_Cover].ToString("C2")##' });
+    expect(uses).toContainEqual({ name: "Claims", form: "plain", block: null, source: "[Claims]", whole: "[Claims]" });
+    expect(uses).toContainEqual(expect.objectContaining({ name: "Home_County", form: "_Value", block: null, source: "[Home_County_Value]" }));
+    expect(uses).toContainEqual({ name: "Kennels", form: "_RowNumber", block: "Kennels", source: "[Kennels_RowNumber]", whole: "##[Kennels_RowNumber]##" });
   });
 
   it.each([
@@ -100,6 +150,12 @@ describe("the reader of a file", () => {
     ["a formula with a function that Assist does not write", "<p>##Max([Roof_Value],1)##</p>", "formula"],
     ["a block with no end", '[GroupBy Field="Kennels"]<p></p>', "open-block"],
     ["an end with no block", "<p></p>[/GroupBy]", "open-block"],
+    ["a token with no end", "<p>[Roof</p>", "bracket"],
+    ["a token with no start", "<p>Roof]</p>", "bracket"],
+    ["a token with no end before another", "<p>[Roof</p>\n<p>[Name]</p>", "bracket"],
+    ["a bracket around a formula", "<p>[##[Roof_Value]##</p>", "bracket"],
+    ["a block in angle brackets", '<GroupBy Field="Kennels"><p></p></GroupBy>', "angle-mark"],
+    ["a condition in angle brackets", '<displayif formula="1">', "angle-mark"],
     ["a block in a block", '[GroupBy Field="A"][GroupBy Field="B"][/GroupBy][/GroupBy]', "open-block"],
   ])("refuses %s", (_, html, kind) => {
     expect(readTokens(html).faults.map((fault) => fault.kind)).toContain(kind);

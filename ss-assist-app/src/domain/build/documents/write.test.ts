@@ -9,14 +9,14 @@ import { WORDING_NEEDED, writeDocument } from "./write";
 
 const set = {
   ...validSet(),
-  questionPages: [{ ...validSet().questionPages[0]!, questions: [q("Roof", "DropDown"), q("Name", "Text"), q("Kennels", "MultiPage", { columns: [col("Site", "Address"), col("Value", "Money")] }), q("Claims", "TableControl", { columns: [col("Amount", "Money")] })] }],
+  questionPages: [{ ...validSet().questionPages[0]!, questions: [q("Roof", "DropDown"), q("Name", "Text"), q("Val", "Money"), q("Start", "DatePicker"), q("Home", "Address"), q("Kennels", "MultiPage", { columns: [col("Site", "Address"), col("Value", "Money")] }), q("Claims", "TableControl", { columns: [col("Amount", "Money")] })] }],
 };
 const layout: DocumentLayout = {
   title: "Statement & facts",
   sections: [
     { heading: "Kennel [A]", blocks: [{ kind: "rows", rows: [{ label: "Roof ##", value: { kind: "answer", table: null, name: "Roof", controlType: "DropDown" } }, { label: "Broker", value: { kind: "case", item: "broker" } }] }] },
     { heading: "Each kennel", blocks: [{ kind: "each", table: "Kennels", heading: "Kennel", rows: [{ label: "Value", value: { kind: "answer", table: "Kennels", name: "Value", controlType: "Money" } }] }] },
-    { heading: "Claims", blocks: [{ kind: "table", name: "Claims" }] },
+    { heading: "Claims", blocks: [{ kind: "table", name: "Claims", heading: "Claims <5> years" }] },
     { heading: "Notice", blocks: [{ kind: "text", text: "Tell the insurer.", needsWording: false }, { kind: "text", text: "Duty", needsWording: true }] },
   ],
 };
@@ -39,6 +39,18 @@ describe("writeDocument", () => {
 
   it("puts the block around a complete table, because the editor of SchemeServe moves a marker between rows", () => {
     expect(file).toMatch(/\[GroupBy Field="Kennels"\]\n<h3[^\n]*Kennel ##\[Kennels_RowNumber\]##<\/h3>\n<table[\s\S]*?<\/table>\n\[\/GroupBy\]/);
+  });
+
+  it("puts the text of the question above a table, because SchemeServe prints the columns only", () => {
+    expect(file).toMatch(/<h3[^>]*>Claims &lt;5&gt; years<\/h3>\n\[Claims\]/);
+  });
+
+  it("hides the heading of a block and a notice from the token engine and from HTML", () => {
+    const evil = '<b>[SchemeName]</b> ## "x"';
+    const html = writeDocument({ title: evil, sections: [{ heading: evil, blocks: [{ kind: "each", table: "Kennels", heading: evil, rows: [] }, { kind: "table", name: "Claims", heading: evil }, { kind: "text", text: evil, needsWording: true }, { kind: "text", text: evil, needsWording: false }] }] });
+    expect(html.split("&lt;b&gt;&#91;SchemeName&#93;&lt;/b&gt; &#35;&#35; &quot;x&quot;")).toHaveLength(7);
+    expect(html).not.toContain("<b>");
+    expect(checkFile(html, set)).toEqual([]);
   });
 
   it("prints the mark on a notice that has no wording", () => {
@@ -91,6 +103,31 @@ describe("checkFile", () => {
     ["an address with no part", '[GroupBy Field="Kennels"]##[Kennels_Site_Value]##[/GroupBy]', "wrong-form"],
     ["a table in a formula", "<p>##[Claims_Value]##</p>", "wrong-form"],
     ["a formula with no end", "<p>##[Roof_Value]</p>", "open-formula"],
+    ["a token on two lines", "<p>[Na\nme]</p>", "unknown-name"],
+    ["a row number outside its block", "<p>##[Kennels_RowNumber]##</p>", "not-in-block"],
+    ["a row number in another block", '[GroupBy Field="Claims"]##[Kennels_RowNumber]##[/GroupBy]', "not-in-block"],
+    ["a value of the whole policy that is not money", "<p>##[Policy_Roof_Value]##</p>", "unknown-name"],
+    ["a money format on a choice", '<p>##[Roof_Value].ToString("C2")##</p>', "wrong-form"],
+    ["an unknown format", '<p>##[Policy_Val_Cover].ToString("garbage")##</p>', "wrong-form"],
+    ["a date format on money", '<p>##[Policy_Val_Cover].ToString("dd MMMM yyyy")##</p>', "wrong-form"],
+    ["a money format on a date", '<p>##[Start_DateValue].ToString("C2")##</p>', "wrong-form"],
+    ["a date with no format", "<p>##[Start_DateValue]##</p>", "wrong-form"],
+    ["money with no format", "<p>##[Policy_Val_Cover]##</p>", "wrong-form"],
+    ["money as text", "<p>##[Val_Value]##</p>", "wrong-form"],
+    ["a date as text", "<p>##[Start_Value]##</p>", "wrong-form"],
+    ["a condition on a money value", "<p>##IF([Val_Cover]='','none','')##</p>", "wrong-form"],
+    ["a condition that hides nothing", `<p style="display:##IF([Roof_Value]='','non','')##"></p>`, "wrong-form"],
+    ["a condition that is the wrong way round", `<p style="display:##IF([Roof_Value]='','','none')##"></p>`, "wrong-form"],
+    ["a plain token in a formula", "<p>##[Roof]##</p>", "wrong-form"],
+    ["a plain token of a choice", "<p>[Roof]</p>", "wrong-form"],
+    ["a money form of a part of an address", '<p>##[Home_County_Cover].ToString("C2")##</p>', "wrong-form"],
+    ["a part of an address with no form", "<p>[Home_County]</p>", "wrong-form"],
+    ["a whole address", "<p>[Home]</p>", "wrong-form"],
+    ["a table as money", '<p>##[Claims_Cover].ToString("C2")##</p>', "wrong-form"],
+    ["a fact of the case in the wrong form", "<p>##[SchemeName]##</p>", "wrong-form"],
+    ["an object with no formula", "<p>[Agent.Name]</p>", "wrong-form"],
+    ["the premium with no format", "<p>##[TotalPremium_Result]##</p>", "wrong-form"],
+    ["a row number with a format", '[GroupBy Field="Kennels"]##[Kennels_RowNumber].ToString("C2")##[/GroupBy]', "wrong-form"],
   ])("refuses %s", (_, html, kind) => {
     expect(kinds(html)).toContain(kind);
   });
