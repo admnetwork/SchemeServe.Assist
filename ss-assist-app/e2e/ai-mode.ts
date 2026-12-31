@@ -1,5 +1,5 @@
 import type { AiBinding } from "../src/worker/model";
-import { recordingAi, replayingAi, type RecorderFetch } from "./recorder/bindings";
+import { recordingAi, replayingAi, type KeepAlive, type RecorderFetch } from "./recorder/bindings";
 import { refusingAi } from "./refusing-ai";
 
 // The choice of the env.AI binding of the e2e Worker (slice 5 Task 28). Two Worker vars choose it:
@@ -33,9 +33,10 @@ export function aiModeOf(vars: E2eAiVars): AiMode {
   return recorder === undefined ? { mode: "refuse", reason: "recorder-url-refused" } : { mode, recorder };
 }
 
-export function chooseAi(vars: E2eAiVars, fetcher?: RecorderFetch): AiBinding {
+// keep is the waitUntil of the Worker. Only the record binding needs it.
+export function chooseAi(vars: E2eAiVars, fetcher?: RecorderFetch, keep?: KeepAlive): AiBinding {
   const chosen = aiModeOf(vars);
-  if (chosen.mode === "record") return recordingAi(vars.AI, new URL(chosen.recorder), fetcher);
+  if (chosen.mode === "record") return recordingAi(vars.AI, new URL(chosen.recorder), fetcher, keep);
   if (chosen.mode === "replay") return replayingAi(new URL(chosen.recorder), fetcher);
   return refusingAi();
 }

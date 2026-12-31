@@ -7,6 +7,16 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../ss-assist-app"
 if [[ "${1:-}" != "--passed" && -z "${HARNESS_HEAVY_HELD:-}" ]]; then
+  # One gate at a time, also on a machine that runs several heavy commands at the same time. So a gate that waited for the
+  # same content finds the record. Exit code 75 means that nothing ran. The lock is on an open file, not on a parent
+  # process: this process becomes run-heavy.sh, so a signal still reaches it, and the lock lasts as long as the run.
+  if command -v flock >/dev/null; then
+    exec 9> "$(git rev-parse --path-format=absolute --git-common-dir)/assist-gate.lock"
+    if ! flock -n 9; then
+      echo "gate: another gate runs. This one waits, 60 minutes at most." >&2
+      flock -w 3600 9 || { echo "gate: the other gate did not end. Nothing ran." >&2; exit 75; }
+    fi
+  fi
   exec "$(git rev-parse --show-toplevel)/.agent/tools/run-heavy.sh" --max-wait 3600 -- "$PWD/../tools/gate.sh"
 fi
 
@@ -32,9 +42,12 @@ if [[ "${1:-}" == "--passed" ]]; then
   exit 1
 fi
 
+# An exported e2e setting of the shell could make the e2e run check less, and the gate would still record a pass.
+unset ASSIST_E2E_AI_MODE ASSIST_E2E_CORPUS ASSIST_E2E_RECORDINGS_DIR
 pnpm build
 pnpm test
-pnpm e2e
+# The gate has its own ports, so a pnpm e2e of another session can run beside it.
+ASSIST_E2E_PORT="${ASSIST_E2E_PORT:-8795}" ASSIST_E2E_RECORDER_PORT="${ASSIST_E2E_RECORDER_PORT:-8796}" pnpm e2e
 if [[ "$(git rev-parse HEAD)" != "$commit" || -n "$(uncommitted)" ]]; then
   echo "gate: the files changed during the run, so the pass is not recorded." >&2
   exit 2
