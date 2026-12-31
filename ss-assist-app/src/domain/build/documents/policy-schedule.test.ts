@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { col, q } from "../../../../test/property-owners-set";
+import { validSet } from "../../../../test/question-set-builder";
+import type { Question, QuestionSet } from "../../question-set/types";
 import { checkFile } from "./check";
 import type { DocumentLayout, Row } from "./layout";
-import { policySchedule, PREMIUM_BASIS, type ScheduleNeeds } from "./policy-schedule";
+import { policySchedule as makeSchedule, PREMIUM_BASIS, type ScheduleNeeds } from "./policy-schedule";
+import { caseToken } from "./tokens";
 import { WORDING_NEEDED, writeDocument } from "./write";
 
 // The Policy Schedule of a correct build of the test specification. All values are synthetic.
@@ -10,6 +14,7 @@ import { WORDING_NEEDED, writeDocument } from "./write";
 // The build of the product gives a new property table a key column. This helper set has none.
 const set = perfectBuild();
 for (const column of set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
+const policySchedule = (own: QuestionSet, needs: ScheduleNeeds) => makeSchedule(own, needs).layout;
 const NEEDS: ScheduleNeeds = {
   covers: ["Buildings", "contents", "liability", "loss of rent", "accidental damage", "legal expenses", "terrorism"],
   excesses: [{ cover: "Flood", excess: "GBP 500" }, { cover: "Employers liability", excess: "Nil" }],
@@ -25,6 +30,12 @@ describe("policySchedule", () => {
   it("has the ten sections in the order of the specification", () => {
     expect(layout.sections.map(({ heading }) => heading)).toEqual(["Policy", "Insured", "Broker", "Property schedule", "Cover summary", "Limits", "Excesses", "Premium", "Endorsements", "Important notices"]);
     expect(checkFile(writeDocument(layout), set)).toEqual([]);
+  });
+
+  it("has the facts of the policy and the premium with their labels", () => {
+    const facts = (heading: string) => rows(heading).map(({ label, value, onAdjustment }) => [label, value.kind === "case" && caseToken(value.item), onAdjustment === true]);
+    expect(facts("Policy")).toEqual([["Scheme", "[SchemeName]", false], ["Policy number", "[PolicyReference]", false], ["Insurer", "[InsurerFullName]", false], ["Cover starts", '##[Policy.InceptionDate].ToString("dd MMMM yyyy")##', false], ["Cover ends", "[ExpiryDate]", false], ["Date of this change", "[InceptionDate]", true]]);
+    expect(facts("Premium")).toEqual([["Net premium", '##[TotalPremiumNet_Result].ToString("C2")##', false], ["Policy fee", '##[PolicyFee_Result].ToString("C2")##', false], ["Commission", "£[TotalCommission_1]", false], ["Insurance Premium Tax", '##[IPT_Result].ToString("C2")##', false], ["Total premium", '##[TotalPremium_Result].ToString("C2")##', false]]);
   });
 
   it("has the name, the address, and the contact details of the insured, and no other question", () => {
@@ -86,5 +97,45 @@ describe("policySchedule", () => {
     const own = policySchedule(noKey, NEEDS);
     expect(section("Endorsements", own).blocks).toEqual([{ kind: "case", item: "policy-endorsements" }]);
     expect(checkFile(writeDocument(own), noKey)).toEqual([]);
+  });
+});
+
+describe("the choice of the questions", () => {
+  const setOf = (...questions: Question[]): QuestionSet => ({ ...validSet(), pageTriggers: [], questionPages: [{ ...validSet().questionPages[0]!, pageTitle: "P", questionPageId: "P", questionTriggers: [], isCalculationPage: false, isUnwritingPage: false, questions }] });
+  const make = (covers: string[], ...questions: Question[]) => makeSchedule(setOf(...questions), { covers, excesses: [], hasSpecialExcesses: false, notices: [] });
+  const covers = (list: string[], text: string, type: string) => labels("Cover summary", make(list, q("A", type, { text }), q("Z", "Money", { text: "Sum insured" })).layout).includes(text);
+
+  it.each([
+    ["Do you want terrorism?", "YesNo"],
+    ["Terrorism cover", "CheckBox"],
+    ["Terrorism cover required?", "YesNo"],
+    ["Terrorism insured?", "YesNo"],
+    ["Terrorism limit", "Money"],
+    ["Limit of indemnity", "Money"],
+  ])("takes %s as a cover", (text, type) => {
+    expect(covers(["terrorism"], text, type)).toBe(true);
+  });
+
+  it.each([
+    ["Credit limit of the client", "Money"],
+    ["Is terrorism cover currently refused by another insurer?", "YesNo"],
+    ["Has terrorism cover been declined before?", "YesNo"],
+    ["Terrorism cover sum insured of the previous policy", "Money"],
+    ["Terrorism training in the last year", "YesNo"],
+    ["Terrorism premium paid last year", "Money"],
+  ])("does not take %s as a cover", (text, type) => {
+    expect(covers(["terrorism"], text, type)).toBe(false);
+  });
+
+  it("names each section that the build cannot fill", () => {
+    const { layout: own, empty } = make([], q("A", "Text", { text: "Proposer name" }), q("B", "Address", { text: "Address" }));
+    expect(own.sections.map(({ heading }) => heading)).not.toContain("Insured");
+    expect(empty).toEqual(["Insured", "Property schedule", "Cover summary", "Important notices"]);
+    expect(makeSchedule(set, NEEDS).empty).toEqual([]);
+  });
+
+  it("prints the columns of a property table with no address", () => {
+    const { layout: own } = make(["buildings"], q("K", "MultiPage", { text: "Kennels", columns: [col("V", "Money", { text: "Buildings sum insured" })] }));
+    expect(labels("Property schedule", own)).toEqual(["Buildings sum insured"]);
   });
 });
